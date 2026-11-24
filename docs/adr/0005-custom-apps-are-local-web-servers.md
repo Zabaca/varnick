@@ -19,3 +19,7 @@ A pane can now hold a custom app: a folder with a `varnick.json` manifest and a 
 - The SessionStart hook's file (ADR 0001) moves from the scratch area to a neutral per-pane folder of Varnick's. The old folder is renamed and linked once, so Claude panes still running from before keep reporting conversation changes.
 - Claude and terminal panes get `VARNICK_PANE_ID`, and Claude panes `VARNICK_PROJECT`, the project path an app is given: together they are how Claude finds its scratch area.
 - Varnick drops `--add-dir` and `--append-system-prompt` from every Claude pane, and Scratch's port, pid and orphan handling.
+
+## Amendment: an app has one call to Varnick (2026-11-24)
+
+"Apps get no Varnick API" is no longer all of it: an app's environment names one command, `VARNICK_APP_MESSAGE`, which hands Varnick a text for the Claude session the app's pane was split from. Nothing else of Varnick is open to an app, and it still has no sandbox. What the text is, the user's own words, a request or a guest's note, is decided by Varnick from the connection it came in on and from a mark only the user sets in Settings › Apps, never by the app. [ADR 0049](0049-an-apps-message-is-the-users-word-a-request-or-a-guests-note-by-the-door-it-came-through.md) has the rules and why.

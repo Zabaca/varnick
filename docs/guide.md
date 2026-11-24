@@ -499,6 +499,14 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
   switch off, and the row says why.
 - **Data.** An app's own files are in `~/Library/Application Support/Varnick/app-data/user/<name>/` for a user
   app, and under a folder named for the repo and a hash of its path for a project's.
+- **Writing to the session.** An app can send text to the Claude session its pane was opened beside, with
+  [Messages between sessions](privacy-and-security.md#anthropic-through-messages-between-sessions) on. With Scratch,
+  ask the session for a way to answer from the page: it puts a form there. The page tells you how the text was
+  taken. Varnick decides that from where the text came in, never from the app: from the pane on this Mac, or from your
+  phone or a paired Mac, it is a request, and your own words, approvals included, once you switch **Speaks for me** on for that
+  app in Settings › Apps (the list there fills when an app first tries to send). Through a share link, or from a
+  browser outside Varnick, it is a guest's note: the session reads it and may tell you about it, and never acts on it.
+  A session started before this was added needs its pane restarted once.
 - **Rights.** An app runs with your rights, and its panes have Varnick's macOS permissions. The catalog is
   reviewed but not sandboxed: see [privacy and security](privacy-and-security.md#custom-apps).
 

@@ -214,3 +214,7 @@ At the user's word (option 07 of `sessions-cant-start-sessions-in-other-projects
 
 What the tools promise and what they do not is in docs/agents/where-it-breaks.md, Panel access; what they add to what sessions may do is in docs/privacy-and-security.md.
 
+
+## Amendment: a message to a session can come from an app (2026-11-24)
+
+The channel's messages (the amendment of 2026-11-07) were always another session's. Now a custom app can send one too, for the session its pane was split from ([ADR 0049](0049-an-apps-message-is-the-users-word-a-request-or-a-guests-note-by-the-door-it-came-through.md)). It travels the same queue and channel, under the same switch and limits, but it is not `send`: it is told apart by the request's own key and has no skip rule, and the receiver sees `from_app` and `as`, which say whether it is the user's own words, a request or a guest's note. The channel's instructions gain a paragraph for these, after today's text unchanged. A session started before the amendment is refused app messages, not misled, by a second mark the channel server keeps beside its first.
