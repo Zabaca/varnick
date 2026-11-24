@@ -2,7 +2,8 @@
 problem: apps-cant-message-their-session
 title: An app sends the session it was opened beside a request, never the user's word
 summary: Varnick gives every custom app one call. The app hands it a text, and the text arrives in the Claude session of the pane the app was split from, by the same queue, channel and checks session messages use. The receiver sees which app sent it and is told it is a request that anyone who can reach the app's page may have written, never the user's own words or approval. Nothing in this option can mark it otherwise, so a share-link visitor's text can never arrive as the user's word. It reaches sessions that skip permission checks. Scratch gets a Send route on its own server, same-origin so it works from the phone and the other Macs through the port proxy, refused for a request that came through a share link; its skill teaches the session to put a form on the page. "Speaks for me" and telling the user from guests on a shared page are left to a problem of their own.
-status: proposed
+status: rejected
+reason: The user chose option 02 on 2026-11-24 (relayed by the coordinator): "speaks for me" in the first version, and share-link visitors may send, as a guest's note the session only reads, instead of being refused. Option 02 holds this option's mechanism whole, so it is built there.
 ---
 
 ## Solution
