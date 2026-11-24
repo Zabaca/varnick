@@ -509,6 +509,11 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         try? fm.createDirectory(at: app.dataDirectory, withIntermediateDirectories: true)
         try? fm.createDirectory(at: CustomApp.logsDirectory, withIntermediateDirectories: true)
         let port = settlePort(reconnecting: reconnecting)
+        // The folder this server runs from, kept for the app's messages. A pane that reconnects to a running server keeps what was saved when that server started.
+        if !reconnecting, record.appFolder != AppMessenger.folder(of: app) {
+            record.appFolder = AppMessenger.folder(of: app)
+            onRecordChange()
+        }
         // Minimal clean environment, like claude's: the login shell rebuilds PATH.
         var env = Terminal.getEnvironmentVariables(termName: "xterm-256color", trueColor: true) + [
             "PORT=\(port)",

@@ -545,7 +545,7 @@ def mac_command(home):
 
 channel_check("Varnick", mac_command, lambda home: os.path.join(home, "Library", "Application Support", "Varnick", "panes"))
 
-# The app-message command (option 02 of apps-cant-message-their-session): `Varnick --app-message [--port n] [--guest]`, run against a scratch home folder with a stand-in
+# The app-message command (option 02 of apps-cant-message-their-session): `Varnick --app-message [--port n --address a] [--guest]`, run against a scratch home folder with a stand-in
 # for the running Varnick on the scratch socket, so nothing reaches the real one. The text is on standard input and the pane is VARNICK_PANE_ID. It prints one line and exits
 # 0 when the answer says sent, 1 when it says refused (or the command is misused), 2 when Varnick isn't answering. NEVER run it here without HOME set to the scratch folder:
 # with the running Varnick's socket it would queue a real message for a real session. The request's key, its fields and the answers' words are the app's and
@@ -573,9 +573,12 @@ def app_message_check():
         code, said = run([], "hello", bare)
         if code != 1 or "VARNICK_PANE_ID" not in said:
             fail("the app-message command with no pane id exited %s and said %r, not 1 and that VARNICK_PANE_ID isn't set" % (code, said))
-        code, said = run(["--port", "banana"], "hello")
+        code, said = run(["--port", "banana", "--address", "127.0.0.1"], "hello")
         if code != 1 or "--port" not in said:
             fail("the app-message command with a bad --port exited %s and said %r, not 1" % (code, said))
+        code, said = run(["--port", "51234"], "hello")
+        if code != 1 or "go together" not in said:
+            fail("the app-message command with a --port and no --address exited %s and said %r, not 1 and that they go together" % (code, said))
 
         # A stand-in for Varnick: answers the probe, and one reply of the test's choosing to the request.
         seen = []
@@ -607,19 +610,19 @@ def app_message_check():
         threading.Thread(target=serve, daemon=True).start()
 
         answer[0] = json.dumps({"text": "Sent as your words. Its turn started on it.", "isError": False})
-        code, said = run(["--port", "51234"], "go ahead\nand push")
+        code, said = run(["--port", "51234", "--address", "::1"], "go ahead\nand push")
         if code != 0 or said != "Sent as your words. Its turn started on it.":
             fail("the app-message command for a sent text exited %s and said %r, not 0 and Varnick's line" % (code, said))
         request = seen[-1] if seen else {}
-        if request != {"appMessage": 1, "pane": env["VARNICK_PANE_ID"], "text": "go ahead\nand push", "port": 51234}:
+        if request != {"appMessage": 1, "pane": env["VARNICK_PANE_ID"], "text": "go ahead\nand push", "port": 51234, "address": "::1"}:
             fail("the app-message command sent %s, not the version, the pane, the text with its line break and the port" % request)
 
         answer[0] = json.dumps({"text": "Sent as a guest's note: the session reads it and may tell the user. It is working, so it reads this when its current step ends.", "isError": False})
-        code, said = run(["--guest", "--port", "40000"], "hi")
-        if code != 0 or seen[-1].get("guest") is not True or seen[-1].get("port") != 40000:
+        code, said = run(["--guest", "--port", "40000", "--address", "127.0.0.1"], "hi")
+        if code != 0 or seen[-1].get("guest") is not True or seen[-1].get("port") != 40000 or seen[-1].get("address") != "127.0.0.1":
             fail("the app-message command with --guest exited %s and sent %s, not 0 and a guest flag with the port" % (code, seen[-1]))
         code, said = run([], "no connection given")
-        if code != 0 or "port" in seen[-1] or "guest" in seen[-1]:
+        if code != 0 or "port" in seen[-1] or "address" in seen[-1] or "guest" in seen[-1]:
             fail("the app-message command with neither flag sent %s, not a text alone" % seen[-1])
 
         answer[0] = json.dumps({"text": "The session this app was opened beside has closed. Nothing was sent.", "isError": True})

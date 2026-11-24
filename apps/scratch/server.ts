@@ -7,7 +7,8 @@
 // resolve packages from the root above them. The root's .gitignore ignores everything, so
 // the project's own ignore file needs no edit.
 import react from "@vitejs/plugin-react";
-import { appendFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { createLogger, createServer, type Plugin } from "vite";
 import { sendMiddleware } from "./send";
@@ -15,8 +16,9 @@ import { sendMiddleware } from "./send";
 const port = Number(process.env.PORT);
 const project = process.env.VARNICK_PROJECT;
 const paneId = process.env.VARNICK_SPLIT_FROM;
-if (!port || !project || !paneId) {
-  console.error("Scratch needs PORT, VARNICK_PROJECT and VARNICK_SPLIT_FROM; Varnick sets them.");
+const appData = process.env.VARNICK_APP_DATA;
+if (!port || !project || !paneId || !appData) {
+  console.error("Scratch needs PORT, VARNICK_PROJECT, VARNICK_SPLIT_FROM and VARNICK_APP_DATA; Varnick sets them.");
   process.exit(1);
 }
 if (!isAbsolute(project) || basename(paneId) !== paneId || paneId === "." || paneId === "..") {
@@ -51,9 +53,27 @@ writeIfMissing(
   ) + "\n",
 );
 
-// First use, or a fresh clone: the page packages. Claude adds more to the root's package.json
-// and runs this itself.
-if (!existsSync(join(scratchRoot, "node_modules"))) {
+// The page packages. A page can send text to the session as the user (send.ts), so only packages Scratch installed itself are loaded: a project can commit a
+// node_modules of its own (a clone brings it), and a page importing from it would run that code beside the user's mark. Scratch notes the folder it installed in
+// Varnick's data folder for the app (outside the project, which a clone can't write), by the folder's inode. A node_modules with no such note, or another folder under
+// the same path, is moved aside as node_modules.unverified (an earlier one removed) and installed again from package.json. Claude adds packages to the root's
+// package.json and runs `bun add` itself: that changes what is in the folder, never which folder it is.
+const modules = join(scratchRoot, "node_modules");
+const stampFile = join(appData, `installed-${createHash("sha256").update(scratchRoot).digest("hex").slice(0, 16)}`);
+const folderMark = () => `${statSync(modules).dev}:${statSync(modules).ino}`;
+function installedByScratch(): boolean {
+  try {
+    return readFileSync(stampFile, "utf8").trim() === folderMark();
+  } catch {
+    return false;
+  }
+}
+if (!existsSync(modules) || !installedByScratch()) {
+  if (existsSync(modules)) {
+    console.log("Moving aside page packages Scratch didn't install:", modules);
+    rmSync(`${modules}.unverified`, { recursive: true, force: true });
+    renameSync(modules, `${modules}.unverified`);
+  }
   console.log("Installing page packages in", scratchRoot);
   const install = Bun.spawn([process.execPath, "install"], {
     cwd: scratchRoot,
@@ -64,6 +84,8 @@ if (!existsSync(join(scratchRoot, "node_modules"))) {
     console.error("bun install failed in", scratchRoot);
     process.exit(1);
   }
+  mkdirSync(appData, { recursive: true });
+  writeFileSync(stampFile, folderMark() + "\n");
 }
 
 // Vite's output goes to the area's .vite.log (for Claude to read when the user reports a

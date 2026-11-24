@@ -81,12 +81,20 @@ Ending the Claude process in a pane and starting it again in the same pane, resu
 _Avoid_: Reload, relaunch
 
 **App message**:
-Text a **Custom app**'s server hands Varnick, with the one command its environment names (`VARNICK_APP_MESSAGE`), for the Claude **Session** its pane was split from (option 02 of `apps-cant-message-their-session`; ADR 0049). It travels a **Session message**'s queue and channel, under the same switch and limits, but is not one: the receiver sees `from_app` and `as`. Whose word it is comes from the door it came in by, which Varnick finds from macOS (which process holds the other end of the page's connection) and never takes from the app: the user's own words (an app marked **Speaks for me** in Settings › Apps, from the pane on the Mac or the port proxy), a request (an unmarked app, from the same places), or a **Guest's note**. It reaches every session, skipping ones included.
+Text a **Custom app**'s server hands Varnick, with the one command its environment names (`VARNICK_APP_MESSAGE`), for the Claude **Session** its pane was split from (option 02 of `apps-cant-message-their-session`; ADR 0049). It travels a **Session message**'s queue and channel, under the same switch and limits, but is not one: the receiver sees `from_app` and `as`, which say whether it is the user's own words (the app has the **Mark** and the text came in at the user's **Door**), a request (no mark) or a **Guest's note** (any other door).
 _Avoid_: Message (that is the notice), session message, API call
 
 **Guest's note**:
-An **App message** that did not come in through the user's own screens (the pane on the Mac, the port proxy that carries the user's phone and Macs): a share link's tunnel, a browser outside Varnick, a script, or an app's own unprompted send. The receiver reads it and may tell the user about it; it is never the user's word and never a request, whatever it claims. Guests are not told apart from each other (`shared-page-cant-tell-guests-apart`).
+An **App message** that did not come in at the user's **Door**: a share link's tunnel, a browser outside Varnick, a script, or an app's own unprompted send. The receiver reads it and may tell the user about it; it is never the user's word and never a request, whatever it claims. Guests are not told apart from each other (`shared-page-cant-tell-guests-apart`).
 _Avoid_: Visitor, stranger, request
+
+**Door**:
+Where an **App message** came in: the process that holds the other end of the connection the page's request used, which Varnick asks macOS for and never takes from the app. The user's doors are the browser engine's helpers (the pane on the Mac) and the Phone page server (the port proxy that carries the user's phone and Macs); anything else is not.
+_Avoid_: Origin, channel, source
+
+**Mark**:
+The user's switch, **Speaks for me**, in Settings › Apps' list of apps that message sessions: it makes an **App message** that came in at the user's door arrive as the user's own words. It is against the app's folder, only the user sets it, and nothing an app, a repo or a session sends can.
+_Avoid_: Trust, permission, flag
 
 **Custom app**:
 A small web app that Varnick runs and shows in a pane picked from the split picker, kept in a project's or the user's custom-apps folder. The user builds it, or turns it on from the **Catalog**; it appears only where it's installed.

@@ -177,7 +177,7 @@ private struct MessengersSection: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Apps that message sessions").font(.system(size: 13, weight: .medium))
-                Text("An app is listed here once it has tried to send text to the session it was opened beside. Speaks for me makes what is typed in it, on this Mac or from your phone and Macs, arrive as your own words, approvals included; off, it arrives as a request, and anything that comes through a share link is never yours, marked or not. See Custom apps in docs/privacy-and-security.md.")
+                Text("An app is listed once it has tried to send text to the session beside it, and that text goes to Anthropic with the session. Speaks for me makes what is typed in the app, on this Mac or from your phone and Macs, arrive as your own words, approvals included, so the session may act on it without asking; off, it arrives as a request, and anything through a share link is never yours. See Anthropic, through Messages between sessions in docs/privacy-and-security.md.")
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)

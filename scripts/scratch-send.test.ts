@@ -121,7 +121,7 @@ describe("the route", () => {
     expect(reply.status).toBe(200);
     expect(JSON.parse(reply.body)).toEqual({ sent: true, text: "Sent as your words." });
     expect(stdin()).toBe("go ahead\nand push");
-    expect(args()).toBe(`--app-message --port ${reply.clientPort}`);
+    expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1`);
     expect(reply.clientPort).toBeGreaterThan(0);
   });
 
@@ -135,7 +135,7 @@ describe("the route", () => {
     forgetWritten();
     const reply = await ask("POST", sendPath, { ...own(), "cf-connecting-ip": "203.0.113.9" }, JSON.stringify({ text: "hello from outside" }));
     expect(reply.status).toBe(200);
-    expect(args()).toBe(`--app-message --port ${reply.clientPort} --guest`);
+    expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1 --guest`);
   });
 
   test("a request that names another host is refused and the command doesn't run", async () => {

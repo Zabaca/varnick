@@ -232,7 +232,7 @@ expect("a queue file of option 02's sessions (with from_mac) still loads",
 expect("an app's name is one line, cut, and never empty", SessionMessage.appWord("a\nb  c") == "a b c" && SessionMessage.appWord(" ") == "app" && SessionMessage.appWord(String(repeating: "x", count: 90)).count == 60)
 
 // The kind, from the mark, the app's own say-so and the door.
-let doors: [(AppMessage.Holder, Bool)] = [(.engine, true), (.varnick, true), (.phonePageServer, true), (.other, false), (.nothingFound, false), (.noConnection, false)]
+let doors: [(AppMessage.Holder, Bool)] = [(.engine, true), (.phonePageServer, true), (.other, false), (.nothingFound, false), (.noConnection, false)]
 for (holder, users) in doors {
     expect("\(holder): the user's door is \(users)", AppMessage.isUsersDoor(holder) == users)
     expect("\(holder), marked: \(users ? "the user's word" : "a guest's note")", AppMessage.kind(marked: true, guestFlag: false, holder: holder) == (users ? .user : .guest))
@@ -248,12 +248,24 @@ expect("nothing but a user's door gives anything but a guest's note", { () -> Bo
     return true
 }())
 
-// What holds the connection, from facts about the process.
-expect("Varnick's own process is Varnick", AppMessage.holder(pid: 10, ownPid: 10, engineHelper: false, phonePageServer: false) == .varnick)
-expect("an engine helper is the engine", AppMessage.holder(pid: 11, ownPid: 10, engineHelper: true, phonePageServer: false) == .engine)
-expect("the Phone page server's process is the page server", AppMessage.holder(pid: 12, ownPid: 10, engineHelper: false, phonePageServer: true) == .phonePageServer)
-expect("any other process is another", AppMessage.holder(pid: 13, ownPid: 10, engineHelper: false, phonePageServer: false) == .other)
-expect("a process that is Varnick's own is Varnick whatever else is said of it", AppMessage.holder(pid: 10, ownPid: 10, engineHelper: true, phonePageServer: true) == .varnick)
+// What holds the connection, from facts about the process. Varnick's own process is no door: the look doesn't read it, and a connection it holds is any other's.
+expect("an engine helper is the engine", AppMessage.holder(engineHelper: true, phonePageServer: false) == .engine)
+expect("the Phone page server's process is the page server", AppMessage.holder(engineHelper: false, phonePageServer: true) == .phonePageServer)
+expect("any other process is another", AppMessage.holder(engineHelper: false, phonePageServer: false) == .other)
+expect("Varnick's own process is not an engine helper: it is not the folder's, and its parent is not itself",
+       !EngineHelpers.isHelper(path: "/a/Varnick", parent: 1, ownPid: 10, folder: "/a/Zebkit.framework/Helpers"))
+// The mark is against the folder the server was started from.
+expect("a marked saved folder that is still the resolved one is marked", AppMessage.isMarked(savedFolder: "/a/scratch", resolvedFolder: "/a/scratch", markedFolders: ["/a/scratch"]))
+expect("an unmarked folder is not", !AppMessage.isMarked(savedFolder: "/a/scratch", resolvedFolder: "/a/scratch", markedFolders: ["/b/scratch"]))
+expect("a restored pane whose app now resolves elsewhere (the project's app gone, the marked catalog one found) is not marked, nor is a server started before the folder was saved",
+       !AppMessage.isMarked(savedFolder: "/proj/.varnick/custom-apps/scratch", resolvedFolder: "/home/.varnick/custom-apps/scratch", markedFolders: ["/home/.varnick/custom-apps/scratch"])
+           && !AppMessage.isMarked(savedFolder: nil, resolvedFolder: "/a/scratch", markedFolders: ["/a/scratch"]))
+expect("a mark of the resolved folder doesn't carry to a different saved one", !AppMessage.isMarked(savedFolder: "/a/scratch", resolvedFolder: "/a/scratch", markedFolders: []))
+// The connection's address: its family, loopback only.
+expect("127.0.0.1 and its mapped form are v4, ::1 is v6, and nothing else is a loopback address",
+       AppMessage.loopbackFamily(of: "127.0.0.1") == .v4 && AppMessage.loopbackFamily(of: "::ffff:127.0.0.1") == .v4 && AppMessage.loopbackFamily(of: "::1") == .v6
+           && AppMessage.loopbackFamily(of: "127.0.0.2") == nil && AppMessage.loopbackFamily(of: "100.64.0.1") == nil && AppMessage.loopbackFamily(of: "") == nil
+           && AppMessage.loopbackFamily(of: nil) == nil)
 expect("an engine helper is told apart by its folder and its parent, as Resources does it",
        EngineHelpers.isHelper(path: "/a/Zebkit.framework/Helpers/Zebkit Helper.app/x", parent: 10, ownPid: 10, folder: "/a/Zebkit.framework/Helpers")
            && !EngineHelpers.isHelper(path: "/a/Zebkit.framework/Helpers/Zebkit Helper.app/x", parent: 99, ownPid: 10, folder: "/a/Zebkit.framework/Helpers")
@@ -302,6 +314,18 @@ expect("and leave the user's door its minute", appRate.canSend(.user, at: appSta
 expect("a minute later the guests may send again", appRate.canSend(.guest, at: appStart.addingTimeInterval(61)))
 for _ in 0..<AppMessage.perMinute { appRate.record(.request, at: appStart) }
 expect("a request and the user's word share the user's door's cap", !appRate.canSend(.user, at: appStart.addingTimeInterval(1)) && !appRate.canSend(.request, at: appStart.addingTimeInterval(1)))
+
+// Sends that arrive together: each is checked and counted with no wait between, so twenty at one instant are ten sent and ten refused, guests apart from the user's door.
+var together = AppMessage.Rate()
+let instant = Date()
+var passedAtOnce = 0
+for _ in 0..<20 where together.canSend(.guest, at: instant) { together.record(.guest, at: instant); passedAtOnce += 1 }
+expect("twenty guest sends at one instant: ten pass", passedAtOnce == AppMessage.perMinute, "\(passedAtOnce)")
+expect("and the user's door still has all of its own", (0..<AppMessage.perMinute).allSatisfy { _ in
+    let ok = together.canSend(.user, at: instant)
+    together.record(.user, at: instant)
+    return ok
+} && !together.canSend(.request, at: instant))
 
 // The line the page is told.
 expect("how it was taken: your words, a request, a guest's note",

@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 
 export const sendPath = "/__varnick/send";
 
-/** The longest request body read: the text is at most 20,000 bytes, and JSON adds a little. */
+/** The longest request body read: well over the longest text Varnick takes (it refuses a longer one in its own words, and owns that number), with room for JSON. */
 const bodyLimit = 64 * 1024;
 
 /**
@@ -93,8 +93,9 @@ export function sendMiddleware(options: { port: number; command: string | undefi
       return answer(res, 200, { sent: false, text: "This Scratch started before Varnick could send messages. Close this pane and open Scratch again. Nothing was sent." });
     }
     const args = ["--app-message"];
-    const port = req.socket.remotePort;
-    if (port) args.push("--port", String(port));
+    // The connection, as this server sees it: the client's port and the address it came from (the family matters: ::1 and 127.0.0.1 are not one connection).
+    const { remotePort, remoteAddress } = req.socket;
+    if (remotePort && remoteAddress) args.push("--port", String(remotePort), "--address", remoteAddress);
     if (cameThroughCloudflare(req.headers)) args.push("--guest");
     const { code, output } = await run(options.command, args, text);
     // Exit 0: sent. 1: refused, in Varnick's words. 2: Varnick isn't answering.

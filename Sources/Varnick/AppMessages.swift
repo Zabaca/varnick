@@ -18,6 +18,9 @@ struct AppMessageRequest: Codable {
     var text: String
     /// The client port of the connection the text came in on, as the app's server saw it. Optional: none, or a connection nobody can be found to hold, is a guest's note.
     var port: Int?
+    /// The address that connection came from, as the app's server saw it (`127.0.0.1`, `::1`): the near end of the connection is looked for by its family too, so a
+    /// connection to the app's port over IPv6 is never taken for one over IPv4. Without it the connection is not looked for.
+    var address: String?
     /// The app says the text is a guest's. It can lower a message, never raise it.
     var guest: Bool?
 
@@ -30,17 +33,17 @@ struct AppMessageRequestHead: Decodable {
 }
 
 enum AppMessageMCP {
-    static func requestLine(pane: String, text: String, port: Int?, guest: Bool) -> String {
+    static func requestLine(pane: String, text: String, port: Int?, address: String? = nil, guest: Bool) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let request = AppMessageRequest(appMessage: AppMessageRequest.version, pane: pane, text: text, port: port, guest: guest ? true : nil)
+        let request = AppMessageRequest(appMessage: AppMessageRequest.version, pane: pane, text: text, port: port, address: address, guest: guest ? true : nil)
         return (try? encoder.encode(request)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 }
 
 // MARK: The command
 
-/// `$VARNICK_APP_MESSAGE --app-message [--port <n>] [--guest]`: the one call an app's server has. The text is on standard input, the app's own pane id is
+/// `$VARNICK_APP_MESSAGE --app-message [--port <n> --address <a>] [--guest]`: the one call an app's server has. The text is on standard input, the app's own pane id is
 /// `VARNICK_PANE_ID`. One line on standard output; exit 0 when the text was sent, 1 when it was refused, 2 when Varnick isn't answering. It runs on the machine the app
 /// runs on, which is the tab's host, where the session the app was split from runs too, so nothing crosses machines.
 enum AppMessageCommand {
@@ -62,8 +65,20 @@ enum AppMessageCommand {
             }
             port = given
         }
+        var address: String?
+        if let at = arguments.firstIndex(of: "--address") {
+            guard at + 1 < arguments.count else {
+                write("--address needs the address the connection came from, as the app's server saw it. Nothing was sent.")
+                return 1
+            }
+            address = arguments[at + 1]
+        }
+        guard (port == nil) == (address == nil) else {
+            write("--port and --address go together: the connection is its port and the address it came from. Nothing was sent.")
+            return 1
+        }
         let text = String(decoding: input(), as: UTF8.self)
-        let line = AppMessageMCP.requestLine(pane: pane.uuidString.lowercased(), text: text, port: port, guest: arguments.contains("--guest"))
+        let line = AppMessageMCP.requestLine(pane: pane.uuidString.lowercased(), text: text, port: port, address: address, guest: arguments.contains("--guest"))
         guard let answer = ask(line) else {
             write(isAnswering() ? "Varnick didn't answer within \(Int(timeout)) seconds. Check whether the session has it before sending again."
                                 : "Varnick isn't running. Nothing was sent.")
@@ -134,9 +149,6 @@ struct AppMessenger: Codable, Equatable, Identifiable {
 }
 
 extension Settings {
-    /// Whether the user marked this app "Speaks for me". Only Settings › Apps' switch sets it: no manifest key, request or tool can.
-    func speaksForMe(_ app: CustomApp) -> Bool { appsSpeakingForMe.contains(AppMessenger.folder(of: app)) }
-
     /// An app sent, or tried to send, a message: it is listed from now on, so the user can mark it before the first one gets through.
     func noteAppMessaged(_ app: CustomApp, at date: Date = Date()) {
         let entry = AppMessenger(app: app, at: date)
@@ -164,33 +176,40 @@ extension Settings {
 
 // MARK: The door
 
-/// Which process holds the other end of the connection a page's request came in on (ADR for app messages): macOS's per-process socket listing, read for Varnick's own
-/// processes and the Phone page server's only, never every process on the Mac. The engine's helpers are told apart as Resources tells them, by their folder and their
-/// parent; the Phone page server is the process in its zmx session (and what it started).
+/// Which process holds the other end of the connection a page's request came in on (ADR 0049): macOS's per-process socket listing, read for the engine's helpers and the
+/// Phone page server's processes only, never every process on the Mac and never Varnick's own. The engine's helpers are told apart as Resources tells them, by their folder
+/// and their parent; the Phone page server is the process in its zmx session (and what it started).
 enum ConnectionHolder {
-    /// The holder of a loopback connection from `clientPort` to `appPort`. Blocking, a fraction of a millisecond for Varnick's processes and one `zmx ls` more when
-    /// they don't hold it: never on the main actor. `engineHelpersFolder` is the framework's Helpers folder, links resolved.
-    static func find(clientPort: Int, appPort: Int, engineHelpersFolder: String?) -> AppMessage.Holder {
+    /// The holder of a loopback connection from `clientPort` (over `family`) to `appPort`. Blocking, a fraction of a millisecond for the engine's helpers and one `zmx ls`
+    /// more when they don't hold it: never on the main actor. `engineHelpersFolder` is the framework's Helpers folder, links resolved.
+    static func find(clientPort: Int, family: AppMessage.Family, appPort: Int, engineHelpersFolder: String?) -> AppMessage.Holder {
         guard (1...65535).contains(clientPort), (1...65535).contains(appPort) else { return .noConnection }
         let own = getpid()
         let helpers = children(of: own).filter { EngineHelpers.isHelper(path: path(of: $0), parent: own, ownPid: own, folder: engineHelpersFolder) }
-        if let found = holder(clientPort: clientPort, appPort: appPort, among: [own] + helpers) {
-            return AppMessage.holder(pid: found, ownPid: own, engineHelper: found != own, phonePageServer: false)
+        if holder(clientPort: clientPort, family: family, appPort: appPort, among: helpers) != nil {
+            return AppMessage.holder(engineHelper: true, phonePageServer: false)
         }
-        let phone = phoneServerProcesses()
-        if let found = holder(clientPort: clientPort, appPort: appPort, among: phone) {
-            return AppMessage.holder(pid: found, ownPid: own, engineHelper: false, phonePageServer: true)
+        if holder(clientPort: clientPort, family: family, appPort: appPort, among: phoneServerProcesses()) != nil {
+            return AppMessage.holder(engineHelper: false, phonePageServer: true)
         }
         return .nothingFound
     }
 
-    /// The first of `pids` holding a TCP connection whose near end is `clientPort` and whose far end is `appPort` on the loopback address.
-    static func holder(clientPort: Int, appPort: Int, among pids: [pid_t]) -> pid_t? {
-        for pid in pids where holds(pid, clientPort: UInt16(clientPort), appPort: UInt16(appPort)) { return pid }
+    /// The first of `pids` holding a TCP connection whose near end is `clientPort` and whose far end is `appPort`, both ends the loopback address of `family`.
+    static func holder(clientPort: Int, family: AppMessage.Family, appPort: Int, among pids: [pid_t]) -> pid_t? {
+        for pid in pids where holds(pid, clientPort: UInt16(clientPort), family: family, appPort: UInt16(appPort)) { return pid }
         return nil
     }
 
-    private static func holds(_ pid: pid_t, clientPort: UInt16, appPort: UInt16) -> Bool {
+    /// Whether a socket address (the 16 bytes of the kernel's union: an IPv6 address, or an IPv4 one in its last four) is the loopback address of its family.
+    private static func isLoopback<T>(_ address: T, v6: Bool) -> Bool {
+        withUnsafeBytes(of: address) { bytes in
+            guard bytes.count >= 16 else { return false }
+            return v6 ? bytes.prefix(15).allSatisfy { $0 == 0 } && bytes[15] == 1 : Array(bytes[12..<16]) == [127, 0, 0, 1]
+        }
+    }
+
+    private static func holds(_ pid: pid_t, clientPort: UInt16, family: AppMessage.Family, appPort: UInt16) -> Bool {
         let bytes = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
         guard bytes > 0 else { return false }
         var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(bytes) / MemoryLayout<proc_fdinfo>.stride + 8)
@@ -204,12 +223,10 @@ enum ConnectionHolder {
             // Ports are held in network order in an Int32.
             guard UInt16(bigEndian: UInt16(truncatingIfNeeded: near.insi_lport)) == clientPort,
                   UInt16(bigEndian: UInt16(truncatingIfNeeded: near.insi_fport)) == appPort else { continue }
-            if (near.insi_vflag & UInt8(INI_IPV6)) != 0, (near.insi_vflag & UInt8(INI_IPV4)) == 0 {
-                var address = near.insi_faddr.ina_6
-                if withUnsafeBytes(of: &address, { $0.prefix(15).allSatisfy { $0 == 0 } && $0[15] == 1 }) { return true }
-            } else if UInt32(bigEndian: near.insi_faddr.ina_46.i46a_addr4.s_addr) == 0x7f00_0001 {
-                return true
-            }
+            // The socket's own family, then both of its addresses: a connection over ::1 is not one over 127.0.0.1 whatever its ports.
+            let v6 = (near.insi_vflag & UInt8(INI_IPV6)) != 0 && (near.insi_vflag & UInt8(INI_IPV4)) == 0
+            guard v6 == (family == .v6), isLoopback(near.insi_laddr, v6: v6), isLoopback(near.insi_faddr, v6: v6) else { continue }
+            return true
         }
         return false
     }
@@ -330,31 +347,37 @@ final class AppMessageAccess {
         var turn: String
     }
 
-    /// In order: Varnick starting, the app pane (an app pane of a tab of this Mac), the door, then the rules (`AppMessage.decide`), then the queue and the answer.
+    /// In order: Varnick starting, the app pane (an app pane of a tab of this Mac), the door, then the rules (`AppMessage.decide`), then the queue and the answer. The send is
+    /// counted against the rate the moment the rules pass, before anything is awaited: this runs on the main actor, and a connection's request is its own task, so sends that
+    /// arrive together would otherwise each read the same count.
     private func run(_ request: AppMessageRequest) async throws -> Sent {
         guard let model = PeerManager.shared.model else { throw AppMessageFailure.starting }
         guard let appID = UUID(uuidString: request.pane),
-              let found = model.tabs.lazy.compactMap({ tab in tab.sessions.first { $0.id == appID }.map { (tab, $0) } }).first,
-              found.0.host == nil, !found.1.isOnPeer, found.1.isApp, let app = found.1.customApp else { throw AppMessageFailure.noAppPane }
-        let appSession = found.1
+              let (tab, appSession) = model.tabs.lazy.compactMap({ tab in tab.sessions.first { $0.id == appID }.map { (tab, $0) } }).first,
+              tab.host == nil, !appSession.isOnPeer, appSession.isApp, let app = appSession.customApp else { throw AppMessageFailure.noAppPane }
         // Panes that have closed are dropped, as a session's rate is.
         let open = Set(model.tabs.flatMap { $0.sessions.map(\.id) })
         rates = rates.filter { open.contains($0.key) }
         let on = Settings.shared.messagesBetweenSessions
-        // Listed from the first attempt on, so the user can mark an app that was refused for a reason they can fix.
-        if on { Settings.shared.noteAppMessaged(app) }
+
+        // The folder the running server was started from, against the folder the pane's app resolves to now: only when they are one is this the app that can be listed and
+        // marked. A restored pane can find another app of the same folder name than the one whose server it reconnected to.
+        let resolvedFolder = AppMessenger.folder(of: app)
+        // Listed from the first attempt on, whether or not the switch is on, so the user can mark an app that was refused for a reason they can fix.
+        if appSession.record.appFolder == resolvedFolder { Settings.shared.noteAppMessaged(app) }
 
         // The door, off the main actor, only when there is a text to place.
         var holder = AppMessage.Holder.noConnection
-        if on, let port = request.port, let appPort = appSession.record.appPort, !request.text.isEmpty {
+        if on, let port = request.port, let family = AppMessage.loopbackFamily(of: request.address), let appPort = appSession.record.appPort, !request.text.isEmpty {
             let helpers = Self.resolved(ChromiumEngine.frameworkURL.appendingPathComponent("Helpers"))
             holder = await Task.detached(priority: .userInitiated) {
-                ConnectionHolder.find(clientPort: port, appPort: appPort, engineHelpersFolder: helpers)
+                ConnectionHolder.find(clientPort: port, family: family, appPort: appPort, engineHelpersFolder: helpers)
             }.value
             // The app pane may have closed while the look ran.
             guard model.tabs.contains(where: { $0.sessions.contains { $0.id == appID } }) else { throw AppMessageFailure.noAppPane }
         }
-        let kind = AppMessage.kind(marked: Settings.shared.speaksForMe(app), guestFlag: request.guest == true, holder: holder)
+        let marked = AppMessage.isMarked(savedFolder: appSession.record.appFolder, resolvedFolder: resolvedFolder, markedFolders: Settings.shared.appsSpeakingForMe)
+        let kind = AppMessage.kind(marked: marked, guestFlag: request.guest == true, holder: holder)
 
         let splitFrom = appSession.record.splitFrom
         let receiverSession = splitFrom.flatMap { id in
@@ -370,6 +393,9 @@ final class AppMessageAccess {
             throw RefusedWithKind(refusal: refusal, kind: on ? kind : nil)
         }
         guard let receiverSession else { throw RefusedWithKind(refusal: .splitFromGone, kind: kind) }
+        // Counted now, with no await since the check above: a send that then fails to queue stays counted, which is the safe side.
+        rate.record(kind, at: now)
+        rates[appID] = rate
 
         let project = SessionMessage.projectWord((Project.root(of: appSession.record.directory) as NSString).lastPathComponent)
         let access = PanelAccess.shared
@@ -377,8 +403,6 @@ final class AppMessageAccess {
                                            fromApp: SessionMessage.appWord(app.name), kind: kind)
         let delivered: PanelAccess.Delivered
         do { delivered = try await access.deliver(queued, to: receiverSession) } catch { throw AppMessageFailure.couldNotQueue }
-        rate.record(kind, at: now)
-        rates[appID] = rate
         let text = AppMessage.answer(kind, delivery: delivered.delivery, started: delivered.started, taken: delivered.taken)
         return Sent(text: text, kind: kind, turn: PanelAccess.turnWord(delivered.delivery) + (delivered.started ? " started" : ""))
     }

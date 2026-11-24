@@ -20,12 +20,11 @@ public enum AppMessage {
         case guest
     }
 
-    /// What holds the other end of the connection the text came in on, as the look found it.
+    /// What holds the other end of the connection the text came in on, as the look found it. The look reads only the engine's helpers and the Phone page
+    /// server's processes: Varnick's own process is not among them, so a connection it holds (an automation's fetch, say) is `other` or not found.
     public enum Holder: Equatable, Sendable {
-        /// This Varnick's own browser engine (the pane): one of its helpers, by the rule Resources uses for them.
+        /// One of this Varnick's browser-engine helpers (the pane), by the rule Resources uses for them.
         case engine
-        /// Varnick's own process.
-        case varnick
         /// The Phone page server's process, whose port proxy carries the user's devices and paired Macs.
         case phonePageServer
         /// Any other process: a tunnel, a browser outside Varnick, a script.
@@ -39,7 +38,7 @@ public enum AppMessage {
     /// Whether a holder is one of the user's own screens: the pane on this Mac, or the port proxy that carries the user's phone and Macs.
     public static func isUsersDoor(_ holder: Holder) -> Bool {
         switch holder {
-        case .engine, .varnick, .phonePageServer: true
+        case .engine, .phonePageServer: true
         case .other, .nothingFound, .noConnection: false
         }
     }
@@ -51,19 +50,43 @@ public enum AppMessage {
         return marked ? .user : .request
     }
 
-    /// What kind of process holds a connection, from facts about it: its own process, an engine helper (`EngineHelpers.isHelper`), the Phone page server's
-    /// process or one of its children.
-    public static func holder(pid: Int32, ownPid: Int32, engineHelper: Bool, phonePageServer: Bool) -> Holder {
-        if pid == ownPid { return .varnick }
+    /// What kind of process holds a connection, from facts about it: an engine helper (`EngineHelpers.isHelper`) or the Phone page server's process or one of
+    /// its children.
+    public static func holder(engineHelper: Bool, phonePageServer: Bool) -> Holder {
         if engineHelper { return .engine }
         if phonePageServer { return .phonePageServer }
         return .other
     }
 
+    /// Whether a message is marked: the app's saved folder (the one its server was started from, kept in the pane's record) is marked and is still the folder the pane's app
+    /// resolves to now. A restored pane can resolve its app to another folder than the one its server runs (a project's app deleted, the catalog's of the same name
+    /// found instead), and then nothing is marked.
+    public static func isMarked(savedFolder: String?, resolvedFolder: String, markedFolders: [String]) -> Bool {
+        guard let savedFolder, savedFolder == resolvedFolder else { return false }
+        return markedFolders.contains(savedFolder)
+    }
+
+    /// The loopback address a text came in from, as the app's server saw it, which is the near end of the page's connection.
+    public enum Family: Equatable, Sendable {
+        case v4
+        case v6
+    }
+
+    /// Which loopback address a server's view of a client names, or nil when it is none (a connection that isn't on this Mac is nobody's door). The v4-mapped form is
+    /// what a dual-stack server reports for a connection made to 127.0.0.1.
+    public static func loopbackFamily(of address: String?) -> Family? {
+        switch address {
+        case "127.0.0.1", "::ffff:127.0.0.1": .v4
+        case "::1": .v6
+        default: nil
+        }
+    }
+
     // MARK: The rate
 
     /// How often one app pane may send: at most `perMinute` in any rolling minute from the user's door and as many from guests, so a guest can't use up
-    /// the user's minute.
+    /// the user's minute. A send is checked (`canSend`) and counted (`record`) with no wait between, so sends that arrive together can't each pass the cap: the caller counts
+    /// before it awaits anything.
     public struct Rate: Sendable {
         private var users = SendRate()
         private var guests = SendRate()
