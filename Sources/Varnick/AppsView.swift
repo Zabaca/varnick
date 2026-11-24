@@ -63,6 +63,7 @@ struct AppsSettingsView: View {
                 CatalogAppRow(row: row, note: notes(for: row), busy: busy.contains(row.id),
                               isOn: Binding(get: { row.state == .on }, set: { change(row, to: $0) }))
             }
+            MessengersSection()
             HStack(spacing: 12) {
                 Text("To make an app of your own, ask Claude in a session to make a custom app.")
                     .font(.system(size: 11.5)).foregroundStyle(.tertiary)
@@ -164,5 +165,43 @@ private struct CatalogAppRow: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
+    }
+}
+
+/// Apps that message sessions (option 02 of `apps-cant-message-their-session`): every app that has sent a message on this Mac, each with the one switch that makes what is
+/// typed in it the user's own words. Only this switch sets the mark: no manifest key, request or tool can.
+private struct MessengersSection: View {
+    @ObservedObject private var settings = Settings.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Apps that message sessions").font(.system(size: 13, weight: .medium))
+                Text("An app is listed once it has tried to send text to the session beside it, and that text goes to Anthropic with the session. Speaks for me makes what is typed in the app, on this Mac or from your phone and Macs, arrive as your own words, approvals included, so the session may act on it without asking; off, it arrives as a request, and anything through a share link is never yours. See Anthropic, through Messages between sessions in docs/privacy-and-security.md.")
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
+            if settings.appsThatMessaged.isEmpty {
+                Text("No app has sent a message yet.")
+                    .font(.system(size: 11.5)).foregroundStyle(.tertiary)
+                    .padding(.horizontal, 14).padding(.bottom, 8)
+            }
+            ForEach(settings.appsThatMessaged.sorted { $0.lastSend > $1.lastSend }) { entry in
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.name).font(.system(size: 13, weight: .medium))
+                        Text("\(entry.whereText). Last tried \(entry.lastSend.formatted(.relative(presentation: .named))).")
+                            .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 16)
+                    Toggle("Speaks for me", isOn: Binding(get: { settings.appsSpeakingForMe.contains(entry.folder) },
+                                                          set: { settings.setSpeaksForMe($0, folder: entry.folder) }))
+                        .toggleStyle(.switch).controlSize(.small)
+                    Button("Remove") { settings.forgetMessenger(folder: entry.folder) }
+                        .help("Takes this app off the list, and its mark with it. It is listed again the next time it sends.")
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6)
+            }
+        }
     }
 }

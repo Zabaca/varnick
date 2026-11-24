@@ -4,5 +4,5 @@
   "key": "s",
   "entry": "server.ts",
   "description": "A live page Claude writes beside its session: charts, diagrams and UI prototypes, with hot reload.",
-  "network": "Vite and its React plugin from the npm registry at the first pick, and React for the pages at the first use in each project. Nothing else."
+  "network": "Vite and its React plugin from the npm registry at the first pick, and React for the pages at the first use in each project. Nothing else leaves this Mac from Scratch. A page can send text the user types to the Claude session beside it, which reads it."
 }

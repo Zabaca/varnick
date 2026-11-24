@@ -80,6 +80,22 @@ _Avoid_: Chrome pane, CDP pane, web view (that is a file pane's Markdown)
 Ending the Claude process in a pane and starting it again in the same pane, resuming the same **Session**, so it picks up the current hooks. The tab, splits, title and folder stay. It asks first when the **Turn** is working or background. Only the machine in control restarts it, so a pane showing a **Card** can't; for a session on a **Peer** that machine (a Mac, or the phone's Restart) asks the host with the peer request `restartPane`, which the host carries out in the same pane and keeps labelled for that machine. Not Restart Varnick (the app quitting and starting again, which ends every pane) and not the peer `restart` request (a **Peer**'s Varnick restarting).
 _Avoid_: Reload, relaunch
 
+**App message**:
+Text a **Custom app**'s server hands Varnick, with the one command its environment names (`VARNICK_APP_MESSAGE`), for the Claude **Session** its pane was split from (option 02 of `apps-cant-message-their-session`; ADR 0049). It travels a **Session message**'s queue and channel, under the same switch and limits, but is not one: the receiver sees `from_app` and `as`, which say whether it is the user's own words (the app is set to **Speaks for me** and the text came in at the user's **Door**), a request (no mark) or a **Guest's note** (any other door).
+_Avoid_: Message (that is the notice), session message, API call
+
+**Guest's note**:
+An **App message** that did not come in at the user's **Door**: a share link's tunnel, a browser outside Varnick, a script, or an app's own unprompted send. The receiver reads it and may tell the user about it; it is never the user's word and never a request, whatever it claims. Guests are not told apart from each other (`shared-page-cant-tell-guests-apart`).
+_Avoid_: Visitor, stranger, request
+
+**Door**:
+Where an **App message** came in: the process that holds the other end of the connection the page's request used, which Varnick asks macOS for and never takes from the app. The user's doors are the browser engine's helpers (the pane on the Mac) and the Phone page server (the port proxy that carries the user's phone and Macs); anything else is not.
+_Avoid_: Origin, channel, source
+
+**Speaks for me**:
+The user's switch on an app in Settings › Apps' list of apps that message sessions: it makes an **App message** that came in at the user's **Door** arrive as the user's own words. It is against the app's folder, only the user sets it, and nothing an app, a repo or a session sends can.
+_Avoid_: Mark, trust, permission, flag
+
 **Custom app**:
 A small web app that Varnick runs and shows in a pane picked from the split picker, kept in a project's or the user's custom-apps folder. The user builds it, or turns it on from the **Catalog**; it appears only where it's installed.
 _Avoid_: Plugin, extension, add-on

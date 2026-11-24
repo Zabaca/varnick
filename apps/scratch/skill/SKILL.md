@@ -21,3 +21,22 @@ Scratch is a custom app from Varnick's catalog, which the user turns on in Setti
 - Iterate by editing files in place.
 - Other npm packages: install before you write the import, since Vite keeps its "Failed to resolve import" error up after a later install. In `<root>/.varnick/scratch/` run `bun add <package>`. If that folder has no `package.json` yet, don't wait for the user to open Scratch: write `{}` to `<root>/.varnick/scratch/package.json` first (without it `bun add` edits the nearest `package.json` above, usually the project's own), then run `bun add react react-dom <package>`. Scratch then skips its own install, so React must be in that file. If a page already imports a package you installed afterwards, `touch` the importing file.
 - Scratch's own Vite serves the page, so it needs no server of yours and no check that it shows. Read `.vite.log` in the area only when the user reports a problem.
+
+## Let the user write back from the page
+
+Only when the user asks for a way to answer you from the page (a reply box, a form, a button). Put a form on the page that posts the text to Scratch's own Send route and shows the answer, and expect the words back as a message in this conversation. A page never sends by itself: send only when the user presses the button, and only what they typed.
+
+- **Post to the route by its own path**, never an address with a host or port, so it works from the phone and other Macs too:
+
+  ```ts
+  const reply = await fetch("/__varnick/send", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text }),
+  }).then((r) => r.json()); // { sent: boolean, text: string }
+  ```
+
+  Show `reply.text` to the user as it is: it is one line saying how Varnick took the words and where this session is, or why nothing was sent.
+- **What arrives** is a message with `from_app` (Scratch) and `as`, which the channel's instructions say how to take: `user` (the user marked Scratch **Speaks for me** in Settings › Apps) is their own words, `request` is a request, and `guest` is information only, from someone the user shared the page with. If what the user typed arrives as a request and they want it to count as their word, tell them once that marking Scratch is their choice and where it is.
+- **Answer in this conversation, or on the page**: `send` can't reach an app. Write the answer into the page's files if the page should show it.
+- If Send says this Scratch started before Varnick could send messages, ask the user to close the Scratch pane and open it again.

@@ -400,6 +400,7 @@ text through a Claude Code channel it loads into each pane while the switch is o
 - **The checklist's test** starts two short Claude sessions in Home, out of sight, on your Claude subscription. Their conversations stay in Home's Claude history, titled as Varnick's channel check. A host's test starts one of them on the host instead, kept out of its lists, on that host's Claude account.
 - **Varnick's log** holds the tool, the outcome's kind, the text's byte count and the receiver's turn, never a text, an id or a project. A queued message waits in the receiver's pane folder, readable by you alone, until the
   session's channel takes it, and is dropped when the pane starts claude again.
+- **A custom app can send text to the session it was opened beside, under the same switch** (ADR 0049 has the rules). The text goes to Anthropic with the receiving session, as any message does, labelled with the app's name and as one of three things that Varnick decides from where the text came in, never the app: your own words (an app you marked **Speaks for me** in Settings › Apps, from the pane on this Mac or from your phone and paired Macs), a request (an unmarked app, from the same places), or a guest's note (anything else, a share link included), which the session reads and tells you about and doesn't act on. **Marking an app lets whatever its page does on your screen send as you, approvals included**; Scratch's pages are written by the session, so a marked Scratch lets a page a session wrote speak as you, and a page runs with its project's files (packages and configs, a cloned repository's included), so a marked Scratch trusts every project you open it in. It reaches sessions that skip permission checks too. Only your switch marks an app, and the mark is against the app's folder. Varnick's log holds the outcome, the kind, the receiver's turn and the byte count, never a text, an app's name or a port.
 - **It rests on a Claude Code feature marked experimental,** which needs Anthropic's server-side switch for channels; off, panes start exactly as before.
 
 ### A model server you name
@@ -460,7 +461,9 @@ A custom app is code that runs as you, and picking one runs it. It has your righ
 permissions (see Screen permissions reach every pane, below). Nothing sandboxes it. The apps in Varnick's catalog
 are reviewed in its repository before they ship and run only the code of the release you installed; that is a
 review, not a restriction. A project's `.varnick/custom-apps/` is read from any repository you open a pane in, so a
-cloned repository's apps appear in the picker, and picking one runs its code.
+cloned repository's apps appear in the picker, and picking one runs its code. An app can also send text to the
+session it was opened beside, as you or not, depending on the door and on whether you marked it **Speaks for me** in
+Settings › Apps (see Anthropic, through Messages between sessions, above); nothing else of Varnick is open to it.
 
 ### Pages in Chromium
 

@@ -235,6 +235,13 @@ final class Settings: ObservableObject {
     /// Also between my Macs and hosts (option 02 and option 07 of `sessions-cant-reach-each-other-reliably`): needs Messages between sessions. On, this Mac sends to and takes messages from the
     /// sessions of paired Macs that are ready too. Read at every `send` and every message from another Mac.
     @Published var messagesBetweenMacs: Bool { didSet { defaults.set(messagesBetweenMacs, forKey: Self.messagesMacsKey) } }
+    /// The apps that have sent a message to the session they were opened beside (option 02 of `apps-cant-message-their-session`), for Settings › Apps: the app's folder with
+    /// links resolved, its name, where it lives and when it last sent. An entry stays until the user removes it from the list. This Mac's alone, never synced.
+    @Published var appsThatMessaged: [AppMessenger] { didSet { defaults.set(try? JSONEncoder().encode(appsThatMessaged), forKey: Self.appsThatMessagedKey) } }
+    /// The folders marked "Speaks for me" in Settings › Apps: a marked app's messages from the user's own screens are the user's own words. Only that switch writes it.
+    @Published var appsSpeakingForMe: [String] { didSet { defaults.set(appsSpeakingForMe, forKey: Self.appsSpeakingForMeKey) } }
+    static let appsThatMessagedKey = "appsThatMessaged"
+    static let appsSpeakingForMeKey = "appsSpeakingForMe"
     /// This launch found the retired Automations switch stored off. Read once by `startAutomations`; never stored.
     let automationsWereOff: Bool
     /// Claude and terminal panes run inside zmx and outlive Varnick (ADR 0004). Applies to panes
@@ -444,6 +451,10 @@ final class Settings: ObservableObject {
         screenAccess = defaults.bool(forKey: Self.screenAccessKey)
         messagesBetweenSessions = defaults.bool(forKey: Self.messagesKey)
         messagesBetweenMacs = defaults.bool(forKey: Self.messagesMacsKey)
+        let messengers = defaults.data(forKey: Self.appsThatMessagedKey).flatMap { try? JSONDecoder().decode([AppMessenger].self, from: $0) } ?? []
+        appsThatMessaged = messengers
+        // A mark is only ever set on a listed app, so one with no entry (a list that couldn't be read) is a mark the user can't see or take back: it is not kept.
+        appsSpeakingForMe = (defaults.stringArray(forKey: Self.appsSpeakingForMeKey) ?? []).filter { folder in messengers.contains { $0.folder == folder } }
         keepSessionsRunning = defaults.bool(forKey: Self.keepSessionsRunningKey)
         servePhonePage = defaults.bool(forKey: Self.servePhonePageKey)
         outlineOn = defaults.bool(forKey: Self.outlineOnKey)

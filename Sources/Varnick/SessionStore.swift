@@ -37,6 +37,10 @@ struct SessionRecord: Codable, Identifiable, Equatable {
     /// the user navigates to; a restored pane reruns its app on this port.
     var appPort: Int?
 
+    /// App pane: the app's folder, links resolved, as it was when the server was started (`ClaudeSession.startApp`). A pane restored over a running server keeps it: the
+    /// app is found again by folder name, which can now be another folder, and a message is marked only when that folder is the one saved here (`AppMessage.isMarked`).
+    var appFolder: String?
+
     /// App pane: the pane that was focused when the app was picked, handed to the app as
     /// `VARNICK_SPLIT_FROM`.
     var splitFrom: UUID?

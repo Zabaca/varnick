@@ -2,7 +2,7 @@
 problem: apps-cant-message-their-session
 title: Apps message the session they were opened beside, and the door the text came through decides whether it is the user's word, a request or a guest's note
 summary: Every custom app gets one call that sends a text to the Claude session of the pane it was split from, by the same queue, channel and checks session messages use. Varnick decides what the text is from the door it came in by, which it asks macOS about, never the app. From the pane on this Mac or through the port proxy (the user's phone and Macs), a message from an app the user marked "Speaks for me" in Settings › Apps is the user's own words, approvals included; from an unmarked app it is a request, like a session's. From anywhere else (a share link, a browser outside Varnick, a script) it is a guest's note: information the session reads and may tell the user about, never acted on without the user. It reaches every session, those skipping permission checks included. Scratch gets a Send route on its own server; its skill teaches the session to put a form on the page. The door check is unproven, so a test run comes first, and the work stops if it fails. Telling one guest from another is the problem `shared-page-cant-tell-guests-apart`.
-status: accepted
+status: shipped
 ---
 
 ## Solution

@@ -1069,6 +1069,10 @@ final class PeerManager: ObservableObject {
         if head.op == nil, PeerJSON.decode(OutlineAppendRequestHead.self, from: line)?.outlineAppend != nil {
             return await OutlineAppendAccess.shared.answer(line)
         }
+        // An app's message for the session it was opened beside (option 02 of `apps-cant-message-their-session`) is told apart the same way, by its own key.
+        if head.op == nil, PeerJSON.decode(AppMessageRequestHead.self, from: line)?.appMessage != nil {
+            return await AppMessageAccess.shared.answer(line)
+        }
         // A task request from a session still on an MCP server of a build that had Tasks (removed 2026-11-12): answered plainly, since a line with no `op` would
         // otherwise reach the version check below and tell the session to rebuild the Macs. Told apart by its `tasks` key, as the other requests are.
         if head.op == nil, PeerJSON.decode(RemovedTaskRequestHead.self, from: line)?.tasks != nil {

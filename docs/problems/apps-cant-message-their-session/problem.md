@@ -4,7 +4,7 @@ description: A custom app runs beside a Claude pane (Scratch shows the page that
 impact: A page in Scratch can show the user something but can't take an answer back. To reply, the user leaves the page for the Claude pane and types there, which on the phone means switching panes in the tab view. Any app that wants to hand the session something needs a process of its own or a session that keeps polling a file, both of which the user has ruled out. Once apps can send, a page shared with someone through a public link could put a stranger's words into the user's session, and nothing today tells the user's typing apart from theirs.
 severity: mid
 evidence: The user's request and decisions of 2026-11-24, relayed by the Home session (below). Code read at e30ea86 by that session and by the planner the same day; what was not read in the code is marked.
-status: open
+status: closed
 ---
 
 ## What the user wants (2026-11-24)

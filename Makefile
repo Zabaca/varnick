@@ -105,7 +105,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-mcp check-slots check-runs check-voice check-open check-messages check-cookies check-engine check-load apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -246,6 +246,12 @@ check-open:
 # no network. Built the same way as check-slots; `scripts/check-mcp.sh` runs the channel server's binary.
 check-messages:
 	@swift run --package-path Packages/VarnickPeer message-check
+
+# Scratch's Send route (apps/scratch/send.ts, option 02 of `apps-cant-message-their-session`) over real HTTP, with a stand-in for Varnick's command: the host and
+# cross-site guards, the connection's port, a guest's note for a request through Cloudflare, and the command's three exit statuses (scripts/scratch-send.test.ts).
+# No Varnick, no Vite and no network; it runs on the Bun `make build` fetches.
+check-scratch:
+	@.build/release/bun test scripts/scratch-send.test.ts
 
 # What a page pane says when its page fails to load and when it tries again (`LoadFailure`, Packages/VarnickPeer; option 02 of `two-browser-panes`, step 6):
 # the waiting text and 1.5 s of a local address, the host's reason and 3 s of a proxied page, the cases with no card, and which address the engine reports
