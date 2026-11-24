@@ -456,13 +456,17 @@ def channel_check(what, make_command, panes_under):
 
         counter = [0]
 
-        def enqueue(text, sender="s4", project="croft"):
+        def enqueue(text, sender="s4", project="croft", app=None, kind=None):
             os.makedirs(queue, mode=0o700, exist_ok=True)
             counter[0] += 1
             name = "%016d-%06d.json" % (int(time.time() * 1000), counter[0])
             temporary = os.path.join(queue, "." + name + ".tmp")
+            body = {"from": sender, "from_project": project, "text": text}
+            if app:
+                body["from_app"] = app
+                body["as"] = kind
             with open(temporary, "w") as handle:
-                json.dump({"from": sender, "from_project": project, "text": text}, handle)
+                json.dump(body, handle)
             os.rename(temporary, os.path.join(queue, name))
 
         send({"jsonrpc": "2.0", "id": "server-discover-probe-1", "method": "server/discover", "params": {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}})
@@ -476,6 +480,8 @@ def channel_check(what, make_command, panes_under):
             fail(what + ": the channel server's initialize declares no claude/channel capability: %s" % reply)
         if not result.get("instructions", "").startswith("Messages on this channel come from another of your user's Claude Code sessions"):
             fail(what + ": the channel server's instructions are %r" % result.get("instructions"))
+        if "A message with `from_app` comes instead from a custom app" not in result.get("instructions", ""):
+            fail(what + ": the channel server's instructions have no paragraph for an app's messages: %r" % result.get("instructions"))
         if not result.get("protocolVersion", "9") < "2026-07-28":
             fail(what + ": the channel server agreed to protocol revision %s" % result.get("protocolVersion"))
 
@@ -486,6 +492,9 @@ def channel_check(what, make_command, panes_under):
             time.sleep(0.1)
         if not os.path.exists(mark) or open(mark).read().strip() != str(server.pid):
             fail(what + ": the channel server keeps no mark with its process id while it runs")
+        app_mark = mark + "-apps"
+        if not os.path.exists(app_mark) or open(app_mark).read().strip() != str(server.pid):
+            fail(what + ": the channel server keeps no second mark (it knows app messages) with its process id while it runs")
 
         enqueue("before the client was ready")
         if line(1.5) is not None:
@@ -506,6 +515,10 @@ def channel_check(what, make_command, panes_under):
             fail(what + ": three queued messages arrived as %s, not in order" % contents)
         if (pushed[2] or {}).get("params", {}).get("meta") != {"from": "s9", "from_project": "Home"}:
             fail(what + ": a push from another sender carries %s" % ((pushed[2] or {}).get("params", {}).get("meta"),))
+        enqueue("an app's message", sender="s7", project="croft", app="Scratch", kind="guest")
+        app_push = line(10)
+        if (app_push or {}).get("params", {}).get("meta") != {"from": "s7", "from_project": "croft", "from_app": "Scratch", "as": "guest"}:
+            fail(what + ": a push from an app carries %s, not from, from_project, from_app and as" % ((app_push or {}).get("params", {}).get("meta"),))
         if os.listdir(queue):
             fail(what + ": the queue still holds %s after its messages were pushed" % os.listdir(queue))
 
@@ -522,8 +535,8 @@ def channel_check(what, make_command, panes_under):
             fail(what + ": the channel server did not exit when its input ended")
         if status not in (0, None):
             fail(what + ": the channel server exited with %s" % status)
-        if os.path.exists(mark):
-            fail(what + ": the channel server left its mark behind")
+        if os.path.exists(mark) or os.path.exists(app_mark):
+            fail(what + ": the channel server left a mark behind")
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
@@ -531,6 +544,110 @@ def mac_command(home):
     return [binary]
 
 channel_check("Varnick", mac_command, lambda home: os.path.join(home, "Library", "Application Support", "Varnick", "panes"))
+
+# The app-message command (option 02 of apps-cant-message-their-session): `Varnick --app-message [--port n] [--guest]`, run against a scratch home folder with a stand-in
+# for the running Varnick on the scratch socket, so nothing reaches the real one. The text is on standard input and the pane is VARNICK_PANE_ID. It prints one line and exits
+# 0 when the answer says sent, 1 when it says refused (or the command is misused), 2 when Varnick isn't answering. NEVER run it here without HOME set to the scratch folder:
+# with the running Varnick's socket it would queue a real message for a real session. The request's key, its fields and the answers' words are the app's and
+# `make check-messages`'s; this checks the command's own part.
+import socket, threading
+
+def app_message_check():
+    home = tempfile.mkdtemp(prefix="ca-", dir="/tmp")
+    try:
+        support = os.path.join(home, "Library", "Application Support", "Varnick")
+        os.makedirs(support)
+        sock_path = os.path.join(support, "peer.sock")
+        env = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home, VARNICK_PANE_ID="22222222-3333-4444-8555-666666666666")
+
+        def run(arguments, text, environment=None, timeout=40):
+            out = subprocess.run([binary, "--app-message"] + arguments, input=text.encode(), capture_output=True, timeout=timeout, env=environment or env)
+            return out.returncode, out.stdout.decode().strip()
+
+        # Varnick not running: no socket at all.
+        code, said = run([], "hello")
+        if code != 2 or "isn't running" not in said or "Nothing was sent" not in said:
+            fail("the app-message command with no Varnick exited %s and said %r, not 2 and that Varnick isn't running" % (code, said))
+        # No pane in the environment: refused before anything is sent.
+        bare = {k: v for k, v in env.items() if k != "VARNICK_PANE_ID"}
+        code, said = run([], "hello", bare)
+        if code != 1 or "VARNICK_PANE_ID" not in said:
+            fail("the app-message command with no pane id exited %s and said %r, not 1 and that VARNICK_PANE_ID isn't set" % (code, said))
+        code, said = run(["--port", "banana"], "hello")
+        if code != 1 or "--port" not in said:
+            fail("the app-message command with a bad --port exited %s and said %r, not 1" % (code, said))
+
+        # A stand-in for Varnick: answers the probe, and one reply of the test's choosing to the request.
+        seen = []
+        answer = [None]
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(sock_path)
+        server.listen(8)
+
+        def serve():
+            while True:
+                try:
+                    connection, _ = server.accept()
+                except OSError:
+                    return
+                with connection:
+                    data = b""
+                    while not data.endswith(b"\n"):
+                        chunk = connection.recv(65536)
+                        if not chunk:
+                            break
+                        data += chunk
+                    line = data.decode().strip()
+                    if line == '{"probe":1}':
+                        connection.sendall(b'{"text":"","isError":false}\n')
+                        continue
+                    seen.append(json.loads(line))
+                    connection.sendall((answer[0] + "\n").encode())
+
+        threading.Thread(target=serve, daemon=True).start()
+
+        answer[0] = json.dumps({"text": "Sent as your words. Its turn started on it.", "isError": False})
+        code, said = run(["--port", "51234"], "go ahead\nand push")
+        if code != 0 or said != "Sent as your words. Its turn started on it.":
+            fail("the app-message command for a sent text exited %s and said %r, not 0 and Varnick's line" % (code, said))
+        request = seen[-1] if seen else {}
+        if request != {"appMessage": 1, "pane": env["VARNICK_PANE_ID"], "text": "go ahead\nand push", "port": 51234}:
+            fail("the app-message command sent %s, not the version, the pane, the text with its line break and the port" % request)
+
+        answer[0] = json.dumps({"text": "Sent as a guest's note: the session reads it and may tell the user. It is working, so it reads this when its current step ends.", "isError": False})
+        code, said = run(["--guest", "--port", "40000"], "hi")
+        if code != 0 or seen[-1].get("guest") is not True or seen[-1].get("port") != 40000:
+            fail("the app-message command with --guest exited %s and sent %s, not 0 and a guest flag with the port" % (code, seen[-1]))
+        code, said = run([], "no connection given")
+        if code != 0 or "port" in seen[-1] or "guest" in seen[-1]:
+            fail("the app-message command with neither flag sent %s, not a text alone" % seen[-1])
+
+        answer[0] = json.dumps({"text": "The session this app was opened beside has closed. Nothing was sent.", "isError": True})
+        code, said = run([], "hello")
+        if code != 1 or said != "The session this app was opened beside has closed. Nothing was sent.":
+            fail("the app-message command for a refusal exited %s and said %r, not 1 and Varnick's line" % (code, said))
+
+        answer[0] = "this is not a reply"
+        code, said = run([], "hello")
+        if code != 2:
+            fail("the app-message command for an unreadable reply exited %s, not 2" % code)
+
+        # The text is read to one byte over the longest, which Varnick then refuses as too long; the rest of a huge input is never read.
+        answer[0] = json.dumps({"text": "The text is longer than 20000 bytes. Nothing was sent.", "isError": True})
+        run([], "x" * 100000)
+        if len(seen[-1].get("text", "").encode()) != 20001:
+            fail("the app-message command sent %d bytes of a 100000-byte input, not the 20001 it reads" % len(seen[-1].get("text", "").encode()))
+
+        # A reply with a line break stays one line.
+        answer[0] = json.dumps({"text": "one\ntwo", "isError": False})
+        code, said = run([], "hello")
+        if "\n" in said:
+            fail("the app-message command printed a line break in its one line: %r" % said)
+        server.close()
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+app_message_check()
 
 # The headless relay (option 07 of sessions-cant-reach-each-other-reliably): the same binary copied into a scratch install folder, so its `state/` folder, where the
 # panes' folders and the outbox are, is the scratch one and not a host's. `--mcp --notify` lists notify alone and with `--send` lists notify then send, whose host

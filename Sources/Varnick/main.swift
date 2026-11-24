@@ -779,6 +779,13 @@ if CommandLine.arguments.contains("--channel") {
     exit(ChannelServer.run(pane: id))
 }
 
+// `$VARNICK_APP_MESSAGE --app-message [--port <n>] [--guest]` is the one call a custom app's server has (option 02 of `apps-cant-message-their-session`; `AppMessageCommand`): the text
+// on standard input goes to the Claude session the app's pane was split from, and one line says what happened. Like `--mcp` it runs before anything of the app starts. Exit 0: sent;
+// 1: refused; 2: Varnick isn't answering.
+if CommandLine.arguments.contains("--app-message") {
+    exit(AppMessageCommand.run(arguments: CommandLine.arguments))
+}
+
 // Short-lived, removed at the rename's Cleanup (docs/problems/name-taken-by-another-launcher/options/01-rename-on-one-branch-and-let-varnick-move-its-own-data.md): every command-line mode (`MacNotMoved`) refuses on a Mac still running Launchy.
 // The app's start, which has no `--` argument, doesn't: it migrates instead, at the end of this file.
 if !MacNotMoved.isAppStart(CommandLine.arguments), let refusal = MacNotMoved.refusal() {
