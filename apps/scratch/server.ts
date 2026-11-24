@@ -10,6 +10,7 @@ import react from "@vitejs/plugin-react";
 import { appendFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { createLogger, createServer, type Plugin } from "vite";
+import { sendMiddleware } from "./send";
 
 const port = Number(process.env.PORT);
 const project = process.env.VARNICK_PROJECT;
@@ -116,6 +117,14 @@ const placeholderUntilPage = (): Plugin => ({
   },
 });
 
+// Send: a page posts the text a user typed to the session this Scratch was split from (send.ts). Added ahead of Vite's own middleware, so no page file can take its path.
+const sendRoute = (): Plugin => ({
+  name: "scratch-send",
+  configureServer(server) {
+    server.middlewares.use(sendMiddleware({ port, command: process.env.VARNICK_APP_MESSAGE }));
+  },
+});
+
 const server = await createServer({
   root: area,
   configFile: false,
@@ -126,7 +135,7 @@ const server = await createServer({
   // Vite starts before the page exists in a new area, so react-dom/client would be found only
   // at request time and optimized into a second copy of React ("Invalid hook call").
   optimizeDeps: { include: ["react-dom/client"] },
-  plugins: [react(), placeholderUntilPage()],
+  plugins: [react(), sendRoute(), placeholderUntilPage()],
   server: {
     host: "127.0.0.1",
     port,
