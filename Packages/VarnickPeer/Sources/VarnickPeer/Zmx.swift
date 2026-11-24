@@ -253,6 +253,12 @@ public enum Zmx {
         return screen.map { PeerScreen(text: $0.text, grid: nil) }
     }
 
+    /// The pid `zmx ls` gives for a running session: its program (the Phone page server's Bun, which its shell execs). Read only; nil when zmx can't be asked
+    /// or has no such session. Blocks on zmx.
+    public static func programPid(ofSession name: String) -> Int32? {
+        listing()?.first { $0.name == name }?["pid"].flatMap { Int32($0) }
+    }
+
     /// The device of the session's terminal, through the pid `zmx ls` gives. Blocks on zmx.
     static func terminalPath(of name: String) -> String? {
         let pid = listing()?.first { $0.name == name }?["pid"].flatMap { Int32($0) }
