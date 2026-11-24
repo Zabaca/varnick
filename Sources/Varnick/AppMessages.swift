@@ -347,9 +347,7 @@ final class AppMessageAccess {
         var turn: String
     }
 
-    /// In order: Varnick starting, the app pane (an app pane of a tab of this Mac), the door, then the rules (`AppMessage.decide`), then the queue and the answer. The send is
-    /// counted against the rate the moment the rules pass, before anything is awaited: this runs on the main actor, and a connection's request is its own task, so sends that
-    /// arrive together would otherwise each read the same count.
+    /// In order: Varnick starting, the app pane, the door, the rules, then the queue. The send is counted right after the rules pass, with no await since `canSend`.
     private func run(_ request: AppMessageRequest) async throws -> Sent {
         guard let model = PeerManager.shared.model else { throw AppMessageFailure.starting }
         guard let appID = UUID(uuidString: request.pane),

@@ -252,8 +252,9 @@ expect("nothing but a user's door gives anything but a guest's note", { () -> Bo
 expect("an engine helper is the engine", AppMessage.holder(engineHelper: true, phonePageServer: false) == .engine)
 expect("the Phone page server's process is the page server", AppMessage.holder(engineHelper: false, phonePageServer: true) == .phonePageServer)
 expect("any other process is another", AppMessage.holder(engineHelper: false, phonePageServer: false) == .other)
-expect("Varnick's own process is not an engine helper: it is not the folder's, and its parent is not itself",
-       !EngineHelpers.isHelper(path: "/a/Varnick", parent: 1, ownPid: 10, folder: "/a/Zebkit.framework/Helpers"))
+expect("Varnick itself, and a child of it whose file is outside the Helpers folder, are no engine helper",
+       !EngineHelpers.isHelper(path: "/a/Varnick", parent: 1, ownPid: 10, folder: "/a/Zebkit.framework/Helpers")
+           && !EngineHelpers.isHelper(path: "/a/zmx", parent: 10, ownPid: 10, folder: "/a/Zebkit.framework/Helpers"))
 // The mark is against the folder the server was started from.
 expect("a marked saved folder that is still the resolved one is marked", AppMessage.isMarked(savedFolder: "/a/scratch", resolvedFolder: "/a/scratch", markedFolders: ["/a/scratch"]))
 expect("an unmarked folder is not", !AppMessage.isMarked(savedFolder: "/a/scratch", resolvedFolder: "/a/scratch", markedFolders: ["/b/scratch"]))

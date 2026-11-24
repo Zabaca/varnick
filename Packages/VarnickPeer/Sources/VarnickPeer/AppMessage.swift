@@ -58,9 +58,7 @@ public enum AppMessage {
         return .other
     }
 
-    /// Whether a message is marked: the app's saved folder (the one its server was started from, kept in the pane's record) is marked and is still the folder the pane's app
-    /// resolves to now. A restored pane can resolve its app to another folder than the one its server runs (a project's app deleted, the catalog's of the same name
-    /// found instead), and then nothing is marked.
+    /// Marked only when the folder saved when the app's server started is marked and is still the folder the pane's app resolves to now.
     public static func isMarked(savedFolder: String?, resolvedFolder: String, markedFolders: [String]) -> Bool {
         guard let savedFolder, savedFolder == resolvedFolder else { return false }
         return markedFolders.contains(savedFolder)
@@ -84,9 +82,7 @@ public enum AppMessage {
 
     // MARK: The rate
 
-    /// How often one app pane may send: at most `perMinute` in any rolling minute from the user's door and as many from guests, so a guest can't use up
-    /// the user's minute. A send is checked (`canSend`) and counted (`record`) with no wait between, so sends that arrive together can't each pass the cap: the caller counts
-    /// before it awaits anything.
+    /// At most `perMinute` a rolling minute from the user's door and as many from guests, apart. No wait may come between `canSend` and `record`.
     public struct Rate: Sendable {
         private var users = SendRate()
         private var guests = SendRate()

@@ -615,12 +615,12 @@ def app_message_check():
             fail("the app-message command for a sent text exited %s and said %r, not 0 and Varnick's line" % (code, said))
         request = seen[-1] if seen else {}
         if request != {"appMessage": 1, "pane": env["VARNICK_PANE_ID"], "text": "go ahead\nand push", "port": 51234, "address": "::1"}:
-            fail("the app-message command sent %s, not the version, the pane, the text with its line break and the port" % request)
+            fail("the app-message command sent %s, not the version, the pane, the text with its line break, the port and the address" % request)
 
         answer[0] = json.dumps({"text": "Sent as a guest's note: the session reads it and may tell the user. It is working, so it reads this when its current step ends.", "isError": False})
         code, said = run(["--guest", "--port", "40000", "--address", "127.0.0.1"], "hi")
         if code != 0 or seen[-1].get("guest") is not True or seen[-1].get("port") != 40000 or seen[-1].get("address") != "127.0.0.1":
-            fail("the app-message command with --guest exited %s and sent %s, not 0 and a guest flag with the port" % (code, seen[-1]))
+            fail("the app-message command with --guest exited %s and sent %s, not 0 and a guest flag with the port and the address" % (code, seen[-1]))
         code, said = run([], "no connection given")
         if code != 0 or "port" in seen[-1] or "address" in seen[-1] or "guest" in seen[-1]:
             fail("the app-message command with neither flag sent %s, not a text alone" % seen[-1])
