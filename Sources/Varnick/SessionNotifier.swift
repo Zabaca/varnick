@@ -143,6 +143,13 @@ final class SessionNotifier: ObservableObject {
         reportPanes()
     }
 
+    /// The menu's Clear all: what choosing each notice clears (a pane's notice, a paired Mac's ask, a deleted automation's line), without opening anything.
+    func clearAll() {
+        clearMacAsks()
+        for id in deletions { clearDeletion(id) }
+        for notice in notices { clear(notice.id) }
+    }
+
     /// What a notice shows in the menu: the pane's title as the board shows it, its Mac when it isn't this one, and what it says.
     func menuTitle(of notice: Notice) -> String? {
         if let line = notice.runLine { return line }
