@@ -70,3 +70,29 @@ struct TextGeneration {
         }
     }
 }
+
+extension TextGeneration {
+    /// The writer the history sync's session summaries use (ADR 0050): the choice in Settings, not the fall back to this Mac's model, which
+    /// background work would load unasked. It writes only while the chosen writer can answer; when it can't, the sync's summaries end and
+    /// the next sync asks again.
+    func summaryWriter(limit: Int = HistorySync.summariesPerSync) -> HistorySync.SummaryWriter {
+        HistorySync.SummaryWriter(enabled: { Settings.shared.sessionSummaries }, write: { prompt in
+            guard await chosenWriterAnswers() else { throw TextGenerator.Failure.notReady }
+            return try await generateNow(prompt, maxTokens: SessionSummaries.maxTokens, deadline: 60).text
+        }, limit: limit)
+    }
+
+    private func chosenWriterAnswers() async -> Bool {
+        let active = Settings.shared.activeTextGeneration
+        switch active.runOn {
+        case .claude:
+            await claude.prepareForUse()
+            return claude.isUsable
+        case .server:
+            _ = await server.passes(within: 600)
+            return server.place(.server, hasAddress: !active.address.isEmpty, thisMacReady: false, interactive: false) == .server
+        case .local:
+            return local.isReady
+        }
+    }
+}

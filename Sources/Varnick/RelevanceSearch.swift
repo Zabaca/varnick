@@ -21,10 +21,15 @@ struct RelevanceSearch {
     /// How many pages the filter judges, from the top of the fused ranking.
     nonisolated static let judgedPages = 20
     nonisolated static let sessionsShown = 3
-    /// A session matched only by meaning shows when its best exchange's cosine similarity reaches this, since nearest
-    /// neighbours always exist. Tuned by hand with `Varnick --search`; keyword matches always show. The best of many
-    /// exchanges runs higher than one vector per session did, so this is being retuned (ADR 0018); the value is a separate decision.
-    static let sessionSimilarityFloor: Float = 0.48
+    /// A session matched only by meaning shows when its best similarity (its best vector's: an exchange's or a block summary's, ADR 0050)
+    /// is within `sessionSimilarityMargin` of the best session's for the query, and at least `sessionSimilarityMinimum`, since nearest
+    /// neighbours always exist; keyword matches always show. Relative, because the scale moves with the query: the right session, "Joshua Tree
+    /// lodging prices", scored 0.39 for "thanksgiving vacation", 0.40 for "vacation", 0.45 for "planning thanks giving vacation", 0.49 for
+    /// "hotel booking near national park" and 0.55 for "family trip planning", while unrelated sessions scored 0.31 to 0.41 for the same queries
+    /// (2026-11-25), so no one floor (0.48 was one) shows it for the vague queries and also hides the unrelated for the others. Tuned by hand
+    /// with `Varnick --search`, which prints the cutoff it used.
+    static let sessionSimilarityMargin: Float = 0.10
+    static let sessionSimilarityMinimum: Float = 0.38
     /// Words shorter than this aren't filtered.
     static let minFilteredLength = 3
     /// A page judged at least this relevant leads.
@@ -73,7 +78,7 @@ struct RelevanceSearch {
     /// names and the time it names are inputs a typed search doesn't take. `filter` keeps the sessions of the named folders on any Mac,
     /// and, when no words are left, the sessions in a time window. Returns at most `limit` sessions (`sessionsShown` unless a caller will drop some).
     /// - With no words: the sessions the filter keeps, most recently used first.
-    /// - With words: ranked as the panel ranks a project's sessions (`rankedSessions`): keyword and meaning fused, with the similarity floor.
+    /// - With words: ranked as the panel ranks a project's sessions (`rankedSessions`): keyword and meaning fused, with the similarity cutoff.
     ///   A named project or a filtering window always shows its sessions, so when the words match none the most recently used come first. Sessions in `boost` go ahead of the others found, before the cut; the boost adds none.
     func spokenSessions(words: String, filter: SessionFilter, boost: DateInterval?, limit: Int = RelevanceSearch.sessionsShown) async throws -> [SearchResult] {
         store.refreshIfChanged()
@@ -98,16 +103,26 @@ struct RelevanceSearch {
     }
 
     /// The sessions `filter` keeps ranked for `words`: keyword and meaning (`vector`) fused, this Mac's open ones first, cut by the caller. The
-    /// prompt line, the spoken request and `find` share it. A session matched by meaning alone needs the similarity floor, whoever chose the
+    /// prompt line, the spoken request and `find` share it. A session matched by meaning alone needs the similarity cutoff (`sessionFloor`), whoever chose the
     /// sessions. `fallsBack` (a project or time chose them): when nothing clears it, the most recently used come back instead (`fellBack`).
     func rankedSessions(words: String, filter: SessionFilter, vector: [Float]?, limit: Int, fallsBack: Bool) -> (rows: [SearchResult], fellBack: Bool) {
         let keyword = store.keyword(words, limit: Self.candidateLimit, filter: filter)
         let semantic = vector.map { store.semanticSessions($0, limit: Self.candidateLimit, filter: filter) } ?? []
+        let promoted = store.rowIDs(ofSessions: openHere())
         let found = fuse(keyword: keyword, semantic: semantic, limit: Self.candidateLimit,
-                         semanticOnlyFloor: Self.sessionSimilarityFloor,
-                         promoted: store.rowIDs(ofSessions: openHere()))
+                         semanticOnlyFloor: Self.sessionFloor(semantic, promoted: promoted), promoted: promoted)
         guard found.isEmpty, fallsBack else { return (found, false) }
         return (store.sessionRows(filter, limit: limit, promoted: []).compactMap { store.fetch($0) }, true)
+    }
+
+    /// The similarity a session matched by meaning alone needs for `semantic`'s sessions (best first, one entry per session): the best
+    /// session's less `sessionSimilarityMargin`, and at least `sessionSimilarityMinimum`. The best is of the sessions not in `promoted`
+    /// (open in a pane here), since those go first whatever they score and are often what the words were typed about: counted, an open
+    /// session that matches its own talk of the query would hide every other. With every session promoted, the best of them.
+    static func sessionFloor(_ semantic: [(id: Int64, score: Float)], promoted: Set<Int64>) -> Float {
+        let others = semantic.filter { !promoted.contains($0.id) }
+        guard let best = (others.isEmpty ? semantic : others).map(\.score).max() else { return Self.sessionSimilarityMinimum }
+        return max(Self.sessionSimilarityMinimum, best - Self.sessionSimilarityMargin)
     }
 
     /// Why `words` get no judge.
@@ -160,8 +175,9 @@ struct RelevanceSearch {
     private func fused(keywordPages: [KeywordMatch], keywordSessions: [KeywordMatch],
                        semantic: (pages: [(id: Int64, score: Float)], sessions: [(id: Int64, score: Float)])?) -> Ranking {
         var ranking = Ranking()
+        let promoted = store.rowIDs(ofSessions: openHere())
         ranking.sessions = fuse(keyword: keywordSessions, semantic: semantic?.sessions ?? [], limit: Self.sessionsShown,
-                                semanticOnlyFloor: Self.sessionSimilarityFloor, promoted: store.rowIDs(ofSessions: openHere()))
+                                semanticOnlyFloor: Self.sessionFloor(semantic?.sessions ?? [], promoted: promoted), promoted: promoted)
         ranking.pages = fuse(keyword: keywordPages, semantic: semantic?.pages ?? [], limit: Self.resultLimit)
         ranking.keywordPages = keywordPages
         ranking.keywordSessions = keywordSessions

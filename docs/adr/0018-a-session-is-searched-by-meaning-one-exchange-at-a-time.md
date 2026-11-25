@@ -25,3 +25,7 @@ Session search by meaning embeds each **Exchange** of a session, a prompt the us
 ## Amendment: the store remembers which exchange scored (2026-10-20)
 
 For a session's `find` (option 01 of `sessions-cant-search-sessions`) `FavoritesStore` keeps each exchange vector's position (the number after `#` in its key) beside its row id when it loads them, and `bestExchanges` says which exchange of a session scored best for a query. The ranking is unchanged: `semantic` and `semanticSessions` still keep one entry per session, by its best vector, before fusion, and nothing saved changes. A position counts the merged exchanges of `SessionExchanges.groups`, not typed prompts; `find` turns it into the number of the exchange's first prompt, which is what `session_read` takes.
+
+## Amendment: summary vectors and a relative cutoff (2026-11-25)
+
+A session also has a vector for each block of six exchanges, a summary written by Text generation, and a session matched by meaning alone shows when its best similarity is near the best session's for the query, not above a fixed floor. The floor this ADR left as a separate decision is [ADR 0050](0050-a-session-is-also-searched-by-a-summary-of-each-block-of-six-exchanges-and-shows-when-near-the-best-session.md)'s.

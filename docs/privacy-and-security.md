@@ -167,6 +167,13 @@ already answered with it stays there when it upgrades.
 - **The results it reads,** for the answer: each one's kind, title, site or folder, when (its weekday and part of the
   day, how long ago), and description (cut to 300 characters), and for a Claude session its prompts, your paired Macs'
   too. With them go today's date and where this week started, so "this week" is answered right.
+- **Session summaries** (Settings › Search › Session summaries, on by default, and only with Semantic search on; ADR 0050), in the background
+  rather than for a request. For each block of six exchanges of a Claude session, this Mac's and your paired Macs', the prompts and
+  Claude's replies, less fenced code, tables, links and numbers of five characters or more, cut to 3,500 characters, with the session's
+  title, go as one prompt to write a sentence or two on what the block is about. With Claude Code that goes to Anthropic and counts toward
+  your plan, 12 blocks at most in a sync, the sessions used last first; with a server it goes to the server; with this Mac's model nowhere.
+  It is written only by the writer you chose: when Claude Code can't answer, no summary is written, and nothing waits on it. The sentence
+  is kept in the local database and embedded like an exchange.
 - **What Claude Code itself sends** with a call: your account's token, and device and account ids in metadata, as a
   pane's Claude does.
 
@@ -407,7 +414,8 @@ text through a Claude Code channel it loads into each pane while the switch is o
 
 With Server chosen for Search embeddings or Text generation (Settings › Models), Varnick sends the server the
 searches you type, the prompts typed in the panel, and the text of every page and session it embeds, which for
-a session includes Claude's last reply to each prompt (paired Macs' sessions included). With Hey Varnick on, the
+a session includes Claude's last reply to each prompt and each block's summary (paired Macs' sessions included; with Text generation on
+the server, the prompts and replies the summaries are written from go to it too). With Hey Varnick on, the
 words you say go to the embedding server with the request's search words, and the request with the titles,
 sites, folders and descriptions of the results it reads out go to the Text generation server; words said
 before you finished may be sent and then discarded.
