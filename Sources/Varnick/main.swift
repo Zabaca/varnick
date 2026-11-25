@@ -485,9 +485,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return item
         }
         guard !items.isEmpty else { return }
+        let clearAll = NSMenuItem(title: "Clear all", action: #selector(clearNotices), keyEquivalent: "")
+        clearAll.target = self
+        clearAll.tag = Self.noticeItemTag
         let separator = NSMenuItem.separator()
         separator.tag = Self.noticeItemTag
-        for (index, item) in (items + [separator]).enumerated() { menu.insertItem(item, at: index) }
+        for (index, item) in (items + [clearAll, separator]).enumerated() { menu.insertItem(item, at: index) }
+    }
+
+    /// Clears every standing notice as choosing it would, without showing any pane or Settings.
+    @objc func clearNotices() {
+        model.notifier.clearAll()
     }
 
     /// Shows the panel on the notice's pane, over the board or Settings if either is open.
