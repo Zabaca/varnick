@@ -369,6 +369,15 @@ public enum SendRules {
         return nil
     }
 
+    /// Whether a Claude pane of this Mac runs now. A restored pane whose tab hasn't been shown is never started, but a live channel mark shows its claude runs.
+    public static func runsNow(isClaude: Bool, onPeer: Bool, finished: Bool, endedByUser: Bool, restarting: Bool, controlledElsewhere: Bool, showsCard: Bool,
+                               started: Bool, clientEnded: Bool, resuming: Bool, channelLive: @autoclosure () -> Bool) -> Bool {
+        guard isClaude, !onPeer, !finished, !endedByUser, !restarting else { return false }
+        if controlledElsewhere { return true }
+        if started { return !clientEnded && !showsCard }
+        return resuming && !clientEnded && !showsCard && channelLive()
+    }
+
     /// What `to` means when it is the word `opener`: the opener's pane, or the refusal. `note` is the sender's opener note (nil when it was not opened with
     /// `tab_open`, or by a session that could not receive); `opener` is that pane now, nil when it has closed.
     public enum Opener: Equatable, Sendable {

@@ -598,6 +598,28 @@ expect("a session without the channel is refused with the Restart advice", decid
        && SendRules.Refusal.cannotReceive.message.contains("Restart"))
 expect("a session that skips takes nothing from one that does not", decide(target: .init(kind: .claude, skipsPermissions: true)) == .skipRule)
 expect("a session that skips takes from one that also skips", decide(target: .init(kind: .claude, skipsPermissions: true), skips: true) == nil)
+
+// Whether a pane runs now. A restored pane no one has shown since Varnick began is unstarted, yet its claude runs in zmx and its channel server is live.
+func runs(isClaude: Bool = true, onPeer: Bool = false, finished: Bool = false, ended: Bool = false, restarting: Bool = false, controlled: Bool = false, card: Bool = false,
+          started: Bool = true, clientEnded: Bool = false, resuming: Bool = false, live: Bool = false) -> Bool {
+    SendRules.runsNow(isClaude: isClaude, onPeer: onPeer, finished: finished, endedByUser: ended, restarting: restarting, controlledElsewhere: controlled, showsCard: card,
+                      started: started, clientEnded: clientEnded, resuming: resuming, channelLive: live)
+}
+expect("a started pane with its client up runs", runs())
+expect("a started pane whose client has gone, or that shows a card, does not run", !runs(clientEnded: true) && !runs(card: true))
+expect("a pane another Mac or device controls runs with no client of this Mac's", runs(controlled: true, card: true, clientEnded: true))
+expect("a pane that is not Claude's, is on a peer, has finished, was ended or is restarting does not run, controlled or not",
+       !runs(isClaude: false) && !runs(onPeer: true) && !runs(finished: true) && !runs(ended: true) && !runs(restarting: true)
+       && !runs(isClaude: false, controlled: true) && !runs(restarting: true, controlled: true) && !runs(finished: true, started: false, resuming: true, live: true))
+expect("a restored pane not started yet runs when its channel is live", runs(started: false, resuming: true, live: true))
+expect("a restored pane not started yet and with no live channel does not run", !runs(started: false, resuming: true, live: false))
+expect("a pane that was never restored and not started does not run, whatever its mark", !runs(started: false, resuming: false, live: true) && !runs(started: false))
+expect("an unstarted pane with a card or an ended client does not run", !runs(card: true, started: false, resuming: true, live: true) && !runs(started: false, clientEnded: true, resuming: true, live: true))
+expect("an unstarted pane controlled elsewhere runs", runs(controlled: true, started: false))
+expect("an unstarted restored pane then passes the running rule and is refused for the channel's missing app mark, not as not running",
+       decide(target: .init(kind: .claude, running: runs(started: false, resuming: true, live: true))) == nil
+       && AppMessage.decide(switchOn: true, text: "x", rateAllowed: true, hasSplitFrom: true,
+                            receiver: .init(kind: .claude, neverReceives: false, running: runs(started: false, resuming: true, live: true), receives: true, knowsAppMessages: false)) == .cannotReceiveApp)
 expect("a session that asks takes from one that skips", decide(skips: true) == nil)
 expect("an opener's refusal comes before the target's", decide(opener: .openerGone) == .openerGone)
 expect("not running is told before cannot receive", decide(target: .init(kind: .claude, running: false, receives: false, skipsPermissions: true)) == .notRunning)
