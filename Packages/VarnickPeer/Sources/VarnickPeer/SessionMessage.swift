@@ -369,6 +369,19 @@ public enum SendRules {
         return nil
     }
 
+    /// Whether a Claude pane of this Mac runs now, which is what a message needs: claude is alive to read its queue. The pane is Claude's, on this Mac, not finished,
+    /// with no end or restart under way, and then one of three: another Mac or device controls it (it runs here with no client of this Mac's); it started, with
+    /// its client up and no card; or it was restored and never started, because its tab hasn't been shown since Varnick began (`ClaudeSession.start` runs on the first
+    /// view), and its channel server is live (`MessageQueue.receives`), which only a running claude keeps. The last is the lead session of a tab the user works in
+    /// from the phone: nothing of this Mac attached to it, and it reads its queue all the same.
+    public static func runsNow(isClaude: Bool, onPeer: Bool, finished: Bool, endedByUser: Bool, restarting: Bool, controlledElsewhere: Bool, showsCard: Bool,
+                               started: Bool, clientEnded: Bool, restored: Bool, channelLive: Bool) -> Bool {
+        guard isClaude, !onPeer, !finished, !endedByUser, !restarting else { return false }
+        if controlledElsewhere { return true }
+        if started { return !clientEnded && !showsCard }
+        return restored && !clientEnded && !showsCard && channelLive
+    }
+
     /// What `to` means when it is the word `opener`: the opener's pane, or the refusal. `note` is the sender's opener note (nil when it was not opened with
     /// `tab_open`, or by a session that could not receive); `opener` is that pane now, nil when it has closed.
     public enum Opener: Equatable, Sendable {
