@@ -189,14 +189,12 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// `sessions-cant-start-sessions-in-other-projects`), where the mark of the session that opened it is cleared the same way.
     var onControlled: () -> Void = {}
 
-    /// The Claude session of this Mac runs now (`SendRules.runsNow`): started with no client gone, no end asked for and no restart under way, or controlled from
-    /// another Mac, or restored and not shown yet with its channel live. Messages are queued only for a session that does (option 01 of
-    /// `sessions-cant-reach-each-other-reliably`).
+    /// The Claude session of this Mac runs now: `SendRules.runsNow`.
     var runsNow: Bool {
         var controlled = false
         if case .controlled = away { controlled = true }
         return SendRules.runsNow(isClaude: isClaude, onPeer: isOnPeer, finished: finished, endedByUser: endedByUser, restarting: restarting,
-                                 controlledElsewhere: controlled, showsCard: away != nil, started: started, clientEnded: clientEnded, restored: resuming,
+                                 controlledElsewhere: controlled, showsCard: away != nil, started: started, clientEnded: clientEnded, resuming: resuming,
                                  channelLive: MessageQueue.receives(id))
     }
 
