@@ -41,7 +41,29 @@ final class LauncherPanel: NSPanel {
     var onHide: (() -> Void)?
     override func resignKey() {
         super.resignKey()
-        if !keepOpen && !pinned { orderOut(nil); onHide?() }
+        guard !keepOpen && !pinned else { return }
+        orderOut(nil)
+        onHide?()
+        // Key going to another window of Varnick's own is the one hide the user didn't ask for, so the log names the window that took it.
+        DispatchQueue.main.async {
+            guard NSApp.isActive, let key = NSApp.keyWindow, !(key is LauncherPanel) else { return }
+            NSLog("Varnick: the panel hid because a window of Varnick's own took the keyboard (\(type(of: key)))")
+        }
+    }
+
+    /// Runs `work` with the panel kept open, and gives it the keyboard back if `work` took it: a Chromium page being made took key from the panel,
+    /// which hid it at each browser tab's first showing after a restart (2026-11-30; that the engine's own window is what takes key is unverified).
+    func stayingOpen<T>(_ work: () -> T) -> T {
+        let kept = keepOpen, wasKey = isKeyWindow
+        keepOpen = true
+        defer {
+            if wasKey, !isKeyWindow {
+                NSLog("Varnick: the panel lost the keyboard while a page was made, and took it back")
+                makeKey()
+            }
+            keepOpen = kept
+        }
+        return work()
     }
 }
 
