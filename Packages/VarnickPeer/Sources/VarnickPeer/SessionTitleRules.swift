@@ -80,16 +80,18 @@ public enum SessionTitleRules {
     /// Whether a kept title stays. A session named by a tab only keeps it: the name can be cleared, and the title is then what shows.
     public static func keeps(own: Bool, transcriptNamed: Bool) -> Bool { own && !transcriptNamed }
 
-    /// How long a closed tab stands before the title saved with it is corrected: a tab closes with the title its pane showed, and a title of
-    /// Claude's that came in the minute before the close may not be in the database yet, which the correction reads.
-    public static let closedSettle: TimeInterval = 300
-
     /// The title a closed tab's saved record should carry for a conversation with a written title, or nil to leave it as saved. The same order as
-    /// an open pane: the tab's name and a /rename name stay (`tabName` is the tab's, which a one-pane tab saves as its record's title; `renamed` is
-    /// the record's own /rename name), a title of Claude's stays too, since the database lists a written title only for a session with none, and
-    /// whatever else was saved (the agent's name, a first prompt) gives way to the written title. `closedFor` is how long the tab has been closed.
-    public static func closedTitle(saved: String, written: String?, renamed: Bool, tabName: String?, closedFor: TimeInterval) -> String? {
-        guard let written, !written.isEmpty, written != saved, !renamed, closedFor >= closedSettle else { return nil }
+    /// an open pane. A /rename name stays (`renamed`: the record's own), and so does a name a tab gave the conversation: `tabName` is the tab's,
+    /// which a one-pane tab saves as its record's title, and `conversationNamed` is that a tab ever named the conversation (search keeps the
+    /// name, so an entry saved under an earlier tab name must not be renamed behind it). A title of Claude's stays too, since the database lists a
+    /// written title only for a session whose transcript has none. The rest that was saved (the agent's name, a first prompt, an older written
+    /// title) gives way to the written title, but only when the database has read the conversation's transcript as it stands now
+    /// (`transcriptRead`): a title of Claude's that came after the last read, a close in the minute before a quit included, is not in it yet,
+    /// and a title replaced on that account would stay replaced. `paneOpen` is a pane still open on the conversation in an open tab, whose own
+    /// title is what the next save writes back: it is the pane's to show, never the history's to correct.
+    public static func closedTitle(saved: String, written: String?, renamed: Bool, tabName: String?, conversationNamed: Bool,
+                                   transcriptRead: Bool, paneOpen: Bool) -> String? {
+        guard let written, !written.isEmpty, written != saved, !renamed, !conversationNamed, transcriptRead, !paneOpen else { return nil }
         if let tabName, !tabName.isEmpty, saved == tabName { return nil }
         return written
     }

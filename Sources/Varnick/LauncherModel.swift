@@ -2425,8 +2425,8 @@ final class LauncherModel: ObservableObject {
         session.fileViewer?.onOpenFile = { [weak self] path in self?.openFile(path) }
         // The title Varnick wrote for its conversation, so a restored or resumed pane doesn't show the agent's name for the minute until a sync.
         if record.isClaude, record.host == nil,
-           let titles = HistorySync.writtenTitles(databasePath: store.path, ofSessions: [record.conversationID]) {
-            session.takeWrittenTitle(titles[record.conversationID.lowercased()], announcing: false)
+           let found = HistorySync.writtenTitles(databasePath: store.path, ofSessions: [record.conversationID]) {
+            session.takeWrittenTitle(found.titles[record.conversationID.lowercased()], announcing: false)
         }
         ref = session
         return session
@@ -2440,14 +2440,17 @@ final class LauncherModel: ObservableObject {
         let paneIDs = Set(panes.map { $0.record.conversationID })
         let (ids, path) = (Array(paneIDs) + closedConversations, store.path)
         guard !ids.isEmpty else { return }
+        let readAt = Date()
         Task { [weak self] in
-            let titles = await Task.detached(priority: .utility) { HistorySync.writtenTitles(databasePath: path, ofSessions: ids) }.value
-            guard let self, let titles else { return }
+            let found = await Task.detached(priority: .utility) {
+                HistorySync.writtenTitles(databasePath: path, ofSessions: ids, checkingRead: true)
+            }.value
+            guard let self, let found else { return }
             // Only the panes the read was for: one made meanwhile took its own, and one moved to another conversation is read at the next sync.
             for pane in self.tabs.flatMap(\.claudeSessions) where !pane.isOnPeer && paneIDs.contains(pane.record.conversationID) {
-                pane.takeWrittenTitle(titles[pane.record.conversationID.lowercased()])
+                pane.takeWrittenTitle(found.titles[pane.record.conversationID.lowercased()])
             }
-            self.correctClosedTitles(titles)
+            self.correctClosedTitles(found, readAt: readAt)
         }
     }
 
@@ -2461,15 +2464,16 @@ final class LauncherModel: ObservableObject {
     /// A tab closes with the title its pane showed, which for a session started with an agent is the agent's name until a title has been written,
     /// and the cards, Recent, a search's tab rows and the lists served to paired Macs and the phone all read what was saved. So the saved title is
     /// corrected here, once a sync has written one (`TabRecord.retitled`, `SessionTitleRules.closedTitle`: a tab's name, a /rename name and a title
-    /// of Claude's stay). A tab reopened takes the same title from the database (`makeSession`), so it comes back as it was shown.
-    private func correctClosedTitles(_ written: [String: String]) {
-        guard !written.isEmpty else { return }
-        let now = Date()
+    /// of Claude's stay, and only a conversation whose transcript the database has read as it stands, so a title of Claude's the last sync has not
+    /// seen is never replaced). A tab reopened takes the same title from the database (`makeSession`), so it comes back as it was shown. `readAt` is
+    /// when the database was read: a tab closed since is for the next sync. Nothing is saved unless a title changed.
+    private func correctClosedTitles(_ written: HistorySync.WrittenTitles, readAt: Date) {
+        guard !written.titles.isEmpty else { return }
         var changed = false
         func corrected(_ list: [TabRecord]) -> [TabRecord]? {
             var any = false
             let next = list.map { tab -> TabRecord in
-                guard let retitled = tab.retitled(with: written, now: now) else { return tab }
+                guard tab.lastUsed < readAt, let retitled = tab.retitled(with: written) else { return tab }
                 any = true
                 return retitled
             }
@@ -2478,8 +2482,11 @@ final class LauncherModel: ObservableObject {
         if let next = corrected(recent) { recent = next; changed = true }
         if let next = corrected(completed) { completed = next; changed = true }
         if let next = corrected(ended) { ended = next; changed = true }
+        // An open tab's past conversations only: a pane's own entry is written back at every save (`noteHistories`), so correcting it would save again
+        // at every sync.
         for tab in tabs where tab.host == nil {
-            if let next = TabHistory.retitling(tab.history, written: written, tabName: tab.name, closedFor: .infinity) {
+            let open = Set(tab.claudeSessions.map { $0.record.conversationID.lowercased() })
+            if let next = TabHistory.retitling(tab.history, written: written, tabName: tab.name, open: open) {
                 tab.history = next
                 changed = true
             }
