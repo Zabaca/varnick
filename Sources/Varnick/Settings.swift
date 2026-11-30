@@ -312,6 +312,9 @@ final class Settings: ObservableObject {
     /// Whether search also finds by meaning, and whether the minute sync embeds (Settings › Search); on for everyone
     /// who has never touched it. Vectors already stored stay while it is off.
     @Published var semanticSearch: Bool { didSet { defaults.set(semanticSearch, forKey: "semanticSearch") } }
+    /// Whether the minute sync has Text generation write a summary of each block of a session's exchanges, so a search for what the session is
+    /// about finds it (Settings › Search, ADR 0050); on for everyone who has never touched it, and only with Semantic search on.
+    @Published var sessionSummaries: Bool { didSet { defaults.set(sessionSummaries, forKey: "sessionSummaries") } }
     /// Where Search embeddings run (Settings › Models), and the model server's address and model for Server (ADR 0014).
     @Published var searchEmbeddingsRunOn: ModelRunOn { didSet { defaults.set(searchEmbeddingsRunOn.rawValue, forKey: "searchEmbeddingsRunOn") } }
     @Published var embeddingServerAddress: String { didSet { defaults.set(embeddingServerAddress, forKey: "embeddingServer") } }
@@ -493,6 +496,7 @@ final class Settings: ObservableObject {
         pointAtScreen = defaults.bool(forKey: "pointAtScreen")
         answerFromWeb = defaults.bool(forKey: "answerFromWeb")
         semanticSearch = defaults.object(forKey: "semanticSearch") as? Bool ?? true
+        sessionSummaries = defaults.object(forKey: "sessionSummaries") as? Bool ?? true
         searchEmbeddingsRunOn = defaults.string(forKey: "searchEmbeddingsRunOn").flatMap(ModelRunOn.init) ?? .local
         embeddingServerAddress = defaults.string(forKey: "embeddingServer") ?? ""
         embeddingServerModel = defaults.string(forKey: "embeddingServerModel") ?? Self.defaultEmbeddingServerModel
@@ -841,6 +845,10 @@ struct SettingsView: View {
                                     modelsLink(need)
                                 }
                                 Toggle("", isOn: $settings.semanticSearch).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                            }
+                            SettingRow(title: "Session summaries",
+                                       detail: "With Semantic search on, has Text generation write one or two sentences on what each stretch of six exchanges of a Claude session is about, so a search for its topic finds it. It sends those exchanges' prompts and Claude's replies, less tables, links and long numbers, to whoever writes the text (Settings › Models): Anthropic with Claude Code, the server with a server, nobody with this Mac. Details in docs/privacy-and-security.md, Session summaries.") {
+                                Toggle("", isOn: $settings.sessionSummaries).labelsHidden().toggleStyle(.switch).controlSize(.small)
                             }
                             SettingRow(title: "Relevance filter",
                                        detail: "On a ? search, after you pause typing, moves the results that match what you meant to the top. Runs on \(settings.relevanceFilter.place).") {

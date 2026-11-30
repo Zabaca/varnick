@@ -78,8 +78,8 @@ final class FavoritesStore {
     private var matrix: [Float] = []
     private var matrixIDs: [Int64] = []
     private var matrixIsSession: [Bool] = []
-    /// Each row of the matrix's exchange position (`SessionExchanges.key`), or -1 for a vector that is not an exchange's: a page's, or a
-    /// session's old single one.
+    /// Each row of the matrix's exchange position (`SessionExchanges.key`; a block summary's is its block's first exchange), or -1 for a
+    /// vector that is neither's: a page's, or a session's old single one.
     private var matrixPositions: [Int32] = []
     private var dataVersion: Int64 = -1
     /// The index's words (porter stems) and how many rows hold each, read when a typo is first looked up after a sync.
@@ -292,8 +292,8 @@ final class FavoritesStore {
         return best
     }
 
-    /// For each of these session rows, the position (`SessionExchanges.groups`) and similarity of the exchange nearest the query; none for a row
-    /// with only its old single vector. The ranking above still keeps one entry per session.
+    /// For each of these session rows, the position (`SessionExchanges.groups`) and similarity of the exchange nearest the query, a block
+    /// summary counting as its block's first exchange; none for a row with only its old single vector. The ranking above still keeps one entry per session.
     func bestExchanges(_ query: [Float], rows: Set<Int64>) -> [Int64: (position: Int, similarity: Float)] {
         guard !rows.isEmpty, let scores = cosines(query) else { return [:] }
         var best: [Int64: (position: Int, similarity: Float)] = [:]
@@ -500,15 +500,25 @@ final class FavoritesStore {
         loadExchangeEmbeddings()
     }
 
-    /// The session exchanges' vectors, read straight from `entries`, each mapped to its session's row, so a sync's
-    /// committed batch is searchable before its refresh writes the rows. A row can have several: see `semantic`.
+    /// The session exchanges' and block summaries' vectors, read straight from `entries`, each mapped to its session's row, so a sync's
+    /// committed batch is searchable before its refresh writes the rows. A row can have several: see `semantic`. A summary's position is that
+    /// of its block's first exchange, so a session that wins by a summary is reported as that exchange (`bestExchanges`).
     private func loadExchangeEmbeddings() {
         guard !embeddingModel.isEmpty else { return }
+        loadVectors(isKey: SessionExchanges.isExchangeKeySQL("e.key"), sessionKey: SessionExchanges.sessionKeySQL("e.key")) { key in
+            key.firstIndex(of: Character(SessionExchanges.separator)).flatMap { Int32(key[key.index(after: $0)...]) } ?? -1
+        }
+        loadVectors(isKey: SessionSummaries.isSummaryKeySQL("e.key"), sessionKey: SessionSummaries.sessionKeySQL("e.key")) { key in
+            SessionSummaries.block(ofSummary: key).map { Int32($0 * SessionSummaries.blockSize) } ?? -1
+        }
+    }
+
+    private func loadVectors(isKey: String, sessionKey: String, position: (String) -> Int32) {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, """
             SELECT f.id, e.embedding, e.key FROM entries e
-            JOIN favorites f ON f.favorite_key = \(SessionExchanges.sessionKeySQL("e.key"))
-            WHERE \(SessionExchanges.isExchangeKeySQL("e.key")) AND e.embed_model = ?
+            JOIN favorites f ON f.favorite_key = \(sessionKey)
+            WHERE \(isKey) AND e.embed_model = ?
             """, -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, embeddingModel, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
@@ -520,8 +530,7 @@ final class FavoritesStore {
             matrix.append(contentsOf: UnsafeBufferPointer(start: blob.bindMemory(to: Float.self, capacity: dims), count: dims))
             matrixIDs.append(sqlite3_column_int64(stmt, 0))
             matrixIsSession.append(true)
-            let key = Self.text(stmt, 2)
-            matrixPositions.append(key.firstIndex(of: Character(SessionExchanges.separator)).flatMap { Int32(key[key.index(after: $0)...]) } ?? -1)
+            matrixPositions.append(position(Self.text(stmt, 2)))
         }
     }
 

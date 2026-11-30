@@ -149,6 +149,13 @@ enum HistorySync {
           embedding   BLOB NOT NULL,
           embed_model TEXT NOT NULL
         );
+        -- The summary written for each block of a session's exchanges (`SessionSummaries`), kept with the hash of the text it was written from, so
+        -- an unchanged block is not written again; its vector is `entries` under the same key. An empty summary is a block tried that gave none.
+        CREATE TABLE IF NOT EXISTS session_summaries (
+          key     TEXT PRIMARY KEY,              -- session:<id>~<block>
+          hash    TEXT NOT NULL,
+          summary TEXT NOT NULL
+        );
         """
 
     private static let searchSchema = """
@@ -292,11 +299,25 @@ enum HistorySync {
 
     private static let serverCheckAge: TimeInterval = 600
 
+    /// What writes the summaries of a session's blocks (`SessionSummaries`) in a sync, and how many it may write in one.
+    struct SummaryWriter {
+        /// Whether summaries may be written now (the Settings switch), asked before each.
+        let enabled: () -> Bool
+        /// One summary's text for a prompt; throws when nothing can write now, which ends the sync's summaries and leaves them for the next.
+        let write: (String) async throws -> String
+        var limit = HistorySync.summariesPerSync
+    }
+
+    /// Summaries written in one sync, the most recently used sessions' first: the backlog drains over some syncs, as pages' fetches do, and a
+    /// sync, which runs every minute, is not held for long by text generation.
+    static let summariesPerSync = 12
+
     /// Entries are embedded with `embedder`'s, while `embedding` (the semantic search switch) says so, asked before each
-    /// chunk. Not embedding changes nothing else: `toEmbed` and `refreshSearch` still count what is current.
+    /// chunk. Not embedding changes nothing else: `toEmbed` and `refreshSearch` still count what is current. With `summaries`, then
+    /// writes some block summaries and embeds them (a block with none behaves as before), unless `embedding` says not to.
     @MainActor
     static func run(databasePath path: String, embedder: () async -> SyncEmbedder?, pullingPeers: Bool = false,
-                    embedding: () -> Bool = { true }) async {
+                    embedding: () -> Bool = { true }, summaries: SummaryWriter? = nil) async {
         do {
             let unfetched = try await Task.detached(priority: .utility) {
                 let archive = try Database(path)
@@ -329,6 +350,19 @@ enum HistorySync {
                 }
             }
 
+            // Summaries are written after the exchanges are embedded, so a first run's long backfill is not held up by them.
+            if let summaries, embedding(), try await summarize(path, with: summaries, embedding: embedding) > 0 {
+                let more = try await Task.detached(priority: .utility) { try toEmbed(try Database(path)) }.value
+                if !more.isEmpty, embedding(), let chosen = await embedder() {
+                    do {
+                        try await embed(more, into: path, with: chosen, embedding: embedding, embedded: &embedded)
+                    } catch {
+                        NSLog("Varnick: embedding failed: \(error.localizedDescription)")
+                        chosen.failed(error)
+                    }
+                }
+            }
+
             try await Task.detached(priority: .utility) {
                 let db = try Database(path)
                 let signature = try archiveSignature(db)
@@ -342,6 +376,34 @@ enum HistorySync {
         } catch {
             NSLog("Varnick: history sync failed: \(error.localizedDescription)")
         }
+    }
+
+    /// Writes the summaries the plan lists first (`SessionSummaries.plan`), each kept as soon as it is written, so a quit keeps what was
+    /// done; returns how many. One at a time, MLX evaluating one request at a time per process. Stops at the first failure: Text generation
+    /// not answering costs the summaries only, which the next sync asks for again.
+    @MainActor
+    private static func summarize(_ path: String, with writer: SummaryWriter, embedding: () -> Bool) async throws -> Int {
+        let pending = try await Task.detached(priority: .utility) {
+            let archive = try Database(path)
+            return try summaryPlan(archive, sessions: Array(sessionEntries(archive).values)).pending
+        }.value
+        var written = 0
+        for block in pending.prefix(writer.limit) {
+            guard embedding(), writer.enabled(), !Task.isCancelled else { break }
+            let summary: String
+            do {
+                summary = SessionSummaries.parse(try await writer.write(block.prompt))
+            } catch {
+                if !(error is CancellationError) { NSLog("Varnick: session summaries stopped: \(error.logKind)") }
+                break
+            }
+            try await Task.detached(priority: .utility) {
+                try Database(path).run("INSERT OR REPLACE INTO session_summaries (key, hash, summary) VALUES (?, ?, ?)",
+                                       [block.key, block.hash, summary])
+            }.value
+            written += 1
+        }
+        return written
     }
 
     @MainActor
@@ -909,17 +971,40 @@ enum HistorySync {
         for row in try archive.rows("SELECT key, text FROM entries WHERE embed_model = ?", [Embedder.modelKey]) {
             stored[row[0] as! String] = row[1] as? String
         }
-        let plan = SessionExchanges.plan(try sessionEntries(archive).values.map {
+        let sessions = try sessionEntries(archive).values
+        let plan = SessionExchanges.plan(sessions.map {
             SessionExchanges.Listed(key: $0.key, last: $0.last, texts: $0.exchanges)
         }, stored: stored)
         current.merge(plan.current) { $1 }
+        let summaries = try summaryPlan(archive, sessions: Array(sessions))
+        current.merge(summaries.texts) { $1 }
         let gone = try archive.rows("SELECT key FROM entries").compactMap { $0[0] as? String }.filter { current[$0] == nil }
         try archive.transaction {
             for key in gone { try archive.run("DELETE FROM entries WHERE key = ?", [key]) }
+            // A block that is gone (its session was deleted or has fewer exchanges) loses its summary.
+            for row in try archive.rows("SELECT key FROM session_summaries") {
+                if let key = row[0] as? String, !summaries.wanted.contains(key) { try archive.run("DELETE FROM session_summaries WHERE key = ?", [key]) }
+            }
         }
-        let exchangeKeys = Set(plan.order)
-        let pages = current.compactMap { key, text in exchangeKeys.contains(key) || stored[key] == text ? nil : (key: key, text: text) }
-        return pages + plan.order.compactMap { key in stored[key] == current[key] ? nil : (key: key, text: current[key]!) }
+        let exchangeKeys = Set(plan.order), summaryKeys = Set(summaries.order)
+        let pages = current.compactMap { key, text in
+            exchangeKeys.contains(key) || summaryKeys.contains(key) || stored[key] == text ? nil : (key: key, text: text)
+        }
+        // Summaries before the exchanges: a few, and what finds a session by its topic.
+        return pages + summaries.order.compactMap { key in stored[key] == current[key] ? nil : (key: key, text: current[key]!) }
+            + plan.order.compactMap { key in stored[key] == current[key] ? nil : (key: key, text: current[key]!) }
+    }
+
+    /// The sessions' blocks (`SessionSummaries.plan`) against the summaries kept.
+    private static func summaryPlan(_ archive: Database, sessions: [SessionEntry], now: Date = Date()) throws -> SessionSummaries.Plan {
+        var cache: [String: SessionSummaries.Cached] = [:]
+        for row in try archive.rows("SELECT key, hash, summary FROM session_summaries") {
+            cache[row[0] as! String] = SessionSummaries.Cached(hash: row[1] as? String ?? "", summary: row[2] as? String ?? "")
+        }
+        return SessionSummaries.plan(sessions.map {
+            SessionSummaries.Listed(key: $0.key, title: $0.title, folder: $0.folderName, prompts: $0.prompts, replies: $0.replies,
+                                    last: $0.last, modified: $0.modified)
+        }, cache: cache, now: Int64(now.timeIntervalSince1970 * 1000))
     }
 
     /// Changes whenever a page is added or revisited, or gains a search term, description or embedding,
@@ -960,7 +1045,7 @@ enum HistorySync {
     }
 
     /// FNV-1a, which unlike Swift's Hasher is the same in every launch.
-    private static func digest(_ rows: [String]) -> String {
+    static func digest(_ rows: [String]) -> String {
         var hash: UInt64 = 0xcbf29ce484222325
         for row in rows {
             for byte in row.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
@@ -983,7 +1068,9 @@ enum HistorySync {
         // The exchanges' vectors are the store's to read; a row only needs to know it has some, to drop its old one.
         let exchangeKeys = SessionExchanges.isExchangeKeySQL("key")
         var embeddings: [String: Data] = [:]
-        for row in try db.rows("SELECT key, embedding FROM entries WHERE embed_model = ? AND NOT \(exchangeKeys)", [Embedder.modelKey]) {
+        for row in try db.rows("""
+            SELECT key, embedding FROM entries WHERE embed_model = ? AND NOT \(exchangeKeys) AND NOT \(SessionSummaries.isSummaryKeySQL("key"))
+            """, [Embedder.modelKey]) {
             embeddings[row[0] as! String] = row[1] as? Data
         }
         let retired = Set(try db.rows("SELECT key FROM entries WHERE embed_model = ? AND \(exchangeKeys)", [Embedder.modelKey])

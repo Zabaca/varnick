@@ -38,6 +38,10 @@ _Avoid_: Conversation, chat
 One prompt typed in a **Session** and the last text Claude wrote before the next prompt. Session search embeds each one.
 _Avoid_: Turn (what Claude is doing now), chunk (the sync embeds in chunks)
 
+**Block summary**:
+One or two sentences, written by Text generation, on what a block of six consecutive **Exchanges** of a **Session** is about, embedded as a vector of its own beside the exchanges'. Session search ranks a session by its best vector, an exchange's or a block summary's, and shows one only when it is within a margin of the best session's (ADR 0050).
+_Avoid_: Session summary (a session has one per block, never one), title (Claude's or the user's name for the session)
+
 **Turn**:
 What Claude is doing in a **Session** right now: working, waiting for the user's next prompt, waiting in the middle of a turn on a permission dialog, a question, a plan to approve or an MCP server's request, background (the turn ended with background agents, busy teammates, workflows or shells still running, which start Claude's next turn when they end), or failed (the turn stopped on an API error, such as a rate limit; derived from the transcript like background, never written to the turn file).
 _Avoid_: Status, state, running (a session "runs" while its zmx session is alive)
