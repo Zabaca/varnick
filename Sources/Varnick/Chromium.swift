@@ -395,8 +395,19 @@ final class VarnickApplication: NSApplication {
     /// The gate's own event starts the engine between runs (`RunLoopGate`); every other event goes on to AppKit.
     override func sendEvent(_ event: NSEvent) {
         if RunLoopGate.handle(event) { return }
+        let was = handlingSendEvent
+        handlingSendEvent = true
+        defer { handlingSendEvent = was }
         super.sendEvent(event)
     }
+
+    private var handlingSendEvent = false
+
+    /// Chromium's `CrAppControlProtocol`, which the engine asks of the application by selector before it opens a menu of its own (a
+    /// `<select>`'s list): without the pair that click ends Varnick with "unrecognized selector" (2026-11-30).
+    @objc(isHandlingSendEvent) func isHandlingSendEvent() -> Bool { handlingSendEvent }
+
+    @objc(setHandlingSendEvent:) func setHandlingSendEvent(_ handling: Bool) { handlingSendEvent = handling }
 
     override func postEvent(_ event: NSEvent, atStart: Bool) {
         guard Thread.isMainThread, Self.wait == .pumping || Self.wait == .waiting, Self.isEngineLeave(event) else {
