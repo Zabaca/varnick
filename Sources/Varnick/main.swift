@@ -27,7 +27,7 @@ final class LauncherPanel: NSPanel {
     }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
-    /// Set while a dialog of ours (folder picker) is up, so losing key doesn't hide the panel.
+    /// Set while losing key must not hide the panel: a dialog of ours (folder picker) is up, or a page is being made (`stayingOpen`).
     var keepOpen = false
     /// Pin mode: stays open when focus leaves, and sits at normal window level so other
     /// apps can cover it.
@@ -51,13 +51,13 @@ final class LauncherPanel: NSPanel {
         }
     }
 
-    /// Runs `work` with the panel kept open, and gives it the keyboard back if `work` took it: a Chromium page being made took key from the panel,
-    /// which hid it at each browser tab's first showing after a restart (2026-11-30; that the engine's own window is what takes key is unverified).
+    /// Runs `work` with the panel kept open, and gives it the keyboard back if `work` took it (making a Chromium page does: where-it-breaks, Chromium).
+    /// Key is taken back only while Varnick is active: a pinned panel made key would come in front of the app the user is in.
     func stayingOpen<T>(_ work: () -> T) -> T {
         let kept = keepOpen, wasKey = isKeyWindow
         keepOpen = true
         defer {
-            if wasKey, !isKeyWindow {
+            if wasKey, !isKeyWindow, NSApp.isActive {
                 NSLog("Varnick: the panel lost the keyboard while a page was made, and took it back")
                 makeKey()
             }

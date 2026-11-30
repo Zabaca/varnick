@@ -821,9 +821,8 @@ final class ChromiumPage: NSView {
             Self.showingUnavailable.add(self)
         case .running(let kit):
             // The panel is held open across the making (`LauncherPanel.stayingOpen` has why).
-            let made: Zebkit.View?
-            if let panel = window as? LauncherPanel { made = panel.stayingOpen { attachedView(kit, url) } } else { made = attachedView(kit, url) }
-            guard let view = made else { return }
+            let make = { self.attachedView(kit, url) }
+            guard let view = (window as? LauncherPanel).map({ $0.stayingOpen(make) }) ?? make() else { return }
             note.isHidden = true
             self.kit = kit
             holdView(view)
