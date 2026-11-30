@@ -1032,11 +1032,20 @@ enum HistorySync {
 
     /// The titles Varnick wrote for these conversations (lowercased ids), for the panes that show them (`ClaudeSession.writtenTitle`), read
     /// read-only on a connection of its own so it can run off the main thread. Nil when the database can't be read: that says nothing of any
-    /// session, so a pane keeps the title it has. An empty answer is a read that found none.
+    /// session, so a pane keeps the title it has. An empty answer is a read that found none. A session the sync has read a /rename name or a title of
+    /// Claude's for is left out whether or not its title row has been dropped yet (`toEmbed` drops it at the next sync): a name outranks it. The panes
+    /// and the closed tabs' saved titles (`LauncherModel.applyWrittenTitles`) read it so.
     static func writtenTitles(databasePath path: String, ofSessions ids: [String]) -> [String: String]? {
-        guard let archive = try? Database(path, readOnly: true), let all = try? writtenTitles(archive) else { return nil }
+        guard let archive = try? Database(path, readOnly: true), let all = try? writtenTitles(archive),
+              let named = try? namedByTranscript(archive) else { return nil }
         let wanted = Set(ids.map { $0.lowercased() })
-        return all.compactMapValues { $0.title }.filter { wanted.contains($0.key) }
+        return all.compactMapValues { $0.title }.filter { wanted.contains($0.key) && !named.contains($0.key) }
+    }
+
+    /// The sessions whose transcript holds a /rename name or a title of Claude's, as the last sync read it.
+    private static func namedByTranscript(_ archive: Database) throws -> Set<String> {
+        let custom = try hasSessionColumn("custom_title", in: archive) ? "OR custom_title != ''" : ""
+        return Set(try archive.rows("SELECT DISTINCT session_id FROM sessions WHERE title != '' \(custom)").compactMap { $0[0] as? String })
     }
 
     private static func sessionEntry(id: String, directory: String, title: String, agent: String, prompts joined: String,

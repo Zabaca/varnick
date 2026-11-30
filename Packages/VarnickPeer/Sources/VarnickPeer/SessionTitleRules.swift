@@ -80,6 +80,20 @@ public enum SessionTitleRules {
     /// Whether a kept title stays. A session named by a tab only keeps it: the name can be cleared, and the title is then what shows.
     public static func keeps(own: Bool, transcriptNamed: Bool) -> Bool { own && !transcriptNamed }
 
+    /// How long a closed tab stands before the title saved with it is corrected: a tab closes with the title its pane showed, and a title of
+    /// Claude's that came in the minute before the close may not be in the database yet, which the correction reads.
+    public static let closedSettle: TimeInterval = 300
+
+    /// The title a closed tab's saved record should carry for a conversation with a written title, or nil to leave it as saved. The same order as
+    /// an open pane: the tab's name and a /rename name stay (`tabName` is the tab's, which a one-pane tab saves as its record's title; `renamed` is
+    /// the record's own /rename name), a title of Claude's stays too, since the database lists a written title only for a session with none, and
+    /// whatever else was saved (the agent's name, a first prompt) gives way to the written title. `closedFor` is how long the tab has been closed.
+    public static func closedTitle(saved: String, written: String?, renamed: Bool, tabName: String?, closedFor: TimeInterval) -> String? {
+        guard let written, !written.isEmpty, written != saved, !renamed, closedFor >= closedSettle else { return nil }
+        if let tabName, !tabName.isEmpty, saved == tabName { return nil }
+        return written
+    }
+
     /// What a title is written from, and how many full blocks the session has: the latest full block, or the first, still open, while none
     /// is full. Nil when that block has too little to name or no reply of Claude's yet (an exchange is a prompt and its reply).
     public static func source(of blocks: [Block]) -> (block: Block, completed: Int)? {

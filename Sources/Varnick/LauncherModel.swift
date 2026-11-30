@@ -381,6 +381,8 @@ final class LauncherModel: ObservableObject {
         // The publisher sends before the list changes, so the rebuild waits a turn.
         peersSub = PeerManager.shared.$peers.combineLatest(PeerManager.shared.$status).dropFirst().receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.rebuildRecent() }
+        // The closed tabs' titles from the database as the last launch left it, so the board is right before the first sync ends.
+        applyWrittenTitles()
     }
 
     /// Panel height for the current state; the window is resized to match.
@@ -2430,20 +2432,61 @@ final class LauncherModel: ObservableObject {
         return session
     }
 
-    /// Gives every Claude pane on this Mac the title Varnick wrote for its conversation, after a sync (`HistorySync.titleSessions`) has written some.
-    /// Read off the main thread; a pane whose conversation has none, or has been named since, loses it. A read that failed changes no pane.
+    /// Gives every Claude pane on this Mac the title Varnick wrote for its conversation, after a sync (`HistorySync.titleSessions`) has written some,
+    /// and corrects the title saved with the closed tabs of this Mac the same way (`correctClosedTitles`). Read off the main thread; a pane whose
+    /// conversation has none, or has been named since, loses it. A read that failed changes nothing.
     func applyWrittenTitles() {
         let panes = tabs.flatMap(\.claudeSessions).filter { !$0.isOnPeer }
-        let (ids, path) = (panes.map { $0.record.conversationID }, store.path)
+        let paneIDs = Set(panes.map { $0.record.conversationID })
+        let (ids, path) = (Array(paneIDs) + closedConversations, store.path)
         guard !ids.isEmpty else { return }
         Task { [weak self] in
             let titles = await Task.detached(priority: .utility) { HistorySync.writtenTitles(databasePath: path, ofSessions: ids) }.value
             guard let self, let titles else { return }
             // Only the panes the read was for: one made meanwhile took its own, and one moved to another conversation is read at the next sync.
-            for pane in self.tabs.flatMap(\.claudeSessions) where !pane.isOnPeer && ids.contains(pane.record.conversationID) {
+            for pane in self.tabs.flatMap(\.claudeSessions) where !pane.isOnPeer && paneIDs.contains(pane.record.conversationID) {
                 pane.takeWrittenTitle(titles[pane.record.conversationID.lowercased()])
             }
+            self.correctClosedTitles(titles)
         }
+    }
+
+    /// The conversations the closed tabs of this Mac, and the histories of the open ones, hold.
+    private var closedConversations: [String] {
+        let closed = (recent + completed + ended).filter { $0.host == nil }
+        return closed.flatMap { $0.claudeRecords.map(\.conversationID) + ($0.history ?? []).map(\.conversation) }
+            + tabs.filter { $0.host == nil }.flatMap { $0.history.map(\.conversation) }
+    }
+
+    /// A tab closes with the title its pane showed, which for a session started with an agent is the agent's name until a title has been written,
+    /// and the cards, Recent, a search's tab rows and the lists served to paired Macs and the phone all read what was saved. So the saved title is
+    /// corrected here, once a sync has written one (`TabRecord.retitled`, `SessionTitleRules.closedTitle`: a tab's name, a /rename name and a title
+    /// of Claude's stay). A tab reopened takes the same title from the database (`makeSession`), so it comes back as it was shown.
+    private func correctClosedTitles(_ written: [String: String]) {
+        guard !written.isEmpty else { return }
+        let now = Date()
+        var changed = false
+        func corrected(_ list: [TabRecord]) -> [TabRecord]? {
+            var any = false
+            let next = list.map { tab -> TabRecord in
+                guard let retitled = tab.retitled(with: written, now: now) else { return tab }
+                any = true
+                return retitled
+            }
+            return any ? next : nil
+        }
+        if let next = corrected(recent) { recent = next; changed = true }
+        if let next = corrected(completed) { completed = next; changed = true }
+        if let next = corrected(ended) { ended = next; changed = true }
+        for tab in tabs where tab.host == nil {
+            if let next = TabHistory.retitling(tab.history, written: written, tabName: tab.name, closedFor: .infinity) {
+                tab.history = next
+                changed = true
+            }
+        }
+        guard changed else { return }
+        saveSessions()
+        if showingBoard { board.refresh() }
     }
 
     private func node(_ layout: PaneLayout) -> PaneNode {

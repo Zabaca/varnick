@@ -182,6 +182,25 @@ expect("a written title is embedded under the first line, here and on a paired M
 expect("any other title is embedded as it is", SessionTitleRules.embedTitle(titleWritten: false, firstLine: "first prompt line") == nil)
 expect("no stamp takes every row", PeerRowStamp.isSent(changed: 0, since: nil))
 
+// MARK: A closed tab's saved title
+
+let afterSettle = SessionTitleRules.closedSettle + 1
+func closed(_ saved: String, _ written: String? = "Fix login redirect loop", renamed: Bool = false, tab: String? = nil, for seconds: TimeInterval = afterSettle) -> String? {
+    SessionTitleRules.closedTitle(saved: saved, written: written, renamed: renamed, tabName: tab, closedFor: seconds)
+}
+expect("an agent's name saved with a closed tab gives way to the written title", closed("agent-name") == "Fix login redirect loop")
+expect("so does an empty saved title or a first prompt", closed("") == "Fix login redirect loop" && closed("fix the login redirect") == "Fix login redirect loop")
+expect("an older written title is replaced by the newer", closed("Old title") == "Fix login redirect loop")
+expect("a title already the written one is left alone", closed("Fix login redirect loop") == nil)
+expect("a conversation with no written title is left alone", closed("agent-name", nil) == nil && closed("agent-name", "") == nil)
+expect("a /rename name saved with the record stays", closed("My name", renamed: true) == nil)
+expect("a one-pane tab's name, which its record saved as its title, stays", closed("Tab name", tab: "Tab name") == nil)
+expect("a tab's name does not keep another pane's agent name", closed("agent-name", tab: "Tab name") == "Fix login redirect loop")
+expect("an empty tab name is no name", closed("agent-name", tab: "") == "Fix login redirect loop")
+expect("a tab closed a minute ago is left to the next sync", closed("agent-name", for: 60) == nil)
+expect("at the settle it is corrected", closed("agent-name", for: SessionTitleRules.closedSettle) == "Fix login redirect loop")
+expect("a past conversation of an open tab is corrected at once", closed("agent-name", for: .infinity) == "Fix login redirect loop")
+
 // MARK: The prompt
 
 let prompt = SessionTitleRules.prompt(input: text)

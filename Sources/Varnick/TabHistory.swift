@@ -1,4 +1,5 @@
 import Foundation
+import VarnickPeer
 
 /// A conversation a tab has held, with its title and folder as last known.
 struct HeldConversation: Codable, Equatable {
@@ -44,6 +45,22 @@ enum TabHistory {
     static func holds(_ conversation: String, history: [HeldConversation]?, panes: [SessionRecord]) -> Bool {
         let id = conversation.lowercased()
         return history?.contains { $0.conversation == id } == true || panes.contains { $0.conversationID.lowercased() == id }
+    }
+
+    /// `history` with the title Varnick wrote (`written`, by lowercased conversation) for each conversation that has one, by
+    /// `SessionTitleRules.closedTitle`; nil when nothing changes. `closedFor` is how long the tab has been closed (an open tab's past
+    /// conversations were left long ago: pass `.infinity`).
+    static func retitling(_ history: [HeldConversation], written: [String: String], tabName: String?, closedFor: TimeInterval) -> [HeldConversation]? {
+        var changed = false
+        let next = history.map { held -> HeldConversation in
+            guard let title = SessionTitleRules.closedTitle(saved: held.title ?? "", written: written[held.conversation], renamed: false,
+                                                            tabName: tabName, closedFor: closedFor) else { return held }
+            var retitled = held
+            retitled.title = title
+            changed = true
+            return retitled
+        }
+        return changed ? next : nil
     }
 
     /// `history` without `conversation`; nil when it was not there.
