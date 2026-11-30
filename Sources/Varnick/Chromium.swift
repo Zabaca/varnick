@@ -348,6 +348,11 @@ final class VarnickApplication: NSApplication {
     nonisolated(unsafe) private static var leaveAsked = false
     /// Loops opened inside the wait that ask AppKit for events (a menu, a loop of the engine's own).
     nonisolated(unsafe) private static var nested = 0
+    /// Whether the engine has a menu of its own open inside the wait (a `<select>`'s list), counted in `nested` whatever way AppKit tracks it.
+    nonisolated(unsafe) private static var engineMenu = false
+    /// Set when such a menu opens or closes: the time it was open is the user's, not the wait's.
+    nonisolated(unsafe) private static var engineMenuRan = false
+    private var handlingSendEvent = false
 
     /// Whether a pump is under way, in its wait or not: code that runs a loop of its own must not run then.
     static var isPumping: Bool { wait != .none }
@@ -379,8 +384,14 @@ final class VarnickApplication: NSApplication {
             return super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: dequeue)
         }
         Self.wait = .waiting
-        let began = CFAbsoluteTimeGetCurrent()
-        while !Self.leaveAsked, CFAbsoluteTimeGetCurrent() - began < 5 { CFRunLoopRunInMode(.defaultMode, 1, true) }
+        var began = CFAbsoluteTimeGetCurrent()
+        while !Self.leaveAsked, CFAbsoluteTimeGetCurrent() - began < 5 {
+            CFRunLoopRunInMode(.defaultMode, 1, true)
+            if Self.engineMenuRan {
+                Self.engineMenuRan = false
+                began = CFAbsoluteTimeGetCurrent()
+            }
+        }
         guard Self.leaveAsked else {
             // An engine that leaves some other way would hold every click and key here for good: AppKit answers the rest of this pump.
             NSLog("Varnick: Chromium's wait wasn't left in 5 s, so AppKit answers it")
@@ -395,19 +406,30 @@ final class VarnickApplication: NSApplication {
     /// The gate's own event starts the engine between runs (`RunLoopGate`); every other event goes on to AppKit.
     override func sendEvent(_ event: NSEvent) {
         if RunLoopGate.handle(event) { return }
-        let was = handlingSendEvent
+        let wasHandling = handlingSendEvent
         handlingSendEvent = true
-        defer { handlingSendEvent = was }
+        defer { handlingSendEvent = wasHandling }
         super.sendEvent(event)
     }
 
-    private var handlingSendEvent = false
-
-    /// Chromium's `CrAppControlProtocol`, which the engine asks of the application by selector before it opens a menu of its own (a
-    /// `<select>`'s list): without the pair that click ends Varnick with "unrecognized selector" (2026-11-30).
+    /// Chromium's `CrAppControlProtocol`, which the engine calls by selector around a menu of its own (a `<select>`'s list). The class
+    /// must not declare `CrAppProtocol`: the engine picks how it waits by that conformance (where-it-breaks, Chromium).
     @objc(isHandlingSendEvent) func isHandlingSendEvent() -> Bool { handlingSendEvent }
 
-    @objc(setHandlingSendEvent:) func setHandlingSendEvent(_ handling: Bool) { handlingSendEvent = handling }
+    /// Only the engine calls this: once as its menu opens and once to put the value back as it closes.
+    @objc(setHandlingSendEvent:) func setHandlingSendEvent(_ handling: Bool) {
+        handlingSendEvent = handling
+        if Self.engineMenu {
+            Self.engineMenu = false
+            Self.nested -= 1
+        } else if handling, Self.wait == .waiting {
+            Self.engineMenu = true
+            Self.nested += 1
+        } else {
+            return
+        }
+        Self.engineMenuRan = true
+    }
 
     override func postEvent(_ event: NSEvent, atStart: Bool) {
         guard Thread.isMainThread, Self.wait == .pumping || Self.wait == .waiting, Self.isEngineLeave(event) else {
