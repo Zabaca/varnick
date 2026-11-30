@@ -116,6 +116,7 @@ enum HistorySync {
           last_prompt  INTEGER NOT NULL DEFAULT 0,
           modified     INTEGER NOT NULL DEFAULT 0, -- unix milliseconds, as on that Mac
           replies      TEXT,                       -- as in sessions; NULL: that Mac sent none
+          title_written INTEGER NOT NULL DEFAULT 0, -- 1: the title is one that Mac's Varnick wrote (`PeerSessionRow.titleWritten`), kept out of what is embedded
           PRIMARY KEY (peer_id, session_id)
         );
         -- The paired Macs' pages, search terms and descriptions (`PeerOp.pages`). Only removing the Mac deletes them.
@@ -155,6 +156,15 @@ enum HistorySync {
           key     TEXT PRIMARY KEY,              -- session:<id>~<block>
           hash    TEXT NOT NULL,
           summary TEXT NOT NULL
+        );
+        -- The title Varnick wrote for a session with no name of its own (`SessionTitleRules`, ADR 0051), and how many full blocks of six exchanges the
+        -- session had when it was written, so another block completing writes it again. A title is kept only while no /rename name and no title of
+        -- Claude's names the session; '' is a try that gave none.
+        CREATE TABLE IF NOT EXISTS session_titles (
+          session_id TEXT PRIMARY KEY,             -- lowercased, as in sessions
+          completed  INTEGER NOT NULL,
+          title      TEXT NOT NULL,
+          written    INTEGER NOT NULL DEFAULT 0    -- unix milliseconds the title was last written
         );
         """
 
@@ -249,6 +259,8 @@ enum HistorySync {
         }
         // Likewise NULL custom titles: the next sync reads those transcripts again, for a /rename.
         try addColumn("custom_title TEXT", to: "sessions", in: db)
+        // 0 for the rows a build before titles was sent, whose titles are the host's names.
+        try addColumn("title_written INTEGER NOT NULL DEFAULT 0", to: "peer_sessions", in: db)
     }
 
     /// `definition` is the column's name and then its type, as in CREATE TABLE.
@@ -299,18 +311,28 @@ enum HistorySync {
 
     private static let serverCheckAge: TimeInterval = 600
 
-    /// What writes the summaries of a session's blocks (`SessionSummaries`) in a sync, and how many it may write in one.
+    /// The `meta` key holding when the last pass over the transcripts began (unix milliseconds).
+    private static let sessionsPassKey = "sessions_pass_at"
+
+    /// What writes the summaries of a session's blocks (`SessionSummaries`) and the titles of sessions with no name (`SessionTitleRules`) in a sync,
+    /// and how many of each it may write in one.
     struct SummaryWriter {
-        /// Whether summaries may be written now (the Settings switch), asked before each.
+        /// Whether summaries and titles may be written now (the Settings switch), asked before each.
         let enabled: () -> Bool
-        /// One summary's text for a prompt; throws when nothing can write now, which ends the sync's summaries and leaves them for the next.
-        let write: (String) async throws -> String
+        /// One text, at most that many tokens, for a prompt; throws when nothing can write now, which ends the sync's summaries or titles and
+        /// leaves them for the next.
+        let write: (String, Int) async throws -> String
         var limit = HistorySync.summariesPerSync
+        var titleLimit = HistorySync.titlesPerSync
     }
 
     /// Summaries written in one sync, the most recently used sessions' first: the backlog drains over some syncs, as pages' fetches do, and a
     /// sync, which runs every minute, is not held for long by text generation.
     static let summariesPerSync = 12
+
+    /// Titles written in one sync, beside the summaries and before them: a title is a few words, the user's first sight of a session, and few
+    /// sessions lack a name, so a small number drains the backlog in a quarter of an hour without holding the sync twice as long.
+    static let titlesPerSync = 6
 
     /// Entries are embedded with `embedder`'s, while `embedding` (the semantic search switch) says so, asked before each
     /// chunk. Not embedding changes nothing else: `toEmbed` and `refreshSearch` still count what is current. With `summaries`, then
@@ -323,7 +345,10 @@ enum HistorySync {
                 let archive = try Database(path)
                 try migrate(archive)
                 try upsertProfiles(into: archive)
+                // When this pass of the transcripts began, kept once it is done: a paired Mac's stamp never passes it (`PeerRowStamp`).
+                let passStart = Int64(Date().timeIntervalSince1970 * 1000)
                 try syncSessions(into: archive)
+                try archive.run("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", [sessionsPassKey, String(passStart)])
                 try syncNames(into: archive)
                 try syncTabs(into: archive)
                 return try toFetch(archive)
@@ -350,15 +375,19 @@ enum HistorySync {
                 }
             }
 
-            // Summaries are written after the exchanges are embedded, so a first run's long backfill is not held up by them.
-            if let summaries, embedding(), try await summarize(path, with: summaries, embedding: embedding) > 0 {
-                let more = try await Task.detached(priority: .utility) { try toEmbed(try Database(path)) }.value
-                if !more.isEmpty, embedding(), let chosen = await embedder() {
-                    do {
-                        try await embed(more, into: path, with: chosen, embedding: embedding, embedded: &embedded)
-                    } catch {
-                        NSLog("Varnick: embedding failed: \(error.localizedDescription)")
-                        chosen.failed(error)
+            // Titles, then summaries, are written after the exchanges are embedded, so a first run's long backfill is not held up by them. A title
+            // is in no embedded text, so only the summaries are embedded; the search row takes the title at the refresh below (the digest has it).
+            if let summaries, embedding() {
+                _ = try await titleSessions(path, with: summaries, embedding: embedding)
+                if try await summarize(path, with: summaries, embedding: embedding) > 0 {
+                    let more = try await Task.detached(priority: .utility) { try toEmbed(try Database(path)) }.value
+                    if !more.isEmpty, embedding(), let chosen = await embedder() {
+                        do {
+                            try await embed(more, into: path, with: chosen, embedding: embedding, embedded: &embedded)
+                        } catch {
+                            NSLog("Varnick: embedding failed: \(error.localizedDescription)")
+                            chosen.failed(error)
+                        }
                     }
                 }
             }
@@ -392,7 +421,7 @@ enum HistorySync {
             guard embedding(), writer.enabled(), !Task.isCancelled else { break }
             let summary: String
             do {
-                summary = SessionSummaries.parse(try await writer.write(block.prompt))
+                summary = SessionSummaries.parse(try await writer.write(block.prompt, SessionSummaries.maxTokens))
             } catch {
                 if !(error is CancellationError) { NSLog("Varnick: session summaries stopped: \(error.logKind)") }
                 break
@@ -402,6 +431,38 @@ enum HistorySync {
                                        [block.key, block.hash, summary])
             }.value
             written += 1
+        }
+        return written
+    }
+
+    /// Writes the titles `SessionTitleRules.plan` lists first, the same way: one at a time, each kept as soon as it is written, ending at the first
+    /// failure. This Mac's own sessions only; a paired Mac's keeps the title its host sent. A reply that is not one short line is a try that gave
+    /// none: the title already kept stays, and nothing asks again before another block completes. Titles are never logged.
+    @MainActor
+    private static func titleSessions(_ path: String, with writer: SummaryWriter, embedding: () -> Bool) async throws -> Int {
+        let pending = try await Task.detached(priority: .utility) {
+            let archive = try Database(path)
+            return try titlePlan(archive, sessions: Array(sessionEntries(archive, withPeers: false).values)).pending
+        }.value
+        var written = 0
+        for item in pending.prefix(writer.titleLimit) {
+            guard embedding(), writer.enabled(), !Task.isCancelled else { break }
+            let title: String
+            do {
+                title = SessionTitleRules.parse(try await writer.write(item.prompt, SessionTitleRules.maxTokens))
+            } catch {
+                if !(error is CancellationError) { NSLog("Varnick: session titles stopped: \(error.logKind)") }
+                break
+            }
+            _ = try await Task.detached(priority: .utility) {
+                try Database(path).run("""
+                    INSERT INTO session_titles (session_id, completed, title, written) VALUES (?1, ?2, ?3, ?4)
+                    ON CONFLICT(session_id) DO UPDATE SET completed = excluded.completed,
+                      title = CASE WHEN excluded.title = '' THEN title ELSE excluded.title END,
+                      written = CASE WHEN excluded.title = '' THEN written ELSE excluded.written END
+                    """, [item.id, item.completed, title, Int64(Date().timeIntervalSince1970 * 1000)])
+            }.value
+            if !title.isEmpty { written += 1 }
         }
         return written
     }
@@ -889,10 +950,24 @@ enum HistorySync {
         let modified: Int64
         /// The paired Mac this session is from; nil for this Mac's own.
         var host: String?
+        /// A /rename name or a title of Claude's names it (this Mac's own sessions only; a paired Mac's host sent the one title).
+        var transcriptNamed = false
+        /// A ⌘⇧R name names it.
+        var tabNamed = false
+        /// Unix milliseconds the title shown is the one Varnick wrote, at; 0 when another name is shown.
+        var titledAt: Int64 = 0
+
+        /// The title the exchanges and summaries are embedded under when it is not `title`: a title Varnick wrote, here or on the paired Mac the row
+        /// came from, names the search row but is left out of what is embedded, since every rewrite would otherwise embed the whole session again
+        /// (ADR 0051, `SessionTitleRules.embedTitle`).
+        var embedTitle: String?
+
+        /// When the row last changed for a paired Mac that reads rows changed since a stamp (`peerRows`): the transcript's date, or the title's.
+        var changed: Int64 { max(modified, titledAt) }
 
         var key: String { FavoritesStore.sessionKeyPrefix + id }
         var folderName: String { (directory as NSString).lastPathComponent }
-        var exchanges: [String] { SessionExchanges.texts(title: title, folder: folderName, prompts: prompts, replies: replies) }
+        var exchanges: [String] { SessionExchanges.texts(title: embedTitle ?? title, folder: folderName, prompts: prompts, replies: replies) }
     }
 
     /// Sessions whose folder is gone are left out: resuming one would fail. Checked at every call, so
@@ -901,6 +976,7 @@ enum HistorySync {
     /// two peers have keeps the newer.
     private static func sessionEntries(_ archive: Database, withPeers: Bool = true) throws -> [String: SessionEntry] {
         let names = try tabNames(archive)
+        let written = try writtenTitles(archive)
         let customTitle = try hasSessionColumn("custom_title", in: archive) ? "custom_title" : "NULL"
         var newest: [String: (modified: Int64, entry: SessionEntry)] = [:]
         for row in try archive.rows("""
@@ -911,40 +987,69 @@ enum HistorySync {
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: directory, isDirectory: &isDirectory), isDirectory.boolValue,
                   (newest[id]?.modified ?? .min) < modified else { continue }
-            newest[id] = (modified, sessionEntry(id: id, directory: directory, title: ownTitle(tab: names[id], custom: row[9] as? String, claude: row[3] as? String),
-                                                 agent: row[4] as? String ?? "", prompts: row[5] as? String ?? "", replies: row[8] as? String, first: row[6] as? Int64 ?? 0,
-                                                 last: row[7] as? Int64 ?? 0, modified: modified, host: nil))
+            let (custom, claude) = (row[9] as? String ?? "", row[3] as? String ?? "")
+            // What names the session without a title of Varnick's: the search row shows a written title, what is embedded never does.
+            let named = ownTitle(tab: names[id], custom: custom, claude: claude)
+            let writtenTitle = named.isEmpty ? written[id] : nil
+            var entry = sessionEntry(id: id, directory: directory, title: writtenTitle?.title ?? named,
+                                     agent: row[4] as? String ?? "", prompts: row[5] as? String ?? "", replies: row[8] as? String, first: row[6] as? Int64 ?? 0,
+                                     last: row[7] as? Int64 ?? 0, modified: modified, host: nil, titleWritten: writtenTitle != nil)
+            entry.transcriptNamed = !custom.isEmpty || !claude.isEmpty
+            entry.tabNamed = names[id]?.isEmpty == false
+            entry.titledAt = writtenTitle?.at ?? 0
+            newest[id] = (modified, entry)
         }
         var entries = Dictionary(uniqueKeysWithValues: newest.values.map { ($0.entry.key, $0.entry) })
         guard withPeers else { return entries }
         for row in try archive.rows("""
-            SELECT modified, session_id, directory, title, agent, prompts, first_prompt, last_prompt, peer_id, replies FROM peer_sessions
+            SELECT modified, session_id, directory, title, agent, prompts, first_prompt, last_prompt, peer_id, replies, title_written
+            FROM peer_sessions
             """) {
             let modified = row[0] as? Int64 ?? 0, id = row[1] as! String
             let entry = sessionEntry(id: id, directory: row[2] as! String, title: row[3] as? String ?? "", agent: row[4] as? String ?? "",
                                      prompts: row[5] as? String ?? "", replies: row[9] as? String, first: row[6] as? Int64 ?? 0,
-                                     last: row[7] as? Int64 ?? 0, modified: modified, host: row[8] as? String)
+                                     last: row[7] as? Int64 ?? 0, modified: modified, host: row[8] as? String, titleWritten: row[10] as? Int64 == 1)
             if let have = entries[entry.key], have.host == nil || have.modified >= modified { continue }
             entries[entry.key] = entry
         }
         return entries
     }
 
-    /// A session's title on this Mac: the name ⌘⇧R gave it, else its /rename name, else Claude's latest title. The first prompt's
-    /// first line is the fallback when all are empty (`sessionEntry`).
+    /// A session's name on this Mac: the name ⌘⇧R gave it, else its /rename name, else Claude's latest title. The title Varnick wrote comes
+    /// after these (`sessionEntries`, ADR 0051), and the first prompt's first line is the fallback when all are empty (`sessionEntry`).
     private static func ownTitle(tab: String?, custom: String?, claude: String?) -> String {
         [tab, custom, claude].lazy.compactMap { $0 }.first { !$0.isEmpty } ?? ""
     }
 
+    /// Session id → the title Varnick wrote for it and when. The table is missing from a database no Varnick of this build has prepared, which the
+    /// read-only relay can open beside an older Varnick that hasn't restarted: no titles are known then.
+    private static func writtenTitles(_ archive: Database) throws -> [String: (title: String, at: Int64)] {
+        guard try !archive.rows("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session_titles'").isEmpty else { return [:] }
+        return Dictionary(try archive.rows("SELECT session_id, title, written FROM session_titles WHERE title != ''").compactMap { row in
+            (row[0] as? String).flatMap { id in (row[1] as? String).map { (id, ($0, row[2] as? Int64 ?? 0)) } }
+        }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// The titles Varnick wrote for these conversations (lowercased ids), for the panes that show them (`ClaudeSession.writtenTitle`), read
+    /// read-only on a connection of its own so it can run off the main thread. Nil when the database can't be read: that says nothing of any
+    /// session, so a pane keeps the title it has. An empty answer is a read that found none.
+    static func writtenTitles(databasePath path: String, ofSessions ids: [String]) -> [String: String]? {
+        guard let archive = try? Database(path, readOnly: true), let all = try? writtenTitles(archive) else { return nil }
+        let wanted = Set(ids.map { $0.lowercased() })
+        return all.compactMapValues { $0.title }.filter { wanted.contains($0.key) }
+    }
+
     private static func sessionEntry(id: String, directory: String, title: String, agent: String, prompts joined: String,
-                                     replies repliesJoined: String?, first: Int64, last: Int64, modified: Int64, host: String?) -> SessionEntry {
+                                     replies repliesJoined: String?, first: Int64, last: Int64, modified: Int64, host: String?,
+                                     titleWritten: Bool = false) -> SessionEntry {
         let prompts = joined.components(separatedBy: recordSeparator)
         // Paired with the prompts by position: a missing reply is empty, and one with no prompt to pair with is dropped.
         let kept = repliesJoined?.components(separatedBy: recordSeparator) ?? []
         let replies = (0 ..< prompts.count).map { $0 < kept.count ? kept[$0] : "" }
         let firstLine = prompts[0].split(whereSeparator: \.isNewline).first.map { String($0.prefix(sessionTitleLimit)) } ?? ""
         return SessionEntry(id: id, directory: directory, title: title.isEmpty ? firstLine : title, agent: agent,
-                            prompts: prompts, replies: replies, first: first, last: last, modified: modified, host: host)
+                            prompts: prompts, replies: replies, first: first, last: last, modified: modified, host: host,
+                            embedTitle: SessionTitleRules.embedTitle(titleWritten: titleWritten, firstLine: firstLine))
     }
 
     private static func searchDescription(_ e: SessionEntry) -> String {
@@ -986,6 +1091,13 @@ enum HistorySync {
                 if let key = row[0] as? String, !summaries.wanted.contains(key) { try archive.run("DELETE FROM session_summaries WHERE key = ?", [key]) }
             }
         }
+        let titled = Set(sessions.filter { SessionTitleRules.keeps(own: $0.host == nil, transcriptNamed: $0.transcriptNamed) }.map(\.id))
+        // A title goes with its session, and with the name a transcript gives it (a title of Claude's or a /rename name that came later wins).
+        try archive.transaction {
+            for row in try archive.rows("SELECT session_id FROM session_titles") {
+                if let id = row[0] as? String, !titled.contains(id) { try archive.run("DELETE FROM session_titles WHERE session_id = ?", [id]) }
+            }
+        }
         let exchangeKeys = Set(plan.order), summaryKeys = Set(summaries.order)
         let pages = current.compactMap { key, text in
             exchangeKeys.contains(key) || summaryKeys.contains(key) || stored[key] == text ? nil : (key: key, text: text)
@@ -1002,9 +1114,26 @@ enum HistorySync {
             cache[row[0] as! String] = SessionSummaries.Cached(hash: row[1] as? String ?? "", summary: row[2] as? String ?? "")
         }
         return SessionSummaries.plan(sessions.map {
-            SessionSummaries.Listed(key: $0.key, title: $0.title, folder: $0.folderName, prompts: $0.prompts, replies: $0.replies,
+            SessionSummaries.Listed(key: $0.key, title: $0.embedTitle ?? $0.title, folder: $0.folderName, prompts: $0.prompts, replies: $0.replies,
                                     last: $0.last, modified: $0.modified)
         }, cache: cache, now: Int64(now.timeIntervalSince1970 * 1000))
+    }
+
+    /// The sessions with no name of their own (`SessionTitleRules.plan`) against the titles kept. Blocks are cut only for the sessions that could
+    /// be asked for a title: most have a title of Claude's.
+    private static func titlePlan(_ archive: Database, sessions: [SessionEntry]) throws -> SessionTitleRules.Plan {
+        var kept: [String: SessionTitleRules.Kept] = [:]
+        for row in try archive.rows("SELECT session_id, completed, title FROM session_titles") {
+            if let id = row[0] as? String { kept[id] = SessionTitleRules.Kept(completed: Int(row[1] as? Int64 ?? 0), title: row[2] as? String ?? "") }
+        }
+        return SessionTitleRules.plan(sessions.map { entry in
+            let asked = SessionTitleRules.keeps(own: entry.host == nil, transcriptNamed: entry.transcriptNamed) && !entry.tabNamed
+            let blocks = asked ? SessionSummaries.blocks(prompts: entry.prompts, replies: entry.replies).map {
+                SessionTitleRules.Block(input: $0.input, isFull: $0.isFull, hasSubstance: $0.hasSubstance, hasReply: $0.hasReply)
+            } : []
+            return SessionTitleRules.Listed(id: entry.id, own: entry.host == nil, tabNamed: entry.tabNamed, transcriptNamed: entry.transcriptNamed,
+                                            blocks: blocks, last: entry.last)
+        }, kept: kept)
     }
 
     /// Changes whenever a page is added or revisited, or gains a search term, description or embedding,
@@ -1154,11 +1283,15 @@ enum HistorySync {
             throw RepliesNotRead()
         }
         let own = try sessionEntries(archive, withPeers: false).values.sorted { $0.key < $1.key }
-        let rows = own.filter { since == nil || $0.modified >= since! }.map { e in
+        // A title Varnick wrote counts as a change of its row though the transcript stood still, so the asker has it at its next sync; the stamp
+        // is held to the start of the last pass over the transcripts, so a title's time never passes one that pass has not read (`PeerRowStamp`).
+        let rows = own.filter { PeerRowStamp.isSent(changed: $0.changed, since: since) }.map { e in
             PeerSessionRow(id: e.id, folder: e.directory, title: e.title, agent: e.agent.isEmpty ? nil : e.agent, prompts: e.prompts,
-                           replies: e.replies, first: e.first, last: e.last, modified: e.modified)
+                           replies: e.replies, first: e.first, last: e.last, modified: e.changed, titleWritten: e.embedTitle == nil ? nil : true)
         }
-        return (rows, own.map(\.id), own.map(\.modified).max() ?? 0, try rowTabs(archive, of: Set(own.map(\.id))))
+        let passStart = (try? storedMeta(archive)[sessionsPassKey]).flatMap { Int64($0) }
+        return (rows, own.map(\.id), PeerRowStamp.stamp(changed: own.map(\.changed), modified: own.map(\.modified), passStart: passStart),
+                try rowTabs(archive, of: Set(own.map(\.id))))
     }
 
     /// This Mac's tab of each of these conversations, one entry per tab (`PeerRowTab`), in tab-id order. A
@@ -1411,10 +1544,11 @@ enum HistorySync {
                 for row in answer.rows where UUID(uuidString: row.id) != nil {
                     try archive.run("""
                         INSERT OR REPLACE INTO peer_sessions (peer_id, session_id, directory, title, agent, prompts, first_prompt,
-                                                              last_prompt, modified, replies) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                                              last_prompt, modified, replies, title_written) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """, [answer.peer, row.id.lowercased(), row.folder, row.title, row.agent ?? "",
                               row.prompts.joined(separator: recordSeparator), row.first, row.last, row.modified,
-                              row.replies.map { $0.map { $0.replacingOccurrences(of: recordSeparator, with: "") }.joined(separator: recordSeparator) }])
+                              row.replies.map { $0.map { $0.replacingOccurrences(of: recordSeparator, with: "") }.joined(separator: recordSeparator) },
+                              row.titleWritten == true ? 1 : 0])
                 }
                 // The Mac's whole list, so a session it no longer has goes from here too.
                 if let ids = answer.ids {

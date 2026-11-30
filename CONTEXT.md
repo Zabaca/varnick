@@ -40,7 +40,11 @@ _Avoid_: Turn (what Claude is doing now), chunk (the sync embeds in chunks)
 
 **Block summary**:
 One or two sentences, written by Text generation, on what a block of six consecutive **Exchanges** of a **Session** is about, embedded as a vector of its own beside the exchanges'. Session search ranks a session by its best vector, an exchange's or a block summary's, and shows one only when it is within a margin of the best session's (ADR 0050).
-_Avoid_: Session summary (a session has one per block, never one), title (Claude's or the user's name for the session)
+_Avoid_: Session summary (a session has one per block, never one), title (a session's name: the user's, Claude's or a **Written title**)
+
+**Written title**:
+A few words Varnick has Text generation write as the name of a **Session** that has none of its own: no ⌘⇧R tab name, no /rename name and no title of Claude's, which a session started with an agent never gets. Written by the background sync from the session's latest full block of six **Exchanges**, with the **Block summary**'s writer and switch, and again when another block completes. It ranks below those three names, on the board and in search (ADR 0051).
+_Avoid_: Generated title (the titles Varnick wrote from the first prompt until 2026-10-09 were a different thing, made by the pane)
 
 **Turn**:
 What Claude is doing in a **Session** right now: working, waiting for the user's next prompt, waiting in the middle of a turn on a permission dialog, a question, a plan to approve or an MCP server's request, background (the turn ended with background agents, busy teammates, workflows or shells still running, which start Claude's next turn when they end), or failed (the turn stopped on an API error, such as a rate limit; derived from the transcript like background, never written to the turn file).

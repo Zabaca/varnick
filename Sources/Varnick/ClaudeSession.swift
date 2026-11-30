@@ -37,6 +37,12 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     var onLabelChange: () -> Void = {}
     /// The transcript's date at the last search of its tail for a /rename.
     private var renameStamp: Date?
+    /// The title Varnick wrote for the conversation (`SessionTitleRules`, ADR 0051), which the model sets from the search database after a sync and
+    /// when the pane is made. Shown ahead of the terminal title, which is the agent's name for a session started with an agent, and behind a /rename
+    /// name and a title of Claude's (`claudeTitled`).
+    private(set) var writtenTitle: String?
+    /// The transcript's last 64 KB has held a title of Claude's since the pane took this conversation, so the terminal title is that and is shown, not `writtenTitle`.
+    private var claudeTitled = false
     /// The pane was closed in control and its host released the session instead of ending it: it runs on,
     /// so it isn't an ended session for Recent. Called with the pane's record, after the pane is gone.
     var onReleased: (SessionRecord) -> Void = { _ in }
@@ -1311,8 +1317,12 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         }
         // Recent keeps the name the pane showed for it, and the record.
         left.titleRecord = record.currentTitleRecord
-        left.title = left.titleRecord?.name ?? left.transcriptTitle ?? ""
+        left.title = left.titleRecord?.name ?? left.transcriptTitle ?? writtenTitle ?? ""
         record.titleRecord = nil
+        // The title written, and the title of Claude's seen, were the conversation's it left.
+        writtenTitle = nil
+        claudeTitled = false
+        renameStamp = nil
         record.conversation = conversation
         // The conversation that follows was not opened by that session (the running process keeps its paragraph; the next start passes none).
         record.opener = nil
@@ -1357,16 +1367,34 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     }
 
     /// A name given with /rename outranks Claude's own title: searches the transcript's last 64 KB for it each time the
-    /// transcript's date changes, and keeps it in the title record.
+    /// transcript's date changes, and keeps it in the title record. The same look finds whether Claude has a title yet, which a
+    /// title Varnick wrote gives way to at once.
     private func checkRename() {
         guard started, !finished, isClaude, !isOnPeer,
               let path = currentTranscriptPath(), let date = PaneFolder.modificationDate(path), date != renameStamp
         else { return }
         renameStamp = date
-        guard let name = TranscriptReader.customTitle(path: path), !name.isEmpty, name != record.currentTitleRecord?.name else { return }
+        guard let found = TranscriptReader.tailTitles(path: path) else { return }
+        let name = found.customTitle.flatMap { $0.isEmpty || $0 == record.currentTitleRecord?.name ? nil : $0 }
+        // Latched: a title of Claude's seen stays seen, though an entry of more than 64 KB written since pushes it out of the tail.
+        let titled = claudeTitled || found.hasClaudeTitle
+        guard name != nil || (titled != claudeTitled && writtenTitle != nil) else {
+            claudeTitled = titled
+            return
+        }
         objectWillChange.send()
-        record.titleRecord = TitleRecord(conversation: record.conversationID, name: name)
+        claudeTitled = titled
+        if let name { record.titleRecord = TitleRecord(conversation: record.conversationID, name: name) }
         onLabelChange()
+    }
+
+    /// Takes the title Varnick wrote for this conversation (nil when it wrote none, or a name has since replaced it). A change after the pane is
+    /// made is saved, as a /rename is; `announcing: false` is for the model making the pane, which saves when its tabs are all built.
+    func takeWrittenTitle(_ title: String?, announcing: Bool = true) {
+        guard isClaude, !isOnPeer, title != writtenTitle else { return }
+        if announcing { objectWillChange.send() }
+        writtenTitle = title
+        if announcing { onLabelChange() }
     }
 
     /// Parses the session file only when its date has changed since the path was read, so a tick costs a stat.
@@ -1629,7 +1657,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         return inZmx || (!started && (isApp ? Zmx.isAvailable : (isClaude || isShell) && Zmx.isEnabled))
     }
 
-    /// Tab / row label: a /rename name, else Claude's own title, else the saved title, else the prompt.
+    /// Tab / row label: a /rename name, else Claude's own title, else the title Varnick wrote, else the terminal title, else the saved title, else
+    /// the prompt. A session started with an agent has no title of Claude's, and its terminal title is the agent's name.
     /// Shells: whatever title the shell sets (often the folder), else "Terminal".
     var label: String {
         if let file = record.file { return (file as NSString).lastPathComponent }
@@ -1645,6 +1674,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             return t.isEmpty ? "Terminal" : t
         }
         if let named = record.currentTitleRecord?.name { return named }
+        if !claudeTitled, let written = writtenTitle, !written.isEmpty { return written }
         // Drop the leading status glyph (spinner / ✳) Claude Code puts in the title.
         let t = title.drop { !$0.isLetter && !$0.isNumber }
         if !t.isEmpty { return String(t) }

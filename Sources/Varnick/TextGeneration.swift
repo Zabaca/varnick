@@ -72,14 +72,14 @@ struct TextGeneration {
 }
 
 extension TextGeneration {
-    /// The writer the history sync's session summaries use (ADR 0050): the choice in Settings, not the fall back to this Mac's model, which
-    /// background work would load unasked. It writes only while the chosen writer can answer; when it can't, the sync's summaries end and
-    /// the next sync asks again.
-    func summaryWriter(limit: Int = HistorySync.summariesPerSync) -> HistorySync.SummaryWriter {
-        HistorySync.SummaryWriter(enabled: { Settings.shared.sessionSummaries }, write: { prompt in
+    /// The writer the history sync's session summaries and titles use (ADR 0050, 0051): the choice in Settings, not the fall back to this Mac's
+    /// model, which background work would load unasked. It writes only while the chosen writer can answer; when it can't, the sync's summaries
+    /// and titles end and the next sync asks again.
+    func summaryWriter(limit: Int = HistorySync.summariesPerSync, titleLimit: Int = HistorySync.titlesPerSync) -> HistorySync.SummaryWriter {
+        HistorySync.SummaryWriter(enabled: { Settings.shared.sessionSummaries }, write: { prompt, maxTokens in
             guard await chosenWriterAnswers() else { throw TextGenerator.Failure.notReady }
-            return try await generateNow(prompt, maxTokens: SessionSummaries.maxTokens, deadline: 60).text
-        }, limit: limit)
+            return try await generateNow(prompt, maxTokens: maxTokens, deadline: 60).text
+        }, limit: limit, titleLimit: titleLimit)
     }
 
     private func chosenWriterAnswers() async -> Bool {

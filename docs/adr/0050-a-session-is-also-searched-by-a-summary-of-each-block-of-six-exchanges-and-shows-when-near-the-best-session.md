@@ -1,5 +1,7 @@
 # A session is also searched by a summary of each block of six exchanges, and shows when it is near the best session
 
+Amended 2026-11-30 by [ADR 0051](0051-varnick-writes-a-title-for-a-session-that-has-no-name-of-its-own.md): the same switch, writer and sync also write a title for a session that has no name of its own, from one block's cleaned text, up to 6 a sync before the summaries; no more leaves the Mac than the summaries send.
+
 Amends [ADR 0018](0018-a-session-is-searched-by-meaning-one-exchange-at-a-time.md): its "floor for sessions matched by meaning alone", which it left as a separate decision, is replaced, and a session gets a second kind of vector beside its exchanges'. Builds on [ADR 0012](0012-text-generation-runs-in-varnick-with-mlx.md), [ADR 0014](0014-a-roles-model-can-run-on-a-server-on-the-tailnet.md) and [ADR 0029](0029-text-generation-can-run-as-the-users-own-claude-code-through-varnicks-bundled-bun.md) (who writes text).
 
 ## What was measured (2026-11-25)

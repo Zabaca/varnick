@@ -2421,8 +2421,29 @@ final class LauncherModel: ObservableObject {
             tab.focus(ended)
         }
         session.fileViewer?.onOpenFile = { [weak self] path in self?.openFile(path) }
+        // The title Varnick wrote for its conversation, so a restored or resumed pane doesn't show the agent's name for the minute until a sync.
+        if record.isClaude, record.host == nil,
+           let titles = HistorySync.writtenTitles(databasePath: store.path, ofSessions: [record.conversationID]) {
+            session.takeWrittenTitle(titles[record.conversationID.lowercased()], announcing: false)
+        }
         ref = session
         return session
+    }
+
+    /// Gives every Claude pane on this Mac the title Varnick wrote for its conversation, after a sync (`HistorySync.titleSessions`) has written some.
+    /// Read off the main thread; a pane whose conversation has none, or has been named since, loses it. A read that failed changes no pane.
+    func applyWrittenTitles() {
+        let panes = tabs.flatMap(\.claudeSessions).filter { !$0.isOnPeer }
+        let (ids, path) = (panes.map { $0.record.conversationID }, store.path)
+        guard !ids.isEmpty else { return }
+        Task { [weak self] in
+            let titles = await Task.detached(priority: .utility) { HistorySync.writtenTitles(databasePath: path, ofSessions: ids) }.value
+            guard let self, let titles else { return }
+            // Only the panes the read was for: one made meanwhile took its own, and one moved to another conversation is read at the next sync.
+            for pane in self.tabs.flatMap(\.claudeSessions) where !pane.isOnPeer && ids.contains(pane.record.conversationID) {
+                pane.takeWrittenTitle(titles[pane.record.conversationID.lowercased()])
+            }
+        }
     }
 
     private func node(_ layout: PaneLayout) -> PaneNode {

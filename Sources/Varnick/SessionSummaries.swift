@@ -21,6 +21,10 @@ enum SessionSummaries {
     static let maxTokens = 120
     static let summaryLimit = 300
 
+    /// What a prompt and a reply begin with in a block's text.
+    static let personLabel = "Person: "
+    static let assistantLabel = "Assistant: "
+
     static func key(session: String, block: Int) -> String { session + separator + String(block) }
 
     // The one rule for a summary key: a session key (no `#` and no separator), the separator, then a block number of digits only. The same rule
@@ -73,6 +77,8 @@ enum SessionSummaries {
 
         var isFull: Bool { count == SessionSummaries.blockSize }
         var hasSubstance: Bool { input.count >= SessionSummaries.minimumInput }
+        /// A reply of Claude's is in `input`: the block holds an exchange, not only a prompt.
+        var hasReply: Bool { input.hasPrefix(SessionSummaries.assistantLabel) || input.contains("\n" + SessionSummaries.assistantLabel) }
     }
 
     /// The session's blocks, oldest first.
@@ -84,7 +90,7 @@ enum SessionSummaries {
             let lines = chunk.flatMap { $0 }.flatMap { i -> [String] in
                 let prompt = String(clean(prompts[i]).prefix(promptLimit))
                 let reply = String(clean(i < replies.count ? replies[i] : "").prefix(replyLimit))
-                return [prompt.isEmpty ? "" : "Person: " + prompt, reply.isEmpty ? "" : "Assistant: " + reply]
+                return [prompt.isEmpty ? "" : personLabel + prompt, reply.isEmpty ? "" : assistantLabel + reply]
             }.filter { !$0.isEmpty }
             let input = String(lines.joined(separator: "\n").prefix(inputLimit))
             return Block(index: index, firstExchange: start, count: chunk.count, input: input, hash: HistorySync.digest([input]),

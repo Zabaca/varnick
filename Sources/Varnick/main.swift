@@ -158,6 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                   pullingPeers: true, embedding: { Settings.shared.semanticSearch },
                                   summaries: model.textGeneration.summaryWriter())
             model.rebuildProjectIndex()
+            model.applyWrittenTitles()
         } while syncAgain
     }
 
@@ -827,7 +828,8 @@ if !MacNotMoved.isAppStart(CommandLine.arguments), let refusal = MacNotMoved.ref
 // `Varnick --sync` runs one History sync into the database (VARNICK_DB, else the support folder's) and exits (to build a test database
 // for --search). Without VARNICK_DB it refuses while the default database doesn't exist, as `--search`, `--ask` and `--search-eval` do.
 // With `--peers` it also reads the paired Macs' session rows and one reply of their pages (the next run
-// continues from the cursor kept in that database) into it, over SSH. With `--summaries <n>` it also writes up to n block summaries.
+// continues from the cursor kept in that database) into it, over SSH. With `--summaries <n>` it also writes up to n block summaries and up to n
+// titles for sessions with no name of their own.
 if CommandLine.arguments.contains("--sync") {
     DatabaseLocation.refuseCommandLineWithoutDatabase(supportFolder: SupportFolder.url)
     MainActor.assumeIsolated {
@@ -836,15 +838,15 @@ if CommandLine.arguments.contains("--sync") {
             do { try HistorySync.prepare(at: path) } catch { fatalError("\(error.localizedDescription). Check VARNICK_DB.") }
             let embedder = Embedder()
             let server = ModelServerState.forEmbeddings()
-            // With `--summaries <n>`, also writes up to n block summaries (ADR 0050), by Text generation's choice; the app writes
-            // `HistorySync.summariesPerSync` in a sync.
+            // With `--summaries <n>`, also writes up to n block summaries (ADR 0050) and n titles (ADR 0051), by Text generation's choice; the
+            // app writes `HistorySync.summariesPerSync` and `HistorySync.titlesPerSync` in a sync.
             var summaries: HistorySync.SummaryWriter?
             if let at = CommandLine.arguments.firstIndex(of: "--summaries"), at + 1 < CommandLine.arguments.count,
                let count = Int(CommandLine.arguments[at + 1]) {
                 let claudeCode = ClaudeCodeState()
                 if Settings.shared.activeTextGeneration.runOn == .claude { await claudeCode.checkLogin() }
                 summaries = TextGeneration(local: TextGenerator(), server: ModelServerState.forTextGeneration(), claude: claudeCode)
-                    .summaryWriter(limit: count)
+                    .summaryWriter(limit: count, titleLimit: count)
             }
             // On this Mac it embeds either way, as it always did; with Server it sends only while Semantic search is on.
             await HistorySync.run(databasePath: path, embedder: { await HistorySync.chosenEmbedder(embedder, server: server) },

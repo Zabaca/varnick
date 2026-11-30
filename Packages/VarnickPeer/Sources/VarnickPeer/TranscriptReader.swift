@@ -319,6 +319,23 @@ extension TranscriptReader {
         return nil
     }
 
+    /// What one read of the last 64 KB of the transcript finds of its names: the /rename name (`customTitle`) and whether a title of Claude's (an
+    /// `ai-title` entry) is there, which a pane shows ahead of a title Varnick wrote (`SessionTitleRules`). Nil when the file can't be read.
+    /// Claude Code's undocumented format: a renamed entry type finds nothing, with no error.
+    public static func tailTitles(path: String) -> (customTitle: String?, hasClaudeTitle: Bool)? {
+        guard let (tail, startsMidLine) = readTail(path) else { return nil }
+        return (customTitle(tail: tail, startsMidLine: startsMidLine), hasClaudeTitle(tail: tail, startsMidLine: startsMidLine))
+    }
+
+    static func hasClaudeTitle(tail: Data, startsMidLine: Bool) -> Bool {
+        var lines = tail.split(separator: 0x0A, omittingEmptySubsequences: true)
+        if startsMidLine, !lines.isEmpty { lines.removeFirst() }
+        return lines.reversed().contains { line in
+            line.withUnsafeBytes { has($0, "\"type\":\"ai-title\"") }
+                && line.withUnsafeBytes({ object($0) })?["type"] as? String == "ai-title"
+        }
+    }
+
     /// The last 64 KB of the file, and whether it starts in the middle of a line.
     private static func readTail(_ path: String) -> (Data, startsMidLine: Bool)? {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }

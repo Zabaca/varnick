@@ -105,7 +105,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -270,6 +270,12 @@ check-cookies:
 # same way as check-slots.
 check-engine:
 	@swift run --package-path Packages/VarnickPeer engine-check
+
+# The rules of the title Varnick writes for a session with no name of its own (`SessionTitleRules`, Packages/VarnickPeer; ADR 0051) over made-up sessions: which are
+# asked for a title and from which block, when a kept title is written again or dropped, the order, and what reply is taken for a title. No Varnick, no model
+# and no database. Built the same way as check-slots.
+check-titles:
+	@swift run --package-path Packages/VarnickPeer title-check
 
 # Moved into place by rename, so a reader never sees half a line. `git diff HEAD` looks at tracked files only:
 # untracked ones don't make a build dirty. Outside a git checkout there is no commit to name, so there is no stamp.

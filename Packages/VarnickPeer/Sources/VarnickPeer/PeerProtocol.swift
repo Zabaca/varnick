@@ -642,9 +642,12 @@ public struct PeerSessionRow: Codable, Equatable, Sendable {
     public var last: Int64
     /// When the transcript last changed there, in unix milliseconds.
     public var modified: Int64
+    /// The title is one Varnick wrote there for a session with no name (ADR 0051), not a name of the user's or of Claude's; omitted otherwise. An
+    /// addition an older build ignores, which shows `title` all the same. A reader that knows it keeps the title out of what it embeds, as the host does.
+    public var titleWritten: Bool?
 
     public init(id: String, folder: String, title: String, agent: String? = nil, prompts: [String], replies: [String]? = nil,
-                first: Int64, last: Int64, modified: Int64) {
+                first: Int64, last: Int64, modified: Int64, titleWritten: Bool? = nil) {
         self.id = id
         self.folder = folder
         self.title = title
@@ -654,6 +657,7 @@ public struct PeerSessionRow: Codable, Equatable, Sendable {
         self.first = first
         self.last = last
         self.modified = modified
+        self.titleWritten = titleWritten
     }
 }
 
