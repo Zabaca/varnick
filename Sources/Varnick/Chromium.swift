@@ -820,23 +820,31 @@ final class ChromiumPage: NSView {
             show(reason + (unavailableHint.map { " " + $0 } ?? ""))
             Self.showingUnavailable.add(self)
         case .running(let kit):
-            let width = Int32(bounds.width), height = Int32(bounds.height)
-            guard let view = kit.viewNew(url, width, height) else {
-                show("Chromium couldn't open a page.")
-                return
-            }
-            var error: UnsafeMutablePointer<CChar>?
-            guard kit.attachNative(view, UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque()), 0, 0, width, height, &error) else {
-                show("Chromium couldn't be put in the pane: " + kit.take(error, or: "no reason given"))
-                kit.close(view)
-                return
-            }
+            // The panel is held open across the making (`LauncherPanel.stayingOpen` has why).
+            let make = { self.attachedView(kit, url) }
+            guard let view = (window as? LauncherPanel).map({ $0.stayingOpen(make) }) ?? make() else { return }
             note.isHidden = true
             self.kit = kit
             holdView(view)
             connect(view, kit)
             ChromiumPump.shared.wake(afterMilliseconds: 0)
         }
+    }
+
+    /// A new page at `url`, in this view at its size, or nil with the reason shown.
+    private func attachedView(_ kit: Zebkit, _ url: String) -> Zebkit.View? {
+        let width = Int32(bounds.width), height = Int32(bounds.height)
+        guard let view = kit.viewNew(url, width, height) else {
+            show("Chromium couldn't open a page.")
+            return nil
+        }
+        var error: UnsafeMutablePointer<CChar>?
+        guard kit.attachNative(view, UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque()), 0, 0, width, height, &error) else {
+            show("Chromium couldn't be put in the pane: " + kit.take(error, or: "no reason given"))
+            kit.close(view)
+            return nil
+        }
+        return view
     }
 
     /// Every callback of this page, unretained (`close()` clears them). Each runs inside a pump: a loop waits for `afterPump`, work on the pane is
