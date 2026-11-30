@@ -1030,13 +1030,49 @@ enum HistorySync {
         }, uniquingKeysWith: { a, _ in a })
     }
 
-    /// The titles Varnick wrote for these conversations (lowercased ids), for the panes that show them (`ClaudeSession.writtenTitle`), read
-    /// read-only on a connection of its own so it can run off the main thread. Nil when the database can't be read: that says nothing of any
-    /// session, so a pane keeps the title it has. An empty answer is a read that found none.
-    static func writtenTitles(databasePath path: String, ofSessions ids: [String]) -> [String: String]? {
-        guard let archive = try? Database(path, readOnly: true), let all = try? writtenTitles(archive) else { return nil }
+    /// What the database says of some conversations' written titles (`writtenTitles(databasePath:ofSessions:)`).
+    struct WrittenTitles {
+        /// The title Varnick wrote, by lowercased conversation, for each that has one and is named by nothing in its transcript.
+        var titles: [String: String] = [:]
+        /// The conversations of `titles` whose transcript file is as the last sync read it (its date is the one stored for it), so the database
+        /// knows every title of Claude's and /rename in it; the closed tabs' saved titles are corrected only for these.
+        var read: Set<String> = []
+        /// The conversations a tab was ever named for (`session_names`, which outlives the tab): search names them so, and so does a closed entry.
+        var tabNamed: Set<String> = []
+    }
+
+    /// The titles Varnick wrote for these conversations, for the panes that show them (`ClaudeSession.writtenTitle`) and the closed tabs' saved
+    /// titles (`LauncherModel.applyWrittenTitles`), read read-only on a connection of its own so it can run off the main thread. Nil when the
+    /// database can't be read: that says nothing of any session, so nothing changes. An empty answer is a read that found none. A session the sync
+    /// has read a /rename name or a title of Claude's for is left out whether or not its title row has been dropped yet (`toEmbed` drops it at the
+    /// next sync): a name outranks it. `checkingRead` also asks which transcripts are as the last sync read them, a stat each, for the closed tabs.
+    static func writtenTitles(databasePath path: String, ofSessions ids: [String], checkingRead: Bool = false) -> WrittenTitles? {
+        guard let archive = try? Database(path, readOnly: true), let all = try? writtenTitles(archive),
+              let named = try? namedByTranscript(archive), let tabNamed = try? tabNames(archive) else { return nil }
         let wanted = Set(ids.map { $0.lowercased() })
-        return all.compactMapValues { $0.title }.filter { wanted.contains($0.key) }
+        var found = WrittenTitles(tabNamed: Set(tabNamed.keys).intersection(wanted))
+        found.titles = all.compactMapValues { $0.title }.filter { wanted.contains($0.key) && !named.contains($0.key) }
+        if checkingRead { found.read = (try? transcriptsRead(archive, among: Set(found.titles.keys))) ?? [] }
+        return found
+    }
+
+    /// Which of these sessions' transcripts are as the last sync read them: every file the database has a row for has the date stored for it. A
+    /// transcript changed since (a title of Claude's written after the last read) is not, and the next sync reads it.
+    private static func transcriptsRead(_ archive: Database, among ids: Set<String>) throws -> Set<String> {
+        guard !ids.isEmpty else { return [] }
+        var read: Set<String> = [], stale: Set<String> = []
+        for row in try archive.rows("SELECT session_id, path, modified FROM sessions WHERE directory != ''") {
+            guard let id = row[0] as? String, ids.contains(id), let file = row[1] as? String else { continue }
+            let date = try? claudeProjects.appending(path: file).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if let date, Int64(date.timeIntervalSince1970 * 1000) == row[2] as? Int64 { read.insert(id) } else { stale.insert(id) }
+        }
+        return read.subtracting(stale)
+    }
+
+    /// The sessions whose transcript holds a /rename name or a title of Claude's, as the last sync read it.
+    private static func namedByTranscript(_ archive: Database) throws -> Set<String> {
+        let custom = try hasSessionColumn("custom_title", in: archive) ? "OR custom_title != ''" : ""
+        return Set(try archive.rows("SELECT DISTINCT session_id FROM sessions WHERE title != '' \(custom)").compactMap { $0[0] as? String })
     }
 
     private static func sessionEntry(id: String, directory: String, title: String, agent: String, prompts joined: String,

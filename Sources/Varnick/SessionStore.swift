@@ -302,6 +302,31 @@ struct TabRecord: Codable, Identifiable, Equatable {
     /// What its card is called: its name, else its leading session's title.
     var title: String { name ?? leading?.listTitle ?? "Untitled session" }
 
+    /// This closed tab of this Mac with the titles saved for its conversations (its Claude panes and its history) replaced by the ones Varnick
+    /// wrote (`written`), in the order an open pane has: a name and a title of Claude's stay (`SessionTitleRules.closedTitle`). Nil when nothing
+    /// changes. What every reader of a closed tab takes its names from: the board's cards, Recent, a search's tab rows and the lists served to
+    /// paired Macs and the phone, which read the saved file.
+    func retitled(with written: HistorySync.WrittenTitles) -> TabRecord? {
+        guard host == nil else { return nil }
+        var next = self, changed = false
+        for record in claudeRecords where record.host == nil {
+            let id = record.conversationID.lowercased()
+            guard let title = SessionTitleRules.closedTitle(saved: record.title, written: written.titles[id],
+                                                            renamed: record.currentTitleRecord?.name?.isEmpty == false, tabName: name,
+                                                            conversationNamed: written.tabNamed.contains(id), transcriptRead: written.read.contains(id),
+                                                            paneOpen: false) else { continue }
+            var retitled = record
+            retitled.title = title
+            next.layout = next.layout.replacing(retitled)
+            changed = true
+        }
+        if let history, let held = TabHistory.retitling(history, written: written, tabName: name) {
+            next.history = held
+            changed = true
+        }
+        return changed ? next : nil
+    }
+
     /// The tab as a saved tab, its panes' marks gone.
     var saved: SessionStore.SavedTab {
         SessionStore.SavedTab(id: id, layout: layout, focused: focused, name: name, showsFiles: showsFiles, history: history)

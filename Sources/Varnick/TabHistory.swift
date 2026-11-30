@@ -1,4 +1,5 @@
 import Foundation
+import VarnickPeer
 
 /// A conversation a tab has held, with its title and folder as last known.
 struct HeldConversation: Codable, Equatable {
@@ -44,6 +45,25 @@ enum TabHistory {
     static func holds(_ conversation: String, history: [HeldConversation]?, panes: [SessionRecord]) -> Bool {
         let id = conversation.lowercased()
         return history?.contains { $0.conversation == id } == true || panes.contains { $0.conversationID.lowercased() == id }
+    }
+
+    /// `history` with the title Varnick wrote for each conversation that has one (`SessionTitleRules.closedTitle`); nil when nothing changes.
+    /// `open` is the conversations of the panes still open in the tab, if it is an open one: their entries are the panes' to write at each save
+    /// (`LauncherModel.noteHistories`), so a correction would be written back and saved again every sync. Only past conversations are corrected.
+    static func retitling(_ history: [HeldConversation], written: HistorySync.WrittenTitles, tabName: String?,
+                          open: Set<String> = []) -> [HeldConversation]? {
+        var changed = false
+        let next = history.map { held -> HeldConversation in
+            guard let title = SessionTitleRules.closedTitle(saved: held.title ?? "", written: written.titles[held.conversation], renamed: false,
+                                                            tabName: tabName, conversationNamed: written.tabNamed.contains(held.conversation),
+                                                            transcriptRead: written.read.contains(held.conversation),
+                                                            paneOpen: open.contains(held.conversation)) else { return held }
+            var retitled = held
+            retitled.title = title
+            changed = true
+            return retitled
+        }
+        return changed ? next : nil
     }
 
     /// `history` without `conversation`; nil when it was not there.

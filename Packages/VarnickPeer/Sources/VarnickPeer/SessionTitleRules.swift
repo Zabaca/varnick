@@ -80,6 +80,22 @@ public enum SessionTitleRules {
     /// Whether a kept title stays. A session named by a tab only keeps it: the name can be cleared, and the title is then what shows.
     public static func keeps(own: Bool, transcriptNamed: Bool) -> Bool { own && !transcriptNamed }
 
+    /// The title a closed tab's saved record should carry for a conversation with a written title, or nil to leave it as saved. The same order as
+    /// an open pane. A /rename name stays (`renamed`: the record's own), and so does a name a tab gave the conversation: `tabName` is the tab's,
+    /// which a one-pane tab saves as its record's title, and `conversationNamed` is that a tab ever named the conversation (search keeps the
+    /// name, so an entry saved under an earlier tab name must not be renamed behind it). A title of Claude's stays too, since the database lists a
+    /// written title only for a session whose transcript has none. The rest that was saved (the agent's name, a first prompt, an older written
+    /// title) gives way to the written title, but only when the database has read the conversation's transcript as it stands now
+    /// (`transcriptRead`): a title of Claude's that came after the last read, a close in the minute before a quit included, is not in it yet,
+    /// and a title replaced on that account would stay replaced. `paneOpen` is a pane still open on the conversation in an open tab, whose own
+    /// title is what the next save writes back: it is the pane's to show, never the history's to correct.
+    public static func closedTitle(saved: String, written: String?, renamed: Bool, tabName: String?, conversationNamed: Bool,
+                                   transcriptRead: Bool, paneOpen: Bool) -> String? {
+        guard let written, !written.isEmpty, written != saved, !renamed, !conversationNamed, transcriptRead, !paneOpen else { return nil }
+        if let tabName, !tabName.isEmpty, saved == tabName { return nil }
+        return written
+    }
+
     /// What a title is written from, and how many full blocks the session has: the latest full block, or the first, still open, while none
     /// is full. Nil when that block has too little to name or no reply of Claude's yet (an exchange is a prompt and its reply).
     public static func source(of blocks: [Block]) -> (block: Block, completed: Int)? {

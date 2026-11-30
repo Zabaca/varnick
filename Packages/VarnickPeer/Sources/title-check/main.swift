@@ -182,6 +182,37 @@ expect("a written title is embedded under the first line, here and on a paired M
 expect("any other title is embedded as it is", SessionTitleRules.embedTitle(titleWritten: false, firstLine: "first prompt line") == nil)
 expect("no stamp takes every row", PeerRowStamp.isSent(changed: 0, since: nil))
 
+// MARK: A closed tab's saved title
+
+func closed(_ saved: String, _ written: String? = "Fix login redirect loop", renamed: Bool = false, tab: String? = nil, named: Bool = false,
+            read: Bool = true, open: Bool = false) -> String? {
+    SessionTitleRules.closedTitle(saved: saved, written: written, renamed: renamed, tabName: tab, conversationNamed: named, transcriptRead: read, paneOpen: open)
+}
+expect("an agent's name saved with a closed tab gives way to the written title", closed("agent-name") == "Fix login redirect loop")
+expect("so does an empty saved title or a first prompt", closed("") == "Fix login redirect loop" && closed("fix the login redirect") == "Fix login redirect loop")
+expect("an older written title is replaced by the newer", closed("Old title") == "Fix login redirect loop")
+expect("a title already the written one is left alone", closed("Fix login redirect loop") == nil)
+expect("a conversation with no written title is left alone", closed("agent-name", nil) == nil && closed("agent-name", "") == nil)
+expect("a /rename name saved with the record stays", closed("My name", renamed: true) == nil)
+expect("a one-pane tab's name, which its record saved as its title, stays", closed("Tab name", tab: "Tab name") == nil)
+expect("a tab's name does not keep another pane's agent name", closed("agent-name", tab: "Tab name") == "Fix login redirect loop")
+expect("an empty tab name is no name", closed("agent-name", tab: "") == "Fix login redirect loop")
+// A conversation a tab was ever named for (`session_names`) keeps what it was saved as: X was held by a tab named "Payments", left by /clear, and the tab
+// was renamed "Refunds", so X's entry says "Payments" and matches neither the tab's name now nor the written title; search still names X "Payments".
+expect("an entry saved under an earlier tab name stays", closed("Payments", tab: "Refunds", named: true) == nil)
+expect("a conversation no tab named is corrected whatever the tab is called now", closed("agent-name", tab: "Refunds", named: false) == "Fix login redirect loop")
+// The launch case: W was written, then Claude titled the session C, the tab closed (C saved) and Varnick quit before a sync read C. The database still
+// has W and no title of Claude's for it, but its transcript is newer than the sync's read of it.
+expect("a title of Claude's the database has not read is not replaced", closed("Claude's title", read: false) == nil)
+expect("nor an agent's name, until the transcript is read", closed("agent-name", read: false) == nil)
+expect("once the sync has read it the database lists no written title for it, so nothing is replaced", closed("Claude's title", nil, read: true) == nil)
+// A pane still open on the conversation writes its own entry back at every save, so a correction would be saved again at every sync.
+expect("an open pane's conversation is never corrected in its tab's history", closed("agent-name", open: true) == nil)
+expect("a past conversation of the same tab is", closed("agent-name", open: false) == "Fix login redirect loop")
+// Nothing to do is nothing to save: a second pass over what the first corrected finds no change.
+let once = closed("agent-name")
+expect("a corrected title is left alone by the next sync", once != nil && closed(once ?? "") == nil)
+
 // MARK: The prompt
 
 let prompt = SessionTitleRules.prompt(input: text)
