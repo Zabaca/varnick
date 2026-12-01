@@ -206,7 +206,8 @@ public enum ClaudeCommand {
     /// to exist, since claude exits on an unknown one. `mcpConfig` (Screen access) goes first: `--mcp-config` takes several values
     /// and stops at the next option, `--settings`. `voice` is the voice session's (`VoiceSession`): two more hook entries, read from the record at each
     /// start. `permissionHooks` is `hookSettings`'s: false only for a session that gets `skipDeletePromptEntry`, read at each start. `dontAsk` is an automation's Allowed tools only (`--permission-mode dontAsk`: anything not
-    /// allowed is refused with no dialog) and `allowedTools` its rules; both are stored on the record and passed again on resume.
+    /// allowed is refused with no dialog) and `allowedTools` its rules; both are stored on the record and passed again on resume. No run names `--setting-sources`:
+    /// the allow rules of the user's and the folder's own settings apply beside `allowedTools`, since narrowing them loses the folder's agent and CLAUDE.md.
     /// `channelPlugin` is the folder of Varnick's channel plugin (`ChannelPlugin`), which a pane that receives messages loads with `--plugin-dir` and listens to
     /// with `--channels` (option 01 of `sessions-cant-reach-each-other-reliably`), read at each start like `mcpConfig` and not stored. Both flags take several
     /// values, so they go before `--settings`, which ends their lists.

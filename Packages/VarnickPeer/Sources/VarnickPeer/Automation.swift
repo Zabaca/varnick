@@ -124,7 +124,9 @@ public struct AutomationMark: Codable, Equatable {
 public enum AutomationPermissions: String, Codable, CaseIterable, Equatable {
     /// Claude Code's normal mode: its allowed tools run, anything else shows its dialog, and the run waits (Needs you).
     case ask
-    /// `--permission-mode dontAsk`: anything not allowed is refused with no dialog, and Claude goes on or ends.
+    /// `--permission-mode dontAsk`: anything not allowed is refused with no dialog, and Claude goes on or ends. Allowed is the run's list and also the allow
+    /// rules of Claude Code's own settings (the user's, the folder's shared and local ones): narrowing those sources was tried and costs the folder's agent
+    /// and CLAUDE.md (`docs/agents/where-it-breaks.md`, Automations).
     case allowedOnly
     /// `--dangerously-skip-permissions`, whatever Varnick's setting says.
     case skip
