@@ -11,7 +11,7 @@ Nobody is invited until a stranger's Mac can install Varnick, get through the fi
 
 ### The path
 
-Four streams start at once, as soon as the notarization trial running now has passed. Each is a branch of its own, reviewed and merged on its own.
+Four streams start at once (the notarization trial they waited on passed on 2026-12-01). Each is a branch of its own, reviewed and merged on its own.
 
 1. **The engine's licences and source** (2 to 3 hours; untried: up to 4 more if Chromium's notices have to be generated from its source).
 2. **The two first-hour faults:** voice mode's check, and Allowed tools only (about 3 hours with review).
@@ -20,7 +20,7 @@ Four streams start at once, as soon as the notarization trial running now has pa
 
 Then, in order:
 
-5. **A release candidate** built from main once streams 1 to 3 are merged (about half an hour, unmeasured with the framework; the trial running now measures it).
+5. **A release candidate** built from main once streams 1 to 3 are merged (about half an hour: the trial's build and the app's notarization took about 20 minutes, and a release also notarizes the disk image).
 6. **A stranger's first run,** in a new macOS account on the user's Mac (the user, about 45 minutes).
 7. **Fixes** for what it finds (2 to 4 hours, not knowable until it runs), a new candidate, and a short re-run of what failed (the user, about 15 minutes).
 8. **Release N** published: the candidate that passed, the same file.
@@ -46,7 +46,7 @@ Not needed: quitting or restarting the user's own Varnick. The one-Varnick lock 
 - **Launch-week installs stay current.** Most new users arrive in the first two days, and the fixes for what their Macs find follow within days. With self-update those fixes reach them, and after the next protocol bump their Macs still pair.
 - **A few hours more than option 03.** The self-update stream is the longest of the four, and the second release and the update check add about an hour and a quarter.
 - **A new dependency and a key to keep.** Sparkle (MIT) goes in the app, with an ADR, as the coding standards require for any dependency. An EdDSA private key signs every release from N on and must be kept for as long as Varnick updates itself: losing it strands every install on its build until it is replaced by hand once; if it leaks, the Developer ID signature and notarization are all that still stop a forged update.
-- **Each update downloads the whole app,** about 140 MB since the Chromium framework, with no deltas.
+- **Each update downloads the whole app,** about 130 to 140 MB since the Chromium framework (the zipped app was 140.2 MB on 2026-11-13; the trial's disk image was 128 MB), with no deltas. The app is 409 MB once unpacked.
 - **A daily request to GitHub.** Sparkle asks at the second launch whether to check automatically; with yes, the app asks GitHub once a day. The README's "the only requests Varnick makes" and the privacy page change with it.
 - **Settings › Peers doesn't drive Sparkle yet** (a default below): someone with several installed Macs updates each from its own window, and Upgrade all skips them, as today.
 - **The 92 people on 2026.10.22 replace the app by hand one last time;** N's notes say so.
@@ -145,7 +145,7 @@ Drafts only until the release they describe is out; croft's kit is the model.
   1. The candidate opens from its disk image with only macOS's usual question; Move to Applications works, or the drag does; no crash report.
   2. Before Claude Code exists there, starting a Claude session says what is missing.
   3. After Claude Code is installed and logged in, a session in Home starts without a trust question, answers, and its turn shows.
-  4. A Browser pane shows a script-heavy public page; its renderer runs from inside the app's Frameworks; it survives quitting and reopening; a session reads the page.
+  4. A Browser pane shows a script-heavy public page; its renderer runs from inside the app's Frameworks; it survives quitting and reopening; a session reads the page. This is the releasing doc's Chromium check from a bundle, run for the first time.
   5. Voice mode: with Settings' advice followed, a spoken request is answered; the microphone and system audio prompts name Varnick.
   6. An automation set to Allowed tools only, with a list that leaves out a command the account's own Claude Code settings allow: Run now, and the command is refused (or the editor says the settings' rules apply, if the probe chose that).
   7. Screen access grants name Varnick, and Settings offers the restart after Screen Recording.
@@ -166,7 +166,7 @@ Drafts only until the release they describe is out; croft's kit is the model.
 
 ## Further Notes
 
-- **Assumptions.** The notarization trial running now passes; if Apple refuses the framework, a signing fix comes first and its size is unknown. Sparkle's installer works under the hardened runtime with the Chromium framework beside it, and replaces an app in the shared Applications folder for an administrator without a prompt (Sparkle's documented behaviour; untried here). Current Claude Code writes the newer acceptance record (the November notes; the fix holds either way). The time figures are estimates in agent wall-clock, except the release build's, which the trial running now measures.
+- **Assumptions.** Apple's notary service accepts the app with the Chromium framework (the trial of 2026-12-01 passed; what it didn't try is a page rendering from the bundle, which is step 4 of the first run, and the disk image's notarization, which only a release does). Sparkle's installer works under the hardened runtime with the Chromium framework beside it, and replaces an app in the shared Applications folder for an administrator without a prompt (Sparkle's documented behaviour; untried here). Current Claude Code writes the newer acceptance record (the November notes; the fix holds either way). The time figures are estimates in agent wall-clock, except the release build's, which the trial measured loosely at about 20 minutes for the build and the app's notarization.
 - **Why a quiet release first, and never a launch-day release:** the trial has to run on the exact file that is published; a launch-day release would put the first run of the Chromium framework from a bundle in front of everyone at once; and N+1 proves N's updater before anyone relies on it.
 - **Option 04 of runs-only-from-a-checkout.** Accepting this option accepts that option as amended above, with its Settings › Peers part left for later. Option 03 there (Varnick's own updater) answers the same question, and option 04's own notes say the two can't both be accepted; setting it rejected is the user's.
 - **Open question: confinement or a plain statement for Allowed tools only.** Recommended: confine when the probe allows it, since the launch puts unattended runs in front of people whose own settings may allow broad commands.
