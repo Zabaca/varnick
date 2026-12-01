@@ -1,0 +1,173 @@
+---
+problem: released-but-not-launched
+title: A self-updating release, proved by a second one the next day, then the launch
+summary: Before anyone is invited, Varnick gets what a stranger needs to install it and keep it: the browser engine's licences and source, the two first-hour faults fixed, and Sparkle (option 04 of runs-only-from-a-checkout, cut to what a launch needs and brought up to today). Four streams run at once; then a release candidate is tried as a stranger meets it, in a new macOS account on the user's Mac. It is published quietly, a second release follows, and the first is seen to update itself to it. Only then do the refreshed README and site go live and the user posts. About 13 to 17 hours of agent wall-clock to launch-ready (two working days), three short sittings of the user's, two public releases.
+status: proposed
+---
+
+## Solution
+
+Nobody is invited until a stranger's Mac can install Varnick, get through the first hour, and receive the next build by itself.
+
+### The path
+
+Four streams start at once, as soon as the notarization trial running now has passed. Each is a branch of its own, reviewed and merged on its own.
+
+1. **The engine's licences and source** (2 to 3 hours; untried: up to 4 more if Chromium's notices have to be generated from its source).
+2. **The two first-hour faults:** voice mode's check, and Allowed tools only (about 3 hours with review).
+3. **Self-update** with Sparkle (6 to 8 hours with review and one fix round).
+4. **The launch kit,** drafts only, nothing merged or published (5 to 6 hours across two or three agents).
+
+Then, in order:
+
+5. **A release candidate** built from main once streams 1 to 3 are merged (about half an hour, unmeasured with the framework; the trial running now measures it).
+6. **A stranger's first run,** in a new macOS account on the user's Mac (the user, about 45 minutes).
+7. **Fixes** for what it finds (2 to 4 hours, not knowable until it runs), a new candidate, and a short re-run of what failed (the user, about 15 minutes).
+8. **Release N** published: the candidate that passed, the same file.
+9. **Release N+1** built from the next commit on main (any merged change will do; the releasing doc's own update is one) and published. In the trial account, N finds it, asks, installs it and relaunches (about an hour; the user, about 15 minutes).
+10. **The launch:** the README and varnick.com go live, the repository's preview and topics are set, and the user posts.
+
+From acceptance to launch-ready is about 13 to 17 hours of agent wall-clock, two working days, with the user's three sittings falling at about hours 8, 12 and 14. Launch day itself is the user's post and two or three hours of answering comments.
+
+### What needs the user's word, and why
+
+- **How the engine's source is offered** (asked with this pick; the default is below): it is a promise in Zabaca's name.
+- **A new macOS account on the user's Mac** for the trial, deleted afterwards, and the user's sittings in it: only a person can sign in to a macOS account and answer macOS's own prompts.
+- **Two public releases,** N and N+1. Releases are the user's word; accepting this option gives it for these two.
+- **The new README and site text,** shown before they go live, since both are published (the README is published the moment it reaches main).
+- **The posts:** the drafts are approved by the user and posted by the user from their own accounts (Hacker News and X don't let an agent post).
+- **Product Hunt,** on a date the user picks; this month is taken by another launch there.
+- **Anthropic's terms** (below): the default keeps text generation as it is.
+
+Not needed: quitting or restarting the user's own Varnick. The one-Varnick lock is per account (its file is in the account's own support folder, verified in the code), so the trial account's Varnick runs beside the user's, and the releasing doc's Chromium check from a bundle is made there.
+
+## Trade-offs
+
+- **Launch-week installs stay current.** Most new users arrive in the first two days, and the fixes for what their Macs find follow within days. With self-update those fixes reach them, and after the next protocol bump their Macs still pair.
+- **A few hours more than option 03.** The self-update stream is the longest of the four, and the second release and the update check add about an hour and a quarter.
+- **A new dependency and a key to keep.** Sparkle (MIT) goes in the app, with an ADR, as the coding standards require for any dependency. An EdDSA private key signs every release from N on and must be kept for as long as Varnick updates itself: losing it strands every install on its build until it is replaced by hand once; if it leaks, the Developer ID signature and notarization are all that still stop a forged update.
+- **Each update downloads the whole app,** about 140 MB since the Chromium framework, with no deltas.
+- **A daily request to GitHub.** Sparkle asks at the second launch whether to check automatically; with yes, the app asks GitHub once a day. The README's "the only requests Varnick makes" and the privacy page change with it.
+- **Settings › Peers doesn't drive Sparkle yet** (a default below): someone with several installed Macs updates each from its own window, and Upgrade all skips them, as today.
+- **The 92 people on 2026.10.22 replace the app by hand one last time;** N's notes say so.
+
+## User Stories
+
+1. As someone who has never used Varnick, I want to download it from the README or varnick.com and open it with nothing from macOS beyond its usual question, so that I trust it enough to try.
+2. As a new user, I want Varnick to tell me plainly what is missing (Claude Code, a login, Bun, Chrome) when a feature needs it, so that my first hour isn't spent guessing.
+3. As a new user, I want a Browser pane to show a page on my Mac as it does on the maker's, so that the feature the launch shows works for me.
+4. As a new user who follows Settings' advice for voice mode, I want voice mode to start afterwards, so that the advice means something.
+5. As a user who sets an automation to Allowed tools only, I want its run held to the list I wrote, or to be told plainly what else applies, so that I know what an unattended run can do.
+6. As a new user, I want Varnick to tell me when a newer build is out and install it when I agree, so that I get fixes without visiting GitHub.
+7. As a user, I want to see which of my panes an update's relaunch would end before it happens, as Restart Varnick shows them, so that an update never ends my work by surprise.
+8. As a user, I want to turn automatic checks off and check by hand from the menu bar menu.
+9. As a user, I want an update that isn't signed with Varnick's key and its Developer ID to be refused.
+10. As a user on 2026.10.22, I want the release notes to tell me this is the last update by hand, and that my other Macs and hosts move together.
+11. As a reader of the launch post, I want the README and the site to show what Varnick does today, with a short video, so that I can judge it in a minute.
+12. As a reader, I want the licence described as it is (source available, Fair Source), not as open source, so that the post holds up to the first comment about it.
+13. As someone who receives the app, I want the browser engine's licences, notices and source to come with it, as the LGPL requires.
+14. As the user, I want to approve the README, the site and every post before anything goes out, and to post myself.
+15. As the user, I want my own Varnick left running throughout, so that my work isn't interrupted by the launch.
+16. As the user, I want the release published to be the very file that passed the stranger's trial.
+17. As the user, I want the update path proved on a real install before anyone depends on it.
+
+## Implementation Decisions
+
+### The engine's licences and source (stream 1)
+
+- **First, find what the framework carries.** Open the engine's credits page in a Browser pane; if the framework carries it, save it as Chromium's notices. If not, generate the notices with Chromium's own licence tool at the revision zebkit 0.4.0 was built from (untried; it needs Chromium's source at that revision, a large download).
+- **List the LGPL parts** from the notices: zebkit itself at its release tag, FFmpeg as Chromium builds it at that revision, and any other library the notices mark LGPL.
+- **The licences folder** gains the LGPL 2.1 text and Chromium's notices; the notices file's zebkit entry says what ships and where its source is; the releasing doc's blocker becomes a step.
+- **The source offer, default:** each release carries one more attached file, the source of every LGPL part at the exact revisions built, so the source sits in the same place as the binary and nothing is promised beyond the release page. The alternative is a written offer to send the source on request for three years, a promise in Zabaca's name for that long. The user chooses; the default applies if they say yes without choosing.
+- **The release notes** say where the source is.
+
+### Voice mode's check reads both records (stream 2)
+
+- The check that Claude Code's skip-permissions warning was accepted counts it accepted when either record says so: the older key at the top of Claude Code's config file, or the newer setting in the user's own Claude Code settings file (under Claude Code's config folder when the environment moves it, as the config file's lookup already follows).
+- An unreadable or missing file still never refuses, as today. Settings' advice line stays as it is: it is right once the check reads the record it produces.
+- It lives in the shared package beside today's check.
+
+### Allowed tools only keeps to its list (stream 2)
+
+- **A probe first** (about half an hour), on a throwaway interactive `claude` in its own zmx session, as the "don't ask" check of 2026-10-15 was made: with the setting sources narrowed to none, does the folder's agent still load, does the folder's CLAUDE.md still load, do Varnick's hooks and the notify tool still run, and is a tool that only the user's own settings allow now refused? It also lists what else the narrowing drops for the run (the user's own hooks and plugins, inferred).
+- **Default:** if the agent, CLAUDE.md, Varnick's hooks and notify still work and the tool is refused, a run set to Allowed tools only starts with no setting sources but Varnick's own, on a Mac and on a headless host alike, since both build the command from the shared package; Ask and Skip runs are unchanged. The narrowing follows from the mark already stored on the run's record, so a resumed or reopened run gets it too and no saved state changes.
+- **Otherwise:** the command stays as it is, and the automation editor, the phone's form, the guide and the privacy page say that Claude Code's own allow rules apply as well as the list. Holding a run to its list then becomes a problem of its own.
+
+### Self-update (stream 3): option 04 of runs-only-from-a-checkout, cut and brought up to today
+
+Option 04 was written on 2026-10-08. This is what changes from it; the rest of it stands.
+
+- **Names and buttons** are Varnick's: Restart Varnick, not Restart Launchy.
+- **The framework is fetched and carried like the Chromium framework:** pinned by version and checksum, placed only in the app's Frameworks folder, signed inside out with the identity, the hardened runtime and the secure timestamp (its helpers first), never with deep signing, and loaded at run time only in the app, as the Chromium framework is. A checkout neither links nor loads it, which settles option 04's first open question.
+- **The feed** is one appcast file attached to every release beside the disk image and the zip, read through the latest-release download address. The release build writes its entry after the zip is stapled and signs the zip with the EdDSA key. The releasing doc's publish step attaches it.
+- **The key** is made once on the release Mac with Sparkle's tool. The release build reads the private half from a file named in the untracked local settings, as the notary key is read, so it works with the screen locked; a copy is kept in the maintainers' encrypted store. Nothing about it enters a tracked file but the public half, in the app's Info.plist.
+- **In the app:** Sparkle's standard window (Install, Skip, Remind me later), Check for Updates in the menu bar menu, and Settings' automatic-check switch. Sparkle's own default of asking at the second launch stands. No system profile is sent.
+- **Before a relaunch,** choosing Install asks Varnick's own Restart question, with the list of panes that would end, as the menu's Restart Varnick does. No defers the install until Varnick next quits.
+- **Settings › Peers is not wired to Sparkle at launch** (a default; option 04's Upgrade and Restart for installed Macs come later). An installed Mac's row says the app updates itself and names Check for Updates, in place of "update it by downloading the newest build".
+- **Docs:** the README's install, update and privacy lines; the guide's Install and update; the privacy page (what the daily check sends); the releasing doc (the key, the appcast, attaching it); where-it-breaks (the framework's signing beside the Chromium framework's, the run-time load, the relaunch rule). An ADR for the dependency.
+
+### The candidate and a stranger's first run (steps 5 to 7)
+
+- The candidate is the release build from main, notarized, with nothing published. It reaches the trial account copied in with the quarantine a browser's download sets, so Gatekeeper judges it as it will judge a download.
+- **The account:** a new administrator account on the user's Mac (most Mac owners are administrators), made by the user in System Settings and deleted after the update check. It has no Claude Code, Bun, Tailscale, Homebrew or Chrome profile. Claude Code is installed there with its own installer and logged in with the user's own subscription.
+- **Who does what:** the user signs in, clicks and answers macOS's prompts; once Claude Code is logged in there, a Claude session inside the trial's own Varnick reads the processes, the log and any crash reports, so the user doesn't have to.
+- **Not tried there:** the Phone page and peers. Tailscale is the Mac's, shared with the user's own account, and turning either on in the trial account would change the Mac's own Tailscale setup.
+- **The trial's copy goes in the shared Applications folder,** as a stranger's would, and is removed with the account. The user's own Varnick runs from the checkout by its path, not through the app's bundle, so a second Varnick.app on the Mac leaves it alone (inferred).
+- **What fails in the first hour is fixed before N;** anything else the trial finds becomes a problem of its own.
+
+### Releases N and N+1 (steps 8 and 9)
+
+- **N** is the candidate that passed, published as the releasing doc says, with the LGPL sources and the appcast attached. Its notes: what is new since 2026.10.22; that the peer protocol moved (35), so every Mac, headless host and phone page moves together; that this is the last update by hand; the requirements; where the engine's source is; signed and notarized; the commit, the build and both SHA-256 sums; not affiliated with or endorsed by Anthropic.
+- **N+1** is the next build of main, published within the day. In the trial account N, installed from the real release link this time, finds it, asks the Restart question, installs, relaunches as N+1, and its Browser pane still shows a page. If it doesn't, nothing is launched: the fault is fixed and N+2 proves it, and only N's few installs (the trial's, and anyone who came to GitHub on their own) are left to update by hand.
+
+### The launch kit (stream 4)
+
+Drafts only until the release they describe is out; croft's kit is the model.
+
+- **README:** the first screen says what Varnick is in one line, shows the demo and the download; the features are today's (Chromium pages a session can read and drive, automations, messages between sessions, voice mode, the phone); install and update say it updates itself; the licence is "source available, Fair Source", never "open source".
+- **varnick.com:** sections for the new work; every Questions answer re-checked against today's app (notifications, voice mode, updates); checked at a phone's width and a desktop's; deployed through zbc once the user has approved the text.
+- **The demo:** the video project's hero re-cut with scenes for the new work, on made-up data only; a landscape video for X and the README's gif from it. No recording of the user's own screen.
+- **GitHub:** the description, topics, and a social preview image (uploaded by hand in the repository's settings; GitHub has no API for it).
+- **Posts:** a Show HN title and text and the maker's first comment; an X post with the video. Hacker News and X first is the recommendation the user has; Product Hunt later. Each post names what Varnick needs (an Apple silicon Mac, Claude Code) in its first lines, says it is not Anthropic's, and makes no claim the app doesn't meet on a fresh Mac.
+- **Product Hunt, when the user picks a date** (2 to 3 hours then): tagline, description, a square thumbnail, a gallery of six, the maker's first comment and the video on YouTube, as croft's kit has.
+
+### Anthropic's terms
+
+- **Default:** text generation keeps running through the user's own Claude Code. It runs the unmodified `claude` under the user's own login, which the terms name as allowed, and Varnick never sees or offers a login. If the user reads the terms otherwise, new installs default to this Mac's model instead (about an hour's change) and the README says how to choose Claude Code.
+- The releasing doc's "read before the first release that ships the SDK" line is reworded as done (2026-10-21), with a line to re-read the terms before a change in who uses Varnick as large as a launch.
+
+## Testing Decisions
+
+- **There is no test target.** The changes are checked by `make build`, the `make check-*` targets and the hand checks below.
+- **Harness seams, at the shared package:** the voice check gains cases for the newer setting alone, both records, neither, and unreadable files (prior art: its skip-warning cases); the slot check asserts the narrowed setting sources appear only with Allowed tools only and never with Skip (prior art: its Allowed tools only command-line cases). Both run without the app.
+- **Self-update, by hand:** the real update from N to N+1 in the trial account (above), and before N, against a test feed the app is pointed at by a setting only a terminal writes: a feed entry with a wrong EdDSA signature is refused, and a checkout build makes no feed request.
+- **A stranger's first run, by hand, in the trial account:**
+  1. The candidate opens from its disk image with only macOS's usual question; Move to Applications works, or the drag does; no crash report.
+  2. Before Claude Code exists there, starting a Claude session says what is missing.
+  3. After Claude Code is installed and logged in, a session in Home starts without a trust question, answers, and its turn shows.
+  4. A Browser pane shows a script-heavy public page; its renderer runs from inside the app's Frameworks; it survives quitting and reopening; a session reads the page.
+  5. Voice mode: with Settings' advice followed, a spoken request is answered; the microphone and system audio prompts name Varnick.
+  6. An automation set to Allowed tools only, with a list that leaves out a command the account's own Claude Code settings allow: Run now, and the command is refused (or the editor says the settings' rules apply, if the probe chose that).
+  7. Screen access grants name Varnick, and Settings offers the restart after Screen Recording.
+  8. With no Chrome profile and no Bun, history search and the catalog's apps say what they need.
+  9. Keep sessions running on, then Restart Varnick from the menu: the sessions come back.
+  10. The log has no errors at start that the steps above don't explain.
+- **The site:** pictures at a phone's width and a desktop's before the user sees it; after the deploy, both download links answer and the SHA-256 of the downloaded disk image matches N+1's notes (the releasing doc, step 5).
+- What was seen is kept in the problem's local scratch folder; a summary, with no private detail, goes in this option's Further Notes.
+
+## Out of Scope
+
+- Settings › Peers driving Sparkle for installed Macs (option 04's Upgrade and Restart): after the launch.
+- Delta updates, a beta channel, updating a headless host.
+- The Phone page and peers on a fresh Mac.
+- Fixing what the trial finds beyond the first hour: each becomes a problem.
+- The Product Hunt kit, until the user picks a date.
+- Changing the published 2026.10.22 or its notes.
+
+## Further Notes
+
+- **Assumptions.** The notarization trial running now passes; if Apple refuses the framework, a signing fix comes first and its size is unknown. Sparkle's installer works under the hardened runtime with the Chromium framework beside it, and replaces an app in the shared Applications folder for an administrator without a prompt (Sparkle's documented behaviour; untried here). Current Claude Code writes the newer acceptance record (the November notes; the fix holds either way). The time figures are estimates in agent wall-clock, except the release build's, which the trial running now measures.
+- **Why a quiet release first, and never a launch-day release:** the trial has to run on the exact file that is published; a launch-day release would put the first run of the Chromium framework from a bundle in front of everyone at once; and N+1 proves N's updater before anyone relies on it.
+- **Option 04 of runs-only-from-a-checkout.** Accepting this option accepts that option as amended above, with its Settings › Peers part left for later. Option 03 there (Varnick's own updater) answers the same question, and option 04's own notes say the two can't both be accepted; setting it rejected is the user's.
+- **Open question: confinement or a plain statement for Allowed tools only.** Recommended: confine when the probe allows it, since the launch puts unattended runs in front of people whose own settings may allow broad commands.
+- **Open question: the source offer.** Recommended: attach the sources to each release, which promises nothing beyond the page.
