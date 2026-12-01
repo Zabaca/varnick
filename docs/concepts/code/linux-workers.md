@@ -4,6 +4,8 @@ resource:
   - .fredrin/setup.sh
   - .claude/skills/verify-app/
   - site/
+  - Makefile
+  - scripts/check-apps.sh
 ---
 
 # What a Linux Fredrin Worker can build and check
