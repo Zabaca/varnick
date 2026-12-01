@@ -66,7 +66,7 @@ public enum TranscriptDays {
 
     /// The reply's days for `folder`, given the bytes the asker holds of each day (a day it doesn't list counts as 0): every day file with its size, and for each
     /// that has grown the lines after the held bytes, newest day first, up to `budget` bytes. Only whole lines go, so the text is valid UTF-8. A day shorter
-    /// than what is held (cut or replaced by hand) goes whole from 0. A held offset that isn't at the start of a line (the copy was edited) sends nothing.
+    /// than what is held (cut or replaced by hand) goes whole from 0, and one cut to nothing goes as empty text from 0. A held offset that isn't at the start of a line (the copy was edited) sends nothing.
     public static func answer(folder: URL, held: [String: Int64], budget: Int = TranscriptDays.budget) -> Answer {
         let listing: [(day: String, size: Int64)]
         switch files(in: folder) {
@@ -79,7 +79,11 @@ public enum TranscriptDays {
         for file in listing {
             var entry = PeerTranscriptDay(day: file.day, size: file.size)
             let have = max(0, held[file.day] ?? 0)
-            if have != file.size, file.size > 0 {
+            if have != file.size, file.size == 0 {
+                // A day cut to nothing: the copy is emptied.
+                entry.from = 0
+                entry.text = ""
+            } else if have != file.size {
                 if remaining <= 0 {
                     more = true
                 } else {
@@ -151,7 +155,8 @@ public enum TranscriptFolders {
         })
         let trimmed = replaced.trimmingCharacters(in: .whitespacesAndNewlines)
         let undotted = String(trimmed.drop { $0 == "." }).trimmingCharacters(in: .whitespacesAndNewlines)
-        return undotted.isEmpty ? "Mac" : undotted
+        // What is left after the last trim can still be dots (". ." leaves "."), which name this folder or its parent.
+        return undotted.isEmpty || undotted.allSatisfy({ $0 == "." }) ? "Mac" : undotted
     }
 
     /// The folder each peer's copies go in. A peer whose existing folder still reads as its name (the name, or the name and " 2", " 3"...) keeps it, so a
@@ -202,7 +207,8 @@ public enum TranscriptFolders {
     }
 
     /// Brings the folders to the paired Macs: deletes the folder of a Mac that is no longer among `peers` and renames a folder whose Mac was renamed. Returns
-    /// each peer's folder, which exists only once something is written to it (`write`).
+    /// each peer's folder, which exists only once something is written to it. A name whose folder wouldn't be directly inside `transcripts` is never used: the
+    /// Mac is left out, so nothing is asked of it or written for it.
     public static func reconcile(_ transcripts: URL, peers: [(id: String, name: String)]) -> [String: URL] {
         let (owned, others) = scan(transcripts)
         let wanted = Set(peers.map(\.id))
@@ -210,14 +216,30 @@ public enum TranscriptFolders {
             try? FileManager.default.removeItem(at: transcripts.appendingPathComponent(name, isDirectory: true))
         }
         let names = assign(peers: peers, existing: owned.filter { wanted.contains($0.key) }, taken: others)
+        let parent = transcripts.standardizedFileURL.path
+        func inside(_ name: String) -> Bool {
+            let place = transcripts.appendingPathComponent(name, isDirectory: true).standardizedFileURL
+            return name != "." && name != ".." && !name.contains("/") && place.deletingLastPathComponent().path == parent
+        }
+        // Two Macs that swapped names each want the other's folder, so every folder to be renamed first moves aside to a name of its own, then to its target.
+        var aside: [String: URL] = [:]
+        for peer in peers {
+            guard let name = names[peer.id], inside(name), let was = owned[peer.id], was != name, inside(was) else { continue }
+            let temporary = transcripts.appendingPathComponent(".\(idFile)-moving-\(peer.id)", isDirectory: true)
+            if (try? FileManager.default.moveItem(at: transcripts.appendingPathComponent(was, isDirectory: true), to: temporary)) != nil { aside[peer.id] = temporary }
+        }
         var folders: [String: URL] = [:]
         for peer in peers {
-            guard let name = names[peer.id] else { continue }
+            guard let name = names[peer.id], inside(name) else { continue }
             let target = transcripts.appendingPathComponent(name, isDirectory: true)
-            if let was = owned[peer.id], was != name {
-                try? FileManager.default.moveItem(at: transcripts.appendingPathComponent(was, isDirectory: true), to: target)
+            if let temporary = aside[peer.id] {
+                // A folder that couldn't take its place waits where it is, and its copies are held and asked for there until the next pull moves it.
+                folders[peer.id] = (try? FileManager.default.moveItem(at: temporary, to: target)) != nil ? target : temporary
+            } else if let was = owned[peer.id], was != name, inside(was) {
+                folders[peer.id] = transcripts.appendingPathComponent(was, isDirectory: true)
+            } else {
+                folders[peer.id] = target
             }
-            folders[peer.id] = target
         }
         return folders
     }
@@ -234,11 +256,12 @@ public enum TranscriptFolders {
     public static func apply(_ days: [PeerTranscriptDay], to folder: URL, peer id: String) -> TranscriptFailure? {
         let listed = Set(days.map(\.day))
         let have = held(in: folder)
-        for day in days where isDayName(day.day) {
-            guard let text = day.text, !text.isEmpty, let from = day.from else { continue }
+        for day in days where TranscriptDays.isDay(day.day) {
+            guard let text = day.text, let from = day.from else { continue }
             let copy = have[day.day] ?? 0
             let file = folder.appendingPathComponent(day.day + ".md")
             if from == copy {
+                if text.isEmpty { continue }
                 if let failure = prepare(folder, peer: id) ?? append(Data(text.utf8), to: file) { return failure }
             } else if from == 0, copy > day.size {
                 if let failure = prepare(folder, peer: id) { return failure }
@@ -250,8 +273,6 @@ public enum TranscriptFolders {
         }
         return nil
     }
-
-    private static func isDayName(_ day: String) -> Bool { TranscriptDays.isDay(day) }
 
     /// Makes the folder (owner-only) with its id file.
     private static func prepare(_ folder: URL, peer id: String) -> TranscriptFailure? {

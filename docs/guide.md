@@ -254,7 +254,7 @@ loses at most the last 15 minutes. A source that delivered no audio leaves no fi
 Listening starts or restarts. The files stay on this Mac and Varnick never deletes them.
 
 A call held on one Mac is in the other's transcripts too. Each Mac copies its paired Macs' day files, as text and about a minute behind while
-both are awake, into a folder named for that Mac inside its own transcripts folder (`transcripts/Mac Studio/2026-12-01.md` beside this
+both are awake, into a folder named for that Mac inside its own transcripts folder (`transcripts/Office Mac/2026-12-01.md` beside this
 Mac's `transcripts/2026-12-01.md`), so a Claude session in a Varnick pane on either Mac finds both: Varnick tells each session where they are
 when it starts, and a session already running learns it at its next start. The Mac that heard keeps its own file as it is, and Listening
 and the Transcript pane follow only what this Mac hears. Open a paired Mac's day from the Transcript tab's Files toggle to see it grow.

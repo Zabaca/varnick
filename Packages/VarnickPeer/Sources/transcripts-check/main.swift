@@ -84,7 +84,7 @@ put("scratch", "notes.md", in: source)
 put("scratch", "2026-12-01.md.bak", in: source)
 put("scratch", "2026-12-01.txt", in: source)
 put("scratch", "20261201.md", in: source)
-put("a third Mac's day\n", "2026-12-02.md", in: folder("source/Mac Studio"))
+put("a third Mac's day\n", "2026-12-02.md", in: folder("source/Office Mac"))
 put("a link's target\n", "target.txt", in: scratch)
 try? FileManager.default.createSymbolicLink(at: source.appendingPathComponent("2026-12-05.md"), withDestinationURL: scratch.appendingPathComponent("target.txt"))
 try? FileManager.default.createDirectory(at: source.appendingPathComponent("2026-12-06.md"), withIntermediateDirectories: true)
@@ -126,6 +126,19 @@ let empty = folder("empty-day")
 put("", "2026-12-01.md", in: empty)
 expect("an empty day is listed, with no text", days(TranscriptDays.answer(folder: empty, held: [:])) == [PeerTranscriptDay(day: "2026-12-01", size: 0)])
 
+// A day cut to nothing on the source empties its copy.
+let cutDown = folder("cut-down")
+put("", "2026-12-01.md", in: cutDown)
+let emptied = days(TranscriptDays.answer(folder: cutDown, held: ["2026-12-01": 19])).first
+expect("a source cut to 0 bytes is sent as empty text from 0", emptied?.from == 0 && emptied?.text == "" && emptied?.size == 0)
+let hold = folder("hold")
+put("09:00:01 [mic] old\n", "2026-12-01.md", in: hold)
+expect("and it empties the copy", TranscriptFolders.apply(days(TranscriptDays.answer(folder: cutDown, held: ["2026-12-01": 19])), to: hold, peer: "aaaaaaaa-0000-4000-8000-000000000002") == nil
+       && read("2026-12-01.md", in: hold) == "")
+let fresh = folder("fresh")
+expect("an empty day with no copy creates nothing", TranscriptFolders.apply(days(TranscriptDays.answer(folder: cutDown, held: [:])), to: fresh, peer: "aaaaaaaa-0000-4000-8000-000000000002") == nil
+       && !exists("2026-12-01.md", in: fresh))
+
 // The budget: newest day first, the rest waits.
 let big = folder("big")
 let newest = (0..<10).map { "12:00:0\($0) [mic] newest line \($0)\n" }.joined()
@@ -156,7 +169,7 @@ expect("every cut of a multi-byte transcript is whole lines of valid text", allC
 // MARK: Applying a reply
 
 let copies = scratch.appendingPathComponent("copies", isDirectory: true)
-let studio = copies.appendingPathComponent("Mac Studio", isDirectory: true)
+let studio = copies.appendingPathComponent("Office Mac", isDirectory: true)
 let peerID = "aaaaaaaa-0000-4000-8000-000000000001"
 expect("a first reply makes the folder and the copies", TranscriptFolders.apply(all, to: studio, peer: peerID) == nil
        && read("2026-12-01.md", in: studio) == one && read("2026-11-30.md", in: studio) == two)
@@ -217,9 +230,11 @@ expect("and it took more than one reply", minutes > 1)
 
 // MARK: Folder names
 
-expect("a name is used as it is", TranscriptFolders.clean("Mac Studio") == "Mac Studio")
+expect("a name is used as it is", TranscriptFolders.clean("Office Mac") == "Office Mac")
 expect("a slash and a colon are replaced", TranscriptFolders.clean("James's Mac: office/desk") == "James's Mac- office-desk")
 expect("leading dots are dropped, so a folder is never hidden or a path up", TranscriptFolders.clean("..hidden") == "hidden" && TranscriptFolders.clean("..") == "Mac" && TranscriptFolders.clean(".") == "Mac")
+expect("a name of dots and spaces is a Mac, never this folder or its parent",
+       [". .", ". ..", " . . ", ".. ..", "..."].allSatisfy { TranscriptFolders.clean($0) == "Mac" }, "\([". .", ". ..", " . . "].map(TranscriptFolders.clean))")
 expect("a name is trimmed, and control characters are dropped", TranscriptFolders.clean("  Studio\n\t ") == "Studio" && TranscriptFolders.clean("a\u{0}b") == "ab")
 expect("an empty name is a Mac", TranscriptFolders.clean("") == "Mac" && TranscriptFolders.clean("   ") == "Mac")
 
@@ -248,6 +263,28 @@ expect("a folder that has an id file and a paired Mac keeps its copies", read("2
 expect("a folder without an id file is the user's own: kept, and its name never taken", read("notes.md", in: tree.appendingPathComponent("Mine")) == "mine\n"
        && now["11111111-0000-4000-8000-000000000004"]?.lastPathComponent == "Mine 2" && !exists("Mine 2", in: tree))
 expect("this Mac's own day files stay where they are", read("2026-12-01.md", in: tree) == "a day\n")
+
+// A Mac named with dots never reaches this Mac's own files, whatever its reply says.
+put("own day\n", "2026-11-30.md", in: tree)
+let dottedID = "11111111-0000-4000-8000-000000000009"
+let dotted = TranscriptFolders.reconcile(tree, peers: [(id: dottedID, name: ". .")])
+expect("a Mac named with dots gets a folder directly inside the transcripts folder", dotted[dottedID]?.deletingLastPathComponent().standardizedFileURL.path == tree.standardizedFileURL.path
+       && dotted[dottedID]?.lastPathComponent == "Mac", "\(String(describing: dotted))")
+if let target = dotted[dottedID] { _ = TranscriptFolders.apply([], to: target, peer: dottedID) }
+expect("an empty reply for it deletes none of this Mac's own days", read("2026-11-30.md", in: tree) == "own day\n" && read("2026-12-01.md", in: tree) == "a day\n")
+
+// Two Macs that swap names swap their folders, with their copies.
+let swap = folder("swap")
+let swapA = "22222222-0000-4000-8000-00000000000a", swapB = "22222222-0000-4000-8000-00000000000b"
+put(swapA, TranscriptFolders.idFile, in: folder("swap/Alpha"))
+put("alpha copy\n", "2026-12-01.md", in: folder("swap/Alpha"))
+put(swapB, TranscriptFolders.idFile, in: folder("swap/Beta"))
+put("beta copy\n", "2026-12-01.md", in: folder("swap/Beta"))
+let swapped = TranscriptFolders.reconcile(swap, peers: [(id: swapA, name: "Beta"), (id: swapB, name: "Alpha")])
+expect("two Macs that swapped names each take the other's name, keeping their own copies",
+       read("2026-12-01.md", in: swap.appendingPathComponent("Beta")) == "alpha copy\n" && read("2026-12-01.md", in: swap.appendingPathComponent("Alpha")) == "beta copy\n"
+       && swapped[swapA]?.lastPathComponent == "Beta" && swapped[swapB]?.lastPathComponent == "Alpha", "\(swapped)")
+expect("and no folder is left aside", (try? FileManager.default.contentsOfDirectory(atPath: swap.path).sorted()) == ["Alpha", "Beta"])
 expect("a copy is never passed on: a Mac's folder inside the answering folder is not read", !days(TranscriptDays.answer(folder: tree, held: [:])).contains { $0.size == 7 })
 
 // MARK: The request and the sessions' note
