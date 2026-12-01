@@ -13,7 +13,8 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
   and make your prompts searchable, and keeps the last thing Claude wrote after each prompt (cut at 1,000
   characters), which only the search by meaning reads.
 - **What you say and hear, while Listening is on.** It records the microphone and the Mac's system audio and
-  writes what it transcribes, on this Mac, to the day's transcript file. The one exception is the audio of a
+  writes what it transcribes, on this Mac, to the day's transcript file, and copies that text, never the sound, to
+  the Macs you paired (see [Paired Macs](#paired-macs)). The one exception is the audio of a
   spoken request, with Settings › Listening › Transcribe requests with ElevenLabs on (off by default): see
   [ElevenLabs](#elevenlabs).
 - **Saved audio, only with Settings › Listening › Save audio on (off by default).** It also keeps the sound itself,
@@ -58,10 +59,15 @@ Between Macs you have paired, Varnick copies, for Recent and search:
 
 - **Your Claude prompts,** with each session's folder, title and agent, and the last thing Claude wrote after each.
 - **Which tab holds each session,** and the tab's name if you gave it one.
+- **Listening's transcripts,** the text only and never saved audio: each Mac copies the day files of the Macs paired with it, once a
+  minute while both are awake, into a folder named for that Mac inside its own transcripts folder. That is what the other side of your
+  calls said, and what you said, on every paired Mac, and a Claude session there that reads it sends it to Anthropic as one on the Mac
+  that heard it can. A copy goes one hop, from the Mac that heard to the Macs paired with it. Your phone and your headless hosts get
+  none. A day you delete on the Mac that heard it goes from the copies at the next pull.
 - **Your whole browsing-history archive:** full page addresses, titles, the names of your Chrome profiles, visit
   counts and last visits, the terms you searched, and each page's description.
 
-The other Mac keeps them until you remove it from the peer list (or it removes this one). Pair only Macs you
+The other Mac keeps them (the transcripts' copies go at the next pull) until you remove it from the peer list (or it removes this one). Pair only Macs you
 would show that history to.
 
 ### TypeSafe
@@ -135,7 +141,7 @@ fails or can't be reached.
   Mac holds the last minute of its microphone in memory for this, only while the switch, a saved key, Listening and
   Hey Varnick are on and the voice session answers, and drops it when any goes off; it is never written to disk.
 - **What is never sent.** Anything before "Hey Varnick" at this Mac (the audio of that line is cut from the word "Hey"), the Mac's own audio (what its speakers play),
-  and Listening's transcript of your day. Listening's transcript stays Apple's text and stays on your Mac.
+  and Listening's transcript of your day. Listening's transcript stays Apple's text and stays on your Macs.
 - **The names.** The list in Settings › Listening › Names to listen for, and "Varnick", go with each piece of audio
   so Scribe listens for them.
 - **ElevenLabs keeps it.** ElevenLabs keeps request data under its privacy policy, and turning that off (zero

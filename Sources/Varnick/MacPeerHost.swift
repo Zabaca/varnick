@@ -167,6 +167,23 @@ struct MacPeerHost: PeerHost {
         }
     }
 
+    /// This Mac's Listening day files (`TranscriptDays`), read from the transcripts folder alone, so it answers with Varnick not running. Never a copy it
+    /// holds of another Mac's days, and not to a peer its saved list marks as a headless host (the Mac that asks skips those; nothing there asks).
+    func transcripts(held: [String: Int64], by: String?) -> PeerReply {
+        if PeerList.saved().first(where: { Zmx.sameID($0.id, by) })?.info?.headless == true {
+            return .failure("\(name) doesn't share its transcripts with a headless host")
+        }
+        switch TranscriptDays.answer(folder: Transcript.directory, held: held) {
+        case .failure(let message):
+            return .failure("\(name)'s transcripts couldn't be read: \(message)")
+        case .days(let days, let more):
+            var reply = PeerReply.success()
+            reply.days = days
+            reply.more = more ? true : nil
+            return reply
+        }
+    }
+
     /// This Mac's own pages, search terms and descriptions after the cursor, from the same database,
     /// opened read-only. Never the rows it holds for other Macs.
     func pages(after cursor: PeerPagesCursor?) -> PeerReply {

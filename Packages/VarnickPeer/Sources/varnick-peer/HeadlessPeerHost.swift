@@ -2,7 +2,7 @@ import Foundation
 import VarnickPeer
 
 /// A host with no Varnick app (a headless host), as a `PeerHost`. Hello and pairing are here; starting, ending, resuming
-/// and the session lists, Recent included, are in `HeadlessHosting.swift`. `rows` and `pages` answer as a host with nothing.
+/// and the session lists, Recent included, are in `HeadlessHosting.swift`. `rows`, `pages` and `transcripts` answer as a host with nothing.
 struct HeadlessPeerHost: PeerHost {
     /// The install root (ADR 0009).
     let root: URL
@@ -88,6 +88,13 @@ struct HeadlessPeerHost: PeerHost {
         reply.rows = []
         reply.ids = []
         reply.stamp = 0
+        return reply
+    }
+
+    /// A headless host listens to nothing, so it has no days.
+    func transcripts(held: [String: Int64], by: String?) -> PeerReply {
+        var reply = PeerReply.success()
+        reply.days = []
         return reply
     }
 
