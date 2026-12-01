@@ -196,6 +196,12 @@ expect("Allowed tools only is --permission-mode dontAsk, before the agent and th
 expect("the allowed tools join notify's allowance", allowed(strict) == [NotifyTool.qualifiedName, "Bash(git status)", "Edit"], "\(allowed(strict))")
 expect("skip never goes with dontAsk", !arguments(skip: true, dontAsk: true).contains("--permission-mode"))
 expect("skip is the existing flag", arguments(skip: true).contains("--dangerously-skip-permissions"))
+// No run names setting sources: narrowing them to hold Allowed tools only to its list was tried (2026-12-01) and loses the folder's agent and its CLAUDE.md,
+// so the allow rules of the user's and the folder's own settings apply beside the list, and the editor, the phone's form, the guide and the privacy page say so.
+expect("no mode passes setting sources", [plain, strict, arguments(skip: true), arguments(skip: true, dontAsk: true), arguments(tools: ["Edit"])]
+    .allSatisfy { command in !command.contains { $0.hasPrefix("--setting-sources") } })
+expect("the resumed run is the same", !ClaudeCommand.arguments(skipPermissions: false, agent: "reviewer", resuming: "11111111-2222-4333-8444-555555555555", sessionID: "x",
+                                                              prompt: "", dontAsk: true, allowedTools: ["Edit"]).contains("--setting-sources"))
 // The hooks of a session that gets the delete prompt variable have no PermissionRequest entry (Claude Code keeps the prompt on with one).
 func hooks(_ arguments: [String]) -> [String: [[String: Any]]] {
     guard let at = arguments.firstIndex(of: "--settings"), let data = arguments[at + 1].data(using: .utf8),

@@ -632,7 +632,10 @@ An automation (Settings › Automations) starts Claude sessions with nobody ther
 may use without asking is yours to set per automation: by default it follows Skip permissions, as a prompt you type does, and an
 install that predates that setting has it on, so such a run runs any command, edit and fetch without asking, in its folder and as your
 account. The choices that narrow it are Ask (a command that is not allowed waits for you, and Needs you is raised) and Allowed tools only
-(anything not allowed is refused with no dialog; Claude Code's read-only tools and commands still run).
+(anything not allowed is refused with no dialog; Claude Code's read-only tools and commands still run). **Allowed is the automation's list and also the
+allow rules Claude Code reads from your own settings and the folder's** (`~/.claude/settings.json`, and the folder's `.claude/settings.json` and `settings.local.json`),
+so a run can use whatever those allow, not only what the list names. Varnick passes no setting sources, because narrowing them loses the folder's agents and its
+CLAUDE.md; to hold a run to its list, keep broad allow rules out of those files.
 
 - **A run reaches the screen the way every pane does.** It gets no Screen access or Panel access tool, but a shell command it
   runs inherits Varnick's Accessibility and Screen Recording (see Screen permissions reach every pane, above). With permission

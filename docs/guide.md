@@ -548,7 +548,7 @@ hours, daily, weekdays, or weekly at a time, in this Mac's time zone. **Run now*
   at a time: a slot that falls due while the last run still works or waits on you is skipped. Keep sessions running must be on.
 - **Permissions follow Settings › Claude's Skip permissions,** as a prompt you type does, unless the automation says Ask (its allowed
   tools run, anything else waits for you with Needs you), Allowed tools only (anything not allowed is refused with no dialog, and
-  Claude goes on or ends) or Skip. A run never gets Screen access, Panel access or pane tools (one exception, below), but like every pane it has Varnick's
+  Claude goes on or ends; "allowed" is the automation's list **and** the allow rules in your own Claude Code settings and in the folder's `.claude/settings.json` and `settings.local.json`, so a rule you have allowed everywhere also applies to the run) or Skip. A run never gets Screen access, Panel access or pane tools (one exception, below), but like every pane it has Varnick's
   macOS permissions, so a shell command it may run can reach the screen: see [privacy and security](privacy-and-security.md#automations-act-while-you-are-away).
 - **A run can file a bullet in your Outline, if you let it.** Put `mcp__varnick__outline_append` in the automation's allowed tools and its run lists one
   more tool, `outline_append`: a heading, a line of text and an optional note, added as the last bullet under the top-level bullet of that name (made if

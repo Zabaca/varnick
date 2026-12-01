@@ -351,12 +351,46 @@ func config(_ text: String?) -> URL {
     return file
 }
 
-expect("skip warning: accepted", ClaudeTrust.skipPermissionsAccepted(file: config(#"{"bypassPermissionsModeAccepted":true,"projects":{}}"#)) == true)
-expect("skip warning: not accepted", ClaudeTrust.skipPermissionsAccepted(file: config(#"{"bypassPermissionsModeAccepted":false}"#)) == false)
-expect("skip warning: no key", ClaudeTrust.skipPermissionsAccepted(file: config(#"{"projects":{}}"#)) == false)
-expect("skip warning: only that key, at the top", ClaudeTrust.skipPermissionsAccepted(file: config(#"{"projects":{"/x":{"bypassPermissionsModeAccepted":true}}}"#)) == false)
-expect("skip warning: no file", ClaudeTrust.skipPermissionsAccepted(file: config(nil)) == nil)
-expect("skip warning: unreadable", ClaudeTrust.skipPermissionsAccepted(file: config("not json")) == nil)
+/// Both files are made-up ones in the scratch folder; a nil text is a file that doesn't exist.
+func accepted(config older: String?, settings newer: String?) -> Bool? {
+    ClaudeTrust.skipPermissionsAccepted(file: config(older), settings: config(newer))
+}
+let olderRecord = #"{"bypassPermissionsModeAccepted":true,"projects":{}}"#
+let newerRecord = #"{"skipDangerousModePermissionPrompt":true}"#
+
+expect("skip warning: the older record alone", accepted(config: olderRecord, settings: nil) == true)
+expect("skip warning: the older record with a settings file that has no record", accepted(config: olderRecord, settings: "{}") == true)
+expect("skip warning: not accepted", accepted(config: #"{"bypassPermissionsModeAccepted":false}"#, settings: nil) == false)
+expect("skip warning: no key", accepted(config: #"{"projects":{}}"#, settings: nil) == false)
+expect("skip warning: the older key only at the top", accepted(config: #"{"projects":{"/x":{"bypassPermissionsModeAccepted":true}}}"#, settings: nil) == false)
+expect("skip warning: the newer record alone", accepted(config: #"{"projects":{}}"#, settings: newerRecord) == true)
+expect("skip warning: the newer record alone, with the older one false", accepted(config: #"{"bypassPermissionsModeAccepted":false}"#, settings: newerRecord) == true)
+expect("skip warning: both records", accepted(config: olderRecord, settings: newerRecord) == true)
+expect("skip warning: neither, the settings file there", accepted(config: #"{"projects":{}}"#, settings: #"{"theme":"dark"}"#) == false)
+expect("skip warning: neither, the settings file's record false", accepted(config: #"{"projects":{}}"#, settings: #"{"skipDangerousModePermissionPrompt":false}"#) == false)
+expect("skip warning: the newer key only at the top", accepted(config: #"{"projects":{}}"#, settings: #"{"permissions":{"skipDangerousModePermissionPrompt":true}}"#) == false)
+expect("skip warning: the newer key as text is not a yes", accepted(config: #"{"projects":{}}"#, settings: #"{"skipDangerousModePermissionPrompt":"true"}"#) == false)
+expect("skip warning: no config file and no settings file", accepted(config: nil, settings: nil) == nil)
+expect("skip warning: config not JSON", accepted(config: "not json", settings: nil) == nil)
+expect("skip warning: config not JSON, the settings file has no record", accepted(config: "not json", settings: "{}") == nil)
+expect("skip warning: the settings file not JSON, the config says no", accepted(config: #"{"projects":{}}"#, settings: "not json") == nil)
+expect("skip warning: the settings file not JSON, the older record says yes", accepted(config: olderRecord, settings: "not json") == true)
+expect("skip warning: no config file, the newer record says yes", accepted(config: nil, settings: newerRecord) == true)
+expect("skip warning: config not JSON, the newer record says yes", accepted(config: "not json", settings: newerRecord) == true)
+expect("skip warning: no config file, the settings file has no record", accepted(config: nil, settings: "{}") == nil)
+
+// Both files follow the config folder when the environment moves it, and are the home folder's own otherwise.
+let movedFolder = "/made-up/config-folder"
+let savedFolder = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"]
+setenv("CLAUDE_CONFIG_DIR", movedFolder, 1)
+expect("skip warning: the moved config file", ClaudeTrust.configFile.path == movedFolder + "/.claude.json", ClaudeTrust.configFile.path)
+expect("skip warning: the moved settings file", ClaudeTrust.userSettingsFile.path == movedFolder + "/settings.json", ClaudeTrust.userSettingsFile.path)
+setenv("CLAUDE_CONFIG_DIR", "", 1)
+expect("skip warning: an empty variable moves nothing", ClaudeTrust.userSettingsFile.path == NSHomeDirectory() + "/.claude/settings.json", ClaudeTrust.userSettingsFile.path)
+unsetenv("CLAUDE_CONFIG_DIR")
+expect("skip warning: the settings file by default", ClaudeTrust.userSettingsFile.path == NSHomeDirectory() + "/.claude/settings.json", ClaudeTrust.userSettingsFile.path)
+expect("skip warning: the config file by default", ClaudeTrust.configFile.path == NSHomeDirectory() + "/.claude.json", ClaudeTrust.configFile.path)
+if let savedFolder { setenv("CLAUDE_CONFIG_DIR", savedFolder, 1) }
 
 // MARK: The hooks
 

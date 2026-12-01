@@ -33,7 +33,7 @@ export const cadenceKinds = [
 export const permissionChoices = [
   { value: "varnick_setting", title: "Varnick's setting", detail: "Follows Settings › Claude's Skip permissions on the Mac, as a prompt typed there does." },
   { value: "ask", title: "Ask", detail: "Its allowed tools run; anything else waits for you (Needs you)." },
-  { value: "allowed_tools_only", title: "Allowed tools only", detail: "Anything not allowed is refused with no dialog." },
+  { value: "allowed_tools_only", title: "Allowed tools only", detail: "Anything not allowed is refused with no dialog. Allowed is the list plus the allow rules in the Mac's own Claude Code settings and the folder's." },
 ];
 
 const isWhole = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;

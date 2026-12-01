@@ -290,7 +290,7 @@ private struct AutomationEditor: View {
                 }
                 .labelsHidden().frame(width: 260)
             }
-            field("Allowed tools", detail: "Claude Code permission rules the run may use without asking, one a line (Bash(git status), Edit, WebSearch). They add to the ones you have.") {
+            field("Allowed tools", detail: "Claude Code permission rules the run may use without asking, one a line (Bash(git status), Edit, WebSearch). They add to the allow rules in your own Claude Code settings and the folder's, which apply too.") {
                 TextEditor(text: $toolsText)
                     .font(.system(size: 12, design: .monospaced))
                     .frame(width: 320, height: 56)
@@ -360,7 +360,7 @@ private struct AutomationEditor: View {
         switch draft.permissions {
         case nil: "Starts the way a prompt you type does: \(settings.skipPermissions ? "skipping permission checks, since Skip permissions is on" : "asking, since Skip permissions is off")."
         case .ask: "Claude's normal mode: the allowed tools run, anything else shows its dialog, and the run waits for you (Needs you)."
-        case .allowedOnly: "Anything not allowed is refused with no dialog, and Claude goes on or ends; a run never waits on you for a permission. Claude Code's read-only tools and commands still run."
+        case .allowedOnly: "Anything not allowed is refused with no dialog, and Claude goes on or ends; a run never waits on you for a permission. Allowed is the list below plus the allow rules in your own Claude Code settings and the folder's, and Claude Code's read-only tools and commands still run."
         case .skip: "Skips every permission check, whatever Skip permissions says."
         }
     }
