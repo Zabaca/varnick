@@ -15,10 +15,10 @@ public enum PeerProtocol {
     /// and for no other.
     public static func answersAnyVersion(_ op: PeerOp) -> Bool { op == .upgrade || op == .restart }
 
-    /// The requests a listed device is refused, whatever else it may ask: the search sync's `rows` and `pages`, `arrange`, the five automation requests a Mac
+    /// The requests a listed device is refused, whatever else it may ask: the search sync's `rows` and `pages`, `transcripts`, `arrange`, the five automation requests a Mac
     /// sends a headless host, `openTab` (option 07 of `sessions-cant-start-sessions-in-other-projects`: a device does not start sessions this way), and the two frozen maintenance requests (ADR 0011). Every other request is a device's to send, and `PeerRelay` lets it.
     public static func isMacsOnly(_ op: PeerOp) -> Bool {
-        op == .rows || op == .pages || op == .arrange || op == .openTab || isAutomationRequest(op) || isMessageRequest(op) || isHostMessageRequest(op) || answersAnyVersion(op)
+        op == .rows || op == .pages || op == .transcripts || op == .arrange || op == .openTab || isAutomationRequest(op) || isMessageRequest(op) || isHostMessageRequest(op) || answersAnyVersion(op)
     }
 
     /// The two requests of messages to a headless host (option 07 of `sessions-cant-reach-each-other-reliably`, no protocol bump), for a listed Mac only: the host's
@@ -148,6 +148,10 @@ public enum PeerOp: String, Codable, Sendable, CaseIterable {
     /// about 2 MB at a time, for the Mac that searches them. The relay answers it from the search
     /// database alone.
     case pages
+    /// Listening's day files on the receiving Mac (no protocol bump; `TranscriptDays`, option 01 of `transcripts-stay-on-one-mac`): every day it has with its size, and for
+    /// each that has grown past the bytes the asker holds (`PeerRequest.held`) the lines after them, about 1 MB a reply. For a listed Mac only, never a device or a headless
+    /// host. The relay answers it from the transcripts folder alone; a build that doesn't know it answers "Unknown request".
+    case transcripts
     /// The receiving Mac's Recent: its closed tabs, for the other Mac's own. The relay answers it from the saved tabs alone.
     case recent
     /// Done on a tab of the host (`PeerRequest.tab`), from any listed Mac or device: closes an open tab, marks a closed one (protocol 33, ADR 0045).
@@ -830,6 +834,8 @@ public struct PeerRequest: Codable, Sendable {
     public var since: Int64?
     /// Pages: the rows after this cursor. Nil: from the start.
     public var cursor: PeerPagesCursor?
+    /// Transcripts: the bytes the asker holds of each day, by day name (`yyyy-MM-dd`). Only the days it has a copy of; a day it doesn't list counts as 0.
+    public var held: [String: Int64]?
     /// Resume: the conversation to resume, with the pane's new session id and the folder and agent
     /// in `start`.
     public var conversation: String?
@@ -927,6 +933,8 @@ public struct PeerReply: Codable, Sendable {
     public var more: Bool?
     public var pageCount: Int64?
     public var termCount: Int64?
+    /// Transcripts: every day file the host has, with the lines after what the asker holds for the days that have grown; `more` says the budget cut the reply.
+    public var days: [PeerTranscriptDay]?
     public var recent: [PeerRecentTab]?
     /// Hosts: the peers the host lists.
     public var hosts: [PeerHostEntry]?

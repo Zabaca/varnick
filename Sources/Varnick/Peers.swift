@@ -1177,7 +1177,7 @@ final class PeerManager: ObservableObject {
             }
             guard let model else { return starting }
             return PeerJSON.line(AutomationRemote.answer(request, by: by, model: model))
-        case .attach, .status, .screen, .watch, .tabs, .take, .file, .files, .rows, .pages, .recent, .hosts, .upgrade, .restart:
+        case .attach, .status, .screen, .watch, .tabs, .take, .file, .files, .rows, .pages, .transcripts, .recent, .hosts, .upgrade, .restart:
             // `upgrade` and `restart` were answered above.
             return PeerJSON.line(PeerReply.failure("Unknown request"))
         }

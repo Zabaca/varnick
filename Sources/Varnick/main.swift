@@ -108,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     let claudeCode = ClaudeCodeState()
     private var syncing = false
     private var syncAgain = false
+    private var copying = false
 
     static var databasePath: String { DatabaseLocation.path(supportFolder: SupportFolder.url) }
 
@@ -148,6 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// A request while a sync runs (the model just downloaded, or semantic search was just turned on) runs once more after it.
     private func syncHistory() async {
+        copyTranscripts()
         guard !syncing else { syncAgain = true; return }
         syncing = true
         defer { syncing = false }
@@ -160,6 +162,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.rebuildProjectIndex()
             model.applyWrittenTitles()
         } while syncAgain
+    }
+
+    /// The paired Macs' transcripts (`TranscriptCopies`), started with each history sync and not behind it: a sync that embeds for minutes must not hold them back.
+    /// One pull at a time, so a request while one runs does nothing. A Mac removed here starts a sync at once, so its folder goes with its rows.
+    private func copyTranscripts() {
+        guard !copying else { return }
+        copying = true
+        Task {
+            await TranscriptCopies.pull()
+            copying = false
+        }
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {

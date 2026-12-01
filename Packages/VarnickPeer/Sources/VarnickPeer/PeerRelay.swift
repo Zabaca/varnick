@@ -42,6 +42,9 @@ public protocol PeerHost {
     func rows(since: Int64?) -> PeerReply
     /// `pages`: the host's own archive after `cursor`.
     func pages(after cursor: PeerPagesCursor?) -> PeerReply
+    /// `transcripts`: the host's Listening day files and the lines after the bytes `held`. `by` is the asking Mac's id. A host that has no transcripts, or
+    /// won't share them with the asker, says so in a failure; an empty list means the host never listened, and deletes the asker's copies.
+    func transcripts(held: [String: Int64], by: String?) -> PeerReply
     /// `upgrade`, for a listed Mac whatever its protocol. `ok` whenever the host can say how it stands, a refusal included, with a
     /// `PeerUpgradeReport`; `line` is the request as sent, for a host that passes it to its app.
     func upgrade(_ ask: PeerMaintenanceAsk, line: String) -> PeerReply
@@ -132,6 +135,8 @@ public enum PeerRelay {
             return finish(host.rows(since: PeerJSON.decode(PeerRequest.self, from: line)?.since))
         case .pages:
             return finish(host.pages(after: PeerJSON.decode(PeerRequest.self, from: line)?.cursor))
+        case .transcripts:
+            return finish(host.transcripts(held: PeerJSON.decode(PeerRequest.self, from: line)?.held ?? [:], by: head.by))
         case .recent:
             return finish(device == nil ? host.recent() : hidingMarks(host.recent()))
         case .hosts:

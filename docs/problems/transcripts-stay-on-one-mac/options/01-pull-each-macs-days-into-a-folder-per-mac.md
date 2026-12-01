@@ -2,7 +2,7 @@
 problem: transcripts-stay-on-one-mac
 title: Each Mac pulls its paired Macs' transcripts once a minute into a folder per Mac, and its sessions are told where they are
 summary: Recommended. Once a minute, beside the history sync, each Mac asks each paired Mac for the lines it doesn't have yet, by byte offset, with one new peer request answered from the transcripts folder alone. The copies go in a folder per Mac inside this Mac's transcripts folder, with the same file names, so this Mac's own files stay where they are. Varnick's tool server, which every Claude pane on a Mac loads, gains a paragraph of instructions saying where each Mac's transcripts are. No protocol bump, but both Macs need the new build for the text to travel. Saved audio never travels; the phone and headless hosts get nothing.
-status: proposed
+status: shipped
 ---
 
 ## Solution

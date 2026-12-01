@@ -105,7 +105,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles check-transcripts apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -276,6 +276,12 @@ check-engine:
 # and no database. Built the same way as check-slots.
 check-titles:
 	@swift run --package-path Packages/VarnickPeer title-check
+
+# Listening's transcripts between paired Macs (`TranscriptDays`, `TranscriptFolders`, `TranscriptNote` and the `transcripts` request, Packages/VarnickPeer; option 01 of
+# `transcripts-stay-on-one-mac`) over a scratch folder: which files the answering Mac sends and which lines, the budget and the whole-line cut, how the asking Mac appends,
+# replaces and deletes, the folder per Mac and its naming, and the note sessions are told. No Varnick, no peer and no network. Built the same way as check-slots.
+check-transcripts:
+	@swift run --package-path Packages/VarnickPeer transcripts-check
 
 # Moved into place by rename, so a reader never sees half a line. `git diff HEAD` looks at tracked files only:
 # untracked ones don't make a build dirty. Outside a git checkout there is no commit to name, so there is no stamp.

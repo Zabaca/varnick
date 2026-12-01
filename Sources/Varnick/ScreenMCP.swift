@@ -423,7 +423,7 @@ enum ScreenMCP {
     /// The reply to one JSON-RPC message; nil for a notification, which is never answered, and for what can't be answered. The JSON-RPC is
     /// `MCPServer`'s, which the headless relay's `--mcp` shares.
     static func answer(_ line: String, pane: String, sets: Sets = .screen, ask: (String) -> ScreenReply = ScreenMCP.ask) -> [String: Any]? {
-        MCPServer.answer(line, tools: tools(for: sets)) { name, arguments in
+        MCPServer.answer(line, tools: tools(for: sets), instructions: TranscriptNote.instructions(folder: Transcript.directory.path)) { name, arguments in
             let reply: ScreenReply
             if ScreenTool(rawValue: name) != nil, sets.contains(.screen) {
                 let decoded = arguments.flatMap { try? JSONSerialization.data(withJSONObject: $0) }

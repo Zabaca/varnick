@@ -64,6 +64,21 @@ none, only_screen, only_panel, both = listed([]), listed(["--screen"]), listed([
 
 if none != screen:
     fail("with no set named the server lists %s, not the screen tools alone" % none)
+
+# Every pane's tool server tells its session where Listening's transcripts are and where each paired Mac's copies are (option 01 of
+# `transcripts-stay-on-one-mac`), whatever sets it lists: the `initialize` reply's instructions, naming the folder under the server's own home.
+transcripts_home = tempfile.mkdtemp(prefix="check-transcripts-")
+try:
+    for arguments in ([], ["--screen", "--panel", "--panes"]):
+        told = talk(arguments, [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}],
+                    home=transcripts_home).get(1, {}).get("result", {}).get("instructions", "")
+        folder = os.path.join(os.path.realpath(transcripts_home), "Library", "Application Support", "Varnick", "transcripts")
+        if "Listening's transcripts are in " + folder + "." not in told.replace(transcripts_home, os.path.realpath(transcripts_home)):
+            fail("%s: the instructions don't name the transcripts folder %s: %r" % (arguments, folder, told))
+        if "folder named for that Mac" not in told:
+            fail("%s: the instructions don't say where a paired Mac's days are: %r" % (arguments, told))
+finally:
+    shutil.rmtree(transcripts_home, ignore_errors=True)
 if only_screen != screen:
     fail("--screen lists %s" % only_screen)
 if "panel" not in only_panel:

@@ -266,7 +266,7 @@ Varnick transcribing the microphone and the Mac's own audio on this Mac, until i
 _Avoid_: Recording, dictation
 
 **Transcript**:
-What Varnick heard while listening: one file per day, a line per finished phrase with its time and source (`mic` or `system`), and a line for each answer Varnick spoke (`varnick`). What the mic hears while Varnick speaks isn't in it. Not a Claude Code conversation's transcript, and not **Saved audio**.
+What Varnick heard while listening: one file per day, a line per finished phrase with its time and source (`mic` or `system`), and a line for each answer Varnick spoke (`varnick`). What the mic hears while Varnick speaks isn't in it. One file per day for each Mac: this Mac's own, and, in a folder named for each paired Mac, a copy of that Mac's days (about a minute behind, text only). Not a Claude Code conversation's transcript, and not **Saved audio**.
 _Avoid_: Log, recording
 
 **Saved audio**:

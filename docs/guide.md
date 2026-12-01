@@ -253,6 +253,15 @@ the run started. A run longer than 15 minutes goes on in new files named by thei
 loses at most the last 15 minutes. A source that delivered no audio leaves no file. The setting is read each time
 Listening starts or restarts. The files stay on this Mac and Varnick never deletes them.
 
+A call held on one Mac is in the other's transcripts too. Each Mac copies its paired Macs' day files, as text and about a minute behind while
+both are awake, into a folder named for that Mac inside its own transcripts folder (`transcripts/Office Mac/2026-12-01.md` beside this
+Mac's `transcripts/2026-12-01.md`), so a Claude session in a Varnick pane on either Mac finds both: Varnick tells each session where they are
+when it starts, and a session already running learns it at its next start. The Mac that heard keeps its own file as it is, and Listening
+and the Transcript pane follow only what this Mac hears. Open a paired Mac's day from the Transcript tab's Files toggle to see it grow.
+Saved audio never leaves the Mac that recorded it, and your phone and headless hosts get no transcripts. A Mac that is asleep catches up when it
+wakes, a day you delete on the Mac that heard it goes from the copies too, and removing a Mac in Settings › Peers deletes its folder. Both Macs
+need a build from the same commit for the text to travel.
+
 Hey Varnick hands every request to a Claude Code session of yours: one hidden session in Varnick's Home, with everything your
 sessions have (your settings, CLAUDE.md files and plugins, Bash, the web, Varnick's tools) and a search of your history, bookmarks and
 Claude sessions. This is how it works unless you turn on Settings › Experimental › Answer with Varnick's own steps. **End a request by

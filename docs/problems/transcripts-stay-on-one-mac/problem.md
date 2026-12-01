@@ -4,7 +4,7 @@ description: Listening writes each day's transcript to a file on the Mac it runs
 impact: After a call, the user asks a session to sum it up, fill in notes from it or draft a follow-up. When the call ran on the other Mac, that session finds nothing, or finds only the calls held on its own Mac and reports the day as complete. Paired Macs already share their Claude sessions, so the gap is easy to miss.
 severity: mid
 evidence: The user's words on 2026-11-24 (below) and their decisions of 2026-12-01. Code read on 2026-11-24 at 4ded2c6 and re-checked on 2026-12-01 at bbaa8f2. On 2026-11-24 the user held three calls on the Mac Studio, and a session there read all of them from that Mac's file.
-status: open
+status: closed
 ---
 
 ## What the user said (2026-11-24)
