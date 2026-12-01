@@ -1,3 +1,11 @@
+---
+title: What a Linux Fredrin Worker can build and check
+resource:
+  - .fredrin/setup.sh
+  - .claude/skills/verify-app/
+  - site/
+---
+
 # What a Linux Fredrin Worker can build and check
 
 Fredrin Workers run on Linux. Of this repository only `site/` runs there. `site/` is varnick.com: one Cloudflare Worker (`site/src/index.ts`) serving `site/src/page.html` (`site/README.md`).
