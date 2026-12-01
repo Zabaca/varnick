@@ -91,7 +91,7 @@ Not needed: quitting or restarting the user's own Varnick. The one-Varnick lock 
 
 - **A probe first** (about half an hour), on a throwaway interactive `claude` in its own zmx session, as the "don't ask" check of 2026-10-15 was made: with the setting sources narrowed to none, does the folder's agent still load, does the folder's CLAUDE.md still load, do Varnick's hooks and the notify tool still run, and is a tool that only the user's own settings allow now refused? It also lists what else the narrowing drops for the run (the user's own hooks and plugins, inferred).
 - **Default:** if the agent, CLAUDE.md, Varnick's hooks and notify still work and the tool is refused, a run set to Allowed tools only starts with no setting sources but Varnick's own, on a Mac and on a headless host alike, since both build the command from the shared package; Ask and Skip runs are unchanged. The narrowing follows from the mark already stored on the run's record, so a resumed or reopened run gets it too and no saved state changes.
-- **Otherwise:** the command stays as it is, and the automation editor, the phone's form, the guide and the privacy page say that Claude Code's own allow rules apply as well as the list. Holding a run to its list then becomes a problem of its own.
+- **Otherwise:** the command stays as it is, and the automation editor, the phone's form, the guide and the privacy page say that Claude Code's own allow rules apply as well as the list. Holding a run to its list then becomes a problem of its own: allowed-tools-only-cant-hold-a-run-to-its-list.
 
 ### Self-update (stream 3): option 04 of runs-only-from-a-checkout, cut and brought up to today
 
