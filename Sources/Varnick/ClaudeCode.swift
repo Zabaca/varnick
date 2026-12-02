@@ -64,11 +64,11 @@ final class ClaudeCodeState: ObservableObject, TextGenerating {
 
     // MARK: The environment
 
-    /// What a pane's login shell starts from, not Varnick's own environment: a Varnick started from a pane doesn't feed its pane's
-    /// variables back in.
+    /// What a pane's login shell starts from (`ClaudeSession.paneStart`), not Varnick's own environment: a Varnick started from a pane doesn't
+    /// feed its pane's variables back in.
     static func shellStart() -> [String: String] {
         var start: [String: String] = [:]
-        for entry in Terminal.getEnvironmentVariables(termName: "xterm-256color", trueColor: true) {
+        for entry in ClaudeSession.paneStart(shell: ClaudeSession.claudeShell) {
             guard let equals = entry.firstIndex(of: "=") else { continue }
             start[String(entry[..<equals])] = String(entry[entry.index(after: equals)...])
         }

@@ -1,0 +1,55 @@
+import Foundation
+import VarnickPeer
+
+// `make check-first-run`: the small rules of a stranger's first hour (`FirstRun`, Packages/VarnickPeer; step 7 of released-but-not-launched) over made-up values, with no
+// Varnick: what a pane's shell is given from the app's own environment, the line on the empty panel, when Open at login warns, and what Settings › Peers says of an
+// installed copy. Neither Varnick nor this package has a test target; this is how `check-update` works. One `error:` line a failed case, exit 1 if there was any.
+
+var failures = 0
+var cases = 0
+
+func expect(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+    cases += 1
+    guard !ok else { return }
+    failures += 1
+    FileHandle.standardError.write(Data("error: check-first-run: \(name)\(detail().isEmpty ? "" : ": " + detail())\n".utf8))
+}
+
+// MARK: A pane's environment
+
+let launchd = ["TMPDIR": "/var/folders/ab/cd/T/", "SSH_AUTH_SOCK": "/private/tmp/com.apple.launchd.x/Listeners", "SHELL": "/bin/fish", "PATH": "/usr/bin", "CLAUDECODE": "1",
+               "VARNICK_PANE_ID": "stale", "ANTHROPIC_API_KEY": "secret"]
+let carried = FirstRun.paneVariables(inherited: launchd, shell: "/bin/zsh")
+expect("SHELL is the shell that is started, not the app's own", carried.contains("SHELL=/bin/zsh") && !carried.contains("SHELL=/bin/fish"), "\(carried)")
+expect("TMPDIR and the agent's socket are carried", carried.contains("TMPDIR=/var/folders/ab/cd/T/") && carried.contains("SSH_AUTH_SOCK=/private/tmp/com.apple.launchd.x/Listeners"), "\(carried)")
+expect("nothing else of the app's environment goes", carried.count == 3, "\(carried)")
+expect("a variable the app lacks is left out, SHELL stays", FirstRun.paneVariables(inherited: [:], shell: "/bin/zsh") == ["SHELL=/bin/zsh"])
+expect("an empty value is left out", FirstRun.paneVariables(inherited: ["TMPDIR": "", "SSH_AUTH_SOCK": "/s"], shell: "/bin/zsh") == ["SHELL=/bin/zsh", "SSH_AUTH_SOCK=/s"])
+expect("a value that would split the entry is left out", FirstRun.paneVariables(inherited: ["TMPDIR": "/a\nPATH=/evil"], shell: "/bin/zsh") == ["SHELL=/bin/zsh"])
+
+// MARK: The line on the empty panel
+
+expect("the hint names the hotkey as set and the menu bar icon", FirstRun.hint(hotkey: "⌃Space") == "⌃Space shows and hides this panel from any app. The Varnick icon in the menu bar opens it too.")
+expect("a rebound hotkey is named as it is now", FirstRun.hint(hotkey: "⌥⌘K").hasPrefix("⌥⌘K shows"))
+expect("with no hotkey bound only the icon is named", FirstRun.hint(hotkey: nil) == "The Varnick icon in the menu bar opens this panel." && FirstRun.hint(hotkey: "") == FirstRun.hint(hotkey: nil))
+expect("the hint is one line, with no em dash", !FirstRun.hint(hotkey: "⌃Space").contains("\n") && !FirstRun.hint(hotkey: "⌃Space").contains("\u{2014}"))
+
+// MARK: Open at login
+
+expect("a copy never registered says nothing, even when the status reads not found", FirstRun.loginItemNote(status: .notFound, switchTried: false) == nil)
+expect("not found after the switch was tried is the warning", FirstRun.loginItemNote(status: .notFound, switchTried: true) == .notFound)
+expect("waiting for approval is always said", FirstRun.loginItemNote(status: .requiresApproval, switchTried: false) == .needsApproval && FirstRun.loginItemNote(status: .requiresApproval, switchTried: true) == .needsApproval)
+expect("enabled and not registered say nothing", [true, false].allSatisfy { FirstRun.loginItemNote(status: .enabled, switchTried: $0) == nil && FirstRun.loginItemNote(status: .notRegistered, switchTried: $0) == nil })
+
+// MARK: Settings › Peers, This Mac
+
+let line = FirstRun.installedBuildLine(version: "2026.12.2", build: "20261202.0930", commit: "53ffdbce4acc7b7a8f5cffbb7505238c4879249e", protocolVersion: 35)
+expect("an installed copy's line has its version, build, commit and protocol", line == "Varnick 2026.12.2 (build 20261202.0930) · commit 53ffdbc · protocol 35 · updates itself: Settings › Updates", line)
+expect("and says nothing of origin/main or fetching", !line.contains("origin") && !line.contains("fetch"))
+expect("what isn't known is left out", FirstRun.installedBuildLine(version: nil, build: nil, commit: nil, protocolVersion: nil) == "Varnick · updates itself: Settings › Updates")
+
+if failures > 0 {
+    FileHandle.standardError.write(Data("check-first-run: \(failures) of \(cases) cases failed\n".utf8))
+    exit(1)
+}
+print("check-first-run: \(cases) cases passed")

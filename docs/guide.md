@@ -50,7 +50,7 @@ check off. When there is a newer build, Sparkle's window offers it. Choosing Ins
 question, the one Restart Varnick asks, with the panes that would end: **Restart Varnick** installs it and opens the new
 build; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick, which then opens again with the new build (Check for
 Updates brings the offer back). Because the question can appear while you type, ↩ and esc both answer **Not now**; Restart takes a click.
-A logout, restart or shutdown does not install a waiting update: Varnick opens as the old build afterwards (if it opens at all; see **Open at login**), and the next
+A logout, restart or shutdown may not install a waiting update: Varnick can come back as the old build afterwards (if it opens at all; see **Open at login**), and the next
 check offers the update again. While an update is waiting, the menu's Restart Varnick is the same question. Settings › Peers says
 "Installed app: it updates itself; choose Check for Updates in the menu bar menu" for a Mac that runs the app. What the
 check sends is in [privacy and security](privacy-and-security.md#updates-from-github). A copy built from a checkout never
@@ -66,6 +66,9 @@ To build it yourself instead, see [`building.md`](building.md).
   Claude Code still asks before an `rm` it can't resolve or that could hit your home folder or the project's root;
   **Skip the delete prompt too**, off until you turn it on, removes that last prompt for sessions that start skipping permissions,
   an automation set to Skip included, so `rm -rf ~` can then run unasked.
+- **Panes and sessions get your Mac's ssh agent,** as a Terminal window's shell does, so a session can use the keys it holds (a `git push` over
+  ssh, for example); that includes automation runs and the voice session. It stays on this Mac. See
+  [privacy and security](privacy-and-security.md#panes-and-sessions-get-the-macs-ssh-agent).
 - **The relevance filter is off** unless a TypeSafe key is present, in the Keychain, in the environment
   as `TYPESAFE_API_KEY`, or in `.env`. See [privacy and security](privacy-and-security.md#typesafe) for what turning it on sends.
 - **A session with no `#project` starts in Home,** a folder of Varnick's own, `~/Library/Application Support/Varnick/Home`, made the

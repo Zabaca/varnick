@@ -625,7 +625,7 @@ only that the new app has some valid code signature, not whose. So the key file 
 stay protected; whoever holds both can install anything on every Mac that updates itself. The feed is read over HTTPS from GitHub; an update that fails
 the signature check is refused with a message in the log. The update ends Varnick the way Quit does, so Varnick first asks, with the list of panes a
 quit ends; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick, when Varnick opens again. A logout, restart or
-shutdown installs nothing: the next check offers the update again. A copy built in a
+shutdown may not install it: the next check then offers the update again. A copy built in a
 checkout never starts the updater, and a check build starts it only against a test feed set from a terminal.
 
 ### Screen permissions reach every pane
@@ -642,6 +642,14 @@ may also ask again after some weeks whether Varnick may keep recording (not veri
 
 Point at the screen itself only reads the window in front, and only when you ask about the screen. The arrow it draws can't
 take focus or clicks, and goes by itself.
+
+### Panes and sessions get the Mac's ssh agent
+
+Every terminal pane, Claude session and app pane Varnick starts is given the Mac's ssh agent (`SSH_AUTH_SOCK`), as a Terminal window
+is, so a session can use the keys the agent holds: a `git push` over ssh, for example. That includes automation runs and the voice
+session, which run with permission checks skipped, so a command they run can use those keys without asking. The agent's address stays
+on this Mac: Varnick does not send it to a paired Mac, and a session there has only what that Mac's own login gives it. `TMPDIR` and `SHELL` are
+set the same way and carry nothing private.
 
 ### Home is marked trusted in Claude Code
 
