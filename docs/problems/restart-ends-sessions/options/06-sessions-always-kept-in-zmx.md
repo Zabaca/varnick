@@ -2,7 +2,7 @@
 problem: restart-ends-sessions
 title: Sessions are always kept in zmx, with no setting
 summary: Every Claude and terminal pane runs in its own zmx session on every install, as it does today with Keep sessions running on, and the setting goes. Restarting, updating or crashing Varnick never ends a session and asks nothing about ending one. Quit, while sessions run, asks whether to keep them running or end them (the owner's word, 2026-12-02); with none running it quits at once. Automations, voice, peers and the Phone page need nothing turned on. A Claude pane that can't find `claude` still says to install it. A restart of the Mac or a logout still ends sessions, and Claude conversations resume. About 7 to 8 hours of agent time to a release; the release is the owner's word.
-status: proposed
+status: accepted
 ---
 
 ## Solution
