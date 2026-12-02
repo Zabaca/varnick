@@ -519,8 +519,8 @@ document.addEventListener("click", (e) => {
     </a>
     <nav aria-label="Main">
       <a href="#features">Features</a>
-      <a href="#privacy">Privacy</a>
       <a href="#faq">FAQ</a>
+      <a href="#privacy">Privacy</a>
       <a href="https://github.com/Zabaca/varnick">GitHub</a>
       <a class="btn small" href="#download">Download</a>
     </nav>
@@ -672,7 +672,7 @@ document.addEventListener("click", (e) => {
         <h2 id="h-screen">Let a session see and use the apps on your Mac</h2>
         <p>A Claude session can look at any window on your Mac, then click, type and drag in it, or point at where you should click.</p>
       </div>
-      <figure class="mock" role="img" aria-label="A Mac desktop with its menu bar and Dock. A code editor window is open, and in front of it a phone simulator shows a sign-up screen with an email, a password and a Continue button. A red ring is drawn around Continue, with an arrow and a sign that reads Continue. Under the picture, a Claude Code session tries signing up in the simulator: it looks at the window, types an email and a password, clicks Continue, and reports that Continue does nothing because the email check rejects a plus sign.">
+      <figure class="mock" role="img" aria-label="A Mac desktop with its menu bar and Dock. A code editor window is open, and in front of it a phone simulator shows a sign-up screen with an email, a name and a Continue button. A red ring is drawn around Continue, with an arrow and a sign that reads Continue. Under the picture, a Claude Code session tries signing up in the simulator: it looks at the window, types an email and a name, clicks Continue, and reports that Continue does nothing because the email check rejects a plus sign.">
         <div class="app">
           <svg class="scene" viewBox="0 0 480 290" aria-hidden="true" focusable="false">
             <defs><linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#31507f"/><stop offset=".55" stop-color="#5a5aa0"/><stop offset="1" stop-color="#9a5b8f"/></linearGradient></defs>
@@ -696,9 +696,9 @@ document.addEventListener("click", (e) => {
             <text x="322" y="96" font-size="7.5" font-family="system-ui,sans-serif" fill="#6b6b70">Email</text>
             <rect x="322" y="100" width="96" height="20" rx="5" fill="#fff" stroke="#c9c9cf"/>
             <text x="327" y="113" font-size="6.8" font-family="system-ui,sans-serif" fill="#1d1d1f">sam+test@example.com</text>
-            <text x="322" y="136" font-size="7.5" font-family="system-ui,sans-serif" fill="#6b6b70">Password</text>
+            <text x="322" y="136" font-size="7.5" font-family="system-ui,sans-serif" fill="#6b6b70">Name</text>
             <rect x="322" y="140" width="96" height="20" rx="5" fill="#fff" stroke="#c9c9cf"/>
-            <text x="327" y="154" font-size="9" font-family="system-ui,sans-serif" fill="#1d1d1f">••••••••••</text>
+            <text x="327" y="153" font-size="6.8" font-family="system-ui,sans-serif" fill="#1d1d1f">Sam Rivera</text>
             <rect x="322" y="178" width="96" height="24" rx="12" fill="#0a64d8"/><text x="370" y="193.5" text-anchor="middle" font-size="9.5" font-weight="600" font-family="system-ui,sans-serif" fill="#fff">Continue</text>
             <rect x="350" y="242" width="40" height="3" rx="1.5" fill="#1d1d1f"/>
             <!-- the Dock -->
@@ -714,7 +714,7 @@ document.addEventListener("click", (e) => {
             <rect x="172" y="144" width="98" height="30" rx="8" fill="#ec2a4d" stroke="#fff" stroke-width="2"/>
             <text x="221" y="164" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui,sans-serif" fill="#fff">Continue</text>
           </svg>
-          <div class="tr"><em>› try signing up in the Simulator</em><br>· looked at the Simulator window<br>· typed an email and a password<br>· clicked "Continue"<br><em>Continue does nothing: the email check rejects a plus sign.</em></div>
+          <div class="tr"><em>› try signing up in the Simulator</em><br>· looked at the Simulator window<br>· typed an email and a name<br>· clicked "Continue"<br><em>Continue does nothing: the email check rejects a plus sign.</em></div>
         </div>
       </figure>
     </section>
@@ -919,9 +919,9 @@ document.addEventListener("click", (e) => {
       <details><summary>Is it always listening?</summary><div>
         <p>No. Listening is off each time Varnick starts, and nothing is heard while it is off. When it is on, what it hears is transcribed on this Mac, and a request that starts with &ldquo;Hey Varnick&rdquo; goes to a Claude Code session of yours.</p></div></details>
       <details><summary>Can the arrow point at anything?</summary><div>
-        <p>The arrow is Point at the screen, an experiment that is off by default and needs a TypeSafe key. It points at what a window shows, but not into a terminal pane.</p></div></details>
+        <p>The arrow you get when you ask aloud is Point at the screen, an experiment that is off by default and needs a TypeSafe key. It points at what a window shows, but not into a terminal pane.</p></div></details>
       <details><summary>How is it licensed?</summary><div>
-        <p>The source is available on <a href="https://github.com/Zabaca/varnick">GitHub</a> under the Functional Source License (Fair Source). Use it, at work too, and read and change the code, but don't offer it in a product or service that competes with Varnick. Each version becomes Apache 2.0 two years after its release.</p></div></details>
+        <p>The source is available on <a href="https://github.com/Zabaca/varnick">GitHub</a> under the Functional Source License (Fair Source). Use it, at work too, and read and change the code, but don't offer it in a commercial product or service that competes with Varnick. Each version becomes Apache 2.0 two years after its release.</p></div></details>
       <details><summary>Does it update itself?</summary><div>
         <p>Yes. With your permission it asks GitHub once a day for a newer build, and a dot on the menu bar icon tells you when there is one. Nothing installs until you choose Install.</p></div></details>
       <details><summary>Is it from Anthropic?</summary><div>
@@ -959,7 +959,7 @@ document.addEventListener("click", (e) => {
         <p>A floating panel for Claude Code sessions, terminals and web pages, on your Mac.</p>
       </div>
       <nav aria-label="Product"><h3>Product</h3><ul>
-        <li><a href="#features">Features</a></li><li><a href="#privacy">Privacy</a></li><li><a href="#faq">FAQ</a></li><li><a href="#download">Download</a></li></ul></nav>
+        <li><a href="#features">Features</a></li><li><a href="#faq">FAQ</a></li><li><a href="#privacy">Privacy</a></li><li><a href="#download">Download</a></li></ul></nav>
       <nav aria-label="Source"><h3>Source</h3><ul>
         <li><a href="https://github.com/Zabaca/varnick">GitHub</a></li>
         <li><a href="https://github.com/Zabaca/varnick/issues">Issues</a></li>
