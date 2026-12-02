@@ -675,6 +675,8 @@ struct TerminalLeaf: View {
     @ObservedObject var session: ClaudeSession
     @ObservedObject var tab: ClaudeTab
     @State private var hovering = false
+    /// What a web or file pane's bar takes at the pane's top: its 26 pt and the 4 pt under it (`AddressBar`, `FileBar`).
+    private static let barRow: CGFloat = 30
 
     var body: some View {
         // A maximized pane is the only one in sight: no focus ring, and no grip to drag it by.
@@ -713,40 +715,50 @@ struct TerminalLeaf: View {
         // Terminals have no bar to put it in: their × shows over the corner while hovered, and a Claude pane's
         // Restart and Done beside it. The question Done or Restart asks of a working session stays until it is answered.
         .overlay(alignment: .topTrailing) {
-            if session.askingEnd {
-                EndTerminalQuestion(host: session.hostName ?? "the host", confirm: session.endTerminal, keep: session.keepTerminal)
-                    .frame(width: 230)
-                    .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            // Every box in this corner is dark in both appearances, so what is drawn on it is drawn as in the dark one: text that followed a
+            // light appearance was dark on dark. Set here and not on the pane, where it could reach the page a web pane shows.
+            Group {
+                if session.askingEnd {
+                    EndTerminalQuestion(host: session.hostName ?? "the host", confirm: session.endTerminal, keep: session.keepTerminal)
+                        .frame(width: 230)
+                        .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(6)
+                } else if let kind = session.asking {
+                    WorkingSessionQuestion(kind: kind, turn: session.turn?.turn, background: session.turn?.background ?? BackgroundWork(),
+                                           confirm: kind == .done ? session.onDone : session.onRestart, keep: { session.asking = nil })
+                        .frame(width: 230)
+                        .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(6)
+                } else if let failure = session.restartFailure ?? session.splitRefusal ?? session.pageNote {
+                    // A fixed pair, light text on a dark box with its own edge: the box is dark in both appearances, so text that followed the
+                    // appearance was near-black on it in light (seen 2026-12-02), and the pane under it may be a black terminal or a white page.
+                    // On a pane with a bar it sits under the bar, whose buttons it covered, and a click anywhere on it puts it away.
+                    Text(failure)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Color(white: 0.93))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 8).padding(.vertical, 7)
+                        .frame(width: 230, alignment: .leading)
+                        .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(white: 1, opacity: 0.22), lineWidth: 1))
+                        .contentShape(Rectangle())
+                        .onTapGesture { session.dismissNote() }
+                        .help("Click to dismiss")
+                        .padding(6)
+                        .padding(.top, session.isWeb || session.isFile ? Self.barRow : 0)
+                } else if hovering && !session.isWeb && !session.isFile && !session.staysOnHost {
+                    HStack(spacing: 2) {
+                        if session.canRestart { RestartButton(action: session.onRestart) }
+                        if session.isClaude { DoneButton(action: session.onDone) }
+                        CloseButton(help: CloseButton.paneHelp) { session.end() }
+                    }
+                    .padding(2)
+                    .background(Color(nsColor: NSColor(white: 0.18, alpha: 0.95)),
+                                in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     .padding(6)
-            } else if let kind = session.asking {
-                WorkingSessionQuestion(kind: kind, turn: session.turn?.turn, background: session.turn?.background ?? BackgroundWork(),
-                                       confirm: kind == .done ? session.onDone : session.onRestart, keep: { session.asking = nil })
-                    .frame(width: 230)
-                    .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .padding(6)
-            } else if let failure = session.restartFailure ?? session.splitRefusal ?? session.pageNote {
-                // A fixed pair, light text on a dark box with its own edge: the box is dark in both appearances, so text that followed the
-                // appearance was near-black on it in light (seen 2026-12-02), and the pane under it may be a black terminal or a white page.
-                Text(failure)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(Color(white: 0.93))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 8).padding(.vertical, 7)
-                    .frame(width: 230, alignment: .leading)
-                    .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(white: 1, opacity: 0.22), lineWidth: 1))
-                    .padding(6)
-            } else if hovering && !session.isWeb && !session.isFile && !session.staysOnHost {
-                HStack(spacing: 2) {
-                    if session.canRestart { RestartButton(action: session.onRestart) }
-                    if session.isClaude { DoneButton(action: session.onDone) }
-                    CloseButton(help: CloseButton.paneHelp) { session.end() }
                 }
-                .padding(2)
-                .background(Color(nsColor: NSColor(white: 0.18, alpha: 0.95)),
-                            in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                .padding(6)
             }
+            .environment(\.colorScheme, .dark)
         }
         // Grabbed by the grip at its top centre to move the pane (`PaneDrag`); only a tab of several panes has one.
         .overlay(alignment: .top) {
@@ -893,6 +905,9 @@ struct AddressBar: View {
         .padding(.horizontal, 8)
         .frame(height: 26)
         .background(Theme.tileFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        // The bar is drawn on the pane's ground, dark in both appearances, so its text and fill are the dark appearance's: in light the
+        // address was dark on a dark bar (seen 2026-12-02).
+        .environment(\.colorScheme, .dark)
         .padding(.bottom, 4)
     }
 }

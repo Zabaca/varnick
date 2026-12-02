@@ -169,6 +169,13 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         }
     }
 
+    /// A click on the note over the pane puts it away, whichever of the three it was.
+    func dismissNote() {
+        splitRefusal = nil
+        pageNote = nil
+        restartFailure = nil
+    }
+
     func showRefusal(_ message: String, seconds: Int = 8) {
         splitRefusal = message
         Task { [weak self] in

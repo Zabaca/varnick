@@ -602,6 +602,8 @@ struct FileBar: View {
         .padding(.horizontal, 8)
         .frame(height: 26)
         .background(Theme.tileFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        // On the pane's ground, dark in both appearances, as the address bar is (`AddressBar`).
+        .environment(\.colorScheme, .dark)
         .padding(.bottom, 4)
     }
 
