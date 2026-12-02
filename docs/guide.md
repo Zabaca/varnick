@@ -101,13 +101,17 @@ only its own switch in Settings › Peers stops.
   window, and reconnect when you open Varnick again. A paired Mac or the Phone page can still reach them meanwhile.
 - **End Sessions** ends every one of them, then quits. It takes a click, never a key. Your tabs come back at the
   next open as after a restart of the Mac (below).
-- **Cancel** (esc) leaves Varnick and every session as they were.
+- **Cancel** (esc, or a click in another app) leaves Varnick and every session as they were.
 
 With nothing running, Quit quits at once.
 
-**A restart of the Mac, or a logout, ends them.** No card holds it up. Your tabs come back at the next login: a Claude pane
+**A restart or a shutdown of the Mac ends them.** No card holds it up. Your tabs come back when Varnick next opens: a Claude pane
 resumes its conversation (`claude --resume`) when you open it, but work in flight is lost; a terminal starts a fresh shell;
 an app starts its server again.
+
+**Logging out does not end them.** Varnick quits with no card, and the sessions go on running while you are logged out,
+still working on your Claude plan; each pane reconnects when you log in and open Varnick again. To stop them before you
+log out, quit Varnick first and choose End Sessions. (Seen on macOS 26; Varnick itself ends nothing at a logout on any version.)
 
 **A closed lid pauses them.** A MacBook sleeps when its lid closes, and its sessions wait until it opens. Work that
 must go on with the lid closed runs on a paired machine that stays on, another Mac or a headless Linux host, and

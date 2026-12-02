@@ -541,18 +541,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func askUpdateRestart() {
         // It takes the Quit card's place when that shows: the installer's quit, or the menu's update line, came meanwhile.
         if model.askingQuit { swapCards { model.answerQuit(.cancel) } }
-        raisePanelForCard()
+        raisePanelForCard(pinned: true)
         model.askRestart(forUpdate: { [weak self] go in
             if go { self?.quit(answered: .installUpdate) } else { self?.cardAnsweredNo() }
         })
     }
 
     /// The Quit card, for the person's own Quit while sessions run (option 06 of `restart-ends-sessions`). A second Quit while it shows leaves it as it
-    /// is. It takes the place of a Restart card or the update's question; an update then still waits for the next quit, which the card says this one is.
+    /// is, in front. It takes the place of a Restart card or the update's question; an update then still waits for the next quit, which the card says
+    /// this one is.
     private func askQuit(_ sessions: [LauncherModel.QuitSession]) {
-        guard !model.askingQuit else { return }
+        guard !model.askingQuit else {
+            // A click in another app cancels the card, so it should never wait without the keyboard; if it does, the second Quit brings it forward.
+            if !panel.isKeyWindow { bringToFront() }
+            return
+        }
         if model.askingRestart { swapCards { model.cancelRestart() } }
-        raisePanelForCard()
+        raisePanelForCard(pinned: false)
         model.askQuit(sessions, installsUpdate: Updates.shared.updateWaiting) { [weak self] answer in
             switch answer {
             case .keepRunning: self?.quit(answered: .keepRunning)
@@ -562,19 +567,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    /// Brings the panel up for a card a quit asks (the update's question, the Quit card), pinned so it can't vanish while the card waits.
-    private func raisePanelForCard() {
+    /// Brings the panel up for a card a quit asks. The update's question comes up by itself and may wait for hours, so its panel is `pinned`: it can't
+    /// vanish when the person clicks elsewhere. The Quit card is one the person just asked for, as the menu's Restart card is, so its panel is not
+    /// pinned: it floats in front of every app (a pinned panel sits at the normal level, where it opened behind the app in front), and a click in
+    /// another app cancels the card (`windowDidResignKey`).
+    private func raisePanelForCard(pinned: Bool) {
         // The update's question comes up by itself, perhaps while the person types in a pane: what the panel was is kept for an answer that puts it
         // back (`cardAnsweredNo`). A second ask while a card shows keeps the first's.
         if beforeQuestion == nil { beforeQuestion = (wasKey: panel.isVisible && panel.isKeyWindow, wasPinned: model.pinned) }
+        // Before the panel comes up, so it comes up at the floating level; the pin a person had set comes back with Cancel (`cardAnsweredNo`).
+        if !pinned { setPinned(false) }
         // A panel already up and key is left as it is: `show` would reset a typed search and move the panel.
         if !(panel.isVisible && panel.isKeyWindow) { show() }
-        setPinned(true)
+        if pinned { setPinned(true) }
     }
 
     /// The panel as it was when a quit's card came up, while the card shows.
     private var beforeQuestion: (wasKey: Bool, wasPinned: Bool)?
-    /// One card is taking another's place (`swapCards`): the first card's no leaves the panel, and what it was, to the second.
+    /// A card is being closed with the panel left to its caller (`swapCards`): another card takes its place, or the Quit card's panel stays as the
+    /// person had pinned it (`windowDidResignKey`). The card's no then does nothing to the panel.
     private var swappingCards = false
 
     private func swapCards(_ close: () -> Void) {
@@ -584,7 +595,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// The update's question was answered no, or the Quit card cancelled: by ↩, enter or esc (esc alone on the Quit card), or the button (the card is still
-    /// on a visible panel), or by the panel being hidden (the hotkey: `hide` has already ordered it out). What follows is `SelfUpdate.afterNotNow`: a
+    /// on a visible panel), or by the panel being hidden (the hotkey: `hide` has already ordered it out), or, for the Quit card, by a click in another
+    /// app (`windowDidResignKey`: the panel is visible and no longer key, so it hides). What follows is `SelfUpdate.afterNotNow`: a
     /// person who was in the panel, and still is (it is the key window now), keeps it, pinned as it was, with the keyboard back in the pane that had it,
     /// since hiding it would send the keys still being typed to the app behind; any other way, it hides as it always did.
     private func cardAnsweredNo() {
@@ -752,7 +764,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func restartFromMenu() {
         if model.askingQuit {
             swapCards { model.answerQuit(.cancel) }
-            // The plain Restart card keeps no record of the panel, so the pin the Quit card set goes back now: esc there must not leave it pinned.
+            // The plain Restart card keeps no record of the panel, so the pin the Quit card took off goes back now, as the person had it.
             if let before = beforeQuestion { setPinned(before.wasPinned) }
             beforeQuestion = nil
         }
@@ -855,8 +867,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.panelDidShow()
     }
 
-    /// Hiding also unpins, so the next show starts as a normal panel.
+    /// Hiding also unpins, so the next show starts as a normal panel: what the panel was before a quit's card is forgotten first, so nothing the
+    /// card's cancel does below (`windowDidResignKey` runs inside `orderOut`) pins it again.
     func hide() {
+        beforeQuestion = nil
         setPinned(false)
         panel.orderOut(nil)
         model.cancelRestart()
@@ -950,8 +964,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if panel.pinned { NSApp.activate(ignoringOtherApps: true) }
     }
 
-    /// A pinned panel stays up without the focus: a divider's highlight and cursor go with it (`DividerGrab`).
-    func windowDidResignKey(_ notification: Notification) { model.activeTab?.dividers.release() }
+    /// A pinned panel stays up without the focus: a divider's highlight and cursor go with it (`DividerGrab`). The Quit card goes with the
+    /// keyboard too: a click in another app is Cancel, so the card is never left waiting behind another app's window. The panel then does what
+    /// `SelfUpdate.afterQuitCardLostKeyboard` says: it hides, as an unpinned panel does (`cardAnsweredNo`), unless the person had pinned it before
+    /// the card. AppKit calls this from inside `LauncherPanel.resignKey`, before that reads the pin.
+    func windowDidResignKey(_ notification: Notification) {
+        model.activeTab?.dividers.release()
+        guard notification.object as? NSWindow === panel, model.askingQuit, !panel.keepOpen, !swappingCards else { return }
+        switch SelfUpdate.afterQuitCardLostKeyboard(panelWasPinned: beforeQuestion?.wasPinned ?? false) {
+        case .hide:
+            model.answerQuit(.cancel)
+        case .stayUp:
+            // Only the card goes: the pin is back before `resignKey` reads it, and the keyboard stays with the app the person clicked.
+            beforeQuestion = nil
+            swapCards { model.answerQuit(.cancel) }
+            setPinned(true)
+        }
+    }
 
     func windowDidMove(_ notification: Notification) { rememberFrame() }
     func windowDidResize(_ notification: Notification) { rememberFrame() }

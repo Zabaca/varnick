@@ -76,7 +76,7 @@ app by hand once with the 2026.12.2 build or later; after that it updates itself
 **Removing it.** If the Phone page is on, turn it off first (Settings › Peers): its server runs apart from Varnick's
 sessions. Quit Varnick, choosing End Sessions when it asks (it asks only while sessions run), then move the app to the
 Trash. Sessions you chose to keep running
-would go on without the app until you log out or restart the Mac.
+would go on without the app until the Mac restarts or shuts down; logging out does not end them.
 
 Chrome (the only browser it reads), [Bun](https://bun.sh) and [Tailscale](https://tailscale.com) are optional;
 the [guide](docs/guide.md#requirements) says which features need them. Settings › Apps turns on apps from

@@ -155,7 +155,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     @Published var asking: SessionQuestionKind?
     /// Whether any Claude session in the pane's tab is mid-turn (`ClaudeTab.asksBeforeDone`), which is what Done in this pane asks about.
     var tabAsksBeforeDone: () -> Bool = { false }
-    /// Why a split of this pane, or a paste of an image on its host, was refused, shown over the pane for a few seconds.
+    /// Why a split of this pane, or a paste of an image on its host, was refused, shown over the pane for a few seconds. Also the line of a Claude pane
+    /// opened beside this one that ended in its first seconds (`LauncherModel.sayQuickExit`).
     @Published private(set) var splitRefusal: String?
     /// What became of a download of this pane's Chromium page, shown over the pane for a few seconds.
     @Published private(set) var pageNote: String?
@@ -168,10 +169,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         }
     }
 
-    func showRefusal(_ message: String) {
+    func showRefusal(_ message: String, seconds: Int = 8) {
         splitRefusal = message
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
+            try? await Task.sleep(for: .seconds(seconds))
             if self?.splitRefusal == message { self?.splitRefusal = nil }
         }
     }

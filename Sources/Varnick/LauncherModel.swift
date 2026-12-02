@@ -2891,9 +2891,25 @@ final class LauncherModel: ObservableObject {
             going = kept
         }
         defer { saveSessions() }
+        // A Claude pane that ended in its first seconds says why, and `ClaudeCommand.quickExitPlace` says where.
+        let quick = session.isClaude && session.started && Date().timeIntervalSince(session.launchedAt) < 3
+        func place(lastPane: Bool) -> ClaudeCommand.QuickExitPlace? {
+            guard quick else { return nil }
+            return ClaudeCommand.quickExitPlace(status: code, lastPane: lastPane, endedByUser: session.endedByUser,
+                                                restarted: session.restartedAt != nil, resumed: session.resuming, onPeer: session.isOnPeer)
+        }
         // Other panes remain: focus moves to a neighbour, if the tab is on screen to take it. A pane closed alone marks nothing and
         // leaves no ended card: the tab stays.
-        if tab.remove(session, focusing: showsTerminal && activeTab === tab) { return }
+        if tab.remove(session, focusing: showsTerminal && activeTab === tab) {
+            // Claude from the split picker with no Claude Code installed: the pane is gone at once, so the pane that takes its place says the line,
+            // for longer than a refusal shows since it names a page to go to. Only in the tab on screen, and not while the tab is closing.
+            if place(lastPane: false) == .pane, held == nil, activeTab === tab {
+                let neighbour = tab.focused
+                sayQuickExit(of: session, code: code, showing: { [weak neighbour] in neighbour?.splitRefusal },
+                             show: { [weak neighbour] in neighbour?.showRefusal($0, seconds: 15) })
+            }
+            return
+        }
 
         // The last pane is out: the tab goes to Completed, or is an ended card when it held a Claude pane.
         closing[tab.id] = nil
@@ -2922,33 +2938,10 @@ final class LauncherModel: ObservableObject {
         sessionSelection = min(sessionSelection, max(0, shownTabs.count - 1))
         guard activeTab === tab else { return }   // a background tab ended
 
-        let quick = session.isClaude && session.started && Date().timeIntervalSince(session.launchedAt) < 3
-        if quick && code != 0 {
+        if place(lastPane: true) == .prompt {
             // Died on startup: keep the prompt so it can be retried, and say why.
             activeTab = nil
-            // Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is said so: read from the shell's "command not found", or,
-            // for a pane in zmx, which reports no exit code, from the login shell itself. The shell is asked whenever its answer would change the
-            // line, and the line follows the answer if it is still the one showing.
-            let restarted = session.restartedAt != nil, resumed = session.resuming, onPeer = session.isOnPeer, label = session.label
-            let shown = code.map(String.init) ?? "?"
-            func line(shellFindsClaude: Bool?) -> String {
-                switch ClaudeCommand.quickExitLine(status: code, restarted: restarted, resumed: resumed, onPeer: onPeer, shellFindsClaude: shellFindsClaude) {
-                case .restartFailed: "Claude ended right after restarting \"\(label)\" (code \(shown))."
-                case .resumeFailed: "Couldn't resume \"\(label)\" (code \(shown))."
-                case .exited: "Claude exited immediately (code \(shown)). Is `claude` installed and logged in?"
-                case .notFound: ClaudeCodeState.notFoundLine
-                }
-            }
-            let first = line(shellFindsClaude: nil)
-            claudeError = first
-            if line(shellFindsClaude: true) != line(shellFindsClaude: false) {
-                Task { [weak self] in
-                    guard let self else { return }
-                    let missing = await self.textGeneration.claude.claudeIsMissing()
-                    guard self.claudeError == first else { return }
-                    self.claudeError = line(shellFindsClaude: !missing)
-                }
-            }
+            sayQuickExit(of: session, code: code, showing: { [weak self] in self?.claudeError }, show: { [weak self] in self?.claudeError = $0 })
             query = prompt
             focusSearchField()
         } else if !shownTabs.isEmpty {
@@ -2960,6 +2953,31 @@ final class LauncherModel: ObservableObject {
             activate(rest.isEmpty ? shown[min(index, shown.count - 1)] : rest[min(at, rest.count - 1)], keepingBoard: true)
         } else {
             showSearch()
+        }
+    }
+
+    /// Says the line of a Claude pane that ended in its first seconds. Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is
+    /// said so: read from the shell's "command not found", or, for a pane in zmx, which reports no exit code, from the login shell itself. The shell is
+    /// asked whenever its answer would change the line, and the line follows the answer if it is still the one `showing`.
+    private func sayQuickExit(of session: ClaudeSession, code: Int32?, showing: @escaping () -> String?, show: @escaping (String) -> Void) {
+        let restarted = session.restartedAt != nil, resumed = session.resuming, onPeer = session.isOnPeer, label = session.label
+        let shown = code.map(String.init) ?? "?"
+        func line(shellFindsClaude: Bool?) -> String {
+            switch ClaudeCommand.quickExitLine(status: code, restarted: restarted, resumed: resumed, onPeer: onPeer, shellFindsClaude: shellFindsClaude) {
+            case .restartFailed: "Claude ended right after restarting \"\(label)\" (code \(shown))."
+            case .resumeFailed: "Couldn't resume \"\(label)\" (code \(shown))."
+            case .exited: "Claude exited immediately (code \(shown)). Is `claude` installed and logged in?"
+            case .notFound: ClaudeCodeState.notFoundLine
+            }
+        }
+        let first = line(shellFindsClaude: nil)
+        show(first)
+        guard line(shellFindsClaude: true) != line(shellFindsClaude: false) else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let missing = await self.textGeneration.claude.claudeIsMissing()
+            guard showing() == first else { return }
+            show(line(shellFindsClaude: !missing))
         }
     }
 

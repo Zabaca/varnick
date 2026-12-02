@@ -289,7 +289,7 @@ public enum SelfUpdate {
     }
 
     /// What the panel does once the update's question is answered no, and once the Quit card is cancelled, which follows the same rule (its Cancel, esc
-    /// or the panel hidden under it). The question brings the panel up and pins it so it can't vanish while it waits;
+    /// or the panel hidden under it). The update's question brings the panel up and pins it so it can't vanish while it waits;
     /// when the person was already in the panel (visible and key, perhaps mid-command in a terminal pane) the answer puts everything back, because hiding it
     /// sends the keys still being typed to the app behind it (a letter selects a Finder item, a ↩ renames it). A panel that was not up, or was behind another
     /// app, goes away again. A panel hidden by the person while the question showed is hidden, whatever it was. It must also be the key window when the answer
@@ -297,6 +297,14 @@ public enum SelfUpdate {
     /// left that way would sit over their apps with nothing to hide it.
     public static func afterNotNow(_ answer: NotNowAnswer, panelWasKey: Bool, panelIsKeyNow: Bool) -> AfterNotNow {
         answer == .answered && panelWasKey && panelIsKeyNow ? .stayUp : .hide
+    }
+
+    /// What the panel does when the keyboard leaves it while the Quit card shows (a click in another app), which cancels the card. The card's panel is
+    /// not pinned while it shows: it floats in front of every app, and a card left pinned waited behind the app the person clicked, where a later Quit
+    /// opened it again out of sight. So the panel hides with the click, as an unpinned panel always does, unless the person had pinned it before the
+    /// card: that panel stays up, pinned as it was, as it does whenever they click elsewhere, and only the card goes.
+    public static func afterQuitCardLostKeyboard(panelWasPinned: Bool) -> AfterNotNow {
+        panelWasPinned ? .stayUp : .hide
     }
 
     // MARK: The versions Sparkle's window shows

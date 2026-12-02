@@ -213,6 +213,21 @@ expect("the shell is asked for a new pane with no status or the not-found status
 expect("the shell is not asked for another status, a resume, a restart or a peer's pane",
        !asksShell(1) && !asksShell(nil, resumed: true) && !asksShell(nil, restarted: true) && !asksShell(127, onPeer: true))
 
+// Where the line shows: on the prompt when the pane was its tab's last, over the pane that takes its place when it came from the split picker.
+func quickPlace(_ status: Int32?, lastPane: Bool, endedByUser: Bool = false, restarted: Bool = false, resumed: Bool = false, onPeer: Bool = false) -> ClaudeCommand.QuickExitPlace? {
+    ClaudeCommand.quickExitPlace(status: status, lastPane: lastPane, endedByUser: endedByUser, restarted: restarted, resumed: resumed, onPeer: onPeer)
+}
+expect("a tab's last pane says its line on the prompt, whatever kind of start it was",
+       statuses.allSatisfy { quickPlace($0, lastPane: true) == .prompt && quickPlace($0, lastPane: true, resumed: true) == .prompt
+           && quickPlace($0, lastPane: true, restarted: true) == .prompt && quickPlace($0, lastPane: true, onPeer: true) == .prompt })
+expect("a new Claude pane from the split picker says its line over the pane that takes its place", statuses.allSatisfy { quickPlace($0, lastPane: false) == .pane })
+expect("with no Claude Code installed that line is the not-found line, in zmx and outside it",
+       quickPlace(nil, lastPane: false) == .pane && quickLine(nil, shell: false) == .notFound && quickPlace(127, lastPane: false) == .pane && quickLine(127, shell: false) == .notFound)
+expect("a pane that ended cleanly says nothing anywhere", quickPlace(0, lastPane: true) == nil && quickPlace(0, lastPane: false) == nil)
+expect("a pane the person closed says nothing over its neighbour", statuses.allSatisfy { quickPlace($0, lastPane: false, endedByUser: true) == nil })
+expect("a resumed, a restarted and a peer's pane say nothing in a tab that stays",
+       statuses.allSatisfy { quickPlace($0, lastPane: false, resumed: true) == nil && quickPlace($0, lastPane: false, restarted: true) == nil && quickPlace($0, lastPane: false, onPeer: true) == nil })
+
 // MARK: Whether a session may mark a tab Done (option 06)
 
 let opener = UUID(), stranger = UUID(), helper = UUID()
