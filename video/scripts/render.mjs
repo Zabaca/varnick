@@ -1,4 +1,4 @@
-// Renders the outputs into out/. Usage: node scripts/render.mjs [landscape] [square] [gif] [dark]   (no argument: landscape, square, gif)
+// Renders the outputs into out/. Usage: node scripts/render.mjs [landscape] [square] [gif] [dark] [social]   (no argument: landscape, square, gif)
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -31,6 +31,7 @@ if (!want.size) ["landscape", "square", "gif"].forEach((w) => want.add(w));
 if (want.has("landscape") || want.has("gif")) mp4("Landscape", "varnick-landscape.mp4");
 if (want.has("square")) mp4("Square", "varnick-square.mp4");
 if (want.has("gif")) gif("varnick-landscape.mp4", "varnick-landscape.gif");
+if (want.has("social")) run(join(root, "node_modules/.bin/remotion"), ["still", "src/index.ts", "Social", "out/social-preview.png"]);
 if (want.has("dark")) {
   mp4("LandscapeDark", "varnick-landscape-dark.mp4");
   mp4("SquareDark", "varnick-square-dark.mp4");

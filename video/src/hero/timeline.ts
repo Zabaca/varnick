@@ -6,7 +6,7 @@ import {
   RES_PARTIAL, suggestions, TAB_AUTH, TAB_NEW, TAB_RENAME, type Result, type Tab,
 } from "./data";
 
-export type View = "prompt" | "claude" | "board";
+export type View = "prompt" | "tab" | "board";
 export type ColKey = "run" | "stop" | "done";
 
 // One row of the prompt-mode list. `k` is the page's patch key; the rest is what the row shows.
@@ -14,7 +14,7 @@ export type PItem = { k: string } & (
   | { type: "hr"; sp4?: boolean }
   | { type: "lab"; text: string }
   | { type: "sp8" }
-  | { type: "tab"; t: string; p: string[]; s: string; sel: boolean }
+  | { type: "tab"; t: string; p: string[]; s: string; sel: boolean; press: boolean }
   | { type: "cmd"; id: string; sym: string; title: string; detail: string; sel: boolean; press: boolean }
   | { type: "prow"; peer?: string; proj?: string; agent?: string; sub: string; sel: boolean; press: boolean }
   | { type: "srow"; tok: string; icon: string; detail: string; tag: string; sel: boolean; press: boolean }
@@ -30,7 +30,14 @@ export interface BCard {
   id: string; t: string; p: string[]; verb: string; since: number; done: boolean; shownAt: number;
   inBoard: boolean; landAt: number | null; glow: Fade; mkAt: number | null; flyAt: number | null;
 }
+// A row of the board's Runs tab (RunsBoard.swift): an automation's run, newest first.
+export interface RunRow {
+  id: string; name: string; state: "running" | "waiting" | "done"; when: string; sel?: boolean;
+  inAt: number | null; mkAt: number | null;
+}
 export interface BoardS {
+  tab: "sessions" | "runs";
+  runs: RunRow[];
   cards: Record<string, BCard>;
   cols: Record<ColKey, string[]>;
   hit: Fade;
@@ -38,7 +45,11 @@ export interface BoardS {
 }
 export interface CapKey { icon?: string; text?: string }
 export interface CapS { key: CapKey | null; text: string; on: boolean; from: number; at: number }
-export interface ClaudeS { name: string; pills: string[]; lines: { html: string; at: number }[] }
+// A tab's panes: a Claude session and a page, or two Claude sessions. `at` is when the pane came into the tab.
+export interface PaneS { kind: "claude" | "web"; at: number; lines: { html: string; at: number }[] }
+// The made-up page the session drives, and when each click landed.
+export interface WebS { url: string; rangeAt: number | null; exportAt: number | null; savedAt: number | null }
+export interface TabS { name: string; pills: string[]; panes: PaneS[]; web: WebS | null }
 
 export interface Snap {
   t: number;
@@ -47,9 +58,11 @@ export interface Snap {
   view: View;
   viewAt: number;
   dom: DomItem[];
-  claude: ClaudeS | null;
+  tab: TabS | null;
   board: BoardS;
   cap: CapS;
+  /** The menu bar strip drawn above the panel while a notice is the point: when it came in, and when its dot lit. */
+  mb: { at: number; dot: number | null } | null;
   seg: number;
   h: number;
 }
@@ -59,7 +72,8 @@ export interface Timeline { snaps: Snap[]; hsegs: HSeg[]; end: number }
 // ---------- layout constants (px at 1x, the app's own sizes) ----------
 export const L = {
   bar: 56, hr: 1, hrSp4: 4, lab: 30, row: 44, srow: 40, prow: 76, sp8: 8,
-  claude: 36 + 1 + 200,
+  tab: 36 + 1 + 270, paneH: 270,
+  runRow: 68, runGap: 6, runPad: 6,
   boardHead: 56 + 1, bcolsPad: 12, bch: 30, bcardsPadTop: 4, bcardsPadBot: 8, gap: 6,
   cardH: 75, emptyH: 61, border: 2,
   bcolsGutter: 8, bcolsPadX: 6, appW: 760,
@@ -97,6 +111,10 @@ function promptHeight(items: PItem[]): number {
   return h;
 }
 function boardHeight(b: BoardS): number {
+  if (b.tab === "runs") {
+    const n = b.runs.filter((r) => r.inAt !== null).length;
+    return L.boardHead + 2 * L.runPad + n * L.runRow + Math.max(0, n - 1) * L.runGap;
+  }
   const col = (k: ColKey) => {
     const n = b.cols[k].length;
     return L.bch + L.bcardsPadTop + L.bcardsPadBot + (n ? n * L.cardH + (n - 1) * L.gap : L.emptyH);
@@ -104,7 +122,7 @@ function boardHeight(b: BoardS): number {
   return L.boardHead + L.bcolsPad + Math.max(col("run"), col("stop"), col("done"));
 }
 
-interface PState { q: string; over: null | "claude" | "board"; press: string | null; starting: boolean; settled: boolean; sel: number | null; tabs: Tab[] }
+interface PState { q: string; over: null | "tab" | "board"; press: string | null; starting: boolean; settled: boolean; sel: number | null; tabs: Tab[] }
 
 function promptItems(S: PState): PItem[] {
   const q = S.q, items: PItem[] = [];
@@ -113,7 +131,7 @@ function promptItems(S: PState): PItem[] {
   if (!q) {
     if (S.tabs.length) {
       items.push(hr("h0"), { k: "labT", type: "lab", text: "Tabs" });
-      S.tabs.forEach((t, i) => items.push({ k: "tab" + t.t, type: "tab", t: t.t, p: t.p, s: t.s, sel: i === 0 }));
+      S.tabs.forEach((t, i) => items.push({ k: "tab" + t.t, type: "tab", t: t.t, p: t.p, s: t.s, sel: i === 0, press: i === 0 && S.press === "open" }));
       items.push({ k: "pb", type: "sp8" });
     }
   } else if (q[0] === "!") {
@@ -149,7 +167,7 @@ function promptItems(S: PState): PItem[] {
   return items;
 }
 
-export function buildTimeline(tail = 1800): Timeline {
+export function buildTimeline(tail = 1500): Timeline {
   let clock = 0;
   const snaps: Snap[] = [];
   const W = (ms: number) => { clock += ms; };
@@ -157,7 +175,8 @@ export function buildTimeline(tail = 1800): Timeline {
   let S: PState = { q: "", over: null, press: null, starting: false, settled: false, sel: null, tabs: [TAB_RENAME] };
   let dom = new Map<string, DomItem>();
   let view: View = "prompt", viewAt = -1e9, barAt = 0, seg = -1;
-  let claude: ClaudeS | null = null;
+  let tab: TabS | null = null;
+  let mb: Snap["mb"] = null;
   let cap: CapS = { key: null, text: "", on: false, from: 0, at: -1e9 };
 
   const mkCard = (id: string, t: string, p: string[], verb: string, base: number, col: ColKey): BCard & { col: ColKey } => ({
@@ -167,9 +186,12 @@ export function buildTimeline(tail = 1800): Timeline {
   const cards = {
     rename: mkCard("rename", "Rename the billing module", ["#shop-api"], "Working", 128, "run"),
     auth: mkCard("auth", "Auth callback keeps bouncing back to sign-in", ["#shop-api"], "Waiting", 48, "stop"),
-    fresh: mkCard("fresh", MESSAGE, ["^studio", "#shop-api", "@reviewer"], "Working", 0, "run"),
+    fresh: mkCard("fresh", MESSAGE, ["#shop-admin"], "Working", 0, "run"),
   };
-  const board: BoardS = { cards: {}, cols: { run: [], stop: [], done: [] }, hit: { on: false, at: -1e9, from: 0 }, flip: null };
+  const mkRun = (id: string, name: string, state: RunRow["state"], when: string, inAt: number | null): RunRow => ({ id, name, state, when, inAt, mkAt: null });
+  const board: BoardS = {
+    tab: "sessions", runs: [], cards: {}, cols: { run: [], stop: [], done: [] }, hit: { on: false, at: -1e9, from: 0 }, flip: null,
+  };
   const colOf: Record<string, ColKey> = { rename: "run", auth: "stop", fresh: "run" };
 
   const positions = () => {
@@ -197,8 +219,8 @@ export function buildTimeline(tail = 1800): Timeline {
 
   function commit() {
     const items = [...dom.values()];
-    const h = (view === "prompt" ? promptHeight(items.map((d) => d.item)) : view === "claude" ? L.claude : boardHeight(board)) + L.border;
-    snaps.push(structuredClone({ t: clock, q: S.q, barAt, view, viewAt, dom: items, claude, board, cap, seg, h }) as Snap);
+    const h = (view === "prompt" ? promptHeight(items.map((d) => d.item)) : view === "tab" ? L.tab : boardHeight(board)) + L.border;
+    snaps.push(structuredClone({ t: clock, q: S.q, barAt, view, viewAt, dom: items, tab, board, cap, mb, seg, h }) as Snap);
   }
   function patchDom(items: PItem[]) {
     const next = new Map<string, DomItem>();
@@ -219,7 +241,7 @@ export function buildTimeline(tail = 1800): Timeline {
     commit();
   }
   const setSeg = (i: number) => { seg = i; commit(); };
-  function doCap(key: CapKey, text: string) {
+  function doCap(key: CapKey | null, text: string) {
     if (cap.on) { cap = { ...cap, ...setFade({ on: cap.on, at: cap.at, from: cap.from }, false) }; commit(); W(180); }
     cap = { key, text, ...setFade({ on: cap.on, at: cap.at, from: cap.from }, true) };
     commit();
@@ -235,84 +257,131 @@ export function buildTimeline(tail = 1800): Timeline {
   function suggestScene(i: number, key: CapKey, text: string, typed: string) {
     setSeg(i);
     doCap(key, text);
-    W(220);
-    type(typed[0], 0); W(i === 1 ? 800 : 650);
-    type(typed.slice(1), 250); W(480);
-    press("use", 330); complete(); W(300);
+    W(200);
+    type(typed[0], 0); W(600);
+    type(typed.slice(1), 130); W(380);
+    press("use", 330); complete(); W(200);
   }
-  function showClaude(name: string, pills: string[]) {
-    claude = { name, pills, lines: [] };
-    S.over = "claude"; render();
+
+  // A tab over the prompt: its panes, with the first already in place.
+  function showTab(name: string, pills: string[], kinds: PaneS["kind"][], opts: { settled?: boolean } = {}) {
+    tab = {
+      name, pills, web: null,
+      panes: kinds.map((kind, i) => ({ kind, at: i === 0 || opts.settled ? -1e9 : clock, lines: [] })),
+    };
+    S.over = "tab"; render();
   }
-  function line(html: string, ms = 260) { claude!.lines.push({ html, at: clock }); commit(); W(ms); }
+  function line(pane: number, html: string, ms = 260) { tab!.panes[pane].lines.push({ html, at: clock }); commit(); W(ms); }
+  function openWeb(url: string) {
+    tab!.panes.push({ kind: "web", at: clock, lines: [] });
+    tab!.web = { url, rangeAt: null, exportAt: null, savedAt: null };
+    commit();
+  }
+  const leaveTab = () => { S.over = null; S.q = ""; S.sel = null; S.settled = false; S.starting = false; render(); };
 
   // ---------- the timeline (loopOnce) ----------
   addCard("rename"); addCard("auth");
   render();
 
-  W(800);
+  W(700);
 
-  // A: find a session by describing it
+  // 0: find a session by describing it
   setSeg(0);
   doCap({ icon: "i-sparkle" }, "Find any session by describing it");
   W(250);
   S.settled = false;
-  type(FIND_MSG, 46);
-  W(420); S.settled = true; render(); W(1700);
+  type(FIND_MSG, 40);
+  W(380); S.settled = true; render(); W(1000);
   S.sel = 0; render();
   doCap({ text: "↓ ↩" }, "picks a session and resumes it");
-  W(500);
-  press("resume", 480);
-  showClaude(TAB_AUTH.t, ["#shop-api"]);
-  line('<span class="o">· resumed</span>', 120);
-  line("The cookie was dropped on the redirect from the sign-in provider.", 300);
-  line('<span class="o">· edit auth/session.ts</span>   SameSite: Strict to Lax', 300);
-  line('<span class="g">✓</span> 12 tests pass', 500);
-  S.tabs = [TAB_RENAME, TAB_AUTH]; S.over = null; S.q = ""; S.sel = null; S.settled = false; render(); W(550);
+  W(450);
+  press("resume", 450);
+  showTab(TAB_AUTH.t, ["#shop-api"], ["claude"]);
+  line(0, '<span class="o">· resumed</span>', 120);
+  line(0, "The cookie was dropped on the redirect from the sign-in provider.", 260);
+  line(0, '<span class="o">· edit auth/session.ts</span>   SameSite: Strict to Lax', 260);
+  line(0, '<span class="g">✓</span> 12 tests pass', 450);
+  S.tabs = [TAB_RENAME, TAB_AUTH]; leaveTab(); W(450);
 
-  // B, C, D: the three words
-  suggestScene(1, { text: "#" }, "picks the project", "#sh");
-  suggestScene(2, { text: "@" }, "picks the agent", "@re");
-  suggestScene(3, { text: "^" }, "picks the Mac it runs on", "^st");
-
-  // E: the message, the matching sessions, Return
-  setSeg(4);
+  // 1: start a session in a project
+  suggestScene(1, { text: "#" }, "picks the project", "#shop-ad");
   doCap({ text: "↩" }, "starts Claude there");
-  W(150);
+  W(100);
   S.settled = false;
-  type(MESSAGE, 52);
-  W(380); S.settled = true; render(); W(800);
-  press("start", 420);
-  S.starting = true; render(); W(750);
-  showClaude(MESSAGE, ["^studio", "#shop-api", "@reviewer"]);
-  line(`<span class="you">› ${MESSAGE}</span>`, 260);
-  line('<span class="o">· read uploads/retry.test.ts</span>', 240);
-  line('<span class="o">· read uploads/retry.ts</span>', 300);
-  line("The two cases share one timer. The second starts before the first has cleared it.", 420);
-  S.tabs = [TAB_RENAME, TAB_AUTH, TAB_NEW]; S.over = null; S.q = ""; S.starting = false; S.settled = false; render(); W(600);
+  type(MESSAGE, 34);
+  W(320); S.settled = true; render(); W(500);
+  press("start", 400);
+  S.starting = true; render(); W(300);
+  S.tabs = [TAB_RENAME, TAB_AUTH, TAB_NEW];
+  S.starting = false;
 
-  // F: a command
-  setSeg(5);
-  doCap({ text: "!" }, "runs a command");
-  W(150);
-  type("!", 0); W(1200);
-  type("kanban", 105); W(380);
-  press("cmd", 380);
+  // 2: the session opens a page beside itself, reads it and drives it
+  setSeg(2);
+  showTab(MESSAGE, ["#shop-admin"], ["claude"]);
+  doCap({ icon: "i-globe" }, "A session opens a page beside itself and reads it");
+  line(0, `<span class="you">› ${MESSAGE}</span>`, 380);
+  line(0, '<span class="o">· opened localhost:3000/dashboard</span>', 150);
+  openWeb("localhost:3000/dashboard"); W(850);
+  line(0, '<span class="o">· read the page</span>', 650);
+  line(0, "Export stays disabled until a date range is chosen. I'll pick one.", 650);
+  doCap({ icon: "i-globe" }, "then works it: picks a range, clicks Export");
+  line(0, '<span class="o">· clicked "Last 30 days"</span>', 0);
+  tab!.web!.rangeAt = clock; commit(); W(900);
+  line(0, '<span class="o">· clicked "Export"</span>', 0);
+  tab!.web!.exportAt = clock; commit(); W(750);
+  tab!.web!.savedAt = clock;
+  line(0, '<span class="g">✓</span> report.csv saved to Downloads', 1300);
+  leaveTab(); W(300);
 
-  // G: the board
-  setSeg(6);
+  // 3: one session sends another a message (Messages between sessions, switched on in Settings)
+  setSeg(3);
+  doCap(null, "Switched on in Settings,\none session can message another");
+  W(600);
+  press("open", 420);
+  showTab(TAB_RENAME.t, ["#shop-api"], ["claude", "claude"], { settled: true });
+  line(0, "<span class=\"you\">› rename Billing to Invoicing</span>", 300);
+  line(0, '<span class="o">· send s2:</span> "check billing/migrate.ts before I rename"', 500);
+  line(1, '<span class="m">from s1 · shop-api:</span>', 80);
+  line(1, '"check billing/migrate.ts before I rename"', 500);
+  line(1, '<span class="o">· read billing/migrate.ts</span>', 600);
+  doCap(null, "and the other answers the same way");
+  line(1, '<span class="o">· send s1:</span> "safe to run twice. Go ahead."', 450);
+  line(0, '<span class="m">from s2 · shop-api:</span>', 80);
+  line(0, '"safe to run twice. Go ahead."', 650);
+  line(0, '<span class="o">· edit billing/index.ts</span>', 800);
+
+  // 4: the board
+  setSeg(4);
   S.over = "board"; render();
   doCap({ icon: "i-split3" }, "Sessions by what Claude is doing");
-  W(900);
-  cards.fresh.since = clock; addCard("fresh", true); commit(); W(1300);
+  W(700);
+  cards.fresh.since = clock; addCard("fresh", true); commit(); W(1000);
   board.cards.fresh.glow = setFade(board.cards.fresh.glow, false); commit();
-  W(400);
+  W(300);
   const rn = board.cards.rename; rn.verb = "Waiting"; rn.since = clock; turnText("rename"); rn.mkAt = clock;
-  moveCard("rename", "stop"); commit(); W(1500);
-  board.hit = setFade(board.hit, true); commit(); W(450);
+  moveCard("rename", "stop"); commit(); W(1300);
+  board.hit = setFade(board.hit, true); commit(); W(350);
   const au = board.cards.auth; au.done = true; au.since = clock; turnText("auth"); au.glow = setFade(au.glow, true);
-  moveCard("auth", "done"); commit(); W(700);
+  moveCard("auth", "done"); commit(); W(600);
   board.hit = setFade(board.hit, false); commit();
+  W(250);
+
+  // 5: the Runs tab, an automation raises Needs you, and the menu bar icon gets its dot
+  setSeg(5);
+  board.runs = [
+    mkRun("prs", "Morning review of open pull requests", "running", "just now · Desk Mac", null),
+    { ...mkRun("deps", "Dependency check", "done", "3h ago · Desk Mac", 0), sel: true },
+    mkRun("notes", "Release notes draft", "done", "6h ago · Desk Mac", 0),
+  ];
+  board.tab = "runs";
+  mb = { at: clock, dot: null };
+  commit();
+  doCap({ text: "⇥" }, "Automations run on a schedule,\nwith Keep sessions running on");
+  W(1000);
+  const pr = board.runs.find((r) => r.id === "prs")!;
+  pr.inAt = clock; commit(); W(1500);
+  doCap(null, "and tell you when a run needs you");
+  pr.state = "waiting"; pr.mkAt = clock; mb = { at: mb!.at, dot: clock }; commit();
   W(tail);
   cap = { ...cap, ...setFade({ on: cap.on, at: cap.at, from: cap.from }, false) }; commit();
   const end = clock;
