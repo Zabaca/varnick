@@ -17,6 +17,7 @@ final class Updates: NSObject {
     /// Set once the updater is running, nil in a checkout and in a build without the release's public key.
     private var controller: NSObject?
     private let delegate = SparkleDelegate()
+    private let userDriverDelegate = SparkleUserDriverDelegate()
     /// Why the updater isn't running here, for Settings; nil while it is.
     private(set) var unavailableNote: String?
     /// An update has been downloaded and the installer is about to end Varnick (`updater:willInstallUpdate:`), until it aborts. While it holds, the
@@ -79,7 +80,10 @@ final class Updates: NSObject {
         }
         typealias Initialize = @convention(c) (AnyObject, Selector, Bool, AnyObject?, AnyObject?) -> Unmanaged<AnyObject>?
         let initialize = unsafeBitCast(class_getMethodImplementation(controllerClass, initializer), to: Initialize.self)
-        guard let made = initialize(allocated, initializer, true, delegate, nil)?.takeRetainedValue() as? NSObject else {
+        // Sparkle reads these two by selector; declaring the protocols too costs nothing, and covers a check by conformance.
+        if let proto = objc_getProtocol("SPUStandardUserDriverDelegate") { class_addProtocol(SparkleUserDriverDelegate.self, proto) }
+        if let proto = objc_getProtocol("SUVersionDisplay") { class_addProtocol(SparkleVersionDisplay.self, proto) }
+        guard let made = initialize(allocated, initializer, true, delegate, userDriverDelegate)?.takeRetainedValue() as? NSObject else {
             unavailableNote = "This copy's updater didn't start, so it doesn't look for updates."
             NSLog("Varnick: updates are off: Sparkle's controller wasn't made")
             return
@@ -114,6 +118,31 @@ final class Updates: NSObject {
             }
         }
         return SelfUpdate.asksRestartQuestion(updateWaiting: updateWaiting, quit: quit, updaterFolder: frameworkFolder.resolvingSymlinksInPath().path)
+    }
+}
+
+/// What Sparkle's standard window asks of its own delegate (`SPUStandardUserDriverDelegate`): which object writes the versions it shows.
+private final class SparkleUserDriverDelegate: NSObject {
+    private let display = SparkleVersionDisplay()
+
+    @objc(standardUserDriverRequestsVersionDisplayer)
+    func versionDisplayer() -> AnyObject? { display }
+}
+
+/// Writes the versions of Sparkle's offer (`SUVersionDisplay`): two builds made on one day carry the same short version, so the offer would read
+/// "2026.12.2 is now available, you have 2026.12.2"; `SelfUpdate.offerVersions` adds the build number to both when that happens. Anything Sparkle
+/// doesn't give as a string leaves its own version as it was.
+private final class SparkleVersionDisplay: NSObject {
+    @objc(formatUpdateDisplayVersionFromUpdate:andBundleDisplayVersion:withBundleVersion:)
+    func formatUpdateDisplayVersion(from update: AnyObject, andBundleDisplayVersion bundleDisplayVersion: AutoreleasingUnsafeMutablePointer<NSString>,
+                                    withBundleVersion bundleVersion: NSString) -> NSString {
+        let item = update as? NSObject
+        let updateShort = (item?.value(forKey: "displayVersionString") as? String) ?? ""
+        guard let updateBuild = item?.value(forKey: "versionString") as? String, !updateShort.isEmpty else { return updateShort as NSString }
+        let shown = SelfUpdate.offerVersions(updateShort: updateShort, updateBuild: updateBuild,
+                                             currentShort: bundleDisplayVersion.pointee as String, currentBuild: bundleVersion as String)
+        bundleDisplayVersion.pointee = shown.current as NSString
+        return shown.update as NSString
     }
 }
 
