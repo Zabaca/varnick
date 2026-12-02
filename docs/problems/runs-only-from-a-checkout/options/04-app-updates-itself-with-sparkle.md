@@ -1,9 +1,13 @@
 ---
 problem: runs-only-from-a-checkout
 title: Installed apps update themselves with Sparkle
-summary: Left for later on 2026-10-09, still proposed: the user chose option 02 and isn't pursuing updates yet. Option 02, plus Sparkle 2 in the app. `make app` also signs the zip with an EdDSA key and writes an appcast entry for the user to publish with it. Sparkle checks daily, then downloads, verifies, installs and relaunches, with its standard update window and a Check for Updates item in the menu bar menu. On an installed Mac, Settings › Peers' Upgrade asks Sparkle to download quietly, and Restart Launchy asks it to install and relaunch. Sparkle's installer handles folders that need an administrator, App Management and translocation. The costs are a new dependency, a second signing key, and Sparkle's own install step, which ADR 0013's separate restart has to be fitted around. Rough effort is two weeks on top of option 02.
-status: proposed
+summary: Accepted on 2026-12-01 as amended by option 01 of released-but-not-launched (its self-update section), with Settings › Peers' part left for later; in progress. Left for later on 2026-10-09, when the user chose option 02. Option 02, plus Sparkle 2 in the app. `make app` also signs the zip with an EdDSA key and writes an appcast entry for the user to publish with it. Sparkle checks daily, then downloads, verifies, installs and relaunches, with its standard update window and a Check for Updates item in the menu bar menu. On an installed Mac, Settings › Peers' Upgrade asks Sparkle to download quietly, and Restart Launchy asks it to install and relaunch. Sparkle's installer handles folders that need an administrator, App Management and translocation. The costs are a new dependency, a second signing key, and Sparkle's own install step, which ADR 0013's separate restart has to be fitted around. Rough effort is two weeks on top of option 02.
+status: in-progress
 ---
+
+## Accepted as amended (2026-12-01)
+
+The user accepted option 01 of `released-but-not-launched`, which accepts this option as amended in its self-update section: the names and buttons are Varnick's, the framework is fetched and signed like the Chromium framework, the feed is an appcast attached to every release, and Settings › Peers is not wired to Sparkle at launch (Upgrade and Restart for installed Macs come later). Where the two differ, that section wins; the rest of this option stands. Option 03 here stays proposed.
 
 ## Solution
 
