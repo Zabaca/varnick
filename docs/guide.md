@@ -46,12 +46,14 @@ open it? Choose **Open**. Each release also carries `Varnick.zip`, the same app 
 
 **Updating.** The app updates itself. Once a day it asks GitHub whether a newer build is out; at the second launch it asks
 whether it may. Choose **Check for Updates…** in the menu bar menu to ask now, and **Settings › Updates** to turn the daily
-check off. When there is a newer build, Sparkle's window offers it. Choosing Install and Relaunch then asks Varnick's own
+check off. When the daily check finds a newer build while you are in another app, Varnick does not put a window in front of your work: the menu bar icon gets a small blue dot and the
+menu's top line reads "Update available: 2026.12.3…", which opens Sparkle's offer (put it off with Remind Me Later and the dot returns at the next daily check). If you are in Varnick when it is found, or you chose
+Check for Updates yourself, Sparkle's window offers it at once. Choosing Install and Relaunch then asks Varnick's own
 question, the one Restart Varnick asks, with the panes that would end: **Restart Varnick** installs it and opens the new
 build; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick, which then opens again with the new build (Check for
 Updates brings the offer back). Because the question can appear while you type, ↩ and esc both answer **Not now**; Restart takes a click. If you were in the panel, it stays up with the keyboard back in your pane, and the ↩ that answered is not typed into it.
 A logout, restart or shutdown may not install a waiting update: Varnick can come back as the old build afterwards (if it opens at all; see **Open at login**), and the next
-check offers the update again. While an update is waiting, the menu's Restart Varnick is the same question. Settings › Peers says
+check offers the update again. While an update is waiting (after Not now), the menu's top line reads "Restart to update…", and it and the menu's Restart Varnick are the same question. Settings › Peers says
 "Installed app: it updates itself; choose Check for Updates in the menu bar menu" for a Mac that runs the app. What the
 check sends is in [privacy and security](privacy-and-security.md#updates-from-github). A copy built from a checkout never
 checks: it updates as [`building.md`](building.md) says.

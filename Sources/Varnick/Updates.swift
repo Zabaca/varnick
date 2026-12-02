@@ -23,6 +23,15 @@ final class Updates: NSObject {
     /// An update has been downloaded and the installer is about to end Varnick (`updater:willInstallUpdate:`), until it aborts. While it holds, the
     /// quit Sparkle's installer asks for is answered by Varnick's Restart question (`quitNeedsQuestion`).
     fileprivate(set) var updateWaiting = false
+    /// What Varnick shows of an update it has not put in front of the person: the icon's mark and the menu's top line (`UpdateReminder`). The app sets `onReminderChange`
+    /// to redraw them.
+    fileprivate(set) var reminder = UpdateReminder() {
+        didSet { if reminder != oldValue { onReminderChange?() } }
+    }
+    var onReminderChange: (() -> Void)?
+    /// Whether the person is in Varnick now (its panel is the key window of the active app), set by the app: a scheduled check that finds an update then lets Sparkle
+    /// show the offer at once, and otherwise leaves it to the reminder.
+    var personIsInVarnick: () -> Bool = { false }
 
     var isRunning: Bool { controller != nil }
 
@@ -121,12 +130,55 @@ final class Updates: NSObject {
     }
 }
 
-/// What Sparkle's standard window asks of its own delegate (`SPUStandardUserDriverDelegate`): which object writes the versions it shows.
+/// What Sparkle's standard window asks of its own delegate (`SPUStandardUserDriverDelegate`): which object writes the versions it shows, and the gentle
+/// scheduled reminders. Sparkle reads each selector with `respondsToSelector`, so a wrong name is a silent no-op and a wrong type a crash: every name and its
+/// type encoding is in `scripts/check-sparkle-delegate.sh`, which reads them from the pinned framework (`make check-sparkle-delegate`).
 private final class SparkleUserDriverDelegate: NSObject {
     private let display = SparkleVersionDisplay()
 
     @objc(standardUserDriverRequestsVersionDisplayer)
     func versionDisplayer() -> AnyObject? { display }
+
+    /// Declares the gentle reminders below. Without it Sparkle logs that a background app may show a scheduled update where the person does not notice it,
+    /// and over the app they are in at launch.
+    @objc(supportsGentleScheduledUpdateReminders)
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+
+    /// A scheduled check found an update: Sparkle shows the offer at once only when the person is in Varnick; anywhere else it is Varnick's reminder
+    /// (`UpdateReminder.whoShowsScheduled`), whatever `immediateFocus` (a recent launch) says. Not asked for a check the person started.
+    @objc(standardUserDriverShouldHandleShowingScheduledUpdate:andInImmediateFocus:)
+    func shouldHandleShowingScheduledUpdate(_ update: AnyObject, andInImmediateFocus immediateFocus: Bool) -> Bool {
+        MainActor.assumeIsolated { UpdateReminder.whoShowsScheduled(personInVarnick: Updates.shared.personIsInVarnick()) == .sparkle }
+    }
+
+    /// An update is about to be shown, by Sparkle (`handleShowingUpdate`) or left to Varnick: the one left to Varnick becomes the reminder.
+    @objc(standardUserDriverWillHandleShowingUpdate:forUpdate:state:)
+    func willHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: AnyObject, state: AnyObject) {
+        let item = update as? NSObject
+        // Unreadable counts as scheduled: a reminder that shows is better than an update nobody shows (a user's check is always shown by Sparkle).
+        let userInitiated = ((state as? NSObject)?.value(forKey: "userInitiated") as? Bool) ?? false
+        let short = (item?.value(forKey: "displayVersionString") as? String) ?? ""
+        let build = (item?.value(forKey: "versionString") as? String) ?? ""
+        let info = Bundle.main.infoDictionary
+        let version = SelfUpdate.offerVersions(updateShort: short, updateBuild: build,
+                                               currentShort: (info?["CFBundleShortVersionString"] as? String) ?? "",
+                                               currentBuild: (info?["CFBundleVersion"] as? String) ?? "").update
+        MainActor.assumeIsolated {
+            Updates.shared.reminder.willShow(handledBySparkle: handleShowingUpdate, userInitiated: userInitiated, version: version)
+        }
+    }
+
+    /// The person brought the offer in front, or chose Install, Skip or Remind Me Later.
+    @objc(standardUserDriverDidReceiveUserAttentionForUpdate:)
+    func didReceiveUserAttention(forUpdate update: AnyObject) {
+        MainActor.assumeIsolated { Updates.shared.reminder.receivedAttention() }
+    }
+
+    /// The update session is over: skipped, put off or failed.
+    @objc(standardUserDriverWillFinishUpdateSession)
+    func willFinishUpdateSession() {
+        MainActor.assumeIsolated { Updates.shared.reminder.sessionFinished() }
+    }
 }
 
 /// Writes the versions of Sparkle's offer (`SUVersionDisplay`): two builds made on one day carry the same short version, so the offer would read
@@ -163,13 +215,19 @@ private final class SparkleDelegate: NSObject {
     /// The installer is about to end Varnick, after the user chose Install and Relaunch.
     @objc(updater:willInstallUpdate:)
     func updater(_ updater: AnyObject, willInstall item: AnyObject) {
-        MainActor.assumeIsolated { Updates.shared.updateWaiting = true }
+        MainActor.assumeIsolated {
+            Updates.shared.updateWaiting = true
+            Updates.shared.reminder.willInstall()
+        }
     }
 
     /// The update couldn't go on (the download failed, or the installer did): nothing is waiting.
     @objc(updater:didAbortWithError:)
     func updater(_ updater: AnyObject, didAbortWithError error: NSError) {
-        MainActor.assumeIsolated { Updates.shared.updateWaiting = false }
+        MainActor.assumeIsolated {
+            Updates.shared.updateWaiting = false
+            Updates.shared.reminder.aborted()
+        }
         NSLog("Varnick: update stopped: \(error.localizedDescription)")
     }
 }
