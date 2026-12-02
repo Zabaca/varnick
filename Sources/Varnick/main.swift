@@ -201,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         PhonePageServer.shared.apply()
         model.onDismiss = { [weak self] in self?.hide() }
         model.onTogglePin = { [weak self] in self?.togglePin() }
+        model.askUpdateRestart = { [weak self] in self?.askUpdateRestart() }
 
         let host = NSHostingView(rootView: LauncherView(model: model))
         host.sizingOptions = []
@@ -476,15 +477,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// A quit that is Sparkle's installer ending Varnick for an update waits for Varnick's own Restart question, with the list of panes that would end;
     /// Not now answers it with no, and the update installs the next time Varnick quits. Every other quit goes straight through, the user's own and the
     /// system's included (`Updates.quitNeedsQuestion`).
+    ///
+    /// The quit is cancelled at once and the question asked in the ordinary run loop; Restart quits again (`endForUpdate`). Holding the quit with `.terminateLater` would
+    /// leave AppKit in its modal run loop while the card waits, perhaps for hours, which stops every timer in the default mode (the exit watch of a Claude pane, the Chromium
+    /// engine's). Sparkle's installer stays waiting for Varnick to end, and installs and relaunches whenever it does.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if updateAnswered {
+            updateAnswered = false
+            return .terminateNow
+        }
         guard Updates.shared.quitNeedsQuestion() else { return .terminateNow }
+        askUpdateRestart()
+        return .terminateCancel
+    }
+
+    /// Set by a yes to the update's question, so the quit that follows goes through.
+    private var updateAnswered = false
+
+    /// The update's Restart question, for Sparkle's quit and for the menu's Restart Varnick while an update waits (`LauncherModel.askRestart`).
+    func askUpdateRestart() {
         show()
         setPinned(true)
         model.askRestart(forUpdate: { [weak self] go in
-            NSApp.reply(toApplicationShouldTerminate: go)
-            if !go { self?.hide() }
+            if go { self?.endForUpdate() } else { self?.hide() }
         })
-        return .terminateLater
+    }
+
+    private func endForUpdate() {
+        updateAnswered = true
+        NSApp.terminate(nil)
     }
 
     func applicationWillTerminate(_ note: Notification) {

@@ -104,6 +104,15 @@ expect("a file feed is not: Sparkle reads only http and https", SelfUpdate.testF
 expect("another scheme is not", SelfUpdate.testFeed("ftp://127.0.0.1/a.xml") == nil && SelfUpdate.testFeed("javascript:alert(1)") == nil)
 expect("text that is no address is not", SelfUpdate.testFeed("not an address") == nil)
 
+// MARK: A check build and the real feed
+
+let someFeed = SelfUpdate.testFeed("http://127.0.0.1:8000/appcast.xml")
+expect("a published build starts the updater", SelfUpdate.mayStartUpdater(checkBuild: false, testFeed: nil))
+expect("and may be pointed at a test feed", SelfUpdate.mayStartUpdater(checkBuild: false, testFeed: someFeed))
+expect("a check build with no test feed does not start: it would ask the real feed", !SelfUpdate.mayStartUpdater(checkBuild: true, testFeed: nil))
+expect("a check build with a test feed set on purpose does", SelfUpdate.mayStartUpdater(checkBuild: true, testFeed: someFeed))
+expect("a check build with a feed that isn't taken does not", !SelfUpdate.mayStartUpdater(checkBuild: true, testFeed: SelfUpdate.testFeed("http://example.com/a.xml")))
+
 // MARK: Which quit gets the question
 
 let updater = "/Applications/Varnick.app/Contents/Frameworks/Sparkle.framework"

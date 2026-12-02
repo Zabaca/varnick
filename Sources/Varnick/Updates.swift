@@ -37,11 +37,18 @@ final class Updates: NSObject {
 
     // MARK: Starting
 
-    /// Loads Sparkle and starts it, once, at launch. Nothing is loaded outside a bundle, or without a usable public key in this app's Info.plist
-    /// (the placeholder a check build carries): the updater would refuse every update, and a check build must not ask GitHub anything.
+    /// Loads Sparkle and starts it, once, at launch. Nothing is loaded outside a bundle, or without a usable public key in this app's Info.plist (the
+    /// updater would refuse every update). A check build carries the real key, so it starts only when a test feed is set in the `sparkleTestFeed` default,
+    /// and then reads only that: opened by accident it asks no real feed anything.
     func start() {
         guard controller == nil else { return }
         guard ResourceFolder.current.inBundle else { return }
+        let checkBuild = (Bundle.main.object(forInfoDictionaryKey: "VarnickCheckBuild") as? Bool) == true
+        guard SelfUpdate.mayStartUpdater(checkBuild: checkBuild, testFeed: SelfUpdate.testFeed(UserDefaults.standard.string(forKey: "sparkleTestFeed"))) else {
+            unavailableNote = "This is a check build, which doesn't look for updates."
+            NSLog("Varnick: updates are off: a check build with no test feed")
+            return
+        }
         if let problem = SelfUpdate.keyProblem(Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String) {
             unavailableNote = "This copy was built without the key that checks updates, so it doesn't look for them."
             NSLog("Varnick: updates are off: \(problem)")
@@ -116,7 +123,10 @@ private final class SparkleDelegate: NSObject {
     /// says which addresses are taken. Every update from it still needs the release key's signature. nil is Info.plist's own `SUFeedURL`.
     @objc(feedURLStringForUpdater:)
     func feedURLString(for updater: AnyObject) -> String? {
-        guard let feed = SelfUpdate.testFeed(UserDefaults.standard.string(forKey: "sparkleTestFeed")) else { return nil }
+        guard let feed = SelfUpdate.testFeed(UserDefaults.standard.string(forKey: "sparkleTestFeed")) else {
+            // A check build never gets here without one (`Updates.start`); this is a published build's own feed.
+            return nil
+        }
         NSLog("Varnick: the update check reads the test feed in the sparkleTestFeed default, not the release's")
         return feed.absoluteString
     }

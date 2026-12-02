@@ -51,6 +51,8 @@ SPARKLE_DIR := .build/sparkle
 SPARKLE_STAMP := $(SPARKLE_DIR)/stamp.$(SPARKLE_SHA256)
 # The one address every installed Varnick reads: the appcast attached to the latest release (docs/releasing.md, "The key" and step 4).
 SPARKLE_FEED_URL := https://github.com/Zabaca/varnick/releases/latest/download/appcast.xml
+# SPARKLE_PUBLIC_KEY (a check build only, `make app-bundle CHECK_BUILD=1 SPARKLE_PUBLIC_KEY=<base64>`): a throwaway key's public half in the bundle's Info.plist in place of the release key's,
+# for the hand test of an update, which then signs its zips with that throwaway key. A check build carries `VarnickCheckBuild` and starts its updater only with a test feed (ADR 0052).
 # SPARKLE_KEY_FILE (optional here, required by `make app`): the path of the EdDSA private key file, set in the git-ignored Makefile.local or on the command line. Never in
 # a tracked file; owner-only; read at the release only, as the notary key is, so it works with the screen locked.
 # The helper's source and its build: TextHelper/ is bundled to one file with `bun build` (no --compile), and the reminders filter of
@@ -575,6 +577,7 @@ app-guard:
 	@swift build --package-path Packages/VarnickPeer --product update-tool 2>&1 | tail -1
 	@if [ "$(CHECK_BUILD)" = 1 ]; then \
 	  $(UPDATE_TOOL) check-key "$$(plutil -extract SUPublicEDKey raw -o - Info.plist)" 2>/dev/null || echo "note: app: SUPublicEDKey in Info.plist is not a usable key, so the app built here never starts the updater (a check build, never published)"; \
+	  echo "note: app: a check build starts its updater only with a test feed (the sparkleTestFeed default), and carries the release key unless SPARKLE_PUBLIC_KEY is given"; \
 	else \
 	  $(UPDATE_TOOL) check-key "$$(plutil -extract SUPublicEDKey raw -o - Info.plist 2>/dev/null)" || { echo "error: app: a published build needs the real public key in Info.plist (SUPublicEDKey); the app would refuse every update it was sent. CHECK_BUILD=1 builds without it" >&2; exit 1; }; \
 	fi
@@ -634,6 +637,10 @@ app-bundle: app-guard
 	plutil -insert SUEnableSystemProfiling -bool NO $(APP)/Contents/Info.plist
 	plutil -insert SUVerifyUpdateBeforeExtraction -bool YES $(APP)/Contents/Info.plist
 	plutil -insert SUAllowsAutomaticUpdates -bool NO $(APP)/Contents/Info.plist
+	@if [ "$(CHECK_BUILD)" = 1 ]; then \
+	  plutil -insert VarnickCheckBuild -bool YES $(APP)/Contents/Info.plist; \
+	  if [ -n "$(SPARKLE_PUBLIC_KEY)" ]; then \
+	    $(UPDATE_TOOL) check-key "$(SPARKLE_PUBLIC_KEY)" && plutil -replace SUPublicEDKey -string "$(SPARKLE_PUBLIC_KEY)" $(APP)/Contents/Info.plist || exit 1; fi; fi
 	plutil -lint $(APP)/Contents/Info.plist
 	@id=$$(scripts/signing-identity.sh --developer-id 2>/dev/null) || { echo "error: app: no Developer ID Application identity" >&2; exit 1; }; \
 	  codesign -f -s "$$id" -o runtime --timestamp $(APP)/Contents/MacOS/zmx || exit 1; \

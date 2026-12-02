@@ -157,6 +157,12 @@ public enum SelfUpdate {
         }
     }
 
+    /// Whether the updater may start. A check build (`make app-bundle CHECK_BUILD=1`, marked `VarnickCheckBuild` in its Info.plist) carries the real public
+    /// key, so it must not ask the real feed: it starts only when a test feed is set, and then reads only that.
+    public static func mayStartUpdater(checkBuild: Bool, testFeed: URL?) -> Bool {
+        !checkBuild || testFeed != nil
+    }
+
     // MARK: Which quit the question is for
 
     /// What the app can tell of a request to quit it (the Apple event Sparkle's updater sends, or the system's).

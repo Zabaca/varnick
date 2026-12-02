@@ -2586,8 +2586,14 @@ final class LauncherModel: ObservableObject {
     /// Answers that quit: true ends Varnick and the installer goes on, false leaves Varnick running with the update still to install at the next quit.
     private var updateReply: ((Bool) -> Void)?
 
+    /// Asks the update's question (`AppDelegate.askUpdateRestart`), set by the delegate.
+    var askUpdateRestart: (() -> Void)?
+
     func askRestart() {
         guard !restarting else { return }
+        // An update waiting is installed by a quit, and a restart that opens a second copy and then exits would let the installer swap the bundle under it: while one waits, a
+        // restart is the update's own question.
+        if Updates.shared.updateWaiting, let ask = askUpdateRestart { return ask() }
         restartNote = nil
         restartBuildNote = BuildUpgrade.shared.newerBuildNote()
         askingRestart = true
@@ -2621,6 +2627,11 @@ final class LauncherModel: ObservableObject {
 
     func confirmRestart() {
         guard askingRestart, !restarting else { return }
+        // A plain card still open when an update became ready to install.
+        if updateReply == nil, Updates.shared.updateWaiting, let ask = askUpdateRestart {
+            cancelRestart()
+            return ask()
+        }
         restarting = true
         restartNote = nil
         if let reply = updateReply {

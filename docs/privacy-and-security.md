@@ -619,12 +619,13 @@ The Linux installer builds the committed `Packages/VarnickPeer` at its own check
 ### Updates install a new app
 
 Choosing Install in Sparkle's window replaces Varnick with the build in the update, and the new build has everything this page lists. What stands
-between a forged update and your Mac is two signatures, both checked before it is installed: the zip's EdDSA signature, against the public key in
-the app's `Info.plist` (checked before anything is extracted), and the new app's Apple signature, which must be the same Developer ID team as the
-running one. A key that is lost or leaked is replaced by a release signed with the Developer ID, so that identity is what the whole chain rests on.
-The feed is read over HTTPS from GitHub; an update that fails either check is refused with a message in the log. The update ends Varnick the way
-Quit does, so Varnick first asks, with the list of panes a quit ends; **Not now** installs it the next time Varnick quits. A copy built in a
-checkout, or an installed copy built without the release's public key, never starts the updater.
+between a forged update and your Mac is one signature: the zip's EdDSA signature, checked against the public key in the app's `Info.plist` before
+anything is extracted. An update signed with the release key installs whether or not Zabaca's Developer ID signed the app inside it: Sparkle checks
+only that the new app has some valid code signature, not whose. So the key file and write access to Varnick's GitHub releases are, together, what must
+stay protected; whoever holds both can install anything on every Mac that updates itself. The feed is read over HTTPS from GitHub; an update that fails
+the signature check is refused with a message in the log. The update ends Varnick the way Quit does, so Varnick first asks, with the list of panes a
+quit ends; **Not now** leaves Varnick running, and the update installs the next time Varnick quits, when Varnick opens again. A copy built in a
+checkout never starts the updater, and a check build starts it only against a test feed set from a terminal.
 
 ### Screen permissions reach every pane
 

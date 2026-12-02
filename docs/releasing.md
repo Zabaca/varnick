@@ -24,8 +24,10 @@ security delete-generic-password -s "https://sparkle-project.org" -a varnick-rel
 
 The first line of `generate_keys` makes the key and leaves it in the login keychain (service `https://sparkle-project.org`, account `varnick-release`; the keychain may ask
 to allow it), `-x` writes the private half to the file, `-p` prints the public half (44 characters of base64, ending in `=`), and the last command removes the keychain copy, so the file is the only
-one. Put the public half in `Info.plist` as the `SUPublicEDKey` string and commit it; copy the file into the maintainers' encrypted store, since **losing it strands no one** (a release signed with
-the Developer ID and a new `SUPublicEDKey` rotates the key, ADR 0052). A leaked file is not enough to forge an update, since the new app must also be signed by this Developer ID team, but it is one of the two locks: rotate it the same way.
+one. Put the public half in `Info.plist` as the `SUPublicEDKey` string and commit it; copy the file to a second place at once, since **losing it strands every installed Mac**: Sparkle's key rotation needs the downloaded file itself
+to carry the Developer ID's signature (a signed disk image as the enclosure), which the zip does not, and which is untried (ADR 0052). **A leaked file, with write access to the GitHub
+releases, lets whoever holds both install anything on every Mac that updates itself**: Sparkle never checks whose Developer ID signed the new app, only that its code signature is valid. The file and
+the release access are what to protect.
 
 **Do not check the key with `sign_update --account ...` after `generate_keys`:** a second program reading the keychain item raises a macOS keychain dialog, which hangs a headless run until someone answers it.
 Check the exported file with the file form (`sign_update --ed-key-file <file> -p <any file>`, then `.build/debug/update-tool verify` as `make app-bundle` does) and delete the keychain item first or after, never read it twice.
@@ -184,25 +186,31 @@ it lacks is a 404 (ADR 0026 kept `Varnick.zip` attached for this reason).
 
 ## 7. Checking an update
 
-The self-update has two parts that need no release (`make check-update`, and `make app-bundle CHECK_BUILD=1`, which checks Sparkle's signatures) and a part that needs two builds
-and a Mac running one: the test account, with a second build N+1 from a later commit. Neither is a published release. On a scratch branch that is never merged, put the public half of a throwaway key (made as in [The key](#the-key) with another `--account`, and its keychain item deleted the same way) in `Info.plist` as `SUPublicEDKey`
-and commit it (`make app-bundle` refuses a tree with changes to tracked files); build N there with `make app-bundle CHECK_BUILD=1`, make any later commit, and build N+1. Zip each `Varnick.app` (`ditto -c -k --keepParent`),
-sign N+1's zip with `.build/sparkle/bin/sign_update --ed-key-file <test key> -p <zip>`, and write an `appcast.xml` for it with `make app-appcast APP=<N+1 app> APP_ZIP=<zip> APP_APPCAST=<file> SPARKLE_KEY_FILE=<test key>`
-(its enclosure names a GitHub address; edit the `url` to `http://127.0.0.1:8000/Varnick.zip` for the test). Serve the folder with `python3 -m http.server 8000 --bind 127.0.0.1`, quit Varnick, and open N from the test account.
-Point it at the test feed with a setting only a terminal writes: `defaults write com.zabaca.varnick sparkleTestFeed http://127.0.0.1:8000/appcast.xml`; `defaults delete com.zabaca.varnick sparkleTestFeed` removes it (the log says
-when the test feed is read). An address other than https, or http to this Mac, is ignored.
+Two parts need no Mac to run an update: `make check-update`, and `make app-bundle CHECK_BUILD=1`, which checks Sparkle's signatures. The rest needs two builds and a Mac running one, the
+virtual machine or the test account. None of it has run, and none of it is a published release.
 
-Each of these is by hand, and none has run:
+**Making the test builds.** A check build carries the release public key and starts its updater only when a test feed is set, so it cannot ask the real feed by accident. To test with a key
+of your own, make a throwaway key as in [The key](#the-key) with another `--account` (its keychain item deleted the same way) and build both builds with its public half:
+`make app-bundle CHECK_BUILD=1 SPARKLE_PUBLIC_KEY=<throwaway public half>`, N from one commit and N+1 from a later one (the version comes from the commit's time). Zip each `Varnick.app` (`ditto -c -k --keepParent`),
+and write N+1's feed with `make app-appcast APP=<N+1 app> APP_ZIP=<N+1 zip> APP_APPCAST=<file> SPARKLE_KEY_FILE=<throwaway key file>` (it signs the zip with that key and checks the signature under the build's public key; edit the entry's `url` to
+`http://127.0.0.1:8000/Varnick.zip`). Serve the folder with `python3 -m http.server 8000 --bind 127.0.0.1`, open N, and point it at the feed with a setting only a terminal writes, **before** it opens:
+`defaults write com.zabaca.varnick sparkleTestFeed http://127.0.0.1:8000/appcast.xml` (`defaults delete` removes it; the log says when the test feed is read). Only https, or http to this Mac, is taken.
 
-- **A checkout build makes no feed request.** `otool -L .build/release/Varnick | grep -ci sparkle` prints 0, `.build/release/` holds no `Sparkle.framework`, and `~/Library/Logs/Varnick.log` of a checkout's run has no Sparkle line.
-  An installed copy built with the placeholder key logs "updates are off" and starts nothing.
-- **A feed entry with a wrong EdDSA signature is refused.** Sign N+1's zip with another key file and put that signature in the appcast: N downloads it and refuses it, with "improperly signed" in Sparkle's window,
-  `Varnick: update stopped` in the log and N still running. N+1 carrying the same Developer ID team and the same public key is refused at the second of Sparkle's two checks, after it is extracted and before it is installed
-  (the log says "EdDSA signature validation failed after using Apple code signing"); a zip signed by the right key and altered after is refused at the first.
-- **N finds N+1.** Check for Updates… opens Sparkle's window for N+1; Install Update downloads it; Install and Relaunch brings up Varnick's own question: "Install the update and restart Varnick on <this Mac>?" with the panes a quit
-  ends. **Restart Varnick**: N quits, N+1 opens within seconds (`plutil -extract CFBundleVersion raw /Applications/Varnick.app/Contents/Info.plist` names N+1's build) and the log has no error.
-  Run it with Keep sessions running on and off, with a Claude pane, a terminal pane and an app pane open: the list names the ones that ended, and an app's server runs on only with the setting on.
-- **Not now.** The same, answering Not now: N keeps running, nothing installs, Sparkle's window is gone. Check for Updates… shows "Ready to Install" and Install and Relaunch asks the question again. Quit Varnick from the menu
-  (no question is asked for the user's own quit): N+1 opens. Untried: Restart Varnick from the menu while an update is staged.
-- **The question follows the panel.** Hiding the panel with the question showing answers Not now. A logout or restart with an update staged is not held up by the question.
+Each case is by hand:
+
+- **A checkout build makes no feed request.** `otool -L .build/release/Varnick | grep -ci sparkle` prints 0, `.build/release/` holds no `Sparkle.framework`, and a checkout's `~/Library/Logs/Varnick.log` has no Sparkle line.
+  A check build with no test feed logs "updates are off: a check build with no test feed", starts nothing, and Settings › Updates says so.
+- **A feed entry with a wrong EdDSA signature is refused, at the first check.** Put a signature of another key file in N+1's entry: N downloads the zip and refuses it ("improperly signed" in Sparkle's window, `Varnick: update stopped` in the log, "EdDSA signature does not match")
+  and keeps running. Sparkle's rotation fallback does not apply to a `ditto` zip, which has no Apple signature of its own (ADR 0052), so N+1 built with the same Developer ID is refused at the same point.
+- **N finds N+1 (the real update), with Keep sessions running on and off.** With a Claude pane, a terminal pane, an app pane and a Browser pane open: Check for Updates… opens Sparkle's window; Install Update downloads; Install and Relaunch
+  brings up Varnick's question, "Install the update and restart Varnick on <this Mac>?", with the panes a quit ends. **Restart Varnick**: N quits, N+1 opens within seconds (`plutil -extract CFBundleVersion raw <the app>/Contents/Info.plist` names N+1's build), the log has no error, and the list named the panes that ended
+  (an app's server runs on only with the setting on).
+- **Nothing stalls while the question waits.** Leave the question up for ten minutes: a Claude pane still ends when its session exits, the Browser pane still draws and answers, timers and the menu bar icon still move (the quit is cancelled, not held, so AppKit stays in its ordinary run loop).
+- **Not now, then a later Quit.** Answer Not now: N keeps running, the panel hides, nothing installs. Check for Updates… shows "Ready to Install", and Install and Relaunch asks the question again. Quit Varnick from the menu (no question): N+1 installs **and opens**; say so
+  to anyone who chose Quit and wonders.
+- **Menu Restart Varnick with an update staged.** After Not now, choose Restart Varnick in the menu: it is the update's question (the same card and wording); Restart installs and opens N+1, one Varnick, the new build's resources. With no update staged, Restart Varnick is the plain restart as before.
+- **Logout with an update staged** (after Not now): log out and back in; the question does not hold the logout up, and the staged update is still offered or installed.
+- **The panel.** Hiding the panel with the question showing answers Not now.
 - **The second launch** asks whether to check automatically, and the answer shows in Settings › Updates.
+- **The real feed, through GitHub's redirect** (a published build, once a second release exists): a Mac on release N, with no test feed set, finds N+1 through `releases/latest/download/appcast.xml`, which GitHub redirects to the asset, and installs it. This is the proof the plan names; no test feed can give it.
+- **Key rotation** (untried, only if the key is ever lost): a release whose enclosure is a Developer ID signed disk image and whose app carries a new `SUPublicEDKey`; see ADR 0052.
