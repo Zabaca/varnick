@@ -706,7 +706,7 @@ document.addEventListener("click", (e) => {
         <h2 id="h-panes">Keep a session next to what it works on</h2>
         <p>Split a tab into panes and put a Claude Code session beside a terminal, a web page, a file, or a small web app of your own.</p>
       </div>
-      <figure class="mock ws-anim" id="ws-anim" role="group" aria-label="Animated demo of a Varnick tab. A new tab opens with a Claude Code session. The projects column and the file tree are shown and hidden. Then a file, a Scratch page with a chart and a terminal open as panes beside the session.">
+      <figure class="mock ws-anim" id="ws-anim" role="group" aria-label="A Varnick tab with three panes side by side: a Claude Code session, a web page and a terminal.">
         <div class="wsa-still">
         <div class="app">
           <div class="hdr"><div class="tabs"><span class="tabx on">Fix flaky upload test</span><span class="tabx">Release notes</span><span class="tabx">+</span></div><span class="pill">#shop-api</span><span class="pill">@reviewer</span></div>
@@ -784,7 +784,7 @@ document.addEventListener("click", (e) => {
       </div>
       <div class="va-anim" id="va-anim">
       <div class="stackfig va-still">
-      <figure class="mock" role="img" aria-label="Today's transcript. Two people on a call agree on the 12th for a launch. Later the owner says: Hey Varnick, what did I work on yesterday, and Varnick answers with three things.">
+      <figure class="mock" role="img" aria-label="Today's transcript. Two people on a call agree on the 12th for a launch. Later the owner says: Hey Varnick, try it without the plus sign, and Varnick answers: That works. The plus sign was the problem.">
         <div class="app">
           <div class="sh">Transcript <small>Today</small></div>
           <div class="tr tr-day"><span>13:40:52</span> <em class="s">system</em>&nbsp;&nbsp; so can we say the 12th for the launch?<br><span>13:41:03</span> <em>mic</em>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; The 12th works if signup is fixed.<br><span>13:41:09</span> <em class="s">system</em>&nbsp;&nbsp; Good. I'll tell the others.<br><span>14:02:11</span> <em>mic</em>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Hey Varnick, try it without the plus sign<br><span>14:02:24</span> <em class="v">varnick</em>&nbsp; That works. The plus sign was the problem.</div>
@@ -1079,7 +1079,7 @@ document.addEventListener("click", (e) => {
       <details><summary>Is it always listening?</summary><div>
         <p>No. Listening is off each time Varnick starts, and nothing is heard while it is off. When it is on, what it hears is transcribed on this Mac, and a request that starts with &ldquo;Hey Varnick&rdquo; goes to a Claude Code session of yours.</p></div></details>
       <details><summary>Can the arrow point at anything?</summary><div>
-        <p>The arrow you get when you ask aloud is Point at the screen, an experiment that is off by default and needs a TypeSafe key. It points at what a window shows, but not into a terminal pane.</p></div></details>
+        <p>It points at what a window on your Mac shows: a button, a field, a menu. A session shows the arrow where it is about to click, or to show you where to click.</p></div></details>
       <details><summary>How is it licensed?</summary><div>
         <p>The source is available on <a href="https://github.com/Zabaca/varnick">GitHub</a> under the Functional Source License (Fair Source). Use it, at work too, and read and change the code, but don't offer it in a commercial product or service that competes with Varnick. Each version becomes Apache 2.0 two years after its release.</p></div></details>
       <details><summary>Does it update itself?</summary><div>
@@ -1621,6 +1621,7 @@ document.addEventListener("click", (e) => {
   }
   async function main() { if (running) return; running = true; try { for (;;) await loopOnce(); } catch (e) { if (e !== CANCEL) throw e; } }
   fig.classList.add("wsa-on"); stage.hidden = false; reset();
+  fig.setAttribute("aria-label", "Animated demo of a Varnick tab. A new tab opens with a Claude Code session. The projects column and the file tree are shown and hidden. Then a file, a Scratch page with a chart and a terminal open as panes beside the session.");
   btn.addEventListener("click", () => {
     userPaused = !userPaused; btn.setAttribute("aria-pressed", String(userPaused));
     btn.setAttribute("aria-label", userPaused ? "Play the animation" : "Pause the animation"); btn.title = userPaused ? "Play" : "Pause";
@@ -1636,7 +1637,10 @@ document.addEventListener("click", (e) => {
   const root = document.getElementById("va-anim"); if (!root) return;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches || root.clientWidth < 520) return;
   const stage = root.querySelector(".va-stage"), still = root.querySelector(".va-still"), src = still.querySelector("svg.scene"); if (!src) return;
-  const svg = src.cloneNode(true); stage.querySelector(".va-scene").appendChild(svg);
+  const svg = src.cloneNode(true);
+  // The copy needs a gradient of its own: the still's is in a hidden subtree once the demo runs, and paints nothing.
+  const wall = svg.querySelector("#wall"); if (wall) { wall.id = "va-wall"; svg.querySelectorAll('[fill="url(#wall)"]').forEach((n) => n.setAttribute("fill", "url(#va-wall)")); }
+  stage.querySelector(".va-scene").appendChild(svg);
   const email = svg.querySelector(".cu-email"), name = svg.querySelector(".cu-name"), arrow = svg.querySelector(".cu-arrow"), welcome = svg.querySelector(".cu-welcome");
   const strip = stage.querySelector(".va-strip"), capEl = stage.querySelector(".ha-cap"), capKey = stage.querySelector(".ha-cap-key"), capTxt = stage.querySelector(".ha-cap-txt");
   const segs = [...stage.querySelectorAll(".ha-segs i")], btn = stage.querySelector(".ha-btn");
