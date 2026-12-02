@@ -20,7 +20,7 @@
 
 <p align="center">
   <!-- demo: the re-cut gif (made-up data only) replaces this file; same path -->
-  <img src="docs/assets/varnick-demo.gif" width="960" alt="Varnick's panel: describing an old Claude session finds it, then # picks the project, @ the agent and ^ the Mac, return starts Claude there, and !kanban opens the session board.">
+  <img src="docs/assets/varnick-demo.gif" width="960" alt="Varnick's panel. Describing an old Claude session finds it and return resumes it; # picks the project and return starts Claude there. A session opens a web page beside itself, reads it, picks a date range and clicks Export, and the file lands in Downloads. With messages switched on in Settings, one session messages another and gets an answer. The session board lists sessions by what Claude is doing, one marked Needs permission. The Runs tab shows an automation that ran on its schedule and is waiting on you, with the mark in the menu bar.">
 </p>
 
 <p align="center">
