@@ -2,7 +2,8 @@
 problem: released-but-not-launched
 title: Launch on a release updated by hand, as today, and add self-update after
 summary: Option 01 without its stream 3 or step 9, and with nothing in their place. One quiet release with the licences and the two first-hour faults fixed, tried by a stranger's first run, then the launch; the app updates by hand as 2026.10.22 does, and Sparkle follows after. About 9 to 12 hours of agent wall-clock to launch-ready, two sittings of the user's, one release before the launch. Launch-week installs never hear of a newer build unless they come back to GitHub, and after the next protocol bump they stop pairing with newer ones.
-status: proposed
+status: rejected
+reason: The user chose option 01 on 2026-12-01: launch-week installs get updates by themselves, and the update path is proved before anyone relies on it.
 ---
 
 ## Solution

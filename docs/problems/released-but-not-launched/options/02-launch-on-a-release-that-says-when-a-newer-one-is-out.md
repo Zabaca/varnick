@@ -2,7 +2,8 @@
 problem: released-but-not-launched
 title: Launch on a release that says when a newer one is out, and add self-update after
 summary: Option 01 without Sparkle before the launch. Its stream 3 becomes a small notice instead: once a day the installed app asks GitHub which release is latest and, when that is newer than itself, says so with a Download button. One quiet release, tried by a stranger's first run as in option 01, then the launch. Sparkle (option 01's stream 3 and its two-release proof) follows right after. About 10 to 13 hours of agent wall-clock to launch-ready, two sittings of the user's, one release before the launch; launch-week installs learn of every fix but replace the app by hand, at least once more to reach the self-updating build.
-status: proposed
+status: rejected
+reason: The user chose option 01 on 2026-12-01: launch-week installs get updates by themselves, and the update path is proved before anyone relies on it.
 ---
 
 ## Solution
