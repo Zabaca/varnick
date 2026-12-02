@@ -92,6 +92,17 @@ final class ClaudeCodeState: ObservableObject, TextGenerating {
         return found
     }
 
+    /// What the prompt line says when a session died because the login shell found no `claude` (`LauncherModel.sessionExited`).
+    static let notFoundLine = "Claude Code wasn't found on your login shell's PATH. Install it from claude.com/claude-code, then start again."
+
+    /// Whether the login shell finds no `claude` now. The shell is read again: a session that just died may have been started before Claude Code was
+    /// installed, and what was kept from launch would still say it is missing. A shell that can't be read says nothing, so that is false.
+    func claudeIsMissing() async -> Bool {
+        reading = nil
+        let found = await environment()
+        return found.shellFailure == nil && found.claude == nil
+    }
+
     /// Starts the one read at launch, off the main thread.
     func prepare() {
         Task { _ = await environment() }

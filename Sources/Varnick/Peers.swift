@@ -202,7 +202,7 @@ enum PeerClient {
         if case .ok(let status) = await Tailscale.status(), !status.selfDNSName.isEmpty {
             return (name, "\(NSUserName())@\(status.selfDNSName)")
         }
-        return (name, PeerIdentity.address ?? "\(NSUserName())@\(ProcessInfo.processInfo.hostName)")
+        return (name, PeerIdentity.address ?? "\(NSUserName())@\(PeerIdentity.hostName())")
     }
 
     /// What the remote shell runs for a request: the link, and the request as one base64 argument.

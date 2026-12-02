@@ -6,12 +6,12 @@ import VarnickPeer
 // `PeerMaintenanceAsk` and the reports are in VarnickPeer). The target is origin/main and nothing else; Upgrade fetches and builds, and only a
 // confirmed `restart` ever restarts Varnick, never the Mac.
 
-/// Why this Varnick can't upgrade or restart through a checkout: the installed app is updated by downloading the next build, and any other
+/// Why this Varnick can't upgrade or restart through a checkout: the installed app updates itself (Sparkle, ADR 0052), and any other
 /// binary outside a checkout says where it runs from. The one place these texts are written (the report shapes carry them as refusals).
 enum NoCheckout {
     /// `host` names this Mac in the peers' restart refusal, which another Mac shows beside other Macs' rows.
     static func reason(on host: String? = nil) -> String {
-        if ResourceFolder.current.inBundle { return "Installed app: update it by downloading the newest build" }
+        if ResourceFolder.current.inBundle { return "Installed app: it updates itself; choose Check for Updates in the menu bar menu" }
         return "Varnick" + (host.map { " on \($0)" } ?? "") + " isn't running from a checkout of its repository"
     }
 

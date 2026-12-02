@@ -213,12 +213,14 @@ struct RestartConfirmation: View {
     let reconnect: Int?
     var notes: [String] = []
     var maxListHeight: CGFloat?
+    /// The update's question (`LauncherModel.askRestart(forUpdate:)`): its wording, and a second button that puts the install off.
+    var forUpdate = false
     let confirm: () -> Void
     let cancel: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(BuildText.restartQuestion(name)).font(.system(size: 12, weight: .medium))
+            Text(forUpdate ? BuildText.updateQuestion(name) : BuildText.restartQuestion(name)).font(.system(size: 12, weight: .medium))
             if let maxListHeight {
                 ViewThatFits(in: .vertical) {
                     list
@@ -231,7 +233,7 @@ struct RestartConfirmation: View {
             ForEach(notes, id: \.self) { Text($0).font(.system(size: 11.5)).foregroundStyle(.orange) }
             HStack(spacing: 8) {
                 Button("Restart Varnick", action: confirm)
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                Button(forUpdate ? "Not now" : "Cancel", action: cancel).keyboardShortcut(.cancelAction)
             }
             .controlSize(.small)
         }
@@ -257,10 +259,10 @@ struct RestartCard: View {
                     Text("Restarting Varnick on \(name)…").font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
             } else {
-                let impact = model.restartImpact()
+                let impact = model.restartImpact(viaQuit: model.restartIsForUpdate)
                 RestartConfirmation(name: name, ends: impact.ends, reconnect: impact.reconnect,
-                                    notes: [model.restartBuildNote, model.restartNote].compactMap { $0 },
-                                    maxListHeight: LauncherModel.restartListMaxHeight,
+                                    notes: (model.restartIsForUpdate ? [BuildText.updateLater] : [model.restartBuildNote]).compactMap { $0 } + [model.restartNote].compactMap { $0 },
+                                    maxListHeight: LauncherModel.restartListMaxHeight, forUpdate: model.restartIsForUpdate,
                                     confirm: { model.confirmRestart() }, cancel: { model.cancelRestart() })
             }
         }

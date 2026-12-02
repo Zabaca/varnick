@@ -1,0 +1,146 @@
+import AppKit
+import Foundation
+import ObjectiveC
+import VarnickPeer
+
+// The installed app updates itself with Sparkle 2 (ADR 0052). Sparkle is not linked: the app carries `Sparkle.framework` in Contents/Frameworks, as it
+// carries Zebkit.framework, and loads it here at run time, only when it runs from a bundle and holds a real public key. A checkout (`make build`,
+// `make run`) has no framework, loads none and makes no feed request. The rules that need no Sparkle are in VarnickPeer's `SelfUpdate`
+// (`make check-update`); this file is only the bridge to the framework's own classes and the one place Varnick's own question is asked.
+
+/// Sparkle's `SPUStandardUpdaterController` and its delegate, reached by name. Sparkle reads the delegate with `respondsToSelector`, so no
+/// protocol is adopted, and every selector is spelled out in `@objc`.
+@MainActor
+final class Updates: NSObject {
+    static let shared = Updates()
+
+    /// Set once the updater is running, nil in a checkout and in a build without the release's public key.
+    private var controller: NSObject?
+    private let delegate = SparkleDelegate()
+    /// Why the updater isn't running here, for Settings; nil while it is.
+    private(set) var unavailableNote: String?
+    /// An update has been downloaded and the installer is about to end Varnick (`updater:willInstallUpdate:`), until it aborts. While it holds, the
+    /// quit Sparkle's installer asks for is answered by Varnick's Restart question (`quitNeedsQuestion`).
+    fileprivate(set) var updateWaiting = false
+
+    var isRunning: Bool { controller != nil }
+
+    private var frameworkFolder: URL { ResourceFolder.current.frameworks.appendingPathComponent("Sparkle.framework", isDirectory: true) }
+
+    private var updater: NSObject? { controller?.value(forKey: "updater") as? NSObject }
+
+    /// Sparkle's own "check automatically" setting, which it asks the user about at the second launch.
+    var automaticChecks: Bool {
+        get { (updater?.value(forKey: "automaticallyChecksForUpdates") as? Bool) ?? false }
+        set { updater?.setValue(newValue, forKey: "automaticallyChecksForUpdates") }
+    }
+
+    // MARK: Starting
+
+    /// Loads Sparkle and starts it, once, at launch. Nothing is loaded outside a bundle, or without a usable public key in this app's Info.plist (the
+    /// updater would refuse every update). A check build carries the real key, so it starts only when a test feed is set in the `sparkleTestFeed` default,
+    /// and then reads only that: opened by accident it asks no real feed anything.
+    func start() {
+        guard controller == nil else { return }
+        guard ResourceFolder.current.inBundle else { return }
+        let checkBuild = (Bundle.main.object(forInfoDictionaryKey: "VarnickCheckBuild") as? Bool) == true
+        guard SelfUpdate.mayStartUpdater(checkBuild: checkBuild, testFeed: SelfUpdate.testFeed(UserDefaults.standard.string(forKey: "sparkleTestFeed"))) else {
+            unavailableNote = "This is a check build, which doesn't look for updates."
+            NSLog("Varnick: updates are off: a check build with no test feed")
+            return
+        }
+        if let problem = SelfUpdate.keyProblem(Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String) {
+            unavailableNote = "This copy was built without the key that checks updates, so it doesn't look for them."
+            NSLog("Varnick: updates are off: \(problem)")
+            return
+        }
+        guard let bundle = Bundle(url: frameworkFolder) else {
+            unavailableNote = "This copy has no updater, so it doesn't look for updates."
+            NSLog("Varnick: updates are off: no Sparkle.framework in Contents/Frameworks")
+            return
+        }
+        do { try bundle.loadAndReturnError() } catch {
+            unavailableNote = "This copy's updater didn't load, so it doesn't look for updates."
+            NSLog("Varnick: updates are off: Sparkle didn't load: \(error.localizedDescription)")
+            return
+        }
+        guard let controllerClass = NSClassFromString("SPUStandardUpdaterController") as? NSObject.Type,
+              let allocated = (controllerClass as AnyObject).perform(NSSelectorFromString("alloc"))?.takeUnretainedValue()
+        else {
+            unavailableNote = "This copy's updater didn't start, so it doesn't look for updates."
+            NSLog("Varnick: updates are off: Sparkle has no SPUStandardUpdaterController")
+            return
+        }
+        let initializer = NSSelectorFromString("initWithStartingUpdater:updaterDelegate:userDriverDelegate:")
+        guard controllerClass.instancesRespond(to: initializer) else {
+            unavailableNote = "This copy's updater didn't start, so it doesn't look for updates."
+            NSLog("Varnick: updates are off: this Sparkle has no \(NSStringFromSelector(initializer))")
+            return
+        }
+        typealias Initialize = @convention(c) (AnyObject, Selector, Bool, AnyObject?, AnyObject?) -> Unmanaged<AnyObject>?
+        let initialize = unsafeBitCast(class_getMethodImplementation(controllerClass, initializer), to: Initialize.self)
+        guard let made = initialize(allocated, initializer, true, delegate, nil)?.takeRetainedValue() as? NSObject else {
+            unavailableNote = "This copy's updater didn't start, so it doesn't look for updates."
+            NSLog("Varnick: updates are off: Sparkle's controller wasn't made")
+            return
+        }
+        controller = made
+    }
+
+    /// Check for Updates…: Sparkle's standard window, or the one already showing (a download under way, or an update ready to install, which asks the
+    /// Restart question again).
+    func checkNow() {
+        guard controller != nil else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        _ = controller?.perform(NSSelectorFromString("checkForUpdates:"), with: nil)
+    }
+
+    // MARK: The quit the installer asks for
+
+    /// 'why?', the quit event's reason parameter (`kAEQuitReason`), present when the system logs out, restarts or shuts down.
+    private static let quitReasonKey = AEKeyword(0x7768_793F)
+
+    /// Whether the quit being handled (`applicationShouldTerminate`) is Sparkle's installer asking Varnick to end for an update, which Varnick answers
+    /// with its Restart question; the decision itself is `SelfUpdate.asksRestartQuestion`.
+    func quitNeedsQuestion() -> Bool {
+        guard controller != nil, updateWaiting else { return false }
+        var quit = SelfUpdate.Quit(isAppleEvent: false)
+        if let event = NSAppleEventManager.shared().currentAppleEvent,
+           event.eventClass == AEEventClass(kCoreEventClass), event.eventID == AEEventID(kAEQuitApplication) {
+            quit.isAppleEvent = true
+            quit.reason = event.paramDescriptor(forKeyword: Self.quitReasonKey)?.enumCodeValue
+            if let pid = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value, pid > 0 {
+                quit.senderBundlePath = NSRunningApplication(processIdentifier: pid)?.bundleURL?.resolvingSymlinksInPath().path
+            }
+        }
+        return SelfUpdate.asksRestartQuestion(updateWaiting: updateWaiting, quit: quit, updaterFolder: frameworkFolder.resolvingSymlinksInPath().path)
+    }
+}
+
+/// What Sparkle asks of its delegate. Every method is optional on Sparkle's side and called on the main thread.
+private final class SparkleDelegate: NSObject {
+    /// A feed for a hand test, written to this default from a terminal (`defaults write <bundle id> sparkleTestFeed <address>`); `SelfUpdate.testFeed`
+    /// says which addresses are taken. Every update from it still needs the release key's signature. nil is Info.plist's own `SUFeedURL`.
+    @objc(feedURLStringForUpdater:)
+    func feedURLString(for updater: AnyObject) -> String? {
+        guard let feed = SelfUpdate.testFeed(UserDefaults.standard.string(forKey: "sparkleTestFeed")) else {
+            // A check build never gets here without one (`Updates.start`); this is a published build's own feed.
+            return nil
+        }
+        NSLog("Varnick: the update check reads the test feed in the sparkleTestFeed default, not the release's")
+        return feed.absoluteString
+    }
+
+    /// The installer is about to end Varnick, after the user chose Install and Relaunch.
+    @objc(updater:willInstallUpdate:)
+    func updater(_ updater: AnyObject, willInstall item: AnyObject) {
+        MainActor.assumeIsolated { Updates.shared.updateWaiting = true }
+    }
+
+    /// The update couldn't go on (the download failed, or the installer did): nothing is waiting.
+    @objc(updater:didAbortWithError:)
+    func updater(_ updater: AnyObject, didAbortWithError error: NSError) {
+        MainActor.assumeIsolated { Updates.shared.updateWaiting = false }
+        NSLog("Varnick: update stopped: \(error.localizedDescription)")
+    }
+}

@@ -1,0 +1,135 @@
+import Foundation
+import VarnickPeer
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+
+// `make check-update`: the rules of the self-update that need no Sparkle (ADR 0052, `SelfUpdate`): what a public key may be, the appcast entry a release
+// writes and what it refuses, whether a signature verifies under the key the app carries, which feed a test may use, and which quit the update's Restart
+// question is asked for. Made-up values only, no Varnick, no Sparkle and no network. Neither Varnick nor this package has a test target; this is how
+// `check-slots` checks the slot function. One `error:` line a failed case, exit 1 if there was any.
+
+var failures = 0
+var cases = 0
+
+func expect(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+    cases += 1
+    guard !ok else { return }
+    failures += 1
+    FileHandle.standardError.write(Data("error: check-update: \(name)\(detail().isEmpty ? "" : ": " + detail())\n".utf8))
+}
+
+func b64(_ count: Int, _ byte: UInt8 = 7) -> String { Data(repeating: byte, count: count).base64EncodedString() }
+
+// MARK: The public key
+
+expect("the placeholder is refused", SelfUpdate.keyProblem(SelfUpdate.placeholderKey) == .placeholder)
+expect("a missing key is refused", SelfUpdate.keyProblem(nil) == .missing)
+expect("an empty key is refused", SelfUpdate.keyProblem("  ") == .missing)
+expect("text that is not base64 is refused", SelfUpdate.keyProblem("not base64 at all!") == .notBase64)
+expect("31 bytes are refused", SelfUpdate.keyProblem(b64(31)) == .wrongLength(31))
+expect("33 bytes are refused", SelfUpdate.keyProblem(b64(33)) == .wrongLength(33))
+expect("32 bytes are a key", SelfUpdate.keyProblem(b64(32)) == nil)
+expect("a key with a newline around it is read", SelfUpdate.keyProblem("\n" + b64(32) + "\n") == nil)
+expect("the placeholder is not base64 of 32 bytes by accident", Data(base64Encoded: SelfUpdate.placeholderKey)?.count != 32)
+
+// MARK: The appcast entry
+
+let published = Date(timeIntervalSince1970: 1_796_146_200)   // Tue, 01 Dec 2026 17:30 UTC, whatever the Mac's zone
+func entry(short: String = "2026.12.1", build: String = "20261201.1730", tag: String = "v2026.12.1", name: String = "Varnick.zip", length: Int = 140_234_567,
+           signature: String? = nil, minimum: String = "14.0.0", repository: String = "Zabaca/varnick") -> SelfUpdate.Entry {
+    SelfUpdate.Entry(shortVersion: short, buildVersion: build, tag: tag, archiveName: name, length: length, signature: signature ?? b64(64),
+                     published: published, minimumSystem: minimum, repository: repository)
+}
+func written(_ e: SelfUpdate.Entry = entry()) -> String { (try? SelfUpdate.appcast(e)) ?? "" }
+func refusal(_ e: SelfUpdate.Entry) -> String? {
+    do { _ = try SelfUpdate.appcast(e); return nil } catch { return "\(error)" }
+}
+
+let xml = written()
+expect("an entry is written", xml.contains("<item>") && xml.hasSuffix("</rss>\n"))
+#if os(macOS)   // XMLDocument is in Foundation here and in FoundationXML elsewhere, which a Linux host's build of this package doesn't need
+expect("it is well-formed XML", (try? XMLDocument(xmlString: xml, options: [])) != nil)
+#endif
+expect("the item carries the build number Sparkle compares", xml.contains("<sparkle:version>20261201.1730</sparkle:version>"))
+expect("and the version the user reads", xml.contains("<sparkle:shortVersionString>2026.12.1</sparkle:shortVersionString>"))
+expect("the zip is at its release's own address", xml.contains(#"url="https://github.com/Zabaca/varnick/releases/download/v2026.12.1/Varnick.zip""#))
+expect("with the signature and the size", xml.contains(#"sparkle:edSignature="\#(b64(64))""#) && xml.contains(#"length="140234567""#))
+expect("the minimum system and Apple silicon are named", xml.contains("<sparkle:minimumSystemVersion>14.0.0</sparkle:minimumSystemVersion>") && xml.contains("<sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>"))
+expect("the date is the commit's, in UTC", xml.contains("<pubDate>Tue, 01 Dec 2026 17:30:00 +0000</pubDate>"), xml)
+expect("the release page is linked, for the notes", xml.contains(#"<a href="https://github.com/Zabaca/varnick/releases/tag/v2026.12.1">"#))
+expect("there is one item and nothing older", xml.components(separatedBy: "<item>").count == 2)
+expect("the same entry writes the same bytes", written() == written())
+expect("a second release of the day takes -2", written(entry(tag: "v2026.12.1-2")).contains("download/v2026.12.1-2/Varnick.zip"))
+expect("and -12", refusal(entry(tag: "v2026.12.1-12")) == nil)
+expect("-1 is not a tag this repository uses", refusal(entry(tag: "v2026.12.1-1")) != nil)
+expect("a tag of another date is refused: the zip would 404 for every Mac", refusal(entry(tag: "v2026.12.2")) != nil)
+expect("a tag without the v is refused", refusal(entry(tag: "2026.12.1")) != nil)
+expect("a tag with a path in it is refused", refusal(entry(tag: "v2026.12.1/../x")) != nil)
+expect("a short version with a leading zero is refused", refusal(entry(short: "2026.12.01", tag: "v2026.12.01")) != nil)
+expect("a build number of the wrong shape is refused", refusal(entry(build: "2026.12.1")) != nil)
+expect("a signature that is not base64 is refused", refusal(entry(signature: "not a signature")) != nil)
+expect("a signature of the wrong length is refused", refusal(entry(signature: b64(63))) != nil)
+expect("a zero length is refused", refusal(entry(length: 0)) != nil)
+expect("an archive name with a quote is refused", refusal(entry(name: "Varnick\".zip")) != nil)
+expect("a repository that is not owner/name is refused", refusal(entry(repository: "Zabaca")) != nil)
+expect("a minimum system that is not three numbers is refused", refusal(entry(minimum: "14")) != nil)
+expect("a refusal says what is wrong", refusal(entry(tag: "v2026.12.2"))?.contains("v2026.12.2") == true)
+
+// MARK: The signature
+
+#if canImport(CryptoKit)
+let signer = Curve25519.Signing.PrivateKey()
+let key = signer.publicKey.rawRepresentation.base64EncodedString()
+let archive = Data((0..<4096).map { UInt8($0 % 251) })
+let signature = (try? signer.signature(for: archive))?.base64EncodedString() ?? ""
+expect("a real key is a usable public key", SelfUpdate.keyProblem(key) == nil)
+expect("the key's signature of the zip verifies", SelfUpdate.signatureVerifies(archive: archive, signature: signature, publicKey: key) == true)
+expect("a zip changed after signing does not", SelfUpdate.signatureVerifies(archive: archive + [0], signature: signature, publicKey: key) == false)
+expect("another key's signature does not (the wrong private key file)",
+       SelfUpdate.signatureVerifies(archive: archive, signature: signature, publicKey: Curve25519.Signing.PrivateKey().publicKey.rawRepresentation.base64EncodedString()) == false)
+expect("a garbled signature does not", SelfUpdate.signatureVerifies(archive: archive, signature: "AAAA", publicKey: key) == false)
+expect("a signature of 64 zero bytes does not", SelfUpdate.signatureVerifies(archive: archive, signature: b64(64, 0), publicKey: key) == false)
+expect("a public key that is not a key does not", SelfUpdate.signatureVerifies(archive: archive, signature: signature, publicKey: "xyz") == false)
+#endif
+
+// MARK: A feed for a test
+
+expect("no setting is no test feed", SelfUpdate.testFeed(nil) == nil && SelfUpdate.testFeed("") == nil)
+expect("an https feed is taken", SelfUpdate.testFeed("https://example.com/appcast.xml") != nil)
+expect("an http feed on this Mac is taken", SelfUpdate.testFeed("http://127.0.0.1:8000/appcast.xml") != nil && SelfUpdate.testFeed("http://localhost:8000/a.xml") != nil)
+expect("an http feed elsewhere is not", SelfUpdate.testFeed("http://example.com/appcast.xml") == nil)
+expect("a lookalike host is not this Mac", SelfUpdate.testFeed("http://127.0.0.1.example.com/a.xml") == nil && SelfUpdate.testFeed("http://localhost.example.com/a.xml") == nil)
+expect("a file feed is not: Sparkle reads only http and https", SelfUpdate.testFeed("file:///tmp/feed/appcast.xml") == nil)
+expect("another scheme is not", SelfUpdate.testFeed("ftp://127.0.0.1/a.xml") == nil && SelfUpdate.testFeed("javascript:alert(1)") == nil)
+expect("text that is no address is not", SelfUpdate.testFeed("not an address") == nil)
+
+// MARK: A check build and the real feed
+
+let someFeed = SelfUpdate.testFeed("http://127.0.0.1:8000/appcast.xml")
+expect("a published build starts the updater", SelfUpdate.mayStartUpdater(checkBuild: false, testFeed: nil))
+expect("and may be pointed at a test feed", SelfUpdate.mayStartUpdater(checkBuild: false, testFeed: someFeed))
+expect("a check build with no test feed does not start: it would ask the real feed", !SelfUpdate.mayStartUpdater(checkBuild: true, testFeed: nil))
+expect("a check build with a test feed set on purpose does", SelfUpdate.mayStartUpdater(checkBuild: true, testFeed: someFeed))
+expect("a check build with a feed that isn't taken does not", !SelfUpdate.mayStartUpdater(checkBuild: true, testFeed: SelfUpdate.testFeed("http://example.com/a.xml")))
+
+// MARK: Which quit gets the question
+
+let updater = "/Applications/Varnick.app/Contents/Frameworks/Sparkle.framework"
+let fromUpdater = SelfUpdate.Quit(isAppleEvent: true, senderBundlePath: updater + "/Versions/B/Updater.app")
+func asks(_ quit: SelfUpdate.Quit, waiting: Bool = true) -> Bool { SelfUpdate.asksRestartQuestion(updateWaiting: waiting, quit: quit, updaterFolder: updater) }
+expect("the updater's quit while an update waits gets the question", asks(fromUpdater))
+expect("the same quit with nothing waiting does not", !asks(fromUpdater, waiting: false))
+expect("the menu's Quit (no Apple event) does not: the update installs after it", !asks(SelfUpdate.Quit(isAppleEvent: false)))
+expect("the system's logout, restart or shutdown never do", !asks(SelfUpdate.Quit(isAppleEvent: true, reason: 0x72_6c_67_6f, senderBundlePath: "/System/Library/CoreServices/loginwindow.app"))
+       && !asks(SelfUpdate.Quit(isAppleEvent: true, reason: 0x73_68_75_74)))
+expect("another app's quit does not", !asks(SelfUpdate.Quit(isAppleEvent: true, senderBundlePath: "/Applications/Other.app")))
+expect("a copy of Varnick elsewhere is another app", !asks(SelfUpdate.Quit(isAppleEvent: true, senderBundlePath: "/Users/x/Varnick.app/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app")))
+expect("a folder that only starts with the framework's name is not it", !asks(SelfUpdate.Quit(isAppleEvent: true, senderBundlePath: updater + "-x/Updater.app")))
+expect("a sender that can't be read gets the question: the safe way to be wrong", asks(SelfUpdate.Quit(isAppleEvent: true)))
+
+if failures > 0 {
+    FileHandle.standardError.write(Data("check-update: \(failures) of \(cases) cases failed\n".utf8))
+    exit(1)
+}
+print("check-update: \(cases) cases passed")

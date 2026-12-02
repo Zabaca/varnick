@@ -1,7 +1,7 @@
 ---
 problem: released-but-not-launched
 title: A self-updating release, proved by a second one the next day, then the launch
-summary: Accepted by the user on 2026-12-01 and in progress (streams 1 and 2 merged; self-update and the demo's re-cut started). Before anyone is invited, Varnick gets what a stranger needs to install it and keep it: the browser engine's licences and source, the two first-hour faults fixed, and Sparkle (option 04 of runs-only-from-a-checkout, cut to what a launch needs and brought up to today). Four streams run at once; then a release candidate is tried as a stranger meets it, in a new macOS account on the user's Mac. It is published quietly, a second release follows, and the first is seen to update itself to it. Only then do the refreshed README and site go live and the user posts. About 13 to 17 hours of agent wall-clock to launch-ready (two working days), three short sittings of the user's, two public releases.
+summary: Accepted by the user on 2026-12-01 and in progress (streams 1 and 2 merged; self-update and the demo's re-cut started). Before anyone is invited, Varnick gets what a stranger needs to install it and keep it: the browser engine's licences and source, the two first-hour faults fixed, and Sparkle (option 04 of runs-only-from-a-checkout, cut to what a launch needs and brought up to today). Four streams run at once; then a release candidate is tried as a stranger meets it, in a clean macOS virtual machine on the user's Mac, driven by an agent. It is published quietly, a second release follows, and the first is seen to update itself to it. Only then do the refreshed README and site go live and the user posts. About 13 to 17 hours of agent wall-clock to launch-ready (two working days), no sittings of the user's (a Claude Code sign-in in the virtual machine is theirs to give or not), two public releases.
 status: in-progress
 ---
 
@@ -33,25 +33,25 @@ Four streams start at once (the notarization trial they waited on passed on 2026
 Then, in order:
 
 5. **A release candidate** built from main once streams 1 to 3 are merged (about half an hour: the trial's build and the app's notarization took about 20 minutes, and a release also notarizes the disk image).
-6. **A stranger's first run,** in a new macOS account on the user's Mac (the user, about 45 minutes).
-7. **Fixes** for what it finds (2 to 4 hours, not knowable until it runs), a new candidate, and a short re-run of what failed (the user, about 15 minutes).
+6. **A stranger's first run,** in a clean macOS virtual machine on the user's Mac, driven by an agent (about an hour). The Chromium check from a bundle and a first launch already ran there on 2026-12-01; the steps that need a Claude Code login wait on the user's choice to sign in there.
+7. **Fixes** for what it finds (2 to 4 hours, not knowable until it runs; the first launch's are already on a branch), a new candidate, and a short re-run of what failed (an agent, about 15 minutes).
 8. **Release N** published: the candidate that passed, the same file.
-9. **Release N+1** built from the next commit on main (any merged change will do; the releasing doc's own update is one) and published. In the trial account, N finds it, asks, installs it and relaunches (about an hour; the user, about 15 minutes).
+9. **Release N+1** built from the next commit on main (any merged change will do; the releasing doc's own update is one) and published. In the virtual machine, N finds it, asks, installs it and relaunches (about an hour, an agent).
 10. **The launch:** the README and varnick.com go live, the repository's preview and topics are set, and the user posts.
 
-From acceptance to launch-ready is about 13 to 17 hours of agent wall-clock, two working days, with the user's three sittings falling at about hours 8, 12 and 14. Launch day itself is the user's post and two or three hours of answering comments.
+From acceptance to launch-ready is about 13 to 17 hours of agent wall-clock, two working days, with no sitting of the user's: an agent drives the virtual machine. Launch day itself is the user's post and two or three hours of answering comments.
 
 ### What needs the user's word, and why
 
 - **How the engine's source is offered** (decided with the pick: attached to each release): it is a promise in Zabaca's name.
-- **A new macOS account on the user's Mac** for the trial, deleted afterwards, and the user's sittings in it: only a person can sign in to a macOS account and answer macOS's own prompts.
+- **A Claude Code login in the virtual machine** (being asked): without it the first run there starts no Claude session, voice mode, text generation or automation run. It is the user's own account, so the sign-in is theirs to make or decline.
 - **Two public releases,** N and N+1. Releases are the user's word; accepting this option gives it for these two.
 - **The new README and site text,** shown before they go live, since both are published (the README is published the moment it reaches main).
 - **The posts:** the drafts are approved by the user and posted by the user from their own accounts (Hacker News and X don't let an agent post).
 - **Product Hunt,** on a date the user picks; this month is taken by another launch there.
 - **Anthropic's terms** (below): decided with the pick; the default keeps text generation as it is.
 
-Not needed: quitting or restarting the user's own Varnick. The one-Varnick lock is per account (its file is in the account's own support folder, verified in the code), so the trial account's Varnick runs beside the user's, and the releasing doc's Chromium check from a bundle is made there.
+Not needed: quitting or restarting the user's own Varnick, or anything on the user's screen. The virtual machine runs with no window and a private network only.
 
 ## Trade-offs
 
@@ -120,17 +120,18 @@ Option 04 was written on 2026-10-08. This is what changes from it; the rest of i
 
 ### The candidate and a stranger's first run (steps 5 to 7)
 
-- The candidate is the release build from main, notarized, with nothing published. It reaches the trial account copied in with the quarantine a browser's download sets, so Gatekeeper judges it as it will judge a download.
-- **The account:** a new administrator account on the user's Mac (most Mac owners are administrators), made by the user in System Settings and deleted after the update check. It has no Claude Code, Bun, Tailscale, Homebrew or Chrome profile. Claude Code is installed there with its own installer and logged in with the user's own subscription.
-- **Who does what:** the user signs in, clicks and answers macOS's prompts; once Claude Code is logged in there, a Claude session inside the trial's own Varnick reads the processes, the log and any crash reports, so the user doesn't have to.
-- **Not tried there:** the Phone page and peers. Tailscale is the Mac's, shared with the user's own account, and turning either on in the trial account would change the Mac's own Tailscale setup.
-- **The trial's copy goes in the shared Applications folder,** as a stranger's would, and is removed with the account. The user's own Varnick runs from the checkout by its path, not through the app's bundle, so a second Varnick.app on the Mac leaves it alone (inferred).
+- The candidate is the release build from main, notarized, with nothing published. It reaches the virtual machine with the quarantine a browser's download sets, so Gatekeeper judges it as it will judge a download.
+- **The virtual machine** (set up on 2026-12-01; its recipe is in the problem's local scratch folder): a clean macOS 26.6 guest on the user's Mac, Cirrus Labs' vanilla Tahoe image run with Tart. A never-booted copy is kept and each trial starts from a fresh working copy. No window on the user's screen; a private network only (NAT).
+- **How it differs from a Mac out of the box:** Gatekeeper was off in the image and was turned on through the screen; it logs in by itself; it has no Apple Account. System Integrity Protection is on.
+- **Who does what:** an agent, by SSH and through the guest's screen: it opens the download, answers macOS's prompts, and reads the processes, the log and any crash reports.
+- **What it can't give:** a Claude Code login unless the user signs in there (being asked); a microphone or system audio; Tailscale, a second Mac or a phone; a Chrome history. The testing list marks what waits on each.
+- **Already run (2026-12-01, the notarized build of bb41b80 opened as a download):** the Chromium check from a bundle passed, and the first launch found five things, being fixed on a branch of their own: macOS asks to let Varnick find devices on local networks at first launch, with no words of Varnick's; with Claude Code missing, the message is an exit code; Varnick writes into Claude Code's folder before Claude Code exists; the guide says it opens "without a security warning", though macOS always asks its first-open question; and once, the hotkey's first press after a relaunch did not show the panel.
 - **What fails in the first hour is fixed before N;** anything else the trial finds becomes a problem of its own.
 
 ### Releases N and N+1 (steps 8 and 9)
 
 - **N** is the candidate that passed, published as the releasing doc says, with the LGPL sources and the appcast attached. Its notes: what is new since 2026.10.22; that the peer protocol moved (35), so every Mac, headless host and phone page moves together; that this is the last update by hand; the requirements; where the engine's source is; signed and notarized; the commit, the build and both SHA-256 sums; not affiliated with or endorsed by Anthropic.
-- **N+1** is the next build of main, published within the day. In the trial account N, installed from the real release link this time, finds it, asks the Restart question, installs, relaunches as N+1, and its Browser pane still shows a page. If it doesn't, nothing is launched: the fault is fixed and N+2 proves it, and only N's few installs (the trial's, and anyone who came to GitHub on their own) are left to update by hand.
+- **N+1** is the next build of main, published within the day. In a fresh copy of the virtual machine N, installed from the real release link this time, finds it, asks the Restart question, installs, relaunches as N+1, and its Browser pane still shows a page. If it doesn't, nothing is launched: the fault is fixed and N+2 proves it, and only N's few installs (the virtual machine's, and anyone who came to GitHub on their own) are left to update by hand.
 
 ### The launch kit (stream 4)
 
@@ -152,18 +153,19 @@ Drafts only until the release they describe is out; croft's kit is the model.
 
 - **There is no test target.** The changes are checked by `make build`, the `make check-*` targets and the hand checks below.
 - **Harness seams, at the shared package:** the voice check gains cases for the newer setting alone, both records, neither, and unreadable files (prior art: its skip-warning cases); the slot check asserts the narrowed setting sources appear only with Allowed tools only and never with Skip (prior art: its Allowed tools only command-line cases). Both run without the app.
-- **Self-update, by hand:** the real update from N to N+1 in the trial account (above), and before N, against a test feed the app is pointed at by a setting only a terminal writes: a feed entry with a wrong EdDSA signature is refused, and a checkout build makes no feed request.
-- **A stranger's first run, by hand, in the trial account:**
-  1. The candidate opens from its disk image with only macOS's usual question; Move to Applications works, or the drag does; no crash report.
-  2. Before Claude Code exists there, starting a Claude session says what is missing.
-  3. After Claude Code is installed and logged in, a session in Home starts without a trust question, answers, and its turn shows.
-  4. A Browser pane shows a script-heavy public page; its renderer runs from inside the app's Frameworks; it survives quitting and reopening; a session reads the page. This is the releasing doc's Chromium check from a bundle, run for the first time.
-  5. Voice mode: with Settings' advice followed, a spoken request is answered; the microphone and system audio prompts name Varnick.
-  6. An automation set to Allowed tools only, with a list that leaves out a command the account's own Claude Code settings allow: Run now, and the command is refused (or the editor says the settings' rules apply, if the probe chose that).
-  7. Screen access grants name Varnick, and Settings offers the restart after Screen Recording.
-  8. With no Chrome profile and no Bun, history search and the catalog's apps say what they need.
-  9. Keep sessions running on, then Restart Varnick from the menu: the sessions come back.
+- **Self-update:** the real update from N to N+1 in the virtual machine (above), and before N, against a test feed the app is pointed at by a setting only a terminal writes: a feed entry with a wrong EdDSA signature is refused, and a checkout build makes no feed request.
+- **A stranger's first run, in the virtual machine, by an agent** ("login" marks a step that waits on the user's choice to sign Claude Code in there):
+  1. The candidate opens from its disk image with only macOS's first-open question; Move to Applications works, and so does a real drag in Finder (not yet tried); no crash report.
+  2. The first launch asks nothing without Varnick's words for why (the local-network question, being fixed); the hotkey shows the panel on its first press, after a relaunch too.
+  3. Before Claude Code exists there, starting a Claude session says in words what is missing, and nothing is written into Claude Code's folder (both being fixed).
+  4. A Browser pane shows a script-heavy public page; its renderer runs from inside the app's Frameworks; it survives quitting and reopening. Passed on 2026-12-01 with bb41b80's build; re-run on the candidate. A session reads the page (login).
+  5. After Claude Code is installed, a session in Home starts without a trust question, answers, and its turn shows (login).
+  6. An automation set to Allowed tools only: the editor says Claude Code's own allow rules apply as well as the list, and Run now runs a listed command (login).
+  7. Keep sessions running on, then Restart Varnick from the menu: the sessions come back (login).
+  8. Screen access grants name Varnick, and Settings offers the restart after Screen Recording.
+  9. With no Chrome history and no Bun, history search and the catalog's apps say what they need.
   10. The log has no errors at start that the steps above don't explain.
+  Not in the virtual machine: voice mode (no microphone or system audio; its fixed check is covered by the voice check), the Phone page and peers.
 - **The site:** pictures at a phone's width and a desktop's before the user sees it; after the deploy, both download links answer and the SHA-256 of the downloaded disk image matches N+1's notes (the releasing doc, step 5).
 - What was seen is kept in the problem's local scratch folder; a summary, with no private detail, goes in this option's Further Notes.
 
@@ -178,8 +180,8 @@ Drafts only until the release they describe is out; croft's kit is the model.
 
 ## Further Notes
 
-- **Assumptions.** Apple's notary service accepts the app with the Chromium framework (the trial of 2026-12-01 passed; what it didn't try is a page rendering from the bundle, which is step 4 of the first run, and the disk image's notarization, which only a release does). Sparkle's installer works under the hardened runtime with the Chromium framework beside it, and replaces an app in the shared Applications folder for an administrator without a prompt (Sparkle's documented behaviour; untried here). Current Claude Code writes the newer acceptance record (the November notes; the fix holds either way). The time figures are estimates in agent wall-clock, except the release build's, which the trial measured loosely at about 20 minutes for the build and the app's notarization.
-- **Why a quiet release first, and never a launch-day release:** the trial has to run on the exact file that is published; a launch-day release would put the first run of the Chromium framework from a bundle in front of everyone at once; and N+1 proves N's updater before anyone relies on it.
+- **Assumptions.** Apple's notary service accepts the app with the Chromium framework (the trial of 2026-12-01 passed, and a page rendered from the bundle in the virtual machine the same day; what neither tried is the disk image's notarization, which only a release does). Sparkle's installer works under the hardened runtime with the Chromium framework beside it, and replaces an app in the shared Applications folder for an administrator without a prompt (Sparkle's documented behaviour; untried here). Current Claude Code writes the newer acceptance record (the November notes; the fix holds either way). The time figures are estimates in agent wall-clock, except the release build's, which the trial measured loosely at about 20 minutes for the build and the app's notarization.
+- **Why a quiet release first, and never a launch-day release:** the trial has to run on the exact file that is published; a launch-day release would put the first run of the published file in front of everyone at once; and N+1 proves N's updater before anyone relies on it.
 - **Option 04 of runs-only-from-a-checkout.** Accepting this option accepts that option as amended above, with its Settings › Peers part left for later. Option 03 there (Varnick's own updater) answers the same question, and option 04's own notes say the two can't both be accepted; setting it rejected is the user's.
 - **Settled by the probe of 2026-12-01: a plain statement for Allowed tools only.** Confining a run lost the folder's agent, the project notes and the user's deny rules; holding a run to its list is `allowed-tools-only-cant-hold-a-run-to-its-list`.
 - **Decided (2026-12-01): the source offer.** The sources are attached to each release, which promises nothing beyond the page.

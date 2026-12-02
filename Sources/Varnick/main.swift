@@ -95,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var showItem: NSMenuItem!
     private var pinItem: NSMenuItem!
     private var restartItem: NSMenuItem!
+    private var updatesItem: NSMenuItem!
     /// The menu bar icon's dot while a notice stands (`SessionNotifier`), and the menu's items for them, found by this tag.
     private let noticeDot = NoticeDot()
     private static let noticeItemTag = 9001
@@ -200,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         PhonePageServer.shared.apply()
         model.onDismiss = { [weak self] in self?.hide() }
         model.onTogglePin = { [weak self] in self?.togglePin() }
+        model.askUpdateRestart = { [weak self] in self?.askUpdateRestart() }
 
         let host = NSHostingView(rootView: LauncherView(model: model))
         host.sizingOptions = []
@@ -292,6 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         voiceItem = menu.addItem(withTitle: "Start Voice mode", action: #selector(toggleVoiceMode), keyEquivalent: "")
         menu.addItem(withTitle: "Show Transcript", action: #selector(showTranscript), keyEquivalent: "")
         menu.addItem(.separator())
+        updatesItem = menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdatesFromMenu), keyEquivalent: "")
         restartItem = menu.addItem(withTitle: "Restart Varnick", action: #selector(restartFromMenu), keyEquivalent: "")
         menu.delegate = self
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -310,6 +313,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.notifier.start(model: model)
         // The saved tabs are restored and the notifier reads by now. The first check runs a slot missed while Varnick was quit, once.
         model.startAutomations()
+        // Last: the updater's first check, or its question at the second launch, comes with Varnick settled. Only in an installed app (ADR 0052).
+        Updates.shared.start()
         model.startVoiceSession()
         MessagesSetup.shared.start(model: model, claudeCode: claudeCode)
         PresenceReader.shared.start()
@@ -469,6 +474,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    /// A quit that is Sparkle's installer ending Varnick for an update waits for Varnick's own Restart question, with the list of panes that would end;
+    /// Not now answers it with no, and the update installs the next time Varnick quits. Every other quit goes straight through, the user's own and the
+    /// system's included (`Updates.quitNeedsQuestion`).
+    ///
+    /// The quit is cancelled at once and the question asked in the ordinary run loop; Restart quits again (`endForUpdate`). Holding the quit with `.terminateLater` would
+    /// leave AppKit in its modal run loop while the card waits, perhaps for hours, which stops every timer in the default mode (the exit watch of a Claude pane, the Chromium
+    /// engine's). Sparkle's installer stays waiting for Varnick to end, and installs and relaunches whenever it does.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if updateAnswered {
+            updateAnswered = false
+            return .terminateNow
+        }
+        guard Updates.shared.quitNeedsQuestion() else { return .terminateNow }
+        askUpdateRestart()
+        return .terminateCancel
+    }
+
+    /// Set by a yes to the update's question, so the quit that follows goes through.
+    private var updateAnswered = false
+
+    /// The update's Restart question, for Sparkle's quit and for the menu's Restart Varnick while an update waits (`LauncherModel.askRestart`).
+    func askUpdateRestart() {
+        show()
+        setPinned(true)
+        model.askRestart(forUpdate: { [weak self] go in
+            if go { self?.endForUpdate() } else { self?.hide() }
+        })
+    }
+
+    private func endForUpdate() {
+        updateAnswered = true
+        NSApp.terminate(nil)
+    }
+
     func applicationWillTerminate(_ note: Notification) {
         // Save open tabs as they are; the claude processes die with the app, unless they run in zmx.
         PeerManager.shared.stop()
@@ -492,6 +531,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// again, and a call holding the microphone, read off the main actor, disables it while the menu is open.
     func menuNeedsUpdate(_ menu: NSMenu) {
         restartItem.isHidden = !BuildUpgrade.menuRestartAvailable(database: model.store.path)
+        updatesItem.isHidden = !Updates.shared.isRunning
         showNoticeItems(in: menu)
         showVoiceItem()
         callRead?.cancel()
@@ -571,6 +611,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         show()
         model.askRestart()
     }
+
+    @objc func checkForUpdatesFromMenu() { Updates.shared.checkNow() }
 
     @objc func showTranscript() {
         model.openTranscript()

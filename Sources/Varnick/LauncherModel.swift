@@ -394,7 +394,7 @@ final class LauncherModel: ObservableObject {
         if activeTab != nil { return Self.claudeHeaderHeight + 1 + Self.claudeTerminalHeight }
         // The card needs more than a bare search field or a short list has.
         guard askingRestart else { return searchPanelHeight }
-        let lines = CGFloat(restartImpact().ends.count + 1)
+        let lines = CGFloat(restartImpact(viaQuit: restartIsForUpdate).ends.count + 1)
         return max(searchPanelHeight, Self.restartCardHeight + min(lines * Self.restartListLineHeight, Self.restartListMaxHeight))
     }
 
@@ -2581,27 +2581,64 @@ final class LauncherModel: ObservableObject {
     /// A newer build on disk, which the restart would start (`BuildUpgrade.newerBuildNote`); read when the card opens.
     @Published private(set) var restartBuildNote: String?
     private var restartTask: Task<Void, Never>?
+    /// The card asks about an update's restart (`askRestart(forUpdate:)`): the quit Sparkle's installer sent waits for the answer.
+    @Published private(set) var restartIsForUpdate = false
+    /// Answers that quit: true ends Varnick and the installer goes on, false leaves Varnick running with the update still to install at the next quit.
+    private var updateReply: ((Bool) -> Void)?
+
+    /// Asks the update's question (`AppDelegate.askUpdateRestart`), set by the delegate.
+    var askUpdateRestart: (() -> Void)?
 
     func askRestart() {
         guard !restarting else { return }
+        // An update waiting is installed by a quit, and a restart that opens a second copy and then exits would let the installer swap the bundle under it: while one waits, a
+        // restart is the update's own question.
+        if Updates.shared.updateWaiting, let ask = askUpdateRestart { return ask() }
         restartNote = nil
         restartBuildNote = BuildUpgrade.shared.newerBuildNote()
         askingRestart = true
     }
 
-    /// Esc, Cancel and the panel hiding: closes the card, and a restart not yet started is dropped.
+    /// The same card, for the quit that Sparkle's installer asks for once the user chose Install and Relaunch (ADR 0052): the question is the update's,
+    /// the list follows what a quit does (`restartImpact(viaQuit:)`), and `reply` is given the answer, once. Another quit while the card is up is answered
+    /// with it.
+    func askRestart(forUpdate reply: @escaping (Bool) -> Void) {
+        guard !restarting else { return reply(false) }
+        let earlier = updateReply
+        updateReply = { go in earlier?(go); reply(go) }
+        restartIsForUpdate = true
+        restartNote = nil
+        restartBuildNote = nil
+        askingRestart = true
+    }
+
+    /// Esc, Cancel and the panel hiding: closes the card, and a restart not yet started is dropped. An update's question answers no.
     func cancelRestart() {
         restartTask?.cancel()
         restartTask = nil
         restarting = false
         askingRestart = false
         restartNote = nil
+        restartIsForUpdate = false
+        let reply = updateReply
+        updateReply = nil
+        reply?(false)
     }
 
     func confirmRestart() {
         guard askingRestart, !restarting else { return }
+        // A plain card still open when an update became ready to install.
+        if updateReply == nil, Updates.shared.updateWaiting, let ask = askUpdateRestart {
+            cancelRestart()
+            return ask()
+        }
         restarting = true
         restartNote = nil
+        if let reply = updateReply {
+            updateReply = nil
+            reply(true)
+            return
+        }
         restartTask = Task {
             let refusal = await BuildUpgrade.shared.restartFromMenu(database: store.path)
             guard !Task.isCancelled else { return }
@@ -2632,16 +2669,20 @@ final class LauncherModel: ObservableObject {
     /// otherwise (`ownsZmxSession`). An app's server survives whatever the setting says, since the restart is a SIGTERM whose only
     /// handler (`AppDelegate.onTerminate`) closes saved audio and exits, so `stopAppServers` never runs. A pane for a session on a peer and one not yet started whose session may run
     /// reconnect; the rest of the started panes end, by their label.
-    func restartImpact() -> (ends: [String], reconnect: Int) {
+    ///
+    /// `viaQuit` is the update's restart (ADR 0052): Sparkle's installer ends Varnick with a quit, not a SIGTERM, so `applicationWillTerminate` runs and
+    /// `stopAppServers` ends the app servers unless Keep sessions running is on. A pane of an app then ends with the others, started or not.
+    func restartImpact(viaQuit: Bool = false) -> (ends: [String], reconnect: Int) {
         var ends: [String] = [], reconnect = 0
+        let appServersSurvive = !viaQuit || Settings.shared.keepSessionsRunning
         for session in tabs.flatMap(\.sessions) where session.isClaude || session.isShell || session.isApp {
             if session.isOnPeer {
                 // A page, a file or an app of another machine's tab is a card or a view: nothing of it ends or reconnects.
                 if session.runsInZmx { reconnect += 1 }
             } else if session.started {
-                if session.inZmx, session.isApp || Zmx.isEnabled { reconnect += 1 } else { ends.append(session.label) }
+                if session.inZmx, session.isApp ? appServersSurvive : Zmx.isEnabled { reconnect += 1 } else { ends.append(session.label) }
             } else if session.ownsZmxSession {
-                reconnect += 1
+                if session.isApp, !appServersSurvive { ends.append(session.label) } else { reconnect += 1 }
             }
         }
         return (ends, reconnect)
@@ -2763,11 +2804,21 @@ final class LauncherModel: ObservableObject {
         if quick && code != 0 {
             // Died on startup: keep the prompt so it can be retried, and say why.
             activeTab = nil
+            // The shell's "command not found" is a missing Claude Code, said so; the shell is read again to be sure (a `claude` that starts and
+            // exits 127 for its own reasons gets the line below), and the line is put back if it finds one.
+            let missing = !session.resuming && session.restartedAt == nil && !session.isOnPeer && ClaudeCommand.shellFoundNoClaude(status: code)
+            let exited = "Claude exited immediately (code \(code.map(String.init) ?? "?")). Is `claude` installed and logged in?"
             claudeError = session.restartedAt != nil
                 ? "Claude ended right after restarting \"\(session.label)\" (code \(code.map(String.init) ?? "?"))."
                 : session.resuming
                 ? "Couldn't resume \"\(session.label)\" (code \(code.map(String.init) ?? "?"))."
-                : "Claude exited immediately (code \(code.map(String.init) ?? "?")). Is `claude` installed and logged in?"
+                : missing ? ClaudeCodeState.notFoundLine : exited
+            if missing {
+                Task { [weak self] in
+                    guard let self, await !self.textGeneration.claude.claudeIsMissing(), self.claudeError == ClaudeCodeState.notFoundLine else { return }
+                    self.claudeError = exited
+                }
+            }
             query = prompt
             focusSearchField()
         } else if !shownTabs.isEmpty {
