@@ -31,16 +31,16 @@ export const COMMANDS: Command[] = [
   { id: "kanban", names: ["kanban", "tabs"], sym: "i-split3", title: "Show session board", detail: "Claude sessions by turn: Running, Stopped, Completed (also !tabs)" },
 ];
 
-export const MESSAGE = "why is the upload test flaky";
+export const MESSAGE = "why does the export button do nothing";
 export const RES_PARTIAL: Result[] = [
   { t: "Why is the cache cold after a deploy", p: ["#shop-api"], ago: "3 days ago" },
   { t: "Explain the retry backoff in uploads", p: ["#shop-api"], ago: "last week" },
   { t: "Why is the build slow on CI", p: ["#infra"], ago: "2 weeks ago" },
 ];
 export const RES_FINAL: Result[] = [
-  { t: "Fix flaky upload test", p: ["#shop-api", "@reviewer"], ago: "2 hours ago", open: true },
-  { t: "Stabilise the retry logic in uploads", p: ["#shop-api"], ago: "yesterday" },
-  { t: "Upload test times out on CI", p: ["#shop-api", "@planner"], ago: "4 days ago" },
+  { t: "Export to CSV drops the last row", p: ["#shop-admin"], ago: "3 weeks ago" },
+  { t: "Add a date range to the dashboard", p: ["#shop-admin"], ago: "last month" },
+  { t: "Disable buttons while a request runs", p: ["#shop-admin", "@reviewer"], ago: "2 months ago" },
 ];
 export const FIND_MSG = "where we fixed the login redirect loop";
 export const RES_FIND_PARTIAL: Result[] = [
@@ -55,7 +55,7 @@ export const RES_FIND: Result[] = [
 ];
 export const TAB_RENAME: Tab = { t: "Rename the billing module", p: ["#shop-api"], s: "Started 40 minutes ago" };
 export const TAB_AUTH: Tab = { t: "Auth callback keeps bouncing back to sign-in", p: ["#shop-api"], s: "Started 5 weeks ago" };
-export const TAB_NEW: Tab = { t: MESSAGE, p: ["^studio", "#shop-api", "@reviewer"], s: "Started just now" };
+export const TAB_NEW: Tab = { t: MESSAGE, p: ["#shop-admin"], s: "Started just now" };
 
 // ---------- the real prompt grammar: leadingWords, ranking, suggestions ----------
 export function lead(q: string): { words: string[]; rest: string; typing: boolean } {
