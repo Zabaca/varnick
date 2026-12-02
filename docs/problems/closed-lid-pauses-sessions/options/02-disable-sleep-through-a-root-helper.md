@@ -2,7 +2,8 @@
 problem: closed-lid-pauses-sessions
 title: Disable sleep through a root helper that watches AC
 summary: A small helper runs as root under launchd, installed once with sudo by a make target, and is the only thing that sets `pmset disablesleep`. It turns sleep off only while Launchy holds a connection to it, the Mac is on AC and isn't running hot. It turns it back on in every other case, at its own start, and when Launchy's connection closes. Launchy's setting, menu item and icon work as in option 01. The lid-close behaviour doesn't depend on PreventSystemSleep. The cost is root code, an install step, and a system-wide flag that stays set if the helper is removed carelessly.
-status: proposed
+status: rejected
+reason: On 2026-12-02 the owner decided a closed lid needs no engineering in Varnick ("use an always on paired machine", relayed by the lead). A session that must outlast a closed lid runs on a paired machine that stays on, another Mac or a headless Linux host, and the laptop watches it or takes it over. This option was the fallback if option 01's gate failed, and neither was tried.
 ---
 
 ## Solution
