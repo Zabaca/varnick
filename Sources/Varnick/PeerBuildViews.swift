@@ -70,7 +70,8 @@ struct BuildLines: View {
     @ViewBuilder private func lines(_ report: PeerUpgradeReport, _ machine: MachineBuild) -> some View {
         switch style {
         case .own:
-            line(BuildText.buildLine(report, received: machine.received), .secondary)
+            // The installed app has no checkout to be behind: it says its version and that it updates itself.
+            line(ResourceFolder.current.inBundle ? BuildText.installedLine(report) : BuildText.buildLine(report, received: machine.received), .secondary)
         case .peer:
             if let checkout = BuildText.checkoutLine(report, received: machine.received) { line(checkout, .secondary) }
         }

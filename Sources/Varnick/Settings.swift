@@ -251,6 +251,13 @@ final class Settings: ObservableObject {
     /// when it changes.
     @Published var servePhonePage: Bool { didSet { defaults.set(servePhonePage, forKey: Self.servePhonePageKey) } }
     static let servePhonePageKey = "servePhonePage"
+    /// Set the first time the global hotkey (`ShortcutAction.toggleLauncher`) is pressed, never by the menu bar icon: until then the empty panel says the hotkey and the
+    /// icon open it (`LauncherModel.showsFirstRunHint`). Not published: it only decides what the panel shows the next time it opens.
+    static let hotkeyUsedKey = "hotkeyUsed"
+    var hotkeyUsed: Bool {
+        get { defaults.bool(forKey: Self.hotkeyUsedKey) }
+        set { defaults.set(newValue, forKey: Self.hotkeyUsedKey) }
+    }
     /// Experimental (Settings › Experimental): the Outline, its shortcut and `!outline` (`!wf`), and Panel access's Outline tools. Off by
     /// default, for every install; the file (ADR 0030) is never touched by the switch, so turning it on shows the same Outline.
     @Published var outlineOn: Bool { didSet { defaults.set(outlineOn, forKey: Self.outlineOnKey) } }
@@ -721,7 +728,8 @@ struct SettingsView: View {
     @AppStorage("settingsSection") private var sectionID = SettingsSection.claude.rawValue
 
     private var section: SettingsSection {
-        SettingsSection(rawValue: sectionID) ?? .claude
+        // A section the sidebar doesn't list here (Updates, saved by an installed copy that shares these defaults) falls back to the first.
+        SettingsSection(rawValue: sectionID).flatMap { SettingsSection.listed.contains($0) ? $0 : nil } ?? .claude
     }
 
     var body: some View {
@@ -1481,18 +1489,31 @@ struct OpenAtLoginRow: View {
     @State private var status = SMAppService.mainApp.status
     /// What the last register or unregister threw; cleared by the next try.
     @State private var failure: String?
+    /// The switch was turned on in this window: only then can "not found" be true. A copy never registered reads `.notFound` before that, and
+    /// switching it on works (a clean virtual machine, 2026-12-01), so the warning waits for an attempt (`FirstRun.loginItemNote`).
+    @State private var switchTried = false
 
     private var isOn: Bool { status == .enabled || status == .requiresApproval }
+
+    private var note: FirstRun.LoginNote? {
+        let words: FirstRun.LoginStatus = switch status {
+        case .enabled: .enabled
+        case .requiresApproval: .requiresApproval
+        case .notFound: .notFound
+        default: .notRegistered
+        }
+        return FirstRun.loginItemNote(status: words, switchTried: switchTried)
+    }
 
     var body: some View {
         SettingRow(title: "Open at login",
                    detail: "Starts Varnick when you log in to this Mac, through Login Items. Off until you turn it on.") {
             if let failure {
                 Text(failure).font(.system(size: 12)).foregroundStyle(.orange).lineLimit(2)
-            } else if status == .requiresApproval {
+            } else if note == .needsApproval {
                 Text("Needs approval in Login Items").font(.system(size: 12)).foregroundStyle(.orange)
                 Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
-            } else if status == .notFound {
+            } else if note == .notFound {
                 Text("Login Items can't find this copy of Varnick").font(.system(size: 12)).foregroundStyle(.orange)
             }
             Toggle("", isOn: Binding(get: { isOn }, set: { change(to: $0) }))
@@ -1504,6 +1525,7 @@ struct OpenAtLoginRow: View {
 
     private func change(to on: Bool) {
         failure = nil
+        if on { switchTried = true }
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {

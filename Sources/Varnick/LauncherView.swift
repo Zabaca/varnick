@@ -141,6 +141,9 @@ struct LauncherView: View {
                 if model.showsSessionList {
                     Theme.hairline.frame(height: 1)
                     sessionList
+                } else if model.showsFirstRunHint {
+                    Theme.hairline.frame(height: 1)
+                    firstRunHint
                 }
             }
         }
@@ -291,6 +294,18 @@ struct LauncherView: View {
     }
 
     /// A bare `?`: what it searches.
+    /// The one quiet line of a first launch: the hotkey as set and the menu bar icon (`LauncherModel.showsFirstRunHint`).
+    private var firstRunHint: some View {
+        Text(model.firstRunHint)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+            .frame(height: LauncherModel.firstRunHintHeight)
+    }
+
     private var searchHint: some View {
         Text("Search history, bookmarks and sessions")
             .font(.system(size: 13, weight: .medium))

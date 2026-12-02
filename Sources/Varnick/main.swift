@@ -425,7 +425,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard settings.recording == nil else { return }
         if let combo = settings.combo(.toggleLauncher) {
             // ⌃Space conflicts with "Select previous input source" if that macOS shortcut is on.
-            hotKey = HotKey(id: Self.toggleHotKeyID, keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { [weak self] in self?.toggle() }
+            hotKey = HotKey(id: Self.toggleHotKeyID, keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { [weak self] in
+                // Once used, the first-launch line on the empty panel is not shown again (`LauncherModel.showsFirstRunHint`).
+                if !settings.hotkeyUsed { settings.hotkeyUsed = true }
+                self?.toggle()
+            }
             showItem?.title = "Show Varnick (\(combo.label))"
         }
         let pinCombo = settings.combo(.pinLauncher)
