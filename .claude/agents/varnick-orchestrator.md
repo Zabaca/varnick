@@ -32,7 +32,7 @@ Done means the user has tested the branch and it is merged and pushed, or the us
 
 ## Gotchas
 
-- **Restarts:** sessions survive `make run` only when Settings › Claude › Keep sessions running is on and the pane started after it was turned on (ADR 0004). Tell the user which of their panes will end.
+- **Restarts:** sessions survive `make run`: every pane runs in zmx (ADR 0004, amended 2026-12-02). A pane ends only where zmx is missing next to Varnick; tell the user when that is so. The restart itself is still the user's call.
 - **XProtect:** macOS once killed this session's whole Claude process after a run of LaunchAgent installs, `launchctl`, detached daemons and a downloaded binary in that one process. Run that kind of spike outside the session's process, and tell subagents not to.
 - **Agent worktrees are locked** by the session that spawned them; once the builder has finished, `git worktree unlock` before `git worktree remove`.
 - **Agent reports are claims.** Check the cheap ones before repeating them to the user; say "unverified" for the rest.

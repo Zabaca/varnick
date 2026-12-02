@@ -282,7 +282,7 @@ session's:
   from the list.
 
 Nothing of a spoken request goes to TypeSafe, and Text generation, the relevance filter's part in a spoken request, Answer from the
-web and Point at the screen are not used for it. The Voice session needs Hey Varnick on (for Voice mode on the phone too: nothing runs with permissions skipped on a Mac whose user never turned it on), Keep sessions running and Claude Code found and logged in, and
+web and Point at the screen are not used for it. The Voice session needs Hey Varnick on (for Voice mode on the phone too: nothing runs with permissions skipped on a Mac whose user never turned it on) and Claude Code found and logged in, and
 Claude Code's one-time warning for skip-permissions mode accepted; when one is missing Hey Varnick says so and the setting shows it beside Hey Varnick, and
 nothing falls back to Varnick's own steps, so nothing is sent by another route.
 What the session does is shown in its tab (Settings › Listening › Show beside Hey Varnick, its Needs you notice, or, on a device you have added, that Mac's Phone page, which lists it in Open tabs from its first request until it ends, marked as the Voice session and as running with permissions skipped: the device can watch it, and Take over to type into it, which makes it yours and ends its time as the Voice session; it is listed to your added devices only, never to your other Macs); Varnick's log says only how long a
@@ -344,7 +344,7 @@ cannot press keys, change what the panel shows or open a found result beside its
 
 What they read goes to Anthropic with the session and stays
 in its transcript on this Mac: whether the panel is visible, key and pinned; what it shows, with the names and kinds of
-the tab and panes in it (the session board's selected card, Settings or the Restart Varnick card when one is up);
+the tab and panes in it (the session board's selected card, Settings, or the Restart Varnick or Quit card when one is up; a session can't answer either card);
 and which of those has the keyboard. They can also read **the session board** (`board_read`): for every session
 it lists, on this Mac or a paired one, the title (which can be a prompt's first line or a name you gave it), the
 folder, the Mac, the turn and how long, any background work and the card's note. Before it answers, the read asks each
@@ -626,8 +626,8 @@ between a forged update and your Mac is one signature: the zip's EdDSA signature
 anything is extracted. An update signed with the release key installs whether or not Zabaca's Developer ID signed the app inside it: Sparkle checks
 only that the new app has some valid code signature, not whose. So the key file and write access to Varnick's GitHub releases are, together, what must
 stay protected; whoever holds both can install anything on every Mac that updates itself. The feed is read over HTTPS from GitHub; an update that fails
-the signature check is refused with a message in the log. The update ends Varnick the way Quit does, so Varnick first asks, with the list of panes a
-quit ends; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick, when Varnick opens again. A logout, restart or
+the signature check is refused with a message in the log. The update restarts Varnick, so Varnick first asks. Your sessions keep running through it, and each pane
+reconnects when you open it; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick, when Varnick opens again. A logout, restart or
 shutdown may not install it: the next check then offers the update again. A copy built in a
 checkout never starts the updater, and a check build starts it only against a test feed set from a terminal.
 

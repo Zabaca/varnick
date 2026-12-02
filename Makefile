@@ -312,8 +312,8 @@ check-transcripts:
 	@swift run --package-path Packages/VarnickPeer transcripts-check
 
 # The self-update's pure rules (`SelfUpdate`, Packages/VarnickPeer; ADR 0052) over made-up values, with no Varnick, no Sparkle and no network: what a public key may be, the
-# appcast entry a release writes and what it refuses, whether a signature verifies under the key the app carries, which feed a test may use, and which quit the update's
-# Restart question is asked for. Built the same way as check-slots. `update-tool` is the same code, which `app-guard` and `app-appcast` run.
+# appcast entry a release writes and what it refuses, whether a signature verifies under the key the app carries, which feed a test may use, which quit the update's
+# Restart question is asked for, and what every quit does (which asks the Quit card, which ends sessions, the card's keys). Built the same way as check-slots. `update-tool` is the same code, which `app-guard` and `app-appcast` run.
 check-update:
 	@swift run --package-path Packages/VarnickPeer update-check
 

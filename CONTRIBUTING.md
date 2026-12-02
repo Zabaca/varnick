@@ -30,10 +30,10 @@ break even when it follows them is in [`docs/agents/where-it-breaks.md`](docs/ag
 The words the code and docs use are in [`CONTEXT.md`](CONTEXT.md), and the decisions behind the design are in
 [`docs/adr/`](docs/adr/).
 
-## Restarting ends sessions
+## Restarts are the user's call
 
-`make run` and `make install` restart Varnick, which ends every Claude, terminal and app pane that isn't
-kept in zmx ([`docs/guide.md`](docs/guide.md#restarting-ends-sessions-that-arent-kept-in-zmx)). Leave restarts to the user,
+`make run` and `make install` restart Varnick. Every Claude, terminal and app pane keeps running through a restart,
+in zmx ([`docs/guide.md`](docs/guide.md#sessions-outlive-varnick)), unless zmx is missing next to Varnick. Leave restarts to the user,
 and don't run one from inside a Claude session running in the Varnick you are restarting.
 
 ## How work is planned
