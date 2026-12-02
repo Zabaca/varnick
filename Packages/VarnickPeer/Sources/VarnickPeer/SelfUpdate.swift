@@ -206,8 +206,8 @@ public enum SelfUpdate {
     public static let returnKeyCodes: Set<Int> = [36, 76]
 
     /// The card's keys: esc cancels, ↩ restarts, any other key (or one with a modifier) is used up and chooses nothing. The update's question is the exception
-    /// for ↩: it comes up by itself, mid-sentence in a terminal pane, once the download is done, so a ↩ typed for the pane must never end Varnick (with Keep
-    /// sessions running off, that ends the user's panes); there ↩ and esc both answer Not now, and Restart takes a click.
+    /// for ↩: it comes up by itself, mid-sentence in a terminal pane, once the download is done, so a ↩ typed for the pane must never restart Varnick
+    /// under the person's hands; there ↩ and esc both answer Not now, and Restart takes a click.
     public static func cardChoice(keyCode: Int, hasModifiers: Bool, forUpdate: Bool) -> CardChoice {
         guard !hasModifiers else { return .ignore }
         if keyCode == escapeKeyCode { return .cancel }

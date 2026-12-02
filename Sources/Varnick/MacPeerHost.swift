@@ -253,12 +253,12 @@ enum PeerOpenTabs {
         state.openTabs.filter { $0.layout.records.allSatisfy { $0.host == nil } }
     }
 
-    /// Each tab with its layout and every pane. A Claude or terminal pane says whether its zmx session runs (a terminal runs in zmx only
-    /// while Keep sessions running is on) and who controls it; the tab's control is the panes' (`PeerTab.settleControl`).
+    /// Each tab with its layout and every pane. A Claude or terminal pane says whether its zmx session runs (none does where zmx is missing
+    /// next to Varnick, and the pane's note says so) and who controls it; the tab's control is the panes' (`PeerTab.settleControl`).
     static func list(in state: SessionStore.State, statuses: [String: PeerSessionStatus], now: Date = Date()) -> [PeerTab] {
-        // A pane runs in zmx, where another machine can attach to it, only while Keep sessions running is on.
-        let keepOff = !PeerIdentity.defaults.bool(forKey: Settings.keepSessionsRunningKey)
-        let why = "Panes are reachable from another machine only while Keep sessions running is on in \(PeerIdentity.name ?? "that Mac")'s Settings."
+        // A pane runs in zmx, where another machine can attach to it, unless zmx is missing here (a checkout built without `make`).
+        let zmxMissing = !Zmx.isAvailable
+        let why = Zmx.missingForPeers(on: PeerIdentity.name ?? "that Mac")
         // The voice session's hidden tab (option 09 of `listening-never-answers`) is listed once it has taken its first request (option 02 of
         // `voice-mode-forgets-the-exchange`), marked `voice` and not as a run. The relay tells it to a listed device alone (`PeerTab.visible`); the phone's Voice
         // mode still reaches it by the needs-you event of `voiceStatus`, which names its session.
@@ -268,7 +268,7 @@ enum PeerOpenTabs {
             var listed = PeerTab(tab: tab.resolvedID.uuidString.lowercased(), name: tab.name, layout: tab.layout.peerLayout,
                                  panes: tab.layout.records.map { record in
                                      var listed = pane(for: record, status: statuses[Zmx.sessionName(record.id)])
-                                     if keepOff, listed.running == false { listed.note = why }
+                                     if zmxMissing, listed.running == false { listed.note = why }
                                      return listed
                                  }, showsFiles: tab.showsFiles == true ? true : nil, run: choice.run, voice: choice.voice)
             listed.settleControl()

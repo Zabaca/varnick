@@ -48,8 +48,6 @@ final class VoiceSessionHost: ObservableObject {
         case off
         /// Hey Varnick is off: the voice session runs with permissions skipped, so it answers only where the user has turned Hey Varnick on.
         case needsHeyVarnick
-        /// Keep sessions running is off.
-        case needsKeepSessions
         /// zmx is missing.
         case needsZmx
         /// Claude Code's one-time warning for skip-permissions mode isn't accepted: a hidden session would stop at it.
@@ -121,12 +119,11 @@ final class VoiceSessionHost: ObservableObject {
 
     // MARK: A request
 
-    /// What stops a request before anything is sent: the switch, Hey Varnick, Keep sessions running, zmx, Claude Code's one-time warning for skip-permissions mode (a hidden
+    /// What stops a request before anything is sent: the switch, Hey Varnick, zmx, Claude Code's one-time warning for skip-permissions mode (a hidden
     /// session would stop at it) and its login. Nil when nothing does. A surface with a long way to a request (the phone's upload) asks it first.
     func preflight(_ model: LauncherModel) -> Refusal? {
         guard Settings.shared.voiceSessionOn else { return .off }
         guard Settings.shared.heyVarnick else { return .needsHeyVarnick }
-        guard Settings.shared.keepSessionsRunning else { return .needsKeepSessions }
         guard Zmx.isAvailable else { return .needsZmx }
         guard ClaudeTrust.skipPermissionsAccepted() != false else { return .needsSkipAccepted }
         guard model.textGeneration.claude.loginPassed else { return .notLoggedIn }

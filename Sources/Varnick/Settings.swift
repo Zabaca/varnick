@@ -5,9 +5,13 @@ import VarnickPeer
 import SwiftUI
 
 extension Zmx {
-    /// Whether panes run in zmx: the setting, and zmx next to the binary. The setting is the app's, so
-    /// the package's `Zmx` doesn't know it.
-    @MainActor static var isEnabled: Bool { Settings.shared.keepSessionsRunning && isAvailable }
+    /// What each place that needs zmx says when it is missing next to the binary (a checkout built without `make`; the app always carries it): every
+    /// Claude and terminal pane then runs directly and ends with Varnick (option 06 of `restart-ends-sessions`).
+    static let missingNote = "zmx is missing next to Varnick, so panes end when it restarts. Build with make."
+    /// A run's detail and, with a full stop, the Automations section's line.
+    static let missingForRuns = "zmx is missing next to Varnick, so a run has no session to keep out of sight"
+    /// What a request from another machine is told.
+    static func missingForPeers(on machine: String) -> String { "zmx is missing next to Varnick on \(machine), so another machine can't attach to a session there." }
 }
 
 /// A key plus modifiers, as pressed. `keyCode` is the physical key, so a binding keeps
@@ -206,8 +210,9 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
 final class Settings: ObservableObject {
     static let shared = Settings()
 
-    /// Also read by the peer relay, which runs without Settings.
-    nonisolated static let keepSessionsRunningKey = "keepSessionsRunning"
+    /// The retired Keep sessions running switch (read by builds up to 2026-12-02): every Claude and terminal pane runs in zmx now, with no setting (option 06
+    /// of `restart-ends-sessions`). Never read here; `storeKeepSessionsOn` writes it for an earlier build.
+    static let keepSessionsRunningKey = "keepSessionsRunning"
     static let skipPermissionsKey = "skipPermissions"
     static let skipDeletePromptKey = "skipDeletePrompt"
     static let screenAccessKey = "screenAccess"
@@ -244,9 +249,6 @@ final class Settings: ObservableObject {
     static let appsSpeakingForMeKey = "appsSpeakingForMe"
     /// This launch found the retired Automations switch stored off. Read once by `startAutomations`; never stored.
     let automationsWereOff: Bool
-    /// Claude and terminal panes run inside zmx and outlive Varnick (ADR 0004). Applies to panes
-    /// started after it changes; use `Zmx.isEnabled` to act on it, since the binary may be missing.
-    @Published var keepSessionsRunning: Bool { didSet { defaults.set(keepSessionsRunning, forKey: Self.keepSessionsRunningKey) } }
     /// Runs the Phone page's server in zmx (ADR 0011, `PhonePageServer`); off by default. Varnick applies it at launch and
     /// when it changes.
     @Published var servePhonePage: Bool { didSet { defaults.set(servePhonePage, forKey: Self.servePhonePageKey) } }
@@ -451,6 +453,12 @@ final class Settings: ObservableObject {
         }
     }
 
+    /// Stores the retired Keep sessions running switch as on, at every launch, beside `storeSkipPermissionsIfAbsent`. Nothing here reads it, but an earlier build
+    /// reads it absent as off and its launch sweep then ends every session: stored on, going back a version keeps them.
+    static func storeKeepSessionsOn() {
+        UserDefaults.standard.set(true, forKey: keepSessionsRunningKey)
+    }
+
     private var neitherRelevanceKeyStored: Bool {
         defaults.object(forKey: Self.relevanceFilterOnKey) == nil && defaults.string(forKey: Self.relevanceFilterKey) == nil
     }
@@ -465,7 +473,6 @@ final class Settings: ObservableObject {
         appsThatMessaged = messengers
         // A mark is only ever set on a listed app, so one with no entry (a list that couldn't be read) is a mark the user can't see or take back: it is not kept.
         appsSpeakingForMe = (defaults.stringArray(forKey: Self.appsSpeakingForMeKey) ?? []).filter { folder in messengers.contains { $0.folder == folder } }
-        keepSessionsRunning = defaults.bool(forKey: Self.keepSessionsRunningKey)
         servePhonePage = defaults.bool(forKey: Self.servePhonePageKey)
         outlineOn = defaults.bool(forKey: Self.outlineOnKey)
         // The retired Pages in Chromium switch (read by builds up to 2026-11-13, when WebKit's page path went): dropped, never carried over. With no fallback there is
@@ -794,13 +801,10 @@ struct SettingsView: View {
                             Text("Every Claude session can make, edit, switch and delete automations, which then run unattended on their cadence, and an automation you allow it can file a bullet in your Outline. See Anthropic, through Automations in docs/privacy-and-security.md.")
                                 .font(.system(size: 11.5)).foregroundStyle(.secondary)
                                 .padding(.horizontal, 14).padding(.vertical, 9)
-                            SettingRow(title: "Keep sessions running",
-                                       detail: "Claude and terminal panes keep running when Varnick restarts, quits or crashes, and reconnect when it is back. Closing a pane ends it.") {
-                                if !Zmx.isAvailable {
-                                    Text("Needs zmx: build with make").font(.system(size: 12)).foregroundStyle(.orange)
-                                }
-                                Toggle("", isOn: $settings.keepSessionsRunning).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                                    .disabled(!Zmx.isAvailable)
+                            if !Zmx.isAvailable {
+                                Text(Zmx.missingNote)
+                                    .font(.system(size: 11.5)).foregroundStyle(.orange)
+                                    .padding(.horizontal, 14).padding(.vertical, 9)
                             }
                             if ResourceFolder.current.inBundle { OpenAtLoginRow() }
                             SettingRow(title: "Text size", detail: "Terminal font size in points.") {
@@ -868,7 +872,7 @@ struct SettingsView: View {
                             case .listening:
                             SettingRow(title: "Hey Varnick",
                                        detail: settings.ownStepsOn ? "While Listening is on, say \"Hey Varnick\" and ask for a page, a bookmark or a Claude session. It is answering with Varnick's own steps (Settings › Experimental), not through the voice session, which is off; what that sends is described there."
-                                       : "While Listening is on, say \"Hey Varnick\", ask anything you would ask Claude and end with \"over\": a hidden Claude Code session in Home answers out loud, and Voice mode then takes every line until a quiet minute or its shortcut. It runs with permissions skipped, so anything the microphone hears, here or on your phone, a TV or another voice included, can run commands on this Mac, and it all goes to Anthropic on your Claude plan. Needs Keep sessions running; details in docs/privacy-and-security.md, and Settings › Experimental swaps it for Varnick's own steps.") {
+                                       : "While Listening is on, say \"Hey Varnick\", ask anything you would ask Claude and end with \"over\": a hidden Claude Code session in Home answers out loud, and Voice mode then takes every line until a quiet minute or its shortcut. It runs with permissions skipped, so anything the microphone hears, here or on your phone, a TV or another voice included, can run commands on this Mac, and it all goes to Anthropic on your Claude plan. Details are in docs/privacy-and-security.md, and Settings › Experimental swaps it for Varnick's own steps.") {
                                 VStack(alignment: .trailing, spacing: 4) {
                                     if Listener.shared.state.isUnavailable {
                                         Text(Listener.shared.state.note ?? "Needs macOS 26").font(.system(size: 12)).foregroundStyle(.orange)
@@ -1245,7 +1249,6 @@ struct SettingsView: View {
 
     /// What the voice session lacks before it can answer, shown beside Hey Varnick: what `VoiceSessionHost.preflight` refuses on after Hey Varnick, in its order.
     private var voiceSessionNeed: String? {
-        if !settings.keepSessionsRunning { return "Needs Keep sessions running" }
         if !Zmx.isAvailable { return "Needs zmx: build with make" }
         if ClaudeTrust.skipPermissionsAccepted() == false {
             return "Needs skip-permissions mode accepted: run claude --dangerously-skip-permissions once in a pane and accept"

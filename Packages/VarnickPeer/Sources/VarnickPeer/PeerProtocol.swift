@@ -365,6 +365,8 @@ public struct PeerHello: Codable, Equatable, Sendable {
     /// When this Varnick's binary was built, since there is no version number.
     public var build: String?
     public var zmx: String?
+    /// Whether Claude and terminal panes there run in zmx. Always true from a headless host and from a Mac whose build has no Keep sessions running setting
+    /// (option 06 of `restart-ends-sessions`); false only from an earlier Mac build with that setting off.
     public var keepSessions: Bool
     /// Whether Varnick itself answered, rather than only its relay.
     public var running: Bool

@@ -187,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Self.onTerminate()
         Settings.storeSkipPermissionsIfAbsent()
         Settings.storeTextGenerationIfAbsent()
+        Settings.storeKeepSessionsOn()
         PaneFolder.migrateOldScratchFolder()
         makeModel()
         spoken = SpokenRequests(model: model)
@@ -469,7 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private nonisolated(unsafe) static var terminateSource: DispatchSourceRead?
 
     /// What a SIGTERM does (`make run`, `scripts/restart.sh` and `make stop` end Varnick with one): saved audio is closed, then
-    /// `_exit(0)`, and nothing else. No `applicationWillTerminate`, no `stopAppServers`, so app servers and zmx sessions survive a
+    /// `_exit(0)`, and nothing else. No `applicationWillTerminate` and nothing that ends a session, so app servers and zmx sessions survive a
     /// restart as `restartImpact` says; anything added here changes that. A handler, not SIG_IGN with a signal source: an ignored
     /// signal stays ignored in every child Varnick execs, a handled one is reset by exec. Set up once, at launch.
     nonisolated private static func onTerminate() {
@@ -554,13 +555,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationWillTerminate(_ note: Notification) {
-        // Save open tabs as they are; the claude processes die with the app, unless they run in zmx.
+        // Save open tabs as they are. Every pane's process runs in zmx and outlives the app; one outside it (zmx missing) dies with the app.
         PeerManager.shared.stop()
         model.saveSessions()
         // The outline's last change, after any write under way (a signal stop saves nothing: at most the last half second is lost).
         model.outline.saveForQuit()
         model.quitting = true
-        model.stopAppServers()
         // Saved audio's open files, or the run in progress is unreadable.
         SavedAudio.closeAll()
         ChromiumEngine.shutdown()

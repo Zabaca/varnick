@@ -232,7 +232,8 @@ private struct PeerRow: View {
         parts.append(info.zmx.map { "zmx \($0)" } ?? "no zmx")
         if headless { parts.append("relay only") }
         else if let running = info.running { parts.append(running ? "Varnick running" : "Varnick not running") }
-        if let keep = info.keepSessions { parts.append(keep ? "Keep sessions running on" : "Keep sessions running off") }
+        // Only a Mac on an earlier build can say off: every build since the setting went keeps its sessions (`PeerIdentity.hello`).
+        if info.keepSessions == false { parts.append("Keep sessions running off") }
         return parts.joined(separator: " · ")
     }
 }

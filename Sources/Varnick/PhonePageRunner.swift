@@ -3,8 +3,8 @@ import VarnickPeer
 
 /// Runs the Phone page's server in zmx and ends it (ADR 0011). It is made the way a headless host makes a session
 /// (`HeadlessPeerHost.launch`): `zmx attach` on a pty of Varnick's own, waited for, then detached, never `zmx run`,
-/// which crashes 0.8.1's daemon. It has no pane, so nothing but the setting ends it: not Quit, not Keep sessions running,
-/// not the launch sweep. Everything here blocks on zmx or the pty, so it runs detached, never on the main actor.
+/// which crashes 0.8.1's daemon. It has no pane, so nothing but the setting ends it: not Quit, not the launch sweep.
+/// Everything here blocks on zmx or the pty, so it runs detached, never on the main actor.
 enum PhonePageRunner {
     enum Outcome: Equatable {
         /// Off, and no session left.

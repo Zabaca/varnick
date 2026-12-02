@@ -379,13 +379,13 @@ extension LauncherModel {
 
     /// Starts a Claude pane exactly as a typed prompt would be, in the automation's folder as its agent, in a tab of its own that is kept out of
     /// sight (`ClaudeTab.isHiddenRun`) and named after the automation. A start that can't happen is a run recorded "couldn't start" with the reason.
-    /// Keep sessions running must be on, as for a peer's `start`: the run's tab is kept by zmx through a restart.
+    /// zmx must be there, as for a peer's `start`: the run's tab is kept by zmx through a restart.
     func startRun(of automation: Automation, slot: Date, late: Bool, manual: Bool, now: Date) -> TaskRun {
         let trigger = TaskRunTrigger(automation: automation.id, slot: slot, late: late, manual: manual)
         func failed(_ reason: String) -> TaskRun {
             TaskRun(task: automation.task, input: automation.input, trigger: trigger, state: .couldntStart, detail: reason, startedAt: now, endedAt: now)
         }
-        guard Zmx.isEnabled else { return failed("Keep sessions running is off, so a run has no session to keep out of sight") }
+        guard Zmx.isAvailable else { return failed(Zmx.missingForRuns) }
         let folder = automation.folder ?? HomeFolder.madeAndTrusted()
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else { return failed("\(folder) isn't a folder") }

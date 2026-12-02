@@ -247,8 +247,8 @@ struct RestartConfirmation: View {
     }
 }
 
-/// The status menu's Restart Varnick, over whatever the panel shows. The list is read as the card draws, so Keep sessions running turned on
-/// meanwhile is in it; the panel is sized for it (`LauncherModel.panelHeight`). Its ground is opaque (`Theme.cardFill`): a material takes the colour of
+/// The status menu's Restart Varnick, over whatever the panel shows. The list is read as the card draws, and the panel is sized for it
+/// (`LauncherModel.panelHeight`). Its ground is opaque (`Theme.cardFill`): a material takes the colour of
 /// the pane under it, and the grey lines and the orange note were unreadable over a dark terminal.
 struct RestartCard: View {
     @ObservedObject var model: LauncherModel
@@ -262,7 +262,7 @@ struct RestartCard: View {
                     Text("Restarting Varnick on \(name)…").font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
             } else {
-                let impact = model.restartImpact(viaQuit: model.restartIsForUpdate)
+                let impact = model.restartImpact()
                 RestartConfirmation(name: name, ends: impact.ends, reconnect: impact.reconnect,
                                     notes: (model.restartIsForUpdate ? [BuildText.updateLater] : [model.restartBuildNote]).compactMap { $0 } + [model.restartNote].compactMap { $0 },
                                     maxListHeight: LauncherModel.restartListMaxHeight, forUpdate: model.restartIsForUpdate,
