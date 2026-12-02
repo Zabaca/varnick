@@ -142,7 +142,7 @@ Don't publish a build whose Chromium failed this check: Chromium is the only eng
   with or endorsed by Anthropic. The latest release is the model: `gh release view <tag>`. A release that carries the framework adds a line of its own, and its SHA-256:
   "The source of the browser engine's LGPL parts (zebkit, FFmpeg, libusb and Blink's WebKit-derived code) is attached as `Varnick-engine-source-zebkit-<zebkit version>.tar.xz`;
   `Varnick.app/Contents/Resources/LICENSES/` has the licences and says what is in it."
-  **A release that ends running sessions says so in the notes' first line**, since Sparkle shows the notes in its offer before Install and the question the installed build asks can't know: the release that bumps the zmx pin ([below](#a-bump-of-the-zmx-pin)), and the first release
+  **A release that ends running sessions says so in the notes' first line**, for whoever opens the release page: Sparkle's offer shows one line linking to that page, never the notes themselves (seen 2026-12-02, updating v2026.12.2-3 to v2026.12.2-4), so before Install a person is told only by the question the installed build asks, which lists the panes that end when that build knows of them (it cannot know for a zmx bump). This applies to the release that bumps the zmx pin ([below](#a-bump-of-the-zmx-pin)), and the first release
   without the Keep sessions running setting, whose notes say the update ends open sessions once on an install that had the setting off.
 
 ```
