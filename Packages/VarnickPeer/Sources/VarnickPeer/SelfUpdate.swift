@@ -233,9 +233,11 @@ public enum SelfUpdate {
     /// What the panel does once the update's question is answered no. The question brings the panel up and pins it so it can't vanish while it waits;
     /// when the person was already in the panel (visible and key, perhaps mid-command in a terminal pane) the answer puts everything back, because hiding it
     /// sends the keys still being typed to the app behind it (a letter selects a Finder item, a ↩ renames it). A panel that was not up, or was behind another
-    /// app, goes away again. A panel hidden by the person while the question showed is hidden, whatever it was.
-    public static func afterNotNow(_ answer: NotNowAnswer, panelWasKey: Bool) -> AfterNotNow {
-        answer == .answered && panelWasKey ? .stayUp : .hide
+    /// app, goes away again. A panel hidden by the person while the question showed is hidden, whatever it was. It must also be the key window when the answer
+    /// comes: a person who clicked into another app meanwhile left the pinned panel visible but not key, `resignKey` has already run, and an unpinned panel
+    /// left that way would sit over their apps with nothing to hide it.
+    public static func afterNotNow(_ answer: NotNowAnswer, panelWasKey: Bool, panelIsKeyNow: Bool) -> AfterNotNow {
+        answer == .answered && panelWasKey && panelIsKeyNow ? .stayUp : .hide
     }
 
     // MARK: The versions Sparkle's window shows

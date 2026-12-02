@@ -144,10 +144,11 @@ expect("a key with a modifier chooses nothing on the plain card either", choice(
 // MARK: What the panel does after Not now
 
 expect("↩, enter and esc on the update's question answer Not now, which a person in the panel keeps on screen",
-       [kReturn, kEnter, kEscape].allSatisfy { choice($0, forUpdate: true) == .cancel && SelfUpdate.afterNotNow(.answered, panelWasKey: true) == .stayUp })
-expect("the Not now button, which is the same answer, keeps it too", SelfUpdate.afterNotNow(.answered, panelWasKey: true) == .stayUp)
-expect("a panel the question brought up over another app goes away again", SelfUpdate.afterNotNow(.answered, panelWasKey: false) == .hide)
-expect("a panel hidden while the question showed stays hidden, whether or not it had been key", SelfUpdate.afterNotNow(.panelHidden, panelWasKey: true) == .hide && SelfUpdate.afterNotNow(.panelHidden, panelWasKey: false) == .hide)
+       [kReturn, kEnter, kEscape].allSatisfy { choice($0, forUpdate: true) == .cancel && SelfUpdate.afterNotNow(.answered, panelWasKey: true, panelIsKeyNow: true) == .stayUp })
+expect("the Not now button, which is the same answer, keeps it too", SelfUpdate.afterNotNow(.answered, panelWasKey: true, panelIsKeyNow: true) == .stayUp)
+expect("a panel the question brought up over another app goes away again", SelfUpdate.afterNotNow(.answered, panelWasKey: false, panelIsKeyNow: true) == .hide && SelfUpdate.afterNotNow(.answered, panelWasKey: false, panelIsKeyNow: false) == .hide)
+expect("a panel the person left for another app while the question showed, no longer key when they answer, hides rather than sitting over their apps", SelfUpdate.afterNotNow(.answered, panelWasKey: true, panelIsKeyNow: false) == .hide)
+expect("a panel hidden while the question showed stays hidden, whether or not it had been key", SelfUpdate.afterNotNow(.panelHidden, panelWasKey: true, panelIsKeyNow: true) == .hide && SelfUpdate.afterNotNow(.panelHidden, panelWasKey: false, panelIsKeyNow: false) == .hide)
 
 // MARK: The versions Sparkle's offer shows
 

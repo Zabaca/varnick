@@ -515,13 +515,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var beforeQuestion: (wasKey: Bool, wasPinned: Bool)?
 
     /// The update's question was answered no: by ↩, enter, esc or the button (the card is still on a visible panel), or by the panel being hidden (the
-    /// hotkey: `hide` has already ordered it out). What follows is `SelfUpdate.afterNotNow`: a person who was in the panel keeps it, pinned as it was, with the
-    /// keyboard back in the pane that had it, since hiding it would send the keys still being typed to the app behind; any other way, it hides as it always did.
+    /// hotkey: `hide` has already ordered it out). What follows is `SelfUpdate.afterNotNow`: a person who was in the panel, and still is (it is the key window
+    /// now), keeps it, pinned as it was, with the keyboard back in the pane that had it, since hiding it would send the keys still being typed to the app behind;
+    /// any other way, it hides as it always did.
     private func updateAnsweredNo() {
         let before = beforeQuestion
         beforeQuestion = nil
         let answer: SelfUpdate.NotNowAnswer = panel.isVisible ? .answered : .panelHidden
-        switch SelfUpdate.afterNotNow(answer, panelWasKey: before?.wasKey ?? false) {
+        switch SelfUpdate.afterNotNow(answer, panelWasKey: before?.wasKey ?? false, panelIsKeyNow: panel.isKeyWindow) {
         case .hide:
             hide()
         case .stayUp:

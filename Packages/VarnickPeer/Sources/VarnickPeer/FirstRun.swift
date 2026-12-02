@@ -56,7 +56,7 @@ public enum FirstRun {
     public static func originRowDetail(installed: Bool, hasPairedMacs: Bool) -> String? {
         guard installed else { return "Each Mac fetches it when this opens and about hourly, and never upgrades by itself. Check again makes every Mac fetch now." }
         guard hasPairedMacs else { return nil }
-        return "A paired Mac that runs from a checkout fetches it when this opens and about hourly, and never upgrades by itself. Check again makes each one fetch now."
+        return "A paired Mac or host that runs from a checkout fetches it when this opens and about hourly, and never upgrades by itself. Check again makes each one fetch now."
     }
 
     /// This Mac's build line for an installed copy, which has no checkout to be behind: "Varnick 2026.12.2 (build 20261202.0930) · commit 53ffdbc · protocol 35

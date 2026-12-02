@@ -53,7 +53,7 @@ expect("what isn't known is left out", FirstRun.installedBuildLine(version: nil,
 expect("a checkout keeps the row, with or without paired Macs", [true, false].allSatisfy { FirstRun.originRowDetail(installed: false, hasPairedMacs: $0)?.contains("Each Mac fetches it") == true })
 expect("an installed copy with no paired Mac has no row", FirstRun.originRowDetail(installed: true, hasPairedMacs: false) == nil)
 let installedRow = FirstRun.originRowDetail(installed: true, hasPairedMacs: true) ?? ""
-expect("an installed copy with a paired Mac has a row that speaks of the paired Macs, not of itself", installedRow.hasPrefix("A paired Mac that runs from a checkout") && !installedRow.contains("Each Mac"), installedRow)
+expect("an installed copy with a paired Mac has a row that speaks of the paired Macs and hosts, not of itself", installedRow.hasPrefix("A paired Mac or host that runs from a checkout") && !installedRow.contains("Each Mac"), installedRow)
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-first-run: \(failures) of \(cases) cases failed\n".utf8))
