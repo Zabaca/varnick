@@ -35,9 +35,9 @@ open it? Choose **Open**. Each release also carries `Varnick.zip`, the same app 
 2. macOS asks for permissions when a feature first needs one, not at the first launch. Listening asks for
    the microphone and system audio; Point at the screen and Screen access ask for Accessibility and Screen
    Recording (Settings shows each and has a button to grant it). Screen Recording takes effect after a
-   restart, which Settings offers. The first time Varnick reaches something on your local network (pairing a Mac, a model
-   server or a page in a Browser pane at a local address), macOS asks whether Varnick may find devices on local networks,
-   with a sentence of Varnick's saying why. With no paired Macs Varnick makes no such request at launch, so nothing asks then.
+   restart, which Settings offers. The first time Varnick reaches something on your local network (pairing a Mac, or a
+   page in a Browser pane at a local address), macOS asks whether Varnick may find devices on local networks,
+   with a sentence of Varnick's saying why. With no paired Macs and no Browser pane restored at a local address, Varnick makes no such request at launch, so nothing asks then.
 3. Settings › **Open at login** (off until you turn it on) starts Varnick with your Mac through Login Items.
    Remove it there or in System Settings.
 4. The app writes its log to `~/Library/Logs/Varnick.log`, and keeps its state in

@@ -31,9 +31,8 @@ enum PeerIdentity {
         Host.current().localizedName ?? hostName()
     }
 
-    /// The name the kernel holds, which `hostname` prints. Never `ProcessInfo.hostName`: that looks the name up over the network, and on a Mac with no
-    /// Tailscale (so, at a new user's first launch) those lookups are mDNS queries, which make macOS ask "find devices on local networks?" before the
-    /// user has used anything that needs it (`docs/agents/where-it-breaks.md`, Local network).
+    /// The name the kernel holds (`hostname`). Never `ProcessInfo.hostName`: it looks the name up with mDNS queries, which make macOS ask about
+    /// local networks at a first launch (`docs/agents/where-it-breaks.md`, "Nothing Varnick does at launch").
     static func hostName() -> String {
         var buffer = [CChar](repeating: 0, count: 256)
         guard gethostname(&buffer, buffer.count) == 0 else { return "localhost" }

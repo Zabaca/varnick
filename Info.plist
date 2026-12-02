@@ -8,7 +8,7 @@
     <key>CFBundleName</key>
     <string>Varnick</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Varnick reaches other Macs you pair with it, a model server you point it at, and pages on your own network. It makes no request to your network until you use one of these.</string>
+    <string>Varnick reaches other Macs you pair with it and web pages you open in it at addresses on your local network. It makes no request to your local network until you use one of these.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>While listening is on, Varnick transcribes what you say into today's transcript, on this Mac.</string>
     <key>NSAudioCaptureUsageDescription</key>
