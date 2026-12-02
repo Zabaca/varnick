@@ -1516,7 +1516,7 @@ struct UpdatesRow: View {
     var body: some View {
         SettingRow(title: "Updates",
                    detail: Updates.shared.isRunning
-                    ? "Once a day Varnick asks GitHub whether a newer build is out, and sends nothing about this Mac beyond what any web request carries. You choose whether to install it. docs/privacy-and-security.md says more."
+                    ? "Once a day Varnick asks GitHub whether a newer build is out, and sends nothing about this Mac beyond what any web request carries. Nothing installs until you choose Install, and Varnick asks before it restarts. See Updates from GitHub in docs/privacy-and-security.md."
                     : Updates.shared.unavailableNote ?? "This copy doesn't look for updates.") {
             if Updates.shared.isRunning {
                 Button("Check now") { Updates.shared.checkNow() }

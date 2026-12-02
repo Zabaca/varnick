@@ -4,6 +4,33 @@ How a **Published build** (CONTEXT.md) is made and put on GitHub Releases, by th
 signing identity and the notary credential. Why it is shaped this way: ADR [0025](adr/0025-varnick-ships-as-a-notarized-app-beside-the-checkout-build.md)
 and [0026](adr/0026-varnick-ships-on-a-disk-image-and-moves-itself-to-applications.md). `make app` never uploads; the steps from 4 on are by hand.
 
+## The key
+
+Every release's zip is signed with an EdDSA key of its own, apart from the Developer ID, and the installed apps check that signature before they extract an update (ADR
+[0052](adr/0052-the-installed-app-updates-itself-with-sparkle-loaded-at-run-time-and-a-release-signs-its-zip-with-a-key-of-its-own.md)). The key is made **once**, by the maintainer,
+on the Mac that releases. The private half is a 44-character file that never enters the repository, a message or a log; the public half is in `Info.plist` (`SUPublicEDKey`), the only tracked place it
+appears, and is a marked placeholder until it is committed: `make app` refuses to publish while it is, and `make app-bundle CHECK_BUILD=1` builds with it, an app that never starts its updater.
+
+To make it, with the Sparkle tool the build pins (`make sparkle` fetches it into `.build/sparkle/`):
+
+```
+make sparkle
+.build/sparkle/bin/generate_keys --account varnick-release
+.build/sparkle/bin/generate_keys --account varnick-release -x ~/keys/varnick-update-key
+chmod 600 ~/keys/varnick-update-key
+.build/sparkle/bin/generate_keys --account varnick-release -p
+security delete-generic-password -s "https://sparkle-project.org" -a varnick-release
+```
+
+The first line of `generate_keys` makes the key and leaves it in the login keychain (service `https://sparkle-project.org`, account `varnick-release`; the keychain may ask
+to allow it), `-x` writes the private half to the file, `-p` prints the public half (44 characters of base64, ending in `=`), and the last command removes the keychain copy, so the file is the only
+one. Put the public half in `Info.plist` as the `SUPublicEDKey` string and commit it; copy the file into the maintainers' encrypted store, since **losing it strands no one** (a release signed with
+the Developer ID and a new `SUPublicEDKey` rotates the key, ADR 0052). A leaked file is not enough to forge an update, since the new app must also be signed by this Developer ID team, but it is one of the two locks: rotate it the same way.
+
+Then point the build at the file, in `Makefile.local` (git-ignored) or on the command line: `SPARKLE_KEY_FILE := $(HOME)/keys/varnick-update-key`
+([`Makefile.local.example`](../Makefile.local.example)). It is read from the file, not the keychain, so a release works with the screen locked. `make app` refuses a missing file, one others can read,
+or one that is not the private half of `SUPublicEDKey`, before it waits on the notary service.
+
 ## 1. Before you start
 
 - `main` is clean and pushed: `make app` refuses any other checkout unless `CHECK_BUILD=1`, and a check build is never published.
@@ -11,6 +38,8 @@ and [0026](adr/0026-varnick-ships-on-a-disk-image-and-moves-itself-to-applicatio
   key file; [`Makefile.local.example`](../Makefile.local.example) shows both. Use the key file when the screen is locked, because the
   keychain profile cannot be read then. Neither goes in a tracked file or a message.
 - `uv` is on the PATH: the disk image is built with dmgbuild, which `uvx` runs.
+- **The key is made** ([The key](#the-key)): the real public key is committed in `Info.plist` and `Makefile.local` names `SPARKLE_KEY_FILE`. `make check-sparkle` passes (`make app` runs it): Sparkle's licence
+  is in `LICENSES/` and the notices name the pinned version.
 - **Anthropic's legal agreements were read on 2026-10-21**, before the first release that shipped the Agent SDK, which `agent.js` in the app contains
   (ADR 0029; `THIRD_PARTY_NOTICES.md` records it and the SDK's licence). Read them again (https://code.claude.com/docs/en/legal-and-compliance) before a change in who
   uses Varnick as large as a launch: they bear on whether the text helper, which runs the user's own `claude` under their own login, may be offered to many people.
@@ -31,7 +60,13 @@ that too. Each is assessed by `spctl` before the target succeeds. It leaves, in 
 
 - `Varnick.app`
 - `Varnick.zip` and `Varnick.zip.sha256`
+- `appcast.xml`, the feed every installed Varnick reads (step 4 attaches it)
 - `Varnick.dmg` and `Varnick.dmg.sha256`
+
+The appcast is written once the zip exists: the zip is signed with the key in `SPARKLE_KEY_FILE`, the signature is checked under the `SUPublicEDKey` the app carries, and one item is written
+for the zip at its release's address. That address names the tag, which is `v` and the short version (`v2026.10.10`) unless a release of the same date exists: then run
+`make app RELEASE_TAG=v2026.10.10-2` with the tag step 4 will use. The build prints the tag it wrote, and `update-tool` refuses a tag that doesn't match the version. **The appcast
+holds the newest build only**, and is not edited by hand: a wrong one is rebuilt with `make app-appcast` (its comment in the `Makefile` says how) from the zip it signs.
 
 It ends by printing the version, build and commit. Both versions come from the commit's time in UTC, so the same commit always
 makes the same numbers: `CFBundleShortVersionString` is `2026.10.10` (no leading zeros), `CFBundleVersion` is `20261010.1558`.
@@ -95,6 +130,8 @@ Don't publish a build whose Chromium failed this check: Chromium is the only eng
   content `scripts/engine-licences.pins` pins (zebkit at its release tag; Chromium's FFmpeg; Chromium's libusb, Blink and symphonia files), and stops at any mismatch.
   It needs the network and several minutes; it uploads nothing. Its SHA-256 goes in the notes. The file is the same for every release that carries the same zebkit, so a
   release may attach the one an earlier release made, if its checksum is the same.
+- **The appcast** is attached with the zip, to the release this step creates as the latest: Sparkle reads `releases/latest/download/appcast.xml`, which names the latest release that is not a
+  pre-release or a draft, so a release made as either carries a feed no one reads. Its zip address names this step's tag, so the tag must be the one `make app` printed.
 - **Notes**, in a file: what is new; how to install (open the dmg, drag Varnick to Applications); the requirements; how to update; that
   it is signed and notarized; the commit and build; the SHA-256 of `Varnick.dmg` and of `Varnick.zip`; and that Varnick is not affiliated
   with or endorsed by Anthropic. The latest release is the model: `gh release view <tag>`. A release that carries the framework adds a line of its own, and its SHA-256:
@@ -103,7 +140,7 @@ Don't publish a build whose Chromium failed this check: Chromium is the only eng
 
 ```
 gh release create <tag> --repo Zabaca/varnick --target <full commit> --title "<title>" --notes-file <notes> --latest \
-  .build/app/Varnick.dmg .build/app/Varnick.dmg.sha256 .build/app/Varnick.zip .build/app/Varnick.zip.sha256 \
+  .build/app/Varnick.dmg .build/app/Varnick.dmg.sha256 .build/app/Varnick.zip .build/app/Varnick.zip.sha256 .build/app/appcast.xml \
   .build/engine-source/Varnick-engine-source-zebkit-<zebkit version>.tar.xz .build/engine-source/Varnick-engine-source-zebkit-<zebkit version>.tar.xz.sha256
 ```
 
@@ -124,6 +161,16 @@ curl -sIL -o /dev/null -w '%{http_code}\n' https://github.com/Zabaca/varnick/rel
 curl -sL https://github.com/Zabaca/varnick/releases/latest/download/Varnick.dmg | shasum -a 256
 ```
 
+The feed and the zip it names must answer 200, and the feed must name this release (what every installed Varnick reads next):
+
+```
+curl -sIL -o /dev/null -w '%{http_code}\n' https://github.com/Zabaca/varnick/releases/latest/download/appcast.xml
+curl -sL https://github.com/Zabaca/varnick/releases/latest/download/appcast.xml | grep -o 'releases/download/[^/]*/Varnick.zip'
+curl -sIL -o /dev/null -w '%{http_code}\n' https://github.com/Zabaca/varnick/releases/download/<tag>/Varnick.zip
+```
+
+The second line prints this release's tag, and the third is the address the feed gives. A release whose feed is missing or names another tag leaves installed copies on their build, or sends them to a zip that isn't there.
+
 A release with the framework also answers 200 for `releases/download/<tag>/Varnick-engine-source-zebkit-<version>.tar.xz`, whose SHA-256 is the one in the notes.
 
 ## 6. When a downloaded file's name changes
@@ -131,3 +178,28 @@ A release with the framework also answers 200 for `releases/download/<tag>/Varni
 Update the Download buttons on varnick.com (`site/`, deployed as [`site/README.md`](../site/README.md) says), the README and
 [`guide.md`](guide.md) only once a release carries the new name: the links point at the latest release, so a button that names a file
 it lacks is a 404 (ADR 0026 kept `Varnick.zip` attached for this reason).
+
+## 7. Checking an update
+
+The self-update has two parts that need no release (`make check-update`, and `make app-bundle CHECK_BUILD=1`, which checks Sparkle's signatures) and a part that needs two builds
+and a Mac running one: the test account, with a second build N+1 from a later commit. Neither is a published release. On a scratch branch that is never merged, put the public half of a throwaway key (made as in [The key](#the-key) with another `--account`, and its keychain item deleted the same way) in `Info.plist` as `SUPublicEDKey`
+and commit it (`make app-bundle` refuses a tree with changes to tracked files); build N there with `make app-bundle CHECK_BUILD=1`, make any later commit, and build N+1. Zip each `Varnick.app` (`ditto -c -k --keepParent`),
+sign N+1's zip with `.build/sparkle/bin/sign_update --ed-key-file <test key> -p <zip>`, and write an `appcast.xml` for it with `make app-appcast APP=<N+1 app> APP_ZIP=<zip> APP_APPCAST=<file> SPARKLE_KEY_FILE=<test key>`
+(its enclosure names a GitHub address; edit the `url` to `http://127.0.0.1:8000/Varnick.zip` for the test). Serve the folder with `python3 -m http.server 8000 --bind 127.0.0.1`, quit Varnick, and open N from the test account.
+Point it at the test feed with a setting only a terminal writes: `defaults write com.zabaca.varnick sparkleTestFeed http://127.0.0.1:8000/appcast.xml`; `defaults delete com.zabaca.varnick sparkleTestFeed` removes it (the log says
+when the test feed is read). An address other than https, or http to this Mac, is ignored.
+
+Each of these is by hand, and none has run:
+
+- **A checkout build makes no feed request.** `otool -L .build/release/Varnick | grep -ci sparkle` prints 0, `.build/release/` holds no `Sparkle.framework`, and `~/Library/Logs/Varnick.log` of a checkout's run has no Sparkle line.
+  An installed copy built with the placeholder key logs "updates are off" and starts nothing.
+- **A feed entry with a wrong EdDSA signature is refused.** Sign N+1's zip with another key file and put that signature in the appcast: N downloads it and refuses it, with "improperly signed" in Sparkle's window,
+  `Varnick: update stopped` in the log and N still running. N+1 carrying the same Developer ID team and the same public key is refused at the second of Sparkle's two checks, after it is extracted and before it is installed
+  (the log says "EdDSA signature validation failed after using Apple code signing"); a zip signed by the right key and altered after is refused at the first.
+- **N finds N+1.** Check for Updates… opens Sparkle's window for N+1; Install Update downloads it; Install and Relaunch brings up Varnick's own question: "Install the update and restart Varnick on <this Mac>?" with the panes a quit
+  ends. **Restart Varnick**: N quits, N+1 opens within seconds (`plutil -extract CFBundleVersion raw /Applications/Varnick.app/Contents/Info.plist` names N+1's build) and the log has no error.
+  Run it with Keep sessions running on and off, with a Claude pane, a terminal pane and an app pane open: the list names the ones that ended, and an app's server runs on only with the setting on.
+- **Not now.** The same, answering Not now: N keeps running, nothing installs, Sparkle's window is gone. Check for Updates… shows "Ready to Install" and Install and Relaunch asks the question again. Quit Varnick from the menu
+  (no question is asked for the user's own quit): N+1 opens. Untried: Restart Varnick from the menu while an update is staged.
+- **The question follows the panel.** Hiding the panel with the question showing answers Not now. A logout or restart with an update staged is not held up by the question.
+- **The second launch** asks whether to check automatically, and the answer shows in Settings › Updates.

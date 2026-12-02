@@ -144,15 +144,15 @@ public enum SelfUpdate {
 
     // MARK: A feed for a test
 
-    /// The feed address a hand test writes to the `sparkleTestFeed` default, when the app may take it: an https address, or an http or file one on
-    /// this Mac. Nothing else is taken, so a stray value can't send the daily check to a plain-text address elsewhere. An update from any feed is
-    /// still refused unless the archive carries the release key's signature.
+    /// The feed address a hand test writes to the `sparkleTestFeed` default, when the app may take it: an https address, or an http one on this Mac.
+    /// Nothing else is taken (Sparkle itself reads only http and https), so a stray value can't send the daily check to a plain-text address elsewhere.
+    /// An update from any feed is still refused unless the archive carries the release key's signature (or, as Sparkle's key rotation allows, this
+    /// app's own Developer ID team's, with a key of its own that matches).
     public static func testFeed(_ value: String?) -> URL? {
         guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty, let url = URL(string: value), let scheme = url.scheme?.lowercased() else { return nil }
         switch scheme {
         case "https": return url.host?.isEmpty == false ? url : nil
         case "http": return ["127.0.0.1", "localhost", "[::1]", "::1"].contains(url.host?.lowercased() ?? "") ? url : nil
-        case "file": return url.host?.isEmpty ?? true ? url : nil
         default: return nil
         }
     }

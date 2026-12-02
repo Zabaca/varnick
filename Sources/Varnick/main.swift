@@ -480,7 +480,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard Updates.shared.quitNeedsQuestion() else { return .terminateNow }
         show()
         setPinned(true)
-        model.askRestart(forUpdate: { go in NSApp.reply(toApplicationShouldTerminate: go) })
+        model.askRestart(forUpdate: { [weak self] go in
+            NSApp.reply(toApplicationShouldTerminate: go)
+            if !go { self?.hide() }
+        })
         return .terminateLater
     }
 

@@ -48,7 +48,9 @@ func refusal(_ e: SelfUpdate.Entry) -> String? {
 
 let xml = written()
 expect("an entry is written", xml.contains("<item>") && xml.hasSuffix("</rss>\n"))
+#if os(macOS)   // XMLDocument is in Foundation here and in FoundationXML elsewhere, which a Linux host's build of this package doesn't need
 expect("it is well-formed XML", (try? XMLDocument(xmlString: xml, options: [])) != nil)
+#endif
 expect("the item carries the build number Sparkle compares", xml.contains("<sparkle:version>20261201.1730</sparkle:version>"))
 expect("and the version the user reads", xml.contains("<sparkle:shortVersionString>2026.12.1</sparkle:shortVersionString>"))
 expect("the zip is at its release's own address", xml.contains(#"url="https://github.com/Zabaca/varnick/releases/download/v2026.12.1/Varnick.zip""#))
@@ -98,8 +100,7 @@ expect("an https feed is taken", SelfUpdate.testFeed("https://example.com/appcas
 expect("an http feed on this Mac is taken", SelfUpdate.testFeed("http://127.0.0.1:8000/appcast.xml") != nil && SelfUpdate.testFeed("http://localhost:8000/a.xml") != nil)
 expect("an http feed elsewhere is not", SelfUpdate.testFeed("http://example.com/appcast.xml") == nil)
 expect("a lookalike host is not this Mac", SelfUpdate.testFeed("http://127.0.0.1.example.com/a.xml") == nil && SelfUpdate.testFeed("http://localhost.example.com/a.xml") == nil)
-expect("a file feed is taken", SelfUpdate.testFeed("file:///tmp/feed/appcast.xml") != nil)
-expect("a file feed on a host is not", SelfUpdate.testFeed("file://example.com/a.xml") == nil)
+expect("a file feed is not: Sparkle reads only http and https", SelfUpdate.testFeed("file:///tmp/feed/appcast.xml") == nil)
 expect("another scheme is not", SelfUpdate.testFeed("ftp://127.0.0.1/a.xml") == nil && SelfUpdate.testFeed("javascript:alert(1)") == nil)
 expect("text that is no address is not", SelfUpdate.testFeed("not an address") == nil)
 

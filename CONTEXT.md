@@ -141,8 +141,11 @@ The commit a machine's Varnick or relay was built from, and its protocol. A Mac 
 _Avoid_: Version
 
 **Published build**:
-A **Build** that is signed, notarized and attached to a release, which a person downloads and installs as Varnick.app. A Mac on one is updated by downloading the next.
+A **Build** that is signed, notarized and attached to a release, which a person downloads and installs as Varnick.app. A Mac on one updates itself (Sparkle, ADR 0052): it checks the **Appcast** of the latest release and installs a newer one after the user chooses to and answers Varnick's Restart question.
 _Avoid_: Release (it already means giving up control of a pane), version
+
+**Appcast**:
+The one file, `appcast.xml`, attached to every release of a **Published build** beside the disk image and the zip, which installed apps read through the latest release's download address to learn the newest build. It holds one item: the zip's address, size and EdDSA signature, signed by the update key whose public half is `SUPublicEDKey` in `Info.plist`. A checkout never reads it.
 
 **Device**:
 Another device of the user's on the tailnet, such as the phone, listed on a **Host** by its tailnet node so it may use that host's **Phone page**. It can be **in control** of a session, and is never contacted.

@@ -40,10 +40,14 @@ Each release also carries `Varnick.zip`, the same app zipped.
    `~/Library/Application Support/Varnick`. One Varnick runs per account: a second one says where the
    first runs from and quits.
 
-**Updating.** The app does not update itself. Quit Varnick (the menu bar menu), then replace the app in
-Applications with the one in the newest download. Replacing it while it runs would leave peers reaching the
-new executable before Varnick has restarted. Settings › Peers says "Installed app: update it by downloading
-the newest build" for a Mac that runs the app.
+**Updating.** The app updates itself. Once a day it asks GitHub whether a newer build is out; at the second launch it asks
+whether it may. Choose **Check for Updates…** in the menu bar menu to ask now, and **Settings › Updates** to turn the daily
+check off. When there is a newer build, Sparkle's window offers it. Choosing Install and Relaunch then asks Varnick's own
+question, the one Restart Varnick asks, with the panes that would end: **Restart Varnick** installs it and opens the new
+build; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick. Settings › Peers says
+"Installed app: it updates itself; choose Check for Updates in the menu bar menu" for a Mac that runs the app. What the
+check sends is in [privacy and security](privacy-and-security.md#updates-from-github). A copy built from a checkout never
+checks: it updates as [`building.md`](building.md) says.
 
 To build it yourself instead, see [`building.md`](building.md).
 
@@ -178,7 +182,7 @@ other Mac: see [privacy and security](privacy-and-security.md#peers-over-ssh).
 
 Settings › Peers also shows each Mac's build and can upgrade it from `origin/main`, which fetches and builds the
 checkout (see [privacy and security](privacy-and-security.md#upgrades-from-originmain)). Only a Mac that runs a checkout can be upgraded this way; an
-installed app is updated by downloading the newest build. A Mac on the app speaks the protocol of the build it
+installed app updates itself. A Mac on the app speaks the protocol of the build it
 was made from, so when `main` has moved on, the two kinds of Mac may only be able to exchange hellos until the
 app is updated.
 
