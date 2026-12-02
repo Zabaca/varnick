@@ -476,7 +476,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// What a pane's process starts from: SwiftTerm's minimal terminal environment (the login shell rebuilds PATH, and nothing else of the
     /// launcher's own environment leaks in) plus `SHELL`, `TMPDIR` and `SSH_AUTH_SOCK` (`FirstRun.paneVariables`), which a terminal window gives its
     /// shell and the minimal set drops: without them an installed copy's pane had `$SHELL` empty and no ssh agent, so a `git push` over ssh failed.
-    /// `shell` is the one the pane starts. Launched from Finder, Varnick has no `SHELL` of its own (launchd gives it none), so it is never read from there.
+    /// `shell` is what `SHELL` is set to: the shell a terminal or Claude pane starts, and the account's shell (`claudeShell`) for an app pane, which itself runs
+    /// `/bin/zsh`, as a Terminal window's `SHELL` names the account's shell whatever it runs. Launched from Finder, Varnick has no `SHELL` of its own (launchd gives it none), so it is never read from there.
     static func paneStart(shell: String) -> [String] {
         Terminal.getEnvironmentVariables(termName: "xterm-256color", trueColor: true)
             + FirstRun.paneVariables(inherited: ProcessInfo.processInfo.environment, shell: shell)

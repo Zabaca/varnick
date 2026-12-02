@@ -293,7 +293,6 @@ struct LauncherView: View {
         .padding(.bottom, 8)
     }
 
-    /// A bare `?`: what it searches.
     /// The one quiet line of a first launch: the hotkey as set and the menu bar icon (`LauncherModel.showsFirstRunHint`).
     private var firstRunHint: some View {
         Text(model.firstRunHint)
@@ -306,6 +305,7 @@ struct LauncherView: View {
             .frame(height: LauncherModel.firstRunHintHeight)
     }
 
+    /// A bare `?`: what it searches.
     private var searchHint: some View {
         Text("Search history, bookmarks and sessions")
             .font(.system(size: 13, weight: .medium))

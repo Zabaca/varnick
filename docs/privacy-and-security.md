@@ -643,6 +643,14 @@ may also ask again after some weeks whether Varnick may keep recording (not veri
 Point at the screen itself only reads the window in front, and only when you ask about the screen. The arrow it draws can't
 take focus or clicks, and goes by itself.
 
+### Panes and sessions get the Mac's ssh agent
+
+Every terminal pane, Claude session and app pane Varnick starts is given the Mac's ssh agent (`SSH_AUTH_SOCK`), as a Terminal window
+is, so a session can use the keys the agent holds: a `git push` over ssh, for example. That includes automation runs and the voice
+session, which run with permission checks skipped, so a command they run can use those keys without asking. The agent's address stays
+on this Mac: Varnick does not send it to a paired Mac, and a session on a paired Mac gets that Mac's own. `TMPDIR` and `SHELL` are
+set the same way and carry nothing private.
+
 ### Home is marked trusted in Claude Code
 
 When Varnick makes `Home` (`~/Library/Application Support/Varnick/Home`), it sets that one folder's trust in Claude Code's own
