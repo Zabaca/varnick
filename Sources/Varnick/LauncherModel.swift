@@ -2902,11 +2902,15 @@ final class LauncherModel: ObservableObject {
         // leaves no ended card: the tab stays.
         if tab.remove(session, focusing: showsTerminal && activeTab === tab) {
             // Claude from the split picker with no Claude Code installed: the pane is gone at once, so the pane that takes its place says the line,
-            // for longer than a refusal shows since it names a page to go to. Only in the tab on screen, and not while the tab is closing.
+            // for longer than a refusal shows since it names a page to go to. Only in the tab on screen, and not while the tab is closing. The
+            // shell's answer is shown whenever it comes while that pane is still in the tab on screen, even after the first line has timed out.
             if place(lastPane: false) == .pane, held == nil, activeTab === tab {
                 let neighbour = tab.focused
-                sayQuickExit(of: session, code: code, showing: { [weak neighbour] in neighbour?.splitRefusal },
-                             show: { [weak neighbour] in neighbour?.showRefusal($0, seconds: 15) })
+                sayQuickExit(of: session, code: code, show: { [weak neighbour] in neighbour?.showRefusal($0, seconds: 15) },
+                             followsAnswer: { [weak self, weak tab, weak neighbour] _ in
+                                 guard let self, let tab, let neighbour else { return false }
+                                 return self.activeTab === tab && tab.contains(neighbour)
+                             })
             }
             return
         }
@@ -2941,7 +2945,9 @@ final class LauncherModel: ObservableObject {
         if place(lastPane: true) == .prompt {
             // Died on startup: keep the prompt so it can be retried, and say why.
             activeTab = nil
-            sayQuickExit(of: session, code: code, showing: { [weak self] in self?.claudeError }, show: { [weak self] in self?.claudeError = $0 })
+            // On the prompt the line stays until something else takes its place, so the shell's answer changes it only while it still shows.
+            sayQuickExit(of: session, code: code, show: { [weak self] in self?.claudeError = $0 },
+                         followsAnswer: { [weak self] first in self?.claudeError == first })
             query = prompt
             focusSearchField()
         } else if !shownTabs.isEmpty {
@@ -2958,8 +2964,9 @@ final class LauncherModel: ObservableObject {
 
     /// Says the line of a Claude pane that ended in its first seconds. Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is
     /// said so: read from the shell's "command not found", or, for a pane in zmx, which reports no exit code, from the login shell itself. The shell is
-    /// asked whenever its answer would change the line, and the line follows the answer if it is still the one `showing`.
-    private func sayQuickExit(of session: ClaudeSession, code: Int32?, showing: @escaping () -> String?, show: @escaping (String) -> Void) {
+    /// asked whenever its answer would change the line, and the line the answer gives is shown in the first one's place when it differs and
+    /// `followsAnswer` (given the first line) says it is still wanted.
+    private func sayQuickExit(of session: ClaudeSession, code: Int32?, show: @escaping (String) -> Void, followsAnswer: @escaping (_ first: String) -> Bool) {
         let restarted = session.restartedAt != nil, resumed = session.resuming, onPeer = session.isOnPeer, label = session.label
         let shown = code.map(String.init) ?? "?"
         func line(shellFindsClaude: Bool?) -> String {
@@ -2975,9 +2982,9 @@ final class LauncherModel: ObservableObject {
         guard line(shellFindsClaude: true) != line(shellFindsClaude: false) else { return }
         Task { [weak self] in
             guard let self else { return }
-            let missing = await self.textGeneration.claude.claudeIsMissing()
-            guard showing() == first else { return }
-            show(line(shellFindsClaude: !missing))
+            let answered = line(shellFindsClaude: !(await self.textGeneration.claude.claudeIsMissing()))
+            guard answered != first, followsAnswer(first) else { return }
+            show(answered)
         }
     }
 

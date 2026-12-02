@@ -725,12 +725,16 @@ struct TerminalLeaf: View {
                     .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .padding(6)
             } else if let failure = session.restartFailure ?? session.splitRefusal ?? session.pageNote {
+                // A fixed pair, light text on a dark box with its own edge: the box is dark in both appearances, so text that followed the
+                // appearance was near-black on it in light (seen 2026-12-02), and the pane under it may be a black terminal or a white page.
                 Text(failure)
                     .font(.system(size: 11.5))
+                    .foregroundStyle(Color(white: 0.93))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 8).padding(.vertical, 7)
                     .frame(width: 230, alignment: .leading)
                     .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(white: 1, opacity: 0.22), lineWidth: 1))
                     .padding(6)
             } else if hovering && !session.isWeb && !session.isFile && !session.staysOnHost {
                 HStack(spacing: 2) {

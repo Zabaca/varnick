@@ -580,6 +580,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // A panel already up and key is left as it is: `show` would reset a typed search and move the panel.
         if !(panel.isVisible && panel.isKeyWindow) { show() }
         if pinned { setPinned(true) }
+        // A card is always asked in front of every app, each time it is asked. After the pin, which changes the panel's level, and for the
+        // panel `show` was not called for: one already up with the keyboard may sit behind another app's window (`putPanelInFront`).
+        putPanelInFront()
+    }
+
+    /// The panel in front of every app's windows at its level, whether or not Varnick is the active app. `makeKeyAndOrderFront` alone gives the
+    /// panel the keyboard but leaves a pinned one, which sits at the normal level, behind the active app's window when Varnick's activation
+    /// has not taken: from the status menu the update's question got the keyboard behind Finder, where ↩ or esc answered a question nobody
+    /// could read (seen in a virtual machine, macOS 26, 2026-12-02). The keyboard is not touched here.
+    private func putPanelInFront() {
+        panel.orderFrontRegardless()
     }
 
     /// The panel as it was when a quit's card came up, while the card shows.
@@ -609,6 +620,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             hide()
         case .stayUp:
             setPinned(before?.wasPinned ?? false)
+            // The panel keeps the keyboard, so it stays where what is typed can be seen: a pinned one going back to the normal level was seen to
+            // land behind the app in front with the keyboard still on it.
+            putPanelInFront()
             // After the card has left the view, so the pane takes the keyboard and not what the card's overlay held.
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.panel.isVisible else { return }
@@ -856,6 +870,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func bringToFront() {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        putPanelInFront()
         // A tab under the board, the outline or Settings isn't on screen, so it doesn't take focus. The outline puts the caret back in its bullet.
         if model.showsTerminal, let session = model.activeSession {
             session.focus()
