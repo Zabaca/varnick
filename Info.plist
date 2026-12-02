@@ -7,6 +7,8 @@
     <string>com.zabaca.varnick</string>
     <key>CFBundleName</key>
     <string>Varnick</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Varnick reaches other Macs you pair with it, a model server you point it at, and pages on your own network. It makes no request to your network until you use one of these.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>While listening is on, Varnick transcribes what you say into today's transcript, on this Mac.</string>
     <key>NSAudioCaptureUsageDescription</key>

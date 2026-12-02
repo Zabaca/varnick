@@ -242,7 +242,7 @@ struct LauncherView: View {
                     Text(error)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.orange)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 } else if let mac = model.peerStarting {
                     Text("Starting on \(mac)…")
                         .font(.system(size: 11.5))

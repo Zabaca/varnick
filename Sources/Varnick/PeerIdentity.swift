@@ -28,7 +28,16 @@ enum PeerIdentity {
 
     /// The Mac's own name (Sharing's computer name). Can be slow: not for the main thread.
     static func computerName() -> String {
-        Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+        Host.current().localizedName ?? hostName()
+    }
+
+    /// The name the kernel holds, which `hostname` prints. Never `ProcessInfo.hostName`: that looks the name up over the network, and on a Mac with no
+    /// Tailscale (so, at a new user's first launch) those lookups are mDNS queries, which make macOS ask "find devices on local networks?" before the
+    /// user has used anything that needs it (`docs/agents/where-it-breaks.md`, Local network).
+    static func hostName() -> String {
+        var buffer = [CChar](repeating: 0, count: 256)
+        guard gethostname(&buffer, buffer.count) == 0 else { return "localhost" }
+        return String(cString: buffer)
     }
 
     /// The zmx release, asked once. Blocks on zmx the first time: not for the main thread.
@@ -57,7 +66,7 @@ enum PeerIdentity {
     static func hello(running: Bool) -> PeerHello? {
         guard let id else { return nil }
         let name = name ?? computerName()
-        let address = address ?? "\(NSUserName())@\(ProcessInfo.processInfo.hostName)"
+        let address = address ?? "\(NSUserName())@\(hostName())"
         return PeerHello(id: id, name: name, address: address, build: build, zmx: zmxVersion,
                          keepSessions: defaults.bool(forKey: Settings.keepSessionsRunningKey), running: running, messages: messagesState(running: running))
     }

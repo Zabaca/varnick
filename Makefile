@@ -245,7 +245,8 @@ check-voice:
 # The pure parts of `tab_open` (`TabOpen`, `ClaudeSessionFile`, `OpenerNote`, Packages/VarnickPeer; option 01 of sessions-cant-start-sessions-in-other-projects)
 # and of the note option 04 gives the session it opens: which project a word means, a session's name picked out of sample session files by id (in a scratch
 # folder), the paragraph and its saved form, and where the appended system prompt goes in the claude command; and the decision of `tab_done` (`TabDone`, option 06):
-# which marks, turns, closing and control let a session mark a tab Done, and which refusal is told first. No Varnick, no claude and no network. Built
+# which marks, turns, closing and control let a session mark a tab Done, and which refusal is told first; and whether a Claude client that ended did so because the login shell found no
+# `claude` (`ClaudeCommand.shellFoundNoClaude`, from the exit status or the raw wait status). No Varnick, no claude and no network. Built
 # the same way as check-slots.
 check-open:
 	@swift run --package-path Packages/VarnickPeer open-check

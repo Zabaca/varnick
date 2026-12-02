@@ -2763,11 +2763,21 @@ final class LauncherModel: ObservableObject {
         if quick && code != 0 {
             // Died on startup: keep the prompt so it can be retried, and say why.
             activeTab = nil
+            // The shell's "command not found" is a missing Claude Code, said so; the shell is read again to be sure (a `claude` that starts and
+            // exits 127 for its own reasons gets the line below), and the line is put back if it finds one.
+            let missing = !session.resuming && session.restartedAt == nil && ClaudeCommand.shellFoundNoClaude(status: code)
+            let exited = "Claude exited immediately (code \(code.map(String.init) ?? "?")). Is `claude` installed and logged in?"
             claudeError = session.restartedAt != nil
                 ? "Claude ended right after restarting \"\(session.label)\" (code \(code.map(String.init) ?? "?"))."
                 : session.resuming
                 ? "Couldn't resume \"\(session.label)\" (code \(code.map(String.init) ?? "?"))."
-                : "Claude exited immediately (code \(code.map(String.init) ?? "?")). Is `claude` installed and logged in?"
+                : missing ? ClaudeCodeState.notFoundLine : exited
+            if missing {
+                Task { [weak self] in
+                    guard let self, await !self.textGeneration.claude.claudeIsMissing(), self.claudeError == ClaudeCodeState.notFoundLine else { return }
+                    self.claudeError = exited
+                }
+            }
             query = prompt
             focusSearchField()
         } else if !shownTabs.isEmpty {
