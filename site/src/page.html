@@ -163,6 +163,82 @@ html[data-variant="d"] .lg { border-radius: 3px; }
   html[data-variant="d"] .feature-text { position: static; }
 }
 html[data-variant="d"] .faq, html[data-variant="d"] .privacy, html[data-variant="d"] .closing { width: min(100%, 52rem); margin-inline: auto; }
+/* The smaller features: cards, two to a row, text over the picture. */
+.more { padding-block: 3.5rem 1rem; }
+.more > h2 { font-size: clamp(1.5rem, 4.4vw, 2.1rem); line-height: 1.15; letter-spacing: -.02em; font-weight: 700; margin-bottom: 1.75rem; }
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+html[data-variant="d"] .cards .feature { display: block; padding: 1.5rem; border: 1px solid var(--edge); border-radius: 14px; }
+html[data-variant="d"] .cards .feature-text { position: static; }
+html[data-variant="d"] .cards .feature .mock { margin-top: 1.25rem; }
+.cards .feature h3 { font-size: 1.3rem; line-height: 1.2; letter-spacing: -.015em; font-weight: 700; margin-bottom: .6rem; }
+.stackfig { display: grid; gap: 1.5rem; min-width: 0; }
+.tr-day { border-top: 1px solid var(--m-hair); white-space: normal; }
+.tr .s { color: var(--m-sec); }
+/* The story section: three beats beside one scene that plays them. */
+.beats { margin: 0; padding: 0; list-style: none; counter-reset: beat; display: grid; gap: .9rem; max-width: 40rem; }
+.beats li { counter-increment: beat; position: relative; padding-left: 2.2rem; }
+.beats li::before { content: counter(beat); position: absolute; left: 0; top: .15rem; width: 1.5rem; height: 1.5rem; display: grid; place-items: center; border: 1.5px solid var(--accent); border-radius: 6px; color: var(--accent); font: 600 .8rem/1 var(--mono); }
+.beats b { font-weight: 650; }
+.va-anim { min-width: 0; }
+.va-still > :first-child { order: 2; }
+.va-anim.va-on .va-still { display: none; }
+.va-stage { position: relative; margin: 0; padding: 16px 14px 96px; border-radius: var(--r); background: var(--panel); border: 1px solid var(--edge); overflow: hidden; }
+.va-stage[hidden] { display: none; }
+.va-scene svg { display: block; width: 100%; height: auto; }
+.va-scene .cu-arrow { transition: opacity .25s ease; }
+.va-strip { height: 122px; overflow: hidden; }
+.va-strip > div { animation: wsa-in .25s ease both; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.va-strip .hd { font: 600 10px/1.9 -apple-system, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--m-ter); }
+.va-strip .dot { display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: #e5484d; animation: va-pulse 1s ease-in-out infinite; }
+.va-strip .wave { display: inline-flex; gap: 2px; margin-left: 8px; align-items: center; height: 10px; }
+.va-strip .wave i { width: 2px; height: 100%; border-radius: 1px; background: var(--c-transcript); animation: va-bar .7s ease-in-out infinite; }
+.va-strip .wave i:nth-child(2) { animation-delay: .15s; } .va-strip .wave i:nth-child(3) { animation-delay: .3s; }
+@keyframes va-pulse { 50% { opacity: .25; } }
+@keyframes va-bar { 50% { transform: scaleY(.3); } }
+@media (prefers-reduced-motion: reduce) { .va-anim .va-stage { display: none !important; } .va-anim .va-still { display: grid !important; } }
+/* Workspace demo: the hero demo's caption and controls over a tab that changes. */
+.ws-anim .wsa-stage { display: none; }
+.ws-anim.wsa-on .wsa-stage { display: block; }
+.ws-anim.wsa-on .wsa-still { display: none; }
+.wsa-stage { position: relative; height: 436px; padding: 16px 14px 0; border-radius: var(--r); background: var(--panel); border: 1px solid var(--edge); overflow: hidden; }
+.wsa-tabs .tabx { animation: wsa-in .3s ease both; }
+.wsa-body { position: relative; display: flex; height: 272px; background: #1a1a1a; }
+.wsa-col { flex: none; width: 0; overflow: hidden; background: var(--m-bg); color: var(--m-fg); font-size: 11px; white-space: nowrap; transition: width .35s cubic-bezier(.3,.7,.2,1); }
+.wsa-col.on { width: 122px; }
+.wsa-col > div { width: 122px; padding: 8px 6px; display: grid; gap: 2px; }
+.wsa-prow { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; color: var(--m-sec); }
+.wsa-prow span { flex: 1; }
+.wsa-prow i { font-style: normal; color: var(--m-ter); }
+.wsa-prow b { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #fff; background: var(--orange); border-radius: 99px; padding: 3px 5px; }
+.wsa-prow.sel { background: var(--m-sel); color: var(--m-fg); font-weight: 500; }
+.wsa-frow { padding: 3px 8px; border-radius: 5px; color: var(--m-sec); font: 10.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; transition: background-color .2s; }
+.wsa-frow.in { padding-left: 20px; }
+.wsa-frow.dir { color: var(--m-fg); font-weight: 600; }
+.wsa-frow.hit { background: var(--m-sel); color: var(--m-fg); }
+.wsa-panes { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 2px 0 0 2px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.wsa-panes[data-n="2"], .wsa-panes[data-n="3"], .wsa-panes[data-n="4"] { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+.wsa-panes[data-n="3"], .wsa-panes[data-n="4"] { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.wsa-panes .pane { animation: wsa-in .35s ease both; min-width: 0; }
+.wsa-panes .p-claude { grid-column: 1; grid-row: 1 / -1; }
+.wsa-panes[data-n="4"] .p-claude { grid-row: 1; }
+.wsa-panes .p-term { grid-column: 1; grid-row: 2; }
+.wsa-panes .p-file { grid-column: 2; grid-row: 1 / -1; }
+.wsa-panes[data-n="3"] .p-file, .wsa-panes[data-n="4"] .p-file { grid-row: 1; }
+.wsa-panes .p-scratch { grid-column: 2; grid-row: 2; }
+.wsa-panes .pane > div.ln { animation: wsa-in .25s ease both; }
+.wsa-panes .c1 { color: #c678dd; } .wsa-panes .c2 { color: #61afef; } .wsa-panes .c3 { color: #98c379; }
+.wsa-bars { padding: 2px 12px 0; display: grid; gap: 7px; }
+.wsa-bars div { display: flex; align-items: center; gap: 7px; font: 10px/1 -apple-system, system-ui, sans-serif; color: #55555a; }
+.wsa-bars span { width: 44px; flex: none; }
+.wsa-bars i { display: block; height: 10px; border-radius: 3px; background: #c9c9cf; transform-origin: left; animation: wsa-grow .5s cubic-bezier(.3,.7,.2,1) both; }
+.wsa-bars i.hot { background: #d9603a; }
+.wsa-pick { position: absolute; left: 50%; top: 26px; width: 220px; padding: 6px 0; border-radius: 10px; background: var(--m-bg); color: var(--m-fg); border: 1px solid var(--m-hair); box-shadow: 0 14px 34px rgba(0,0,0,.4); opacity: 0; transform: translate(-50%, -8px); pointer-events: none; transition: opacity .2s ease, transform .2s ease; }
+.wsa-pick.on { opacity: 1; transform: translate(-50%, 0); }
+.wsa-pick .row { height: 36px; font-size: 12px; }
+@keyframes wsa-in { from { opacity: 0; transform: scale(.97); } }
+@keyframes wsa-grow { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .ws-anim .wsa-stage { display: none !important; } .ws-anim .wsa-still { display: block !important; } }
+@media (max-width: 56rem) { .cards { grid-template-columns: minmax(0, 1fr); } html[data-variant="d"] .cards .feature { padding: 1.1rem; } }
 
 /* ===== Mockups. They draw Varnick's own UI, so they keep the app's look (Theme in LauncherView.swift) in either theme. ===== */
 .mock { --m-bg: light-dark(#f4f4f3, #242424); --m-fg: light-dark(#1d1d1f, #f5f5f5); --m-sec: light-dark(#666666, #a3a3a3);
@@ -605,13 +681,33 @@ document.addEventListener("click", (e) => {
   <!-- ============ Features ============ -->
   <div class="features" id="features">
 
+    <section class="feature" id="resume" aria-labelledby="h-resume">
+      <div class="feature-text">
+        <p class="kicker">01 · Sessions</p>
+        <h2 id="h-resume">Resume any session by describing it</h2>
+        <p>Varnick lists every Claude Code session on your Mac. Type a few words about what you were doing, and return reopens the session in its tab.</p>
+      </div>
+      <figure class="mock" role="img" aria-label="The panel with the words: cache misses on cold start. Three ended sessions are listed under it. The first is highlighted with an Open tab hint.">
+        <div class="app">
+          <div class="bar"><svg class="ic claude" aria-hidden="true"><use href="#i-sparkle"/></svg><span class="q">cache misses on cold start<span class="caret"></span></span></div>
+          <hr class="hr">
+          <div class="lab">Sessions</div>
+          <div class="row sel"><span class="tile claude" style="opacity:.7"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="stack"><div class="t1">Cache layer: why cold starts miss</div><div class="t2"><span class="pill">#shop-api</span>Ended 5 weeks ago</div></div><span class="kh">Open tab <kbd>↩</kbd></span></div>
+          <div class="row"><span class="tile claude" style="opacity:.7"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="stack"><div class="t1">Add a warm-up job before deploys</div><div class="t2"><span class="pill">#shop-api</span><span class="pill">@planner</span>Ended 2 months ago</div></div></div>
+          <div class="row pad8"><span class="tile claude" style="opacity:.7"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="stack"><div class="t1">Profile the first request after a restart</div><div class="t2"><span class="pill">^laptop</span><span class="pill">#site</span>Ended 3 months ago</div></div></div>
+          <div style="height:8px"></div>
+        </div>
+      </figure>
+    </section>
+
     <section class="feature" id="panes" aria-labelledby="h-panes">
       <div class="feature-text">
-        <p class="kicker">01 · Workspace</p>
+        <p class="kicker">02 · Workspace</p>
         <h2 id="h-panes">Keep a session next to what it works on</h2>
         <p>Split a tab into panes and put a Claude Code session beside a terminal, a web page, a file, or a small web app of your own.</p>
       </div>
-      <figure class="mock" role="img" aria-label="A Varnick tab with three panes. On the left, a Claude Code session working on an upload test. On the right, a web page at localhost showing an uploads list, and a terminal with a passing test run.">
+      <figure class="mock ws-anim" id="ws-anim" role="group" aria-label="Animated demo of a Varnick tab. A new tab opens with a Claude Code session. The projects column and the file tree are shown and hidden. Then a file, a Scratch page with a chart and a terminal open as panes beside the session.">
+        <div class="wsa-still">
         <div class="app">
           <div class="hdr"><div class="tabs"><span class="tabx on">Fix flaky upload test</span><span class="tabx">Release notes</span><span class="tabx">+</span></div><span class="pill">#shop-api</span><span class="pill">@reviewer</span></div>
           <hr class="hr">
@@ -636,42 +732,64 @@ document.addEventListener("click", (e) => {
 <br><span class="o">3 pass, 0 fail</span></div>
           </div>
         </div>
-      </figure>
-    </section>
-
-    <section class="feature" id="pages" aria-labelledby="h-pages">
-      <div class="feature-text">
-        <p class="kicker">02 · Pages</p>
-        <h2 id="h-pages">Let a session read and drive the page you are looking at</h2>
-        <p>Web pages open in panes, in a browser built into Varnick. A Claude session can open a page beside itself, read it and click through it, while you watch the same page.</p>
-      </div>
-      <figure class="mock" role="img" aria-label="A Varnick tab with two panes. On the left, a Claude Code session working out why an export button does nothing: it opens the dashboard page beside itself, reads it, picks a date range and clicks Export. On the right, the web page at localhost with the range chip and the Export button.">
-        <div class="app">
-          <div class="hdr"><div class="tabs"><span class="tabx on">Export button does nothing</span><span class="tabx">+</span></div><span class="pill">#shop-admin</span></div>
-          <hr class="hr">
-          <div class="panes">
-            <div class="pane big" style="--k:#e8896a"><div class="pk"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg>Claude Code</div>
-<span class="you">› why does Export do nothing?</span>
-<br><span class="o">· opened localhost:3000/dashboard</span>
-<br><span class="o">· read the page</span>
-<br>Export stays disabled until a range
-<br>is chosen. I'll pick one.
-<br><span class="o">· clicked "Last 30 days"</span>
-<br><span class="o">· clicked "Export"</span>
-<br><span class="g">✓</span> report.csv saved to Downloads</div>
-            <div class="pane web big" style="--k:#6699fa"><div class="pk"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Web page</div><div class="url">localhost:3000/dashboard</div>
-              <div class="wb"><i class="h"></i><div class="ln"><i></i><b>Last 30 days</b></div><div class="ln"><i></i><b class="w">Export</b></div><i></i><i></i></div></div>
+        </div>
+        <div class="wsa-stage" hidden>
+          <div class="app wsa-app" aria-hidden="true">
+            <div class="hdr"><div class="tabs wsa-tabs"></div><span class="pill">#shop-api</span></div>
+            <hr class="hr">
+            <div class="wsa-body">
+              <div class="wsa-col wsa-proj"><div>
+                <div class="wsa-prow"><span>All</span><i>3</i></div>
+                <div class="wsa-prow sel"><span>shop-api</span><b>1</b><i>2</i></div>
+                <div class="wsa-prow"><span>site</span><i>1</i></div>
+              </div></div>
+              <div class="wsa-panes" data-n="1"></div>
+              <div class="wsa-col wsa-files"><div>
+                <div class="wsa-frow dir">shop-api</div>
+                <div class="wsa-frow">▾ uploads</div>
+                <div class="wsa-frow in">retry.ts</div>
+                <div class="wsa-frow in" data-f="test">retry.test.ts</div>
+                <div class="wsa-frow">▸ billing</div>
+                <div class="wsa-frow">package.json</div>
+              </div></div>
+              <div class="wsa-pick">
+                <div class="row" data-k="claude"><span class="tile claude"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="t1">Claude Code</div></div>
+                <div class="row" data-k="terminal"><span class="tile terminal"><svg class="ic" aria-hidden="true"><use href="#i-terminal"/></svg></span><div class="t1">Terminal</div></div>
+                <div class="row" data-k="browser"><span class="tile web"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg></span><div class="t1">Browser</div></div>
+                <div class="row" data-k="scratch"><span class="tile app"><svg class="ic" aria-hidden="true"><use href="#i-align"/></svg></span><div class="t1">Scratch</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="ha-cap" aria-hidden="true"><span class="ha-k ha-cap-key"></span><span class="ha-cap-txt"></span></div>
+          <div class="ha-ctl">
+            <div class="ha-segs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <button type="button" class="ha-btn" aria-pressed="false" aria-label="Pause the animation" title="Pause">
+              <svg class="ic i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.2"/><rect x="14" y="4" width="5" height="16" rx="1.2"/></svg>
+              <svg class="ic i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
+            </button>
           </div>
         </div>
       </figure>
     </section>
 
-    <section class="feature" id="screen" aria-labelledby="h-screen">
+    <section class="feature" id="talk" aria-labelledby="h-talk">
       <div class="feature-text">
-        <p class="kicker">03 · Computer use</p>
-        <h2 id="h-screen">Let a session see and use the apps on your Mac</h2>
-        <p>A Claude session can look at any window on your Mac, then click, type and drag in it, or point at where you should click.</p>
+        <p class="kicker">03 · Beyond the terminal</p>
+        <h2 id="h-talk">A session that uses your Mac, talks with you, and keeps the transcript</h2>
+        <ol class="beats">
+          <li><b>It uses your Mac, not only a browser.</b> A Claude session can look at any window, then click, type and drag in it.</li>
+          <li><b>It hears you and answers aloud.</b> Say &ldquo;Hey Varnick&rdquo; and ask, hands off the keyboard.</li>
+          <li><b>It keeps the transcript.</b> What you say, what it says and what your Mac plays is written down as you go.</li>
+        </ol>
       </div>
+      <div class="va-anim" id="va-anim">
+      <div class="stackfig va-still">
+      <figure class="mock" role="img" aria-label="Today's transcript. Two people on a call agree on the 12th for a launch. Later the owner says: Hey Varnick, what did I work on yesterday, and Varnick answers with three things.">
+        <div class="app">
+          <div class="sh">Transcript <small>Today</small></div>
+          <div class="tr tr-day"><span>13:40:52</span> <em class="s">system</em>&nbsp;&nbsp; so can we say the 12th for the launch?<br><span>13:41:03</span> <em>mic</em>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; The 12th works if signup is fixed.<br><span>13:41:09</span> <em class="s">system</em>&nbsp;&nbsp; Good. I'll tell the others.<br><span>14:02:11</span> <em>mic</em>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Hey Varnick, try it without the plus sign<br><span>14:02:24</span> <em class="v">varnick</em>&nbsp; That works. The plus sign was the problem.</div>
+        </div>
+      </figure>
       <figure class="mock" role="img" aria-label="A Mac desktop with its menu bar and Dock. A code editor window is open, and in front of it a phone simulator shows a sign-up screen with an email, a name and a Continue button. A red ring is drawn around Continue, with an arrow and a sign that reads Continue. Under the picture, a Claude Code session tries signing up in the simulator: it looks at the window, types an email and a name, clicks Continue, and reports that Continue does nothing because the email check rejects a plus sign.">
         <div class="app">
           <svg class="scene" viewBox="0 0 480 290" aria-hidden="true" focusable="false">
@@ -695,15 +813,17 @@ document.addEventListener("click", (e) => {
             <text x="322" y="76" font-size="13" font-weight="700" font-family="system-ui,sans-serif" fill="#1d1d1f">Create account</text>
             <text x="322" y="96" font-size="7.5" font-family="system-ui,sans-serif" fill="#6b6b70">Email</text>
             <rect x="322" y="100" width="96" height="20" rx="5" fill="#fff" stroke="#c9c9cf"/>
-            <text x="327" y="113" font-size="6.8" font-family="system-ui,sans-serif" fill="#1d1d1f">sam+test@example.com</text>
+            <text x="327" y="113" font-size="6.8" font-family="system-ui,sans-serif" fill="#1d1d1f" class="cu-email">sam+test@example.com</text>
             <text x="322" y="136" font-size="7.5" font-family="system-ui,sans-serif" fill="#6b6b70">Name</text>
             <rect x="322" y="140" width="96" height="20" rx="5" fill="#fff" stroke="#c9c9cf"/>
-            <text x="327" y="153" font-size="6.8" font-family="system-ui,sans-serif" fill="#1d1d1f">Sam Rivera</text>
+            <text x="327" y="153" font-size="6.8" font-family="system-ui,sans-serif" fill="#1d1d1f" class="cu-name">Sam Rivera</text>
             <rect x="322" y="178" width="96" height="24" rx="12" fill="#0a64d8"/><text x="370" y="193.5" text-anchor="middle" font-size="9.5" font-weight="600" font-family="system-ui,sans-serif" fill="#fff">Continue</text>
             <rect x="350" y="242" width="40" height="3" rx="1.5" fill="#1d1d1f"/>
             <!-- the Dock -->
             <rect x="160" y="262" width="160" height="24" rx="8" style="fill:light-dark(rgba(255,255,255,.4),rgba(40,40,44,.55))" stroke="rgba(255,255,255,.25)"/>
             <rect x="168" y="266" width="16" height="16" rx="4.5" fill="#3b82f6"/><rect x="189" y="266" width="16" height="16" rx="4.5" fill="#f59e0b"/><rect x="210" y="266" width="16" height="16" rx="4.5" fill="#10b981"/><rect x="231" y="266" width="16" height="16" rx="4.5" fill="#ef4444"/><rect x="252" y="266" width="16" height="16" rx="4.5" fill="#8b5cf6"/><rect x="273" y="266" width="16" height="16" rx="4.5" fill="#e8896a"/><rect x="294" y="266" width="16" height="16" rx="4.5" fill="#64748b"/>
+            <g class="cu-welcome" style="display:none"><rect x="312" y="56" width="116" height="180" fill="#fbfbfd"/><circle cx="370" cy="118" r="17" fill="#1f9d55"/><path d="M362 118 L368 124 L379 112" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><text x="370" y="162" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui,sans-serif" fill="#1d1d1f">Welcome, Sam</text><text x="370" y="178" text-anchor="middle" font-size="7.5" font-family="system-ui,sans-serif" fill="#6b6b70">Your account is ready.</text></g>
+            <g class="cu-arrow">
             <!-- computer use shows its arrow on the target for a second before it acts (ArrowOverlay.swift): white edge under crimson ring, shaft and head, then the sign -->
             <rect x="315" y="171" width="110" height="38" rx="10" fill="none" stroke="#fff" stroke-width="6"/>
             <path d="M268 160 C282 160 294 168 304 180" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
@@ -713,97 +833,33 @@ document.addEventListener("click", (e) => {
             <path d="M314 190 L299.2 185 L309 175.2 Z" fill="#ec2a4d" stroke="#ec2a4d" stroke-width="2.5" stroke-linejoin="round"/>
             <rect x="172" y="144" width="98" height="30" rx="8" fill="#ec2a4d" stroke="#fff" stroke-width="2"/>
             <text x="221" y="164" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui,sans-serif" fill="#fff">Continue</text>
+            </g>
           </svg>
           <div class="tr"><em>› try signing up in the Simulator</em><br>· looked at the Simulator window<br>· typed an email and a name<br>· clicked "Continue"<br><em>Continue does nothing: the email check rejects a plus sign.</em></div>
         </div>
       </figure>
-    </section>
-
-    <section class="feature" id="resume" aria-labelledby="h-resume">
-      <div class="feature-text">
-        <p class="kicker">04 · Sessions</p>
-        <h2 id="h-resume">Resume any session by describing it</h2>
-        <p>Varnick lists every Claude Code session on your Mac. Type a few words about what you were doing, and return reopens the session in its tab.</p>
       </div>
-      <figure class="mock" role="img" aria-label="The panel with the words: cache misses on cold start. Three ended sessions are listed under it. The first is highlighted with an Open tab hint.">
-        <div class="app">
-          <div class="bar"><svg class="ic claude" aria-hidden="true"><use href="#i-sparkle"/></svg><span class="q">cache misses on cold start<span class="caret"></span></span></div>
-          <hr class="hr">
-          <div class="lab">Sessions</div>
-          <div class="row sel"><span class="tile claude" style="opacity:.7"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="stack"><div class="t1">Cache layer: why cold starts miss</div><div class="t2"><span class="pill">#shop-api</span>Ended 5 weeks ago</div></div><span class="kh">Open tab <kbd>↩</kbd></span></div>
-          <div class="row"><span class="tile claude" style="opacity:.7"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="stack"><div class="t1">Add a warm-up job before deploys</div><div class="t2"><span class="pill">#shop-api</span><span class="pill">@planner</span>Ended 2 months ago</div></div></div>
-          <div class="row pad8"><span class="tile claude" style="opacity:.7"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="stack"><div class="t1">Profile the first request after a restart</div><div class="t2"><span class="pill">^laptop</span><span class="pill">#site</span>Ended 3 months ago</div></div></div>
-          <div style="height:8px"></div>
+      <figure class="mock va-stage" hidden role="group" aria-label="Animated demo in three parts. First a Claude session looks at a phone simulator on the Mac, types into a sign-up form and clicks Continue, and reports that the email check rejects a plus sign. Then the owner asks aloud to try it without the plus sign; the session does, the sign-up works, and Varnick answers aloud. Last, the day's transcript shows what was said, with an earlier call above it.">
+        <div class="app" aria-hidden="true"><div class="va-scene"></div><div class="tr va-strip"></div></div>
+        <div class="ha-cap" aria-hidden="true"><span class="ha-k ha-cap-key"></span><span class="ha-cap-txt"></span></div>
+        <div class="ha-ctl">
+          <div class="ha-segs" aria-hidden="true"><i></i><i></i><i></i></div>
+          <button type="button" class="ha-btn" aria-pressed="false" aria-label="Pause the animation" title="Pause">
+            <svg class="ic i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.2"/><rect x="14" y="4" width="5" height="16" rx="1.2"/></svg>
+            <svg class="ic i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
+          </button>
         </div>
       </figure>
-    </section>
-
-    <section class="feature" id="board" aria-labelledby="h-board">
-      <div class="feature-text">
-        <p class="kicker">05 · Board</p>
-        <h2 id="h-board">See which sessions are working and which are waiting</h2>
-        <p>Each tab is a card on the board, sorted by what Claude is doing in it: Running, Stopped or Completed. A card is marked when a session is waiting on you, and the menu bar icon gets a dot.</p>
       </div>
-      <figure class="mock" role="img" aria-label="The session board with three columns. Running holds two sessions. Stopped holds two, one marked Needs permission. Completed holds one.">
-        <div class="app">
-          <div class="btabs"><b>Sessions</b></div>
-          <hr class="hr" style="margin-bottom:8px">
-          <div class="cols">
-            <div><div class="colh"><i class="cd run"></i>Running <span class="cnt">2</span></div>
-              <div class="card"><div class="t1">Fix flaky upload test</div><div class="t2"><span class="pill">#shop-api</span><span class="run">Working 4m</span></div></div>
-              <div class="card"><div class="t1">Migrate settings to the new schema</div><div class="t2"><span class="pill">^laptop</span><span class="run">1 background agent 12m</span></div></div></div>
-            <div><div class="colh"><i class="cd stop"></i>Stopped <span class="cnt">2</span><span class="need">1 needs permission</span></div>
-              <div class="card"><div class="t1">Rename the billing module</div><div class="t2"><span class="pill">#shop-api</span>Waiting 1m <span class="mk">Needs permission</span></div></div>
-              <div class="card"><div class="t1">Draft release notes for 1.4</div><div class="t2"><span class="pill">#notes-app</span>Waiting 26m</div></div></div>
-            <div><div class="colh"><i class="cd done"></i>Completed <span class="cnt">1</span></div>
-              <div class="card"><div class="t1">Update the install guide</div><div class="t2"><span class="pill">#site</span>Done 3h ago</div></div></div>
-          </div>
-        </div>
-      </figure>
     </section>
 
-    <section class="feature" id="messages" aria-labelledby="h-messages">
+    <div class="more" role="group" aria-labelledby="h-more">
+      <h2 id="h-more">More in Varnick</h2>
+      <div class="cards">
+    <section class="feature card" id="peers" aria-labelledby="h-peers">
       <div class="feature-text">
-        <p class="kicker">06 · Messages</p>
-        <h2 id="h-messages">Let sessions hand work to each other</h2>
-        <p>A Claude session can send a message to another session, on this Mac or another of yours, and get an answer back.</p>
-      </div>
-      <figure class="mock" role="img" aria-label="Two sessions side by side. The planner session sends the reviewer session a message asking it to check a migration before a rename. The reviewer reads the migration and answers that it is safe to run twice.">
-        <div class="app">
-          <div class="two">
-            <div>
-              <div class="sh">Rename the billing module <small>#shop-api</small></div>
-              <div class="live"><span style="color:#8a8a8a">planner</span><br>› rename Billing to Invoicing<br>· sent to the reviewer:<br>"check billing/migrate.ts<br>before I rename"<br><br>from reviewer · #shop-api:<br>"safe to run twice. Go ahead."</div>
-            </div>
-            <div>
-              <div class="sh">Review the billing migration <small>#shop-api</small></div>
-              <div class="live"><span style="color:#8a8a8a">reviewer</span><br>from planner · #shop-api:<br>"check billing/migrate.ts<br>before I rename"<br><br>· read billing/migrate.ts<br>· sent to the planner:<br>"safe to run twice. Go ahead."</div>
-            </div>
-          </div>
-        </div>
-      </figure>
-    </section>
-
-    <section class="feature" id="automations" aria-labelledby="h-automations">
-      <div class="feature-text">
-        <p class="kicker">07 · Automations</p>
-        <h2 id="h-automations">Run a prompt on a schedule</h2>
-        <p>An automation runs a prompt in a folder on a schedule, from every 15 minutes to weekly. Varnick tells you when a run needs you.</p>
-      </div>
-      <figure class="mock" role="img" aria-label="Settings, Automations. Three automations: a morning review of open pull requests on weekdays at 8, a weekly dependency check whose last run needs you, and a release notes draft every 6 hours.">
-        <div class="app">
-          <div class="sh">Automations <small>Settings</small></div>
-          <div class="prr"><i class="st"></i><div class="stack"><div class="t1">Morning review of open pull requests</div><div class="t2"><span class="pill">#shop-api</span>Weekdays at 08:00 · last run done</div></div></div>
-          <div class="prr"><i class="st" style="background:var(--orange)"></i><div class="stack"><div class="t1">Dependency check</div><div class="t2"><span class="pill">#site</span>Mondays 09:00 · waiting</div></div><span class="mk">Needs you</span></div>
-          <div class="prr"><i class="st"></i><div class="stack"><div class="t1">Release notes draft</div><div class="t2"><span class="pill">#notes-app</span>Every 6 hours · last run done</div></div></div>
-        </div>
-      </figure>
-    </section>
-
-    <section class="feature" id="peers" aria-labelledby="h-peers">
-      <div class="feature-text">
-        <p class="kicker">08 · Peers</p>
-        <h2 id="h-peers">Reach a session that runs on another machine</h2>
+        <p class="kicker">Peers</p>
+        <h3 id="h-peers">Reach a session that runs on another machine</h3>
         <p>Pair Varnick on your other Macs or a Linux machine. A session runs on one of them, and the others show its live screen and can take it over.</p>
       </div>
       <figure class="mock" role="img" aria-label="Two panels. Settings, Peers lists three machines: this Mac, a laptop and a Linux box that is a headless host, with a field to add one by address. Next to it, a card for a session running on the laptop shows its live screen and a Take over button.">
@@ -827,10 +883,144 @@ document.addEventListener("click", (e) => {
       </figure>
     </section>
 
-    <section class="feature" id="phone" aria-labelledby="h-phone">
+    <section class="feature card" id="messages" aria-labelledby="h-messages">
       <div class="feature-text">
-        <p class="kicker">09 · Phone</p>
-        <h2 id="h-phone">Check on a session from your phone</h2>
+        <p class="kicker">Messages</p>
+        <h3 id="h-messages">Let sessions hand work to each other</h3>
+        <p>A Claude session can send a message to another session, on this Mac or another of yours, and get an answer back.</p>
+      </div>
+      <figure class="mock" role="img" aria-label="Two sessions side by side. The planner session sends the reviewer session a message asking it to check a migration before a rename. The reviewer reads the migration and answers that it is safe to run twice.">
+        <div class="app">
+          <div class="two">
+            <div>
+              <div class="sh">Rename the billing module <small>#shop-api</small></div>
+              <div class="live"><span style="color:#8a8a8a">planner</span><br>› rename Billing to Invoicing<br>· sent to the reviewer:<br>"check billing/migrate.ts<br>before I rename"<br><br>from reviewer · #shop-api:<br>"safe to run twice. Go ahead."</div>
+            </div>
+            <div>
+              <div class="sh">Review the billing migration <small>#shop-api</small></div>
+              <div class="live"><span style="color:#8a8a8a">reviewer</span><br>from planner · #shop-api:<br>"check billing/migrate.ts<br>before I rename"<br><br>· read billing/migrate.ts<br>· sent to the planner:<br>"safe to run twice. Go ahead."</div>
+            </div>
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="feature card" id="board" aria-labelledby="h-board">
+      <div class="feature-text">
+        <p class="kicker">Board</p>
+        <h3 id="h-board">See which sessions are working and which are waiting</h3>
+        <p>Each tab is a card on the board, sorted by what Claude is doing in it: Running, Stopped or Completed. A card is marked when a session is waiting on you, and the menu bar icon gets a dot.</p>
+      </div>
+      <figure class="mock" role="img" aria-label="The session board with three columns. Running holds two sessions. Stopped holds two, one marked Needs permission. Completed holds one.">
+        <div class="app">
+          <div class="btabs"><b>Sessions</b></div>
+          <hr class="hr" style="margin-bottom:8px">
+          <div class="cols">
+            <div><div class="colh"><i class="cd run"></i>Running <span class="cnt">2</span></div>
+              <div class="card"><div class="t1">Fix flaky upload test</div><div class="t2"><span class="pill">#shop-api</span><span class="run">Working 4m</span></div></div>
+              <div class="card"><div class="t1">Migrate settings to the new schema</div><div class="t2"><span class="pill">^laptop</span><span class="run">1 background agent 12m</span></div></div></div>
+            <div><div class="colh"><i class="cd stop"></i>Stopped <span class="cnt">2</span><span class="need">1 needs permission</span></div>
+              <div class="card"><div class="t1">Rename the billing module</div><div class="t2"><span class="pill">#shop-api</span>Waiting 1m <span class="mk">Needs permission</span></div></div>
+              <div class="card"><div class="t1">Draft release notes for 1.4</div><div class="t2"><span class="pill">#notes-app</span>Waiting 26m</div></div></div>
+            <div><div class="colh"><i class="cd done"></i>Completed <span class="cnt">1</span></div>
+              <div class="card"><div class="t1">Update the install guide</div><div class="t2"><span class="pill">#site</span>Done 3h ago</div></div></div>
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="feature card" id="pages" aria-labelledby="h-pages">
+      <div class="feature-text">
+        <p class="kicker">Browser use</p>
+        <h3 id="h-pages">Let a session read and drive the page you are looking at</h3>
+        <p>Web pages open in panes, in a browser built into Varnick. A Claude session can open a page beside itself, read it and click through it, while you watch the same page.</p>
+      </div>
+      <figure class="mock" role="img" aria-label="A Varnick tab with two panes. On the left, a Claude Code session working out why an export button does nothing: it opens the dashboard page beside itself, reads it, picks a date range and clicks Export. On the right, the web page at localhost with the range chip and the Export button.">
+        <div class="app">
+          <div class="hdr"><div class="tabs"><span class="tabx on">Export button does nothing</span><span class="tabx">+</span></div><span class="pill">#shop-admin</span></div>
+          <hr class="hr">
+          <div class="panes">
+            <div class="pane big" style="--k:#e8896a"><div class="pk"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg>Claude Code</div>
+<span class="you">› why does Export do nothing?</span>
+<br><span class="o">· opened localhost:3000/dashboard</span>
+<br><span class="o">· read the page</span>
+<br>Export stays disabled until a range
+<br>is chosen. I'll pick one.
+<br><span class="o">· clicked "Last 30 days"</span>
+<br><span class="o">· clicked "Export"</span>
+<br><span class="g">✓</span> report.csv saved to Downloads</div>
+            <div class="pane web big" style="--k:#6699fa"><div class="pk"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Web page</div><div class="url">localhost:3000/dashboard</div>
+              <div class="wb"><i class="h"></i><div class="ln"><i></i><b>Last 30 days</b></div><div class="ln"><i></i><b class="w">Export</b></div><i></i><i></i></div></div>
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="feature card" id="scratch" aria-labelledby="h-scratch">
+      <div class="feature-text">
+        <p class="kicker">Scratch</p>
+        <h3 id="h-scratch">Let a session show you what it means</h3>
+        <p>Ask to see it, and Claude draws a chart, a diagram or a mock-up on a live page beside its session. The page changes as you talk.</p>
+      </div>
+      <figure class="mock" role="img" aria-label="A Varnick tab with two panes. On the left, a Claude Code session is asked to show test time by suite and writes a chart. On the right, a Scratch page shows a bar chart of four test suites, with uploads the longest at 41 seconds.">
+        <div class="app">
+          <div class="hdr"><div class="tabs"><span class="tabx on">Why are the tests slow</span><span class="tabx">+</span></div><span class="pill">#shop-api</span></div>
+          <hr class="hr">
+          <div class="panes">
+            <div class="pane big" style="--k:#e8896a"><div class="pk"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg>Claude Code</div>
+<br><span class="you">› show me test time by suite</span>
+<br><span class="o">· ran bun test</span>
+<br><span class="o">· drew a chart in Scratch</span>
+<br>uploads is the slow one:
+<br>41 s of the 68.</div>
+            <div class="pane web big" style="--k:#6699fa"><div class="pk"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Scratch</div>
+              <div class="wb" style="gap:9px;padding:4px 12px 14px"><div style="font:600 12px/1.2 -apple-system,system-ui,sans-serif;color:#1d1d1f">Test time by suite</div><div style="display:flex;align-items:center;gap:8px;font:10.5px/1 -apple-system,system-ui,sans-serif;color:#55555a"><span style="width:52px;flex:none">uploads</span><i style="display:block;height:12px;border-radius:3px;width:70%;background:#d9603a"></i><span>41 s</span></div><div style="display:flex;align-items:center;gap:8px;font:10.5px/1 -apple-system,system-ui,sans-serif;color:#55555a"><span style="width:52px;flex:none">billing</span><i style="display:block;height:12px;border-radius:3px;width:24%;background:#c9c9cf"></i><span>14 s</span></div><div style="display:flex;align-items:center;gap:8px;font:10.5px/1 -apple-system,system-ui,sans-serif;color:#55555a"><span style="width:52px;flex:none">auth</span><i style="display:block;height:12px;border-radius:3px;width:14%;background:#c9c9cf"></i><span>8 s</span></div><div style="display:flex;align-items:center;gap:8px;font:10.5px/1 -apple-system,system-ui,sans-serif;color:#55555a"><span style="width:52px;flex:none">search</span><i style="display:block;height:12px;border-radius:3px;width:9%;background:#c9c9cf"></i><span>5 s</span></div></div></div>
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="feature card" id="apps" aria-labelledby="h-apps">
+      <div class="feature-text">
+        <p class="kicker">Custom apps</p>
+        <h3 id="h-apps">Add small apps of your own</h3>
+        <p>A custom app is a small web app that opens in a pane beside your sessions. Ask Claude to make one, and it shows up in the list.</p>
+      </div>
+      <figure class="mock" role="img" aria-label="The list for splitting a tab. It offers Claude Code, a terminal and a browser, then three apps: Scratch, and two of the owner's own, a deploy board and standup notes.">
+        <div class="app">
+          <div class="lab">Split with</div>
+          <div class="row"><span class="tile claude"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="stack"><div class="t1">Claude Code</div></div></div>
+          <div class="row"><span class="tile terminal"><svg class="ic" aria-hidden="true"><use href="#i-terminal"/></svg></span><div class="stack"><div class="t1">Terminal</div></div></div>
+          <div class="row"><span class="tile web"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg></span><div class="stack"><div class="t1">Browser</div></div></div>
+          <div class="lab">Apps</div>
+          <div class="row"><span class="tile app"><svg class="ic" aria-hidden="true"><use href="#i-align"/></svg></span><div class="stack"><div class="t1">Scratch</div><div class="t2">A live page Claude writes beside its session</div></div></div>
+          <div class="row sel"><span class="tile app"><svg class="ic" aria-hidden="true"><use href="#i-tray"/></svg></span><div class="stack"><div class="t1">Deploy board</div><div class="t2">Yours · what is live where</div></div><span class="kh">Open <kbd>↩</kbd></span></div>
+          <div class="row pad8"><span class="tile app"><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg></span><div class="stack"><div class="t1">Standup notes</div><div class="t2">Yours · this project</div></div></div>
+          <div style="height:8px"></div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="feature card" id="automations" aria-labelledby="h-automations">
+      <div class="feature-text">
+        <p class="kicker">Automations</p>
+        <h3 id="h-automations">Run a prompt on a schedule</h3>
+        <p>An automation runs a prompt in a folder on a schedule, from every 15 minutes to weekly. Varnick tells you when a run needs you.</p>
+      </div>
+      <figure class="mock" role="img" aria-label="Settings, Automations. Three automations: a morning review of open pull requests on weekdays at 8, a weekly dependency check whose last run needs you, and a release notes draft every 6 hours.">
+        <div class="app">
+          <div class="sh">Automations <small>Settings</small></div>
+          <div class="prr"><i class="st"></i><div class="stack"><div class="t1">Morning review of open pull requests</div><div class="t2"><span class="pill">#shop-api</span>Weekdays at 08:00 · last run done</div></div></div>
+          <div class="prr"><i class="st" style="background:var(--orange)"></i><div class="stack"><div class="t1">Dependency check</div><div class="t2"><span class="pill">#site</span>Mondays 09:00 · waiting</div></div><span class="mk">Needs you</span></div>
+          <div class="prr"><i class="st"></i><div class="stack"><div class="t1">Release notes draft</div><div class="t2"><span class="pill">#notes-app</span>Every 6 hours · last run done</div></div></div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="feature card" id="phone" aria-labelledby="h-phone">
+      <div class="feature-text">
+        <p class="kicker">Phone</p>
+        <h3 id="h-phone">Check on a session from your phone</h3>
         <p>Each machine serves a small web page to your phone: check on open sessions, start a new one or open a terminal. It can notify you when a session needs you or finishes.</p>
       </div>
       <figure class="mock" role="img" aria-label="A phone showing the Phone page for a machine named Desk Mac. A New session button, then open sessions, each with its folder and which device controls it, then a Recent list.">
@@ -848,42 +1038,10 @@ document.addEventListener("click", (e) => {
       </figure>
     </section>
 
-    <section class="feature" id="spoken" aria-labelledby="h-spoken">
+    <section class="feature card" id="history" aria-labelledby="h-history">
       <div class="feature-text">
-        <p class="kicker">10 · Voice</p>
-        <h2 id="h-spoken">Ask out loud</h2>
-        <p>Say &ldquo;Hey Varnick&rdquo; and ask. A Claude Code session of yours answers aloud.</p>
-      </div>
-      <figure class="mock" role="img" aria-label="A dialog titled Backup with a button named Allow. A red ring is drawn around the Allow button, an arrow points at it, and a sign beside it reads: The Allow button. Under the picture, a transcript shows the spoken request and the spoken answer.">
-        <div class="app">
-          <svg class="scene" viewBox="0 0 480 270" aria-hidden="true" focusable="false">
-            <rect width="480" height="270" style="fill:light-dark(#d9dde6,#2b2f3a)"/>
-            <rect x="60" y="28" width="360" height="214" rx="11" style="fill:light-dark(#fbfbfb,#323234)" stroke="rgba(0,0,0,.25)"/>
-            <circle cx="78" cy="46" r="5" fill="#ff5f57"/><circle cx="95" cy="46" r="5" fill="#febc2e"/><circle cx="112" cy="46" r="5" fill="#28c840"/>
-            <text x="240" y="50" text-anchor="middle" font-size="12" font-family="system-ui,sans-serif" style="fill:light-dark(#555,#aaa)" font-weight="600">Backup</text>
-            <text x="90" y="100" font-size="17" font-weight="600" font-family="system-ui,sans-serif" style="fill:light-dark(#1d1d1f,#f2f2f2)">Back up this Mac to your drive?</text>
-            <text x="90" y="124" font-size="13" font-family="system-ui,sans-serif" style="fill:light-dark(#555,#b0b0b0)">The first copy can take an hour.</text>
-            <rect x="90" y="172" width="78" height="30" rx="7" style="fill:light-dark(#e8e8ea,#4a4a4d)"/><text x="129" y="191" text-anchor="middle" font-size="13" font-family="system-ui,sans-serif" style="fill:light-dark(#1d1d1f,#f2f2f2)">Not now</text>
-            <rect x="300" y="172" width="90" height="30" rx="7" fill="#0a64d8"/><text x="345" y="191" text-anchor="middle" font-size="13" font-weight="600" font-family="system-ui,sans-serif" fill="#fff">Allow</text>
-            <!-- the arrow overlay: white edge under crimson ring, shaft and head, then the sign (ArrowOverlay.swift) -->
-            <rect x="292" y="164" width="106" height="46" rx="10" fill="none" stroke="#fff" stroke-width="7"/>
-            <path d="M250 151 C262 151 272 158 281 168" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
-            <path d="M291 178 L276.2 173 L286 163.2 Z" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
-            <rect x="292" y="164" width="106" height="46" rx="10" fill="none" stroke="#ec2a4d" stroke-width="3.5"/>
-            <path d="M250 151 C262 151 272 158 281 168" fill="none" stroke="#ec2a4d" stroke-width="3.5" stroke-linecap="round"/>
-            <path d="M291 178 L276.2 173 L286 163.2 Z" fill="#ec2a4d" stroke="#ec2a4d" stroke-width="3" stroke-linejoin="round"/>
-            <rect x="92" y="134" width="158" height="34" rx="9" fill="#ec2a4d" stroke="#fff" stroke-width="2"/>
-            <text x="171" y="157" text-anchor="middle" font-size="16" font-weight="700" font-family="system-ui,sans-serif" fill="#fff">The Allow button</text>
-          </svg>
-          <div class="tr"><span>14:02:11</span> <em>mic</em>&nbsp;&nbsp; Hey Varnick, where's the Allow button<br><span>14:02:14</span> <em class="v">varnick</em>&nbsp;&nbsp; It's the blue button at the bottom right.</div>
-        </div>
-      </figure>
-    </section>
-
-    <section class="feature" id="history" aria-labelledby="h-history">
-      <div class="feature-text">
-        <p class="kicker">11 · Search</p>
-        <h2 id="h-history">Find a page Chrome forgot</h2>
+        <p class="kicker">Search</p>
+        <h3 id="h-history">Find a page Chrome forgot</h3>
         <p>Varnick keeps your Chrome history in an archive that only grows, so pages Chrome has dropped stay searchable. Describe a page and it turns up.</p>
       </div>
       <figure class="mock" role="img" aria-label="The panel in search mode. The query reads: that article about keeping bread moist. Four results follow: three Chrome history pages and one bookmark, each with its site. Two carry a green dot for a strong match.">
@@ -899,6 +1057,8 @@ document.addEventListener("click", (e) => {
         </div>
       </figure>
     </section>
+      </div>
+    </div>
 
   </div>
 
@@ -1395,5 +1555,142 @@ document.addEventListener("click", (e) => {
 
 })();
 </script>
+<script>
+// The Workspace demo. Runs only when the figure is wide enough and motion is allowed; otherwise the still picture stays.
+(function () {
+  const fig = document.getElementById("ws-anim"); if (!fig) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || fig.clientWidth < 520) return;
+  const $ = (q) => fig.querySelector(q);
+  const stage = $(".wsa-stage"), tabs = $(".wsa-tabs"), proj = $(".wsa-proj"), files = $(".wsa-files"), panes = $(".wsa-panes"), pick = $(".wsa-pick");
+  const capEl = $(".ha-cap"), capKey = $(".ha-cap-key"), capTxt = $(".ha-cap-txt"), segs = [...fig.querySelectorAll(".ha-segs i")], btn = $(".ha-btn");
+  let gen = 0, userPaused = false, visible = false, running = false;
+  const CANCEL = {};
+  const paused = () => userPaused || !visible || document.hidden;
+  function W(ms) {
+    const g = gen;
+    return new Promise((res, rej) => {
+      let left = ms, last = performance.now();
+      (function tick() {
+        if (g !== gen) return rej(CANCEL);
+        const now = performance.now(); if (!paused()) left -= now - last; last = now;
+        left <= 0 ? res() : setTimeout(tick, 40);
+      })();
+    });
+  }
+  const sparkle = '<svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg>';
+  function pane(cls, k, label, icon, html) {
+    const d = document.createElement("div"); d.className = "pane " + cls; d.style.setProperty("--k", k);
+    d.innerHTML = '<div class="pk"><svg class="ic" aria-hidden="true"><use href="#' + icon + '"/></svg>' + label + "</div><br>" + html;
+    panes.appendChild(d); panes.dataset.n = panes.children.length; return d;
+  }
+  async function line(p, html, ms) { const d = document.createElement("div"); d.className = "ln"; d.innerHTML = html; p.appendChild(d); await W(ms || 420); }
+  function tab(name, on) { tabs.querySelectorAll(".tabx").forEach((t) => t.classList.remove("on")); const t = document.createElement("span"); t.className = "tabx" + (on ? " on" : ""); t.textContent = name; tabs.appendChild(t); }
+  async function cap(key, text) { capEl.classList.remove("on"); await W(200); capKey.textContent = key; capTxt.textContent = text; capEl.classList.add("on"); }
+  function seg(i) { segs.forEach((s, j) => { s.className = j < i ? "done" : j === i ? "cur" : ""; }); }
+  async function choose(k) {
+    pick.querySelectorAll(".row").forEach((r) => r.classList.remove("sel")); pick.classList.add("on"); await W(520);
+    pick.querySelector('[data-k="' + k + '"]').classList.add("sel"); await W(620); pick.classList.remove("on"); await W(240);
+  }
+  function reset() {
+    tabs.innerHTML = ""; panes.innerHTML = ""; panes.dataset.n = 1;
+    [proj, files, pick].forEach((e) => e.classList.remove("on"));
+    files.querySelectorAll(".hit").forEach((e) => e.classList.remove("hit"));
+    capEl.classList.remove("on"); tab("Fix flaky upload test", true);
+    pane("p-claude", "#e8896a", "Claude Code", "i-sparkle", '<span class="you">› look at why the upload test is flaky</span><div class="ln"><span class="o">· read uploads/retry.test.ts</span></div><div class="ln">The two cases share one timer.</div>');
+  }
+  async function loopOnce() {
+    reset(); await W(700);
+    seg(0); await cap("↩", "starts Claude in a new tab"); await W(650);
+    tab("Why are the tests slow", true); panes.innerHTML = "";
+    const c = pane("p-claude", "#e8896a", "Claude Code", "i-sparkle", '<span class="you">› why are the tests slow?</span>');
+    await line(c, '<span class="o">· ran bun test</span>', 520); await line(c, "uploads takes 41 s of the 68.", 1100);
+    seg(1); await cap("⌘⇧P", "shows your projects"); proj.classList.add("on"); await W(1700); proj.classList.remove("on"); await W(500);
+    seg(2); await cap("⌘⇧F", "shows the project's files"); files.classList.add("on"); await W(1400);
+    seg(3); await cap("click", "opens a file beside the session"); files.querySelector('[data-f="test"]').classList.add("hit"); await W(520);
+    pane("p-file", "#e0b44c", "retry.test.ts", "i-doc", '<div class="ln"><span class="c1">test</span>(<span class="c3">"retries after a timeout"</span>,</div><div class="ln">&nbsp;&nbsp;<span class="c1">async</span> () =&gt; {</div><div class="ln">&nbsp;&nbsp;<span class="c1">const</span> t = <span class="c2">useFakeTimer</span>()</div><div class="ln">&nbsp;&nbsp;<span class="c1">await</span> <span class="c2">upload</span>(file)</div><div class="ln">&nbsp;&nbsp;<span class="c2">expect</span>(t.calls).<span class="c2">toBe</span>(3)</div><div class="ln">})</div>');
+    await W(1600);
+    seg(4); await cap("⌃⌘⇧E", "splits the tab, here with Scratch"); await choose("scratch");
+    const sc = pane("p-scratch web", "#6699fa", "Scratch", "i-globe", "");
+    sc.querySelector("br").remove();
+    sc.insertAdjacentHTML("beforeend", '<div class="wsa-bars"><div><span>uploads</span><i class="hot" style="width:62%"></i>41 s</div><div><span>billing</span><i style="width:22%"></i>14 s</div><div><span>auth</span><i style="width:13%"></i>8 s</div><div><span>search</span><i style="width:8%"></i>5 s</div></div>');
+    await line(c, '<span class="o">· drew a chart in Scratch</span>', 1700);
+    seg(5); await cap("⌃⌘⇧E", "and a terminal"); await choose("terminal"); files.classList.remove("on");
+    const t = pane("p-term", "#73c78c", "Terminal", "i-terminal", '<span class="g">$</span> bun test uploads');
+    await line(t, '<span class="g">✓</span> retries after a timeout', 380); await line(t, '<span class="g">✓</span> gives up after 3 tries', 380); await line(t, '<span class="o">3 pass, 0 fail</span>', 2200);
+    capEl.classList.remove("on"); await W(500);
+  }
+  async function main() { if (running) return; running = true; try { for (;;) await loopOnce(); } catch (e) { if (e !== CANCEL) throw e; } }
+  fig.classList.add("wsa-on"); stage.hidden = false; reset();
+  btn.addEventListener("click", () => {
+    userPaused = !userPaused; btn.setAttribute("aria-pressed", String(userPaused));
+    btn.setAttribute("aria-label", userPaused ? "Play the animation" : "Pause the animation"); btn.title = userPaused ? "Play" : "Pause";
+    fig.classList.toggle("ha-paused", userPaused);
+  });
+  function check() { const r = fig.getBoundingClientRect(); visible = r.bottom > 120 && r.top < innerHeight - 120; if (visible) main(); }
+  addEventListener("scroll", check, { passive: true }); addEventListener("resize", check); setInterval(check, 600); check();
+})();
+</script>
+<script>
+// The story section's demo: computer use, then voice, then the transcript, in one scene. The stills stay when it can't run.
+(function () {
+  const root = document.getElementById("va-anim"); if (!root) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || root.clientWidth < 520) return;
+  const stage = root.querySelector(".va-stage"), still = root.querySelector(".va-still"), src = still.querySelector("svg.scene"); if (!src) return;
+  const svg = src.cloneNode(true); stage.querySelector(".va-scene").appendChild(svg);
+  const email = svg.querySelector(".cu-email"), name = svg.querySelector(".cu-name"), arrow = svg.querySelector(".cu-arrow"), welcome = svg.querySelector(".cu-welcome");
+  const strip = stage.querySelector(".va-strip"), capEl = stage.querySelector(".ha-cap"), capKey = stage.querySelector(".ha-cap-key"), capTxt = stage.querySelector(".ha-cap-txt");
+  const segs = [...stage.querySelectorAll(".ha-segs i")], btn = stage.querySelector(".ha-btn");
+  let gen = 0, userPaused = false, visible = false, running = false;
+  const CANCEL = {};
+  const paused = () => userPaused || !visible || document.hidden;
+  function W(ms) {
+    const g = gen;
+    return new Promise((res, rej) => {
+      let left = ms, last = performance.now();
+      (function tick() {
+        if (g !== gen) return rej(CANCEL);
+        const now = performance.now(); if (!paused()) left -= now - last; last = now;
+        left <= 0 ? res() : setTimeout(tick, 40);
+      })();
+    });
+  }
+  async function say(html, ms) { const d = document.createElement("div"); d.innerHTML = html; strip.appendChild(d); await W(ms || 600); return d; }
+  async function cap(key, text) { capEl.classList.remove("on"); await W(200); capKey.textContent = key; capTxt.textContent = text; capEl.classList.add("on"); }
+  function seg(i) { segs.forEach((s, j) => { s.className = j < i ? "done" : j === i ? "cur" : ""; }); }
+  const show = (on) => { arrow.style.opacity = on ? 1 : 0; };
+  const T = (t, who, cls) => '<span>' + t + '</span> <em' + (cls ? ' class="' + cls + '"' : "") + ">" + who + "</em>" + "&nbsp;".repeat(9 - who.length);
+  async function loopOnce() {
+    strip.innerHTML = ""; email.textContent = ""; name.textContent = ""; welcome.style.display = "none"; show(false); capEl.classList.remove("on"); await W(600);
+    seg(0); await cap("1", "A session uses your Mac, not only a browser");
+    await say("<em>› try signing up in the Simulator</em>", 800); await say("· looked at the Simulator window", 700);
+    email.textContent = "sam+test@example.com"; await W(350); name.textContent = "Sam Rivera"; await say("· typed an email and a name", 700);
+    show(true); await W(1000); await say('· clicked "Continue"', 700); show(false);
+    await say("<em>Continue does nothing: the email check rejects a plus sign.</em>", 2300);
+    seg(1); await cap("2", "Ask out loud. It hears you and answers aloud");
+    strip.innerHTML = ""; const m = await say(T("14:02:11", "mic") + 'Hey Varnick, try it without the plus sign<i class="dot"></i>', 1700);
+    m.querySelector(".dot").remove(); email.textContent = "sam@example.com"; await W(700); show(true); await W(900); show(false); welcome.style.display = ""; await W(700);
+    const v = await say(T("14:02:24", "varnick", "v") + 'That works. The plus sign was the problem.<span class="wave"><i></i><i></i><i></i></span>', 2500);
+    v.querySelector(".wave").remove();
+    seg(2); await cap("3", "And it keeps the transcript");
+    const kept = strip.innerHTML; strip.innerHTML = "";
+    await say('<div class="hd">Transcript · Today</div>', 500);
+    await say(T("13:40:52", "system", "s") + "so can we say the 12th for the launch?", 450);
+    await say(T("13:41:03", "mic") + "The 12th works if signup is fixed.", 450);
+    strip.insertAdjacentHTML("beforeend", kept); await W(3200);
+    capEl.classList.remove("on"); await W(500);
+  }
+  async function main() { if (running) return; running = true; try { for (;;) await loopOnce(); } catch (e) { if (e !== CANCEL) throw e; } }
+  root.classList.add("va-on"); stage.hidden = false; show(false);
+  btn.addEventListener("click", () => {
+    userPaused = !userPaused; btn.setAttribute("aria-pressed", String(userPaused));
+    btn.setAttribute("aria-label", userPaused ? "Play the animation" : "Pause the animation"); btn.title = userPaused ? "Play" : "Pause";
+    stage.classList.toggle("ha-paused", userPaused);
+  });
+  function check() { const r = stage.getBoundingClientRect(); visible = r.bottom > 160 && r.top < innerHeight - 160; if (visible) main(); }
+  addEventListener("scroll", check, { passive: true }); addEventListener("resize", check); setInterval(check, 600); check();
+})();
+</script>
+
+
 </body>
 </html>
