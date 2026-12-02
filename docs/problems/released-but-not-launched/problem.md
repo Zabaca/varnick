@@ -3,7 +3,7 @@ title: Varnick is published but has never been launched
 description: Varnick has been a public repository with signed, notarized downloads since October, but it has never been put in front of the people it is for, and the build they would download is six weeks and 204 commits behind main. Nobody but the user has run it on a Mac set up from scratch, the downloaded app can't update itself, varnick.com describes the app as it was on 2026-10-12, and two faults would meet a new user in their first hour.
 impact: The work done since October reaches nobody but the user. A launch made today would send people to a build without Chromium pages, automations out of Experimental or messages between sessions, through a page whose answers are out of date. Everyone who installed in launch week would stay on that build unless they came back to GitHub to look, and it would refuse to pair with any newer one. A release that carries the new browser engine can't be published at all until the engine's licences and source travel with it.
 severity: high
-evidence: The user's words of 2026-12-01 (below). GitHub's release list and download counts, and the repository's settings, read on 2026-12-01. Code, docs and git history read on 2026-12-01 at bb41b80. Claude Code's published legal terms read on 2026-12-01. The notarization trial of the app with the Chromium framework was started on 2026-12-01 from bb41b80, in a worktree of its own; its result is not in yet.
+evidence: The user's words of 2026-12-01 (below). GitHub's release list and download counts, and the repository's settings, read on 2026-12-01. Code, docs and git history read on 2026-12-01 at bb41b80. Claude Code's published legal terms read on 2026-12-01. The notarization trial of the app with the Chromium framework, run on 2026-12-01 from bb41b80 as a check build in a worktree of its own (nothing published): Apple's notary service accepted the app ("Ready for distribution", no issues), it stapled and validated, and a quarantined copy passed Gatekeeper's assessment as notarized by Developer ID.
 status: open
 ---
 
@@ -37,7 +37,7 @@ Read on 2026-12-01 at bb41b80 unless marked.
 ### What blocks a release
 
 - **The browser engine's licences.** The app carries the Chromium framework, which is under the LGPL 2.1 with Chromium and its libraries under their own licences. The releasing doc forbids shipping it until the licences folder carries the LGPL text, the source offer the LGPL requires and Chromium's third-party notices; today that folder holds only the Apache licence. The framework's resource file shows no credits page or LGPL text to a plain search, though it may be compressed (unverified either way). Its binary carries FFmpeg's strings, so FFmpeg, which Chromium builds under the LGPL, is very likely inside it and its source is owed too (inferred). How the source is offered is a commitment in Zabaca's name and is the user's to decide.
-- **Notarization with the framework in the app** had never been tried. The trial started today answers it. The by-hand Chromium check from a bundle (the releasing doc, step 3) has never been run either; the user said on 2026-11-13 that they would test everything once, at the end.
+- **Notarization with the framework in the app passed on 2026-12-01.** A check build from bb41b80 was accepted by Apple's notary service ("Ready for distribution", no issues), stapled and validated; a quarantined copy passed Gatekeeper's assessment as notarized by Developer ID with its signature intact, and the Chromium helper carries the hardened runtime. The app is 409 MB unpacked and the check disk image 128 MB (the disk image itself was not notarized: a check build skips that). The build and the app's notarization took about 20 minutes from a fresh worktree (measured loosely). **Still not run:** the by-hand Chromium check from a bundle (the releasing doc, step 3), which is the first time a page would render from the app rather than a checkout; the user said on 2026-11-13 that they would test everything once, at the end.
 
 ### What would meet a new user
 
@@ -53,5 +53,5 @@ The releasing doc asks for Anthropic's legal agreements to be read before the fi
 ### Related problems
 
 - `runs-only-from-a-checkout`: options 01 and 02 shipped; 03 and 04 proposed (self-update).
-- `two-browser-panes`, option 02: in progress; what is left is the hand checks, the notarization trial and the licences.
+- `two-browser-panes`, option 02: in progress; what is left is the hand checks and the licences (its notarization trial passed on 2026-12-01).
 - `text-generation-ignores-the-claude-subscription`: option 01 shipped (the text helper).
