@@ -108,6 +108,7 @@ struct LauncherView: View {
         }
         .overlay {
             if model.askingRestart { RestartCard(model: model) }
+            if model.askingQuit { QuitCard(model: model) }
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         .overlay {
@@ -989,7 +990,7 @@ struct SuggestionRow: View {
         }
     }
 
-    /// Macs: whether it can host. Projects: when Claude last ran there. Agents: where the file lives.
+    /// Macs: whether it can host (only a Mac on an earlier build can say Keep sessions running is off). Projects: when Claude last ran there. Agents: where the file lives.
     private var tag: String {
         switch suggestion {
         case .peer(let peer): peer.info?.keepSessions == false ? "Keep sessions running is off" : peer.address

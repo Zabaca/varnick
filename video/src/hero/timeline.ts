@@ -376,7 +376,7 @@ export function buildTimeline(tail = 1500): Timeline {
   board.tab = "runs";
   mb = { at: clock, dot: null };
   commit();
-  doCap({ text: "⇥" }, "Automations run on a schedule,\nwith Keep sessions running on");
+  doCap({ text: "⇥" }, "Automations run on a schedule");
   W(1000);
   const pr = board.runs.find((r) => r.id === "prs")!;
   pr.inAt = clock; commit(); W(1500);

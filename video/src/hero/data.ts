@@ -23,7 +23,7 @@ export const PEERS: Peer[] = [
   { h: "studio", n: "Studio", t: "studio.local" },
   { h: "laptop", n: "Laptop", t: "laptop.local" },
   { h: "mini", n: "Mac mini", t: "mini.local" },
-  { h: "staging", n: "Staging", t: "Keep sessions running is off" },
+  { h: "staging", n: "Staging", t: "staging.local" },
 ];
 export const COMMANDS: Command[] = [
   { id: "listen", names: ["listen"], sym: "i-wave", title: "Start listening", detail: "Transcribe the mic and the Mac's audio into today's transcript" },

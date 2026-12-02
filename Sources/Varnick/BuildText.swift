@@ -155,5 +155,12 @@ enum BuildText {
     static func updateQuestion(_ name: String) -> String { "Install the update and restart Varnick on \(name)? Only Varnick restarts, not the Mac." }
     static let updateLater = "Not now installs it the next time Varnick quits."
 
+    /// The Quit card's wording (option 06 of `restart-ends-sessions`): its question, the heading of its list for the Mac `name`, what keeping means, and the
+    /// note when an update waits to install at the next quit.
+    static let quitQuestion = "Keep your sessions running after Varnick quits?"
+    static func quitListHeading(_ name: String) -> String { "Running on \(name):" }
+    static let quitKeptNote = "Kept sessions go on working, on your Claude plan, and reconnect when you open Varnick. A restart of the Mac ends them."
+    static let quitUpdateNote = "The update installs as Varnick quits."
+
     static func reconnecting(_ count: Int) -> String { "\(count) pane\(count == 1 ? "" : "s") reconnect\(count == 1 ? "s" : "")" }
 }

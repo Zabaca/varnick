@@ -142,6 +142,8 @@ Don't publish a build whose Chromium failed this check: Chromium is the only eng
   with or endorsed by Anthropic. The latest release is the model: `gh release view <tag>`. A release that carries the framework adds a line of its own, and its SHA-256:
   "The source of the browser engine's LGPL parts (zebkit, FFmpeg, libusb and Blink's WebKit-derived code) is attached as `Varnick-engine-source-zebkit-<zebkit version>.tar.xz`;
   `Varnick.app/Contents/Resources/LICENSES/` has the licences and says what is in it."
+  **A release that ends running sessions says so in the notes' first line**, since Sparkle shows the notes in its offer before Install and the question the installed build asks can't know: the release that bumps the zmx pin ([below](#a-bump-of-the-zmx-pin)), and the first release
+  without the Keep sessions running setting, whose notes say the update ends open sessions once on an install that had the setting off.
 
 ```
 gh release create <tag> --repo Zabaca/varnick --target <full commit> --title "<title>" --notes-file <notes> --latest \
@@ -186,6 +188,18 @@ Update the Download buttons on varnick.com (`site/`, deployed as [`site/README.m
 [`guide.md`](guide.md) only once a release carries the new name: the links point at the latest release, so a button that names a file
 it lacks is a 404 (ADR 0026 kept `Varnick.zip` attached for this reason).
 
+## A bump of the zmx pin
+
+Every install's panes run in zmx (ADR 0004, amended 2026-12-02), so a new zmx reaches all of them. A zmx release that changes its protocol can neither attach to
+nor end the sessions the previous one started, and their names stay taken: those panes would fail to start while the old Claude processes run on unseen until the Mac restarts.
+The pin stays where it is until a fix needs a bump. The release that bumps it, and only that one:
+
+- carries the previous zmx in the bundle under its own name, for that one release;
+- ends the old sessions with it at its first launch after the update, so the panes resume as after a restart of the Mac;
+- says in the first line of its notes that the update ends running sessions once.
+
+The mechanism (the second binary, the first-launch step) does not exist yet: it is built with the first bump, and the release after it drops the previous zmx again.
+
 ## 7. Checking an update
 
 Three parts need no Mac to run an update: `make check-update`, `make check-sparkle-delegate` (Sparkle's delegate methods against the pinned framework) and `make app-bundle CHECK_BUILD=1`, which checks Sparkle's signatures. The rest needs two builds and a Mac running one, the
@@ -204,12 +218,12 @@ Each case is by hand:
   A check build with no test feed logs "updates are off: a check build with no test feed", starts nothing, and Settings › Updates says so.
 - **A feed entry with a wrong EdDSA signature is refused, at the first check.** Put a signature of another key file in N+1's entry: N downloads the zip and refuses it ("improperly signed" in Sparkle's window, `Varnick: update stopped` in the log, "EdDSA signature does not match")
   and keeps running. Sparkle's rotation fallback does not apply to a `ditto` zip, which has no Apple signature of its own (ADR 0052), so N+1 built with the same Developer ID is refused at the same point.
-- **N finds N+1 (the real update), with Keep sessions running on and off.** With a Claude pane, a terminal pane, an app pane and a Browser pane open: Check for Updates… opens Sparkle's window; Install Update downloads; Install and Relaunch
-  brings up Varnick's question, "Install the update and restart Varnick on <this Mac>?", with the panes a quit ends. **Restart Varnick**: N quits, N+1 opens within seconds (`plutil -extract CFBundleVersion raw <the app>/Contents/Info.plist` names N+1's build), the log has no error, and the list named the panes that ended
-  (an app's server runs on only with the setting on).
+- **N finds N+1 (the real update).** Once: there is no setting to run it with on and off. With a Claude pane, a terminal pane running a loop, an app pane and a Browser pane open: Check for Updates… opens Sparkle's window; Install Update downloads; Install and Relaunch
+  brings up Varnick's question, "Install the update and restart Varnick on <this Mac>?", which lists no pane as ending and says how many reconnect. **Restart Varnick**: N quits with no Quit card, N+1 opens within seconds (`plutil -extract CFBundleVersion raw <the app>/Contents/Info.plist` names N+1's build), the log has no error, and every pane reconnects
+  (the terminal's loop is the same process, still writing; the app's server kept its port). When N is a build up to 2026-12-02 with Keep sessions running off or never stored, its question lists the panes as ending and they do end, once: the tabs come back in N+1 and their panes start in zmx.
 - **Nothing stalls while the question waits.** Leave the question up for ten minutes: a Claude pane still ends when its session exits, the Browser pane still draws and answers, timers and the menu bar icon still move (the quit is cancelled, not held, so AppKit stays in its ordinary run loop).
-- **Not now, then a later Quit.** Answer Not now: N keeps running, nothing installs, and the panel hides if the question had brought it up (see The question's keys). Check for Updates… shows "Ready to Install", and Install and Relaunch asks the question again. Quit Varnick from the menu (no question): N+1 installs **and opens**; say so
-  to anyone who chose Quit and wonders.
+- **Not now, then a later Quit.** Answer Not now: N keeps running, nothing installs, and the panel hides if the question had brought it up (see The question's keys). Check for Updates… shows "Ready to Install", and Install and Relaunch asks the question again. Quit Varnick from the menu: with a session running the Quit card comes up with its line "The update installs as Varnick quits."; Keep Running (or End Sessions) quits, and with none running Quit asks nothing. N+1 installs **and opens**; say so
+  to anyone who chose Quit and wonders. After Keep Running the terminal's loop is still the same process in N+1.
 - **Menu Restart Varnick with an update staged.** After Not now, choose Restart Varnick in the menu: it is the update's question (the same card and wording); Restart installs and opens N+1, one Varnick, the new build's resources. With no update staged, Restart Varnick is the plain restart as before.
 - **Logout with an update staged** (after Not now): log out and back in. The question does not hold the logout up, and the update **may not install** (seen 2026-12-01: Sparkle's installer logged "Agent connection invalidated before installation began"; it aborts when its agent's connection ends before it has seen the app quit, an ordering, not a rule, so either result can happen); Varnick is the old build and is not running unless Open at login is on, and the next Check for Updates offers the update again, which installs.
 - **The question's keys.** With the question up, ↩ and esc both answer Not now, never Restart; type in a terminal pane while the download finishes and press ↩ when the card comes up: Varnick stays running, the panes are untouched, and the panel stays on screen with the keyboard back in the pane (the ↩ is used up by the answer, so it does not run the half-typed command and the keys you go on typing reach the pane, never Finder or another app). The same for esc and the Not now button. A panel that was not on screen when the question came up (you were in another app) hides again after Not now. The plain Restart Varnick card (no update staged) still restarts on ↩. Look at the card over a dark terminal pane and over the search panel, in light and in dark appearance: every line, the orange note included, reads.

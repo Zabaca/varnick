@@ -6,7 +6,8 @@ import CryptoKit
 
 // `make check-update`: the rules of the self-update that need no Sparkle (ADR 0052, `SelfUpdate`): what a public key may be, the appcast entry a release
 // writes and what it refuses, whether a signature verifies under the key the app carries, which feed a test may use, which quit the update's Restart
-// question is asked for, what each key does on that card, and the versions Sparkle's offer shows. Made-up values only, no Varnick, no Sparkle and no network. Neither Varnick nor this package has a test target; this is how
+// question is asked for, what every quit does (through, the update's question, the Quit card, or ending the sessions first), what each key does on
+// those cards, and the versions Sparkle's offer shows. Made-up values only, no Varnick, no Sparkle and no network. Neither Varnick nor this package has a test target; this is how
 // `check-slots` checks the slot function. One `error:` line a failed case, exit 1 if there was any.
 
 var failures = 0
@@ -128,6 +129,51 @@ expect("a copy of Varnick elsewhere is another app", !asks(SelfUpdate.Quit(isApp
 expect("a folder that only starts with the framework's name is not it", !asks(SelfUpdate.Quit(isAppleEvent: true, senderBundlePath: updater + "-x/Updater.app")))
 expect("a sender that can't be read gets the question: the safe way to be wrong", asks(SelfUpdate.Quit(isAppleEvent: true)))
 
+// MARK: What each quit does
+
+let menuQuit = SelfUpdate.Quit(isAppleEvent: false)
+let logout = SelfUpdate.Quit(isAppleEvent: true, reason: 0x72_6c_67_6f, senderBundlePath: "/System/Library/CoreServices/loginwindow.app")
+let restartOfMac = SelfUpdate.Quit(isAppleEvent: true, reason: 0x72_65_73_74)
+let shutdown = SelfUpdate.Quit(isAppleEvent: true, reason: 0x73_68_75_74)
+let scriptQuit = SelfUpdate.Quit(isAppleEvent: true, senderBundlePath: "/System/Library/CoreServices/System Events.app")
+func action(_ quit: SelfUpdate.Quit, waiting: Bool = false, answered: SelfUpdate.QuitAnswer? = nil, running: Bool) -> SelfUpdate.QuitAction {
+    SelfUpdate.quitAction(quit, updateWaiting: waiting, updaterFolder: updater, answered: answered, sessionsRunning: running)
+}
+expect("the menu's Quit with sessions running asks the Quit card", action(menuQuit, running: true) == .askQuitCard)
+expect("with none running it goes through and ends nothing", action(menuQuit, running: false) == .goThrough)
+expect("the quit after Keep Running goes through and ends nothing", action(menuQuit, answered: .keepRunning, running: true) == .goThrough)
+expect("the quit after End Sessions ends them", action(menuQuit, answered: .endSessions, running: true) == .endSessions)
+expect("an answer is not asked again, with an update waiting or not", action(menuQuit, waiting: true, answered: .keepRunning, running: true) == .goThrough
+       && action(menuQuit, waiting: true, answered: .endSessions, running: true) == .endSessions)
+expect("a logout, a restart and a shutdown go through and end nothing, with sessions running or not",
+       [logout, restartOfMac, shutdown].allSatisfy { action($0, running: true) == .goThrough && action($0, running: false) == .goThrough })
+expect("and with an update waiting too: the system's quit is never held", [logout, restartOfMac, shutdown].allSatisfy { action($0, waiting: true, running: true) == .goThrough })
+var askedZmx = 0
+func counting(_ running: Bool) -> Bool { askedZmx += 1; return running }
+_ = SelfUpdate.quitAction(logout, updateWaiting: false, updaterFolder: updater, answered: nil, sessionsRunning: counting(true))
+_ = SelfUpdate.quitAction(scriptQuit, updateWaiting: false, updaterFolder: updater, answered: nil, sessionsRunning: counting(true))
+_ = SelfUpdate.quitAction(fromUpdater, updateWaiting: true, updaterFolder: updater, answered: nil, sessionsRunning: counting(true))
+_ = SelfUpdate.quitAction(menuQuit, updateWaiting: false, updaterFolder: updater, answered: .keepRunning, sessionsRunning: counting(true))
+expect("the system's quit, a script's, the updater's and an answered one never wait on the sessions being read", askedZmx == 0, "\(askedZmx)")
+_ = SelfUpdate.quitAction(menuQuit, updateWaiting: false, updaterFolder: updater, answered: nil, sessionsRunning: counting(true))
+expect("the menu's Quit reads them once", askedZmx == 1, "\(askedZmx)")
+expect("Sparkle's quit with an update waiting asks the update's question, sessions running or not",
+       action(fromUpdater, waiting: true, running: true) == .askUpdateQuestion && action(fromUpdater, waiting: true, running: false) == .askUpdateQuestion)
+expect("and after its yes the quit goes through and ends nothing, with no Quit card", action(menuQuit, waiting: true, answered: .installUpdate, running: true) == .goThrough)
+expect("after Not now, the person's own Quit with sessions running gets the Quit card", action(menuQuit, waiting: true, running: true) == .askQuitCard)
+expect("and with none running it goes through, and the update installs", action(menuQuit, waiting: true, running: false) == .goThrough)
+expect("a script's quit goes through and ends nothing", action(scriptQuit, running: true) == .goThrough && action(scriptQuit, running: false) == .goThrough)
+expect("so does an Apple event whose sender can't be read, with no update waiting", action(SelfUpdate.Quit(isAppleEvent: true), running: true) == .goThrough)
+expect("the updater's quit with nothing waiting goes through too", action(fromUpdater, running: true) == .goThrough)
+expect("no quit ends sessions but the one that follows End Sessions",
+       [menuQuit, logout, restartOfMac, shutdown, scriptQuit, fromUpdater].allSatisfy { quit in
+           [true, false].allSatisfy { waiting in
+               [true, false].allSatisfy { running in
+                   [nil, .keepRunning, .installUpdate].allSatisfy { action(quit, waiting: waiting, answered: $0, running: running) != .endSessions }
+               }
+           }
+       })
+
 // MARK: What a key does on the Restart card
 
 let kEscape = 53, kReturn = 36, kEnter = 76, kSpace = 49, kR = 15, kY = 16
@@ -140,6 +186,21 @@ expect("no key but return and enter ever restarts the update's question", [kSpac
 expect("no key restarts the update's question, whatever the modifiers", [kEscape, kReturn, kEnter, kSpace, kR, kY].allSatisfy { choice($0, mods: true, forUpdate: true) == .ignore })
 expect("any other key is used up and chooses nothing", choice(kSpace, forUpdate: true) == .ignore && choice(kSpace, forUpdate: false) == .ignore && choice(kY, forUpdate: false) == .ignore)
 expect("a key with a modifier chooses nothing on the plain card either", choice(kReturn, mods: true, forUpdate: false) == .ignore && choice(kEscape, mods: true, forUpdate: false) == .ignore)
+
+// MARK: What a key does on the Quit card
+
+func quitKey(_ keyCode: Int, mods: Bool = false) -> SelfUpdate.QuitCardChoice { SelfUpdate.quitCardChoice(keyCode: keyCode, hasModifiers: mods) }
+expect("the Quit card: return and enter keep the sessions running", quitKey(kReturn) == .keepRunning && quitKey(kEnter) == .keepRunning)
+expect("the Quit card: esc cancels", quitKey(kEscape) == .cancel)
+expect("the Quit card: any other key is used up and chooses nothing", [kSpace, kR, kY, 0, 1, 2, 99].allSatisfy { quitKey($0) == .ignore })
+expect("the Quit card: a key with a modifier chooses nothing", [kEscape, kReturn, kEnter, kSpace, kR, kY].allSatisfy { quitKey($0, mods: true) == .ignore })
+expect("the Quit card's Cancel puts the panel back as Not now does", SelfUpdate.afterNotNow(.answered, panelWasKey: true, panelIsKeyNow: true) == .stayUp
+       && SelfUpdate.afterNotNow(.answered, panelWasKey: false, panelIsKeyNow: true) == .hide && SelfUpdate.afterNotNow(.panelHidden, panelWasKey: true, panelIsKeyNow: false) == .hide)
+// A click in another app cancels the Quit card (the card is not pinned, so it is never left waiting behind that app's window).
+expect("the Quit card cancelled by a click in another app: the panel hides, whether or not the person was in it",
+       SelfUpdate.afterQuitCardLostKeyboard(panelWasPinned: false) == .hide
+       && SelfUpdate.afterNotNow(.answered, panelWasKey: true, panelIsKeyNow: false) == .hide && SelfUpdate.afterNotNow(.answered, panelWasKey: false, panelIsKeyNow: false) == .hide)
+expect("the Quit card cancelled by a click in another app: a panel the person had pinned stays up", SelfUpdate.afterQuitCardLostKeyboard(panelWasPinned: true) == .stayUp)
 
 // MARK: What the panel does after Not now
 

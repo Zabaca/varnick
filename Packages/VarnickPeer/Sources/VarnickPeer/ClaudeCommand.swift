@@ -210,6 +210,52 @@ public enum ClaudeCommand {
         return status == commandNotFoundStatus || (status & 0x7f == 0 && (status >> 8) & 0xff == commandNotFoundStatus)
     }
 
+    /// The line a Claude pane that ended in its first seconds shows (`quickExitLine`), on the prompt or over a pane (`quickExitPlace`).
+    public enum QuickExitLine: Equatable {
+        /// "Claude ended right after restarting …"
+        case restartFailed
+        /// "Couldn't resume …"
+        case resumeFailed
+        /// "Claude exited immediately (code …). Is `claude` installed and logged in?"
+        case exited
+        /// Claude Code was not found, with the install page.
+        case notFound
+    }
+
+    /// Which line a Claude pane that ended in its first seconds shows. A pane that restarted or resumed keeps its own line, and one on a peer the
+    /// plain one (its status is ssh's and says nothing of this machine's `claude`). For a new pane here the shell's not-found status means a missing
+    /// Claude Code, and so does no status at all when the login shell finds no `claude`: a pane in zmx reports none (zmx's client exits 0 however its
+    /// session ended). `shellFindsClaude` is what the login shell said when asked, nil before it has answered: until then the status alone decides,
+    /// and the answer may change the line either way (a `claude` that starts and exits 127 for its own reasons is not missing). The shell is worth
+    /// asking exactly when its two answers give different lines.
+    public static func quickExitLine(status: Int32?, restarted: Bool, resumed: Bool, onPeer: Bool, shellFindsClaude: Bool?) -> QuickExitLine {
+        if restarted { return .restartFailed }
+        if resumed { return .resumeFailed }
+        guard !onPeer else { return .exited }
+        if shellFoundNoClaude(status: status) { return shellFindsClaude == true ? .exited : .notFound }
+        if status == nil { return shellFindsClaude == false ? .notFound : .exited }
+        return .exited
+    }
+
+    /// Where the line of a Claude pane that ended in its first seconds shows (`quickExitPlace`).
+    public enum QuickExitPlace: Equatable {
+        /// On the prompt, with the message kept to send again: the pane was its tab's last, so the tab closed with it.
+        case prompt
+        /// Over the pane that takes its place: other panes remain and the tab stays, as when the pane came from the split picker.
+        case pane
+    }
+
+    /// Where a Claude pane that ended in its first seconds says its line (`quickExitLine`), nil when it says none. One that ended cleanly says none.
+    /// A tab's last pane takes its tab with it and says its line on the prompt, whatever kind of start it was. A pane that leaves others behind used
+    /// to say nothing, so Claude from the split picker with no Claude Code installed opened and closed without a word; a new pane on this machine
+    /// now says its line over the pane that takes its place. A pane the person closed says nothing there, and one that resumed, restarted or runs
+    /// on a peer keeps the silence it had: only the new pane's case was seen and asked for.
+    public static func quickExitPlace(status: Int32?, lastPane: Bool, endedByUser: Bool, restarted: Bool, resumed: Bool, onPeer: Bool) -> QuickExitPlace? {
+        guard status != 0 else { return nil }
+        if lastPane { return .prompt }
+        return endedByUser || restarted || resumed || onPeer ? nil : .pane
+    }
+
     /// What follows `claude` in the script's arguments: the MCP config, the hooks' settings, skip permissions and agent,
     /// then `--resume <conversation>` or `--session-id <sessionID>` and the prompt after `--`. The order is
     /// part of the contract, and user text stays one argument each. `agent` is the one the host has found

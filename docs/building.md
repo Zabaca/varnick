@@ -23,8 +23,8 @@ The downloads are checked against SHA-256 digests in the `Makefile`. Bun builds 
 one `agent.js`, installing its npm packages from the committed lockfile, and ships beside the binary. The first build is slow:
 it resolves and compiles the Swift packages.
 
-`make run` and `make install` restart Varnick, which ends every pane that isn't kept running in zmx (see
-[the guide](guide.md#restarting-ends-sessions-that-arent-kept-in-zmx)).
+`make run` and `make install` restart Varnick. Every pane's process keeps running through that, in zmx (see
+[the guide](guide.md#sessions-outlive-varnick)).
 
 ## Signing
 

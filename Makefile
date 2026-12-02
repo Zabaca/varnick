@@ -262,7 +262,8 @@ check-voice:
 # and of the note option 04 gives the session it opens: which project a word means, a session's name picked out of sample session files by id (in a scratch
 # folder), the paragraph and its saved form, and where the appended system prompt goes in the claude command; and the decision of `tab_done` (`TabDone`, option 06):
 # which marks, turns, closing and control let a session mark a tab Done, and which refusal is told first; and whether a Claude client that ended did so because the login shell found no
-# `claude` (`ClaudeCommand.shellFoundNoClaude`, from the exit status or the raw wait status). No Varnick, no claude and no network. Built
+# `claude` (`ClaudeCommand.shellFoundNoClaude`, from the exit status or the raw wait status) and which line a pane that ended in its first seconds shows
+# (`ClaudeCommand.quickExitLine`: a pane in zmx reports no status, so the login shell's answer decides). No Varnick, no claude and no network. Built
 # the same way as check-slots.
 check-open:
 	@swift run --package-path Packages/VarnickPeer open-check
@@ -312,8 +313,8 @@ check-transcripts:
 	@swift run --package-path Packages/VarnickPeer transcripts-check
 
 # The self-update's pure rules (`SelfUpdate`, Packages/VarnickPeer; ADR 0052) over made-up values, with no Varnick, no Sparkle and no network: what a public key may be, the
-# appcast entry a release writes and what it refuses, whether a signature verifies under the key the app carries, which feed a test may use, and which quit the update's
-# Restart question is asked for. Built the same way as check-slots. `update-tool` is the same code, which `app-guard` and `app-appcast` run.
+# appcast entry a release writes and what it refuses, whether a signature verifies under the key the app carries, which feed a test may use, which quit the update's
+# Restart question is asked for, and what every quit does (which asks the Quit card, which ends sessions, the card's keys). Built the same way as check-slots. `update-tool` is the same code, which `app-guard` and `app-appcast` run.
 check-update:
 	@swift run --package-path Packages/VarnickPeer update-check
 

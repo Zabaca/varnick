@@ -414,10 +414,11 @@ final class PanelAccess {
     }
 
     /// Refuses a call that changes what the panel shows (`show`, `find_open`) while something the user is answering is over the view, or they are
-    /// typing in the panel: Settings, the Restart Varnick card, the split picker, the strip's list, then a key within `typingQuiet`.
+    /// typing in the panel: Settings, the Restart Varnick card, the Quit card, the split picker, the strip's list, then a key within `typingQuiet`.
     func refuseWhileBusy(_ model: LauncherModel) throws {
         if model.showingSettings { throw PanelRefusal.bad("Settings is showing: ask the user to close it first") }
         if model.askingRestart { throw PanelRefusal.bad("The Restart Varnick card is showing: ask the user to answer it first") }
+        if model.askingQuit { throw PanelRefusal.bad("The Quit card is showing: ask the user to answer it first") }
         if model.pendingSplit != nil { throw PanelRefusal.bad("The split picker is showing: ask the user to answer it first") }
         if let list = model.strip.openList { throw PanelRefusal.bad("The \(list.name) is showing: ask the user to answer it first") }
         if let lastKey, lastKey.duration(to: .now) < Self.typingQuiet {
@@ -486,6 +487,10 @@ final class PanelAccess {
         if model.askingRestart {
             lines.append("Over it: the Restart Varnick card")
             focus = "the Restart Varnick card"
+        }
+        if model.askingQuit {
+            lines.append("Over it: the Quit card")
+            focus = "the Quit card"
         }
         lines.append("Focus: " + (window?.isKeyWindow == true ? focus : "none now, the panel is not key (it would be \(focus))"))
         return lines.joined(separator: "\n")

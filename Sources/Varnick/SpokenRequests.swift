@@ -916,7 +916,6 @@ enum VoiceLines {
     static let wakeAlone = "Ask me something."
     static let off = "The voice session is off."
     static let needsHeyVarnick = "Turn on Hey Varnick on the Mac."
-    static let needsKeepSessions = "The voice session needs Keep sessions running."
     static let needsZmx = "The voice session needs zmx, which isn't installed."
     static let notLoggedIn = "Claude Code isn't logged in. Open a Claude pane and log in."
     static let busy = "I'm still on your last request."
@@ -929,7 +928,6 @@ extension VoiceSessionHost.Refusal {
         switch self {
         case .off: VoiceLines.off
         case .needsHeyVarnick: VoiceLines.needsHeyVarnick
-        case .needsKeepSessions: VoiceLines.needsKeepSessions
         case .needsZmx: VoiceLines.needsZmx
         case .busy: VoiceLines.busy
         case .needsSkipAccepted: VoiceLines.needsSkipAccepted
@@ -946,7 +944,6 @@ extension VoiceSessionHost.Refusal {
         switch self {
         case .off: "needs the voice session; Answer with Varnick's own steps is on"
         case .needsHeyVarnick: "needs Hey Varnick on"
-        case .needsKeepSessions: "needs Keep sessions running"
         case .needsZmx: "needs zmx"
         case .needsSkipAccepted: "accept Claude Code's skip-permissions warning once"
         case .notLoggedIn: "Claude Code isn't logged in"
@@ -961,7 +958,6 @@ extension VoiceSessionHost.Refusal {
         switch self {
         case .off: "off"
         case .needsHeyVarnick: "needs hey varnick"
-        case .needsKeepSessions: "needs keep sessions"
         case .needsZmx: "needs zmx"
         case .needsSkipAccepted: "needs skip accepted"
         case .notLoggedIn: "not logged in"

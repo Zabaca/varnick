@@ -35,7 +35,7 @@
   projects. With Messages between sessions on, it can send text to another session on this Mac, and on your paired Macs
   with a second switch on. Both are off until you turn them on, and the first takes one administrator-password approval.
 - **Run prompts on a schedule.** Automations send a Claude prompt every 15 minutes up to weekly, in the background, on
-  your Claude plan. They need Keep sessions running (Settings › Claude, off until you turn it on).
+  your Claude plan.
 - **Know when a session needs you.** When a turn ends, or a session stops on a permission dialog, a question or an API
   error, the menu bar icon gets a dot, a sound plays and the menu lists the session. The session board shows every tab
   by what Claude is doing in it. No macOS notification permission is asked for.
@@ -43,9 +43,8 @@
   words, and by meaning once you download the 650 MB search model (only when you ask). So is a Chrome history archive on your Mac that outlives Chrome's own.
 - **Reach a session on another machine, or from your phone.** Pair your other Macs over SSH, or a headless x86_64
   Linux host (set up from a source checkout, with Swift, `apt` and passwordless `sudo` on it). The phone page, served to
-  your own devices over Tailscale, lists your sessions, takes notifications and has a voice mode. Both reach panes only
-  while Keep sessions running is on.
-- **Ask out loud.** In Settings, turn on Keep sessions running, Listening and Hey Varnick (all off until you do;
+  your own devices over Tailscale, lists your sessions, takes notifications and has a voice mode.
+- **Ask out loud.** In Settings, turn on Listening and Hey Varnick (both off until you do;
   Listening needs macOS 26 and is off again at each launch), then say "Hey Varnick". Your request goes to a Claude
   Code session of yours that runs with permissions skipped, so anything the microphone hears can run a command on
   your Mac. It needs Claude Code logged in, and Claude Code's one-time skip-permissions warning accepted.
@@ -68,11 +67,16 @@ isn't installed, Varnick says so and where to get it.
 **Updates.** The app updates itself. At its second launch it asks whether it may check for a newer build once a
 day; Settings › Updates turns the check off, and Check for Updates in the menu bar menu checks by hand. When the
 check finds a newer build, nothing opens by itself: the menu bar icon gets a small dot and the menu's top line
-reads "Update available", which opens the offer. Nothing installs until you choose Install, which asks the same question as Restart Varnick, with the panes the relaunch
-would end (Return and Escape both mean Not now, so Restart takes a click); Not now installs it the next time you
+reads "Update available", which opens the offer. Nothing installs until you choose Install, which asks before it restarts Varnick (Return and Escape both mean Not now,
+so Restart takes a click). Your sessions keep running through an update, and each pane reconnects when you open it; Not now installs it the next time you
 quit Varnick, with "Restart to update" at the top of the menu meanwhile, and a logout, restart or shutdown may not install it. Updates are signed with Varnick's update key and checked before
 they install. A copy built from a checkout never checks. If you installed 2026.10.22 or 2026.10.10, replace the
 app by hand once with the 2026.12.2 build or later; after that it updates itself.
+
+**Removing it.** If the Phone page is on, turn it off first (Settings › Peers): its server runs apart from Varnick's
+sessions. Quit Varnick, choosing End Sessions when it asks (it asks only while sessions run), then move the app to the
+Trash. Sessions you chose to keep running
+would go on without the app until the Mac restarts or shuts down; logging out does not end them.
 
 Chrome (the only browser it reads), [Bun](https://bun.sh) and [Tailscale](https://tailscale.com) are optional;
 the [guide](docs/guide.md#requirements) says which features need them. Settings › Apps turns on apps from

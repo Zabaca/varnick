@@ -60,13 +60,14 @@ enum PeerIdentity {
         return PeerMessagesState(ready: defaults.bool(forKey: Settings.messagesMacsReadyKey), reason: defaults.string(forKey: Settings.messagesMacsReasonKey))
     }
 
-    /// This Mac as a peer sees it, nil before the running Varnick has given it an id. Blocks the
-    /// first time (zmx): not for the main thread.
+    /// This Mac as a peer sees it, nil before the running Varnick has given it an id. Its sessions are always kept (`keepSessions`), as a
+    /// headless host's are: the field stays for a Mac on an earlier build, whose hello may still say off. Blocks the first time (zmx): not for
+    /// the main thread.
     static func hello(running: Bool) -> PeerHello? {
         guard let id else { return nil }
         let name = name ?? computerName()
         let address = address ?? "\(NSUserName())@\(hostName())"
         return PeerHello(id: id, name: name, address: address, build: build, zmx: zmxVersion,
-                         keepSessions: defaults.bool(forKey: Settings.keepSessionsRunningKey), running: running, messages: messagesState(running: running))
+                         keepSessions: true, running: running, messages: messagesState(running: running))
     }
 }

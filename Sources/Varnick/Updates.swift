@@ -21,7 +21,7 @@ final class Updates: NSObject {
     /// Why the updater isn't running here, for Settings; nil while it is.
     private(set) var unavailableNote: String?
     /// An update has been downloaded and the installer is about to end Varnick (`updater:willInstallUpdate:`), until it aborts. While it holds, the
-    /// quit Sparkle's installer asks for is answered by Varnick's Restart question (`quitNeedsQuestion`).
+    /// quit Sparkle's installer asks for is answered by Varnick's Restart question (`SelfUpdate.quitAction`). Only a running updater sets it.
     fileprivate(set) var updateWaiting = false
     /// What Varnick shows of an update it has not put in front of the person: the icon's mark and the menu's top line (`UpdateReminder`). The app sets `onReminderChange`
     /// to redraw them.
@@ -105,15 +105,15 @@ final class Updates: NSObject {
         _ = controller?.perform(NSSelectorFromString("checkForUpdates:"), with: nil)
     }
 
-    // MARK: The quit the installer asks for
+    // MARK: The quit being handled
 
     /// 'why?', the quit event's reason parameter (`kAEQuitReason`), present when the system logs out, restarts or shuts down.
     private static let quitReasonKey = AEKeyword(0x7768_793F)
 
-    /// Whether the quit being handled (`applicationShouldTerminate`) is Sparkle's installer asking Varnick to end for an update, which Varnick answers
-    /// with its Restart question; the decision itself is `SelfUpdate.asksRestartQuestion`.
-    func quitNeedsQuestion() -> Bool {
-        guard controller != nil, updateWaiting else { return false }
+    /// The quit being handled (`applicationShouldTerminate`), as far as it can be told: whether it came as an Apple event (Sparkle's installer, the
+    /// system, another app or a script) or not (Quit in the menu bar menu, ⌘Q, Varnick's own after an answer), its reason and its sender. What it
+    /// then does is `SelfUpdate.quitAction`'s to say.
+    func currentQuit() -> SelfUpdate.Quit {
         var quit = SelfUpdate.Quit(isAppleEvent: false)
         if let event = NSAppleEventManager.shared().currentAppleEvent,
            event.eventClass == AEEventClass(kCoreEventClass), event.eventID == AEEventID(kAEQuitApplication) {
@@ -123,8 +123,11 @@ final class Updates: NSObject {
                 quit.senderBundlePath = NSRunningApplication(processIdentifier: pid)?.bundleURL?.resolvingSymlinksInPath().path
             }
         }
-        return SelfUpdate.asksRestartQuestion(updateWaiting: updateWaiting, quit: quit, updaterFolder: frameworkFolder.resolvingSymlinksInPath().path)
+        return quit
     }
+
+    /// The Sparkle framework's folder in this app, whose `Updater.app` sends the quit for an update (`SelfUpdate.asksRestartQuestion`).
+    var updaterFolder: String { frameworkFolder.resolvingSymlinksInPath().path }
 }
 
 /// What Sparkle's standard window asks of its own delegate (`SPUStandardUserDriverDelegate`): which object writes the versions it shows, and the gentle

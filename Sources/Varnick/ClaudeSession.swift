@@ -72,7 +72,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         case resumeFailed(String)
         /// The session was gone, and its host's Varnick is starting it again with `--resume`.
         case resuming
-        /// The host's tab lists the pane with no session running, such as a terminal while Keep sessions running is off there. Start asks the
+        /// The host's tab lists the pane with no session running, such as a terminal on a Mac whose build has Keep sessions running off. Start asks the
         /// host to start it, which is the user's to ask: opening a tab never starts anything.
         case unavailable
 
@@ -155,7 +155,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     @Published var asking: SessionQuestionKind?
     /// Whether any Claude session in the pane's tab is mid-turn (`ClaudeTab.asksBeforeDone`), which is what Done in this pane asks about.
     var tabAsksBeforeDone: () -> Bool = { false }
-    /// Why a split of this pane, or a paste of an image on its host, was refused, shown over the pane for a few seconds.
+    /// Why a split of this pane, or a paste of an image on its host, was refused, shown over the pane for a few seconds. Also the line of a Claude pane
+    /// opened beside this one that ended in its first seconds (`LauncherModel.sayQuickExit`).
     @Published private(set) var splitRefusal: String?
     /// What became of a download of this pane's Chromium page, shown over the pane for a few seconds.
     @Published private(set) var pageNote: String?
@@ -168,10 +169,17 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         }
     }
 
-    func showRefusal(_ message: String) {
+    /// A click on the note over the pane puts it away, whichever of the three it was.
+    func dismissNote() {
+        splitRefusal = nil
+        pageNote = nil
+        restartFailure = nil
+    }
+
+    func showRefusal(_ message: String, seconds: Int = 8) {
         splitRefusal = message
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
+            try? await Task.sleep(for: .seconds(seconds))
             if self?.splitRefusal == message { self?.splitRefusal = nil }
         }
     }
@@ -491,16 +499,15 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         if startedFor != nil { checkControlAfterAttach() }
     }
 
-    /// Runs the command in the pane's zmx session when that is on, else directly. zmx runs it
+    /// Runs the command in the pane's zmx session, or directly when zmx is missing (a checkout built without `make`). zmx runs it
     /// only when it creates the session; a running one is reconnected to. `keepsOrigin`: a session started again (a restart)
     /// is labelled with its origin even after the peer's control of it is over (`startedFor` is nil), or `hostEnd` would
     /// release it instead of ending it.
     private func startInTerminal(_ executable: String, _ args: [String], environment: [String],
-                                 directory: String? = nil, alwaysInZmx: Bool = false, keepsOrigin: Bool = false) {
+                                 directory: String? = nil, keepsOrigin: Bool = false) {
         var executable = executable, args = args, environment = environment
-        if alwaysInZmx ? Zmx.isAvailable : Zmx.isEnabled,
-           let attach = Zmx.attachCommand(record.id, running: executable, args, control: startedFor,
-                                           origin: startedFor == nil && !keepsOrigin ? nil : record.origin) {
+        if let attach = Zmx.attachCommand(record.id, running: executable, args, control: startedFor,
+                                          origin: startedFor == nil && !keepsOrigin ? nil : record.origin) {
             (executable, args) = attach
             environment += Zmx.paneEnvironment
             inZmx = true
@@ -517,8 +524,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         { if [ -f package.json ] && [ ! -d node_modules ]; then if [ "$3" = frozen ]; then bun install --frozen-lockfile || exit $?; else bun install || exit $?; fi; fi; exec bun run "$1"; } 2>&1 | tee "$2"; exit ${pipestatus[1]}
         """#
 
-    /// Runs the app's server in the pane's zmx session, whatever Keep sessions running says: a
-    /// server has no screen to reattach. Without zmx it runs directly and ends with Varnick.
+    /// Runs the app's server in the pane's zmx session. Without zmx it runs directly and ends with Varnick.
     private func startApp(reconnecting: Bool) {
         guard record.host == nil, let app = customApp else { return }
         let fm = FileManager.default
@@ -544,7 +550,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         // A project's app is never Varnick's copy, whatever a marker in it says.
         let frozen = app.projectPath == nil && AppCatalog.isInstalledCopy(app.directory, folderName: app.folderName)
         startInTerminal("/bin/zsh", ["-l", "-i", "-c", Self.appScript, "varnick-app", app.entry, appLog.path, frozen ? "frozen" : "plain"],
-                        environment: env, directory: app.directory.path, alwaysInZmx: true)
+                        environment: env, directory: app.directory.path)
     }
 
     /// Settles the port the server listens on and records it. A pane reconnecting to a running
@@ -606,7 +612,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// Starts a Claude or terminal pane of this Mac with `launch`, unless its zmx session runs: one another Mac controls is never attached
     /// from here (a second client would type into it), and the card shows. zmx is asked off the main actor.
     private func startLocal(launch: @escaping () -> Void) {
-        guard resuming, Zmx.isEnabled else { return launch() }
+        guard resuming, Zmx.isAvailable else { return launch() }
         let id = record.id
         Task { [weak self] in
             let status = await Task.detached { Zmx.status(of: id) }.value
@@ -712,10 +718,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
                "VARNICK_PROJECT=\(CustomApp.projectRoot(of: record.directory))",
                ClaudeCommand.presenceEntry(phoneFolder: PhonePage.folder(in: SupportFolder.url))]
             + (skipsDeletePrompt ? [ClaudeCommand.skipDeletePromptEntry] : [])
-        // A pane already in zmx stays there whatever the setting says now: a bare claude beside its
-        // session would be a second one.
-        startInTerminal(Self.claudeShell, ClaudeCommand.shellArguments(claudeArgs), environment: env, alwaysInZmx: inZmx,
-                        keepsOrigin: restarting)
+        startInTerminal(Self.claudeShell, ClaudeCommand.shellArguments(claudeArgs), environment: env, keepsOrigin: restarting)
         // The session just started for a peer is labelled for it, but this pane's client is attached until
         // the peer takes control. If that first attach never comes, nothing may leave both Macs typing: the
         // check lets go of this client once it sees the label names the peer.
@@ -893,7 +896,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private func attachToLocalSession() {
         let env = Terminal.getEnvironmentVariables(termName: "xterm-256color", trueColor: true)
         attachedAt = Date()
-        startInTerminal("/usr/bin/false", [], environment: env, alwaysInZmx: true)
+        startInTerminal("/usr/bin/false", [], environment: env)
         checkControlAfterAttach()
     }
 
@@ -1481,8 +1484,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         chromiumPage?.close()
         if isApp { try? FileManager.default.removeItem(at: appLog) }
         // Quitting Varnick never gets here, so only a pane ending under a running Varnick kills it.
-        // A restored pane never shown may have a session whatever the setting is now. A session on a
-        // peer is that Mac's: the host kills it.
+        // A restored pane never shown may have a session. A session on a peer is that Mac's: the host kills it.
         if killSession, !isOnPeer, inZmx || (!started && (isClaude || isShell || isApp)) { Zmx.kill(record.id) }
         // zmx attach exits 0 however the session ended, so there is no code to report.
         onExit(inZmx || isOnPeer ? (endedByUser ? 0 : nil) : code)
@@ -1614,7 +1616,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// peer and a restored pane not shown yet; those are the panes a peer restarts.
     private var refusalToRestartForPeer: String? {
         guard isClaude, !isOnPeer, !finished, !endedByUser else { return "That isn't a Claude session running on this Mac" }
-        guard started ? inZmx : Zmx.isEnabled else { return "That session isn't kept in zmx, where another machine can reach it" }
+        guard started ? inZmx : Zmx.isAvailable else { return "That session isn't kept in zmx, where another machine can reach it" }
         guard !restarting else { return "That session is restarting already" }
         return nil
     }
@@ -1658,13 +1660,11 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         return nil
     }
 
-    /// The pane's zmx session is kept: by the launch sweep, and through Quit.
-    /// A restored pane not shown yet owns the session it may reconnect to; an app's exists whatever
-    /// the setting says, a Claude or shell pane's only when it is on. A pane for a session on a peer
-    /// owns none here.
+    /// The pane's zmx session is kept by the launch sweep. A restored Claude, terminal or app pane not shown yet owns the session it may
+    /// reconnect to, whenever zmx is there. A pane for a session on a peer owns none here.
     var ownsZmxSession: Bool {
         guard !isOnPeer else { return false }
-        return inZmx || (!started && (isApp ? Zmx.isAvailable : (isClaude || isShell) && Zmx.isEnabled))
+        return inZmx || (!started && (isClaude || isShell || isApp) && Zmx.isAvailable)
     }
 
     /// Tab / row label: a /rename name, else Claude's own title, else the title Varnick wrote, else the terminal title, else the saved title, else
@@ -1891,7 +1891,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         }
         // A restored pane with no client yet (never shown, or still asking zmx) may hold a session
         // a peer controls, which is the card in waiting: it doesn't know until zmx says.
-        if runsInZmx, !isOnPeer, resuming, Zmx.isEnabled, !clientEnded, view.process.shellPid <= 0, !finished {
+        if runsInZmx, !isOnPeer, resuming, Zmx.isAvailable, !clientEnded, view.process.shellPid <= 0, !finished {
             return endAfterAskingZmx()
         }
         endNow()

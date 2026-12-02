@@ -197,7 +197,8 @@ public struct PeerPane: Codable, Equatable, Sendable {
     public var title: String
     /// The folder on the host the pane works in.
     public var folder: String
-    /// Claude and terminal: whether the pane's zmx session runs. A terminal doesn't while Keep sessions running is off there.
+    /// Claude and terminal: whether the pane's zmx session runs. A terminal's doesn't on a Mac whose earlier build has Keep sessions running off (a Mac
+    /// with zmx missing refuses the whole listing).
     public var running: Bool?
     /// Claude and terminal: the clients attached, who is in control (the peer id in the `varnick-control` label, nil for the host itself) and
     /// that controller's name as the host knows it, as in `PeerSessionStatus`.
@@ -223,7 +224,7 @@ public struct PeerPane: Codable, Equatable, Sendable {
     }
     /// Claude: the pane's standing message, as in `PeerSessionStatus` (protocol 28).
     public var message: PeerMessage?
-    /// Claude and terminal: why the pane doesn't run, when the host knows (a terminal on a Mac with Keep sessions running off).
+    /// Claude and terminal: why the pane doesn't run, when the host knows. No current build sets it; a Mac on an earlier build says Keep sessions running is off.
     public var note: String?
     /// Web: the address it shows. App: the app's address on the host. File: its path. App: the app's name and its port.
     public var url: String?

@@ -48,8 +48,8 @@ open it? Choose **Open**. Each release also carries `Varnick.zip`, the same app 
 whether it may. Choose **Check for Updates…** in the menu bar menu to ask now, and **Settings › Updates** to turn the daily
 check off. When the daily check finds a newer build, Varnick does not put a window in front of your work, in another app or in Varnick: the menu bar icon gets a small blue dot and the
 menu's top line reads "Update available: 2026.12.3…", which opens Sparkle's offer (put it off with Remind Me Later and the dot returns at the next daily check). **Check for Updates…** shows Sparkle's window at once. Choosing Install and Relaunch then asks Varnick's own
-question, the one Restart Varnick asks, with the panes that would end: **Restart Varnick** installs it and opens the new
-build; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick, which then opens again with the new build (Check for
+question, the one Restart Varnick asks. Your sessions keep running through the update, and the question says how many panes reconnect: **Restart Varnick** installs it and opens the new
+build; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick (the [Quit card](#sessions-outlive-varnick) says so), which then opens again with the new build (Check for
 Updates brings the offer back). Because the question can appear while you type, ↩ and esc both answer **Not now**; Restart takes a click. If you were in the panel, it stays up with the keyboard back in your pane, and the ↩ that answered is not typed into it.
 A logout, restart or shutdown may not install a waiting update: Varnick can come back as the old build afterwards (if it opens at all; see **Open at login**), and the next
 check offers the update again. While an update is waiting (after Not now), the menu's top line reads "Restart to update…", and it and the menu's Restart Varnick are the same question. Settings › Peers says
@@ -78,25 +78,49 @@ To build it yourself instead, see [`building.md`](building.md).
   ([privacy and security](privacy-and-security.md#home-is-marked-trusted-in-claude-code)). Resumed sessions keep their own folder.
 - **Tabs that don't fit** is Shrink (below).
 - **The projects column is hidden** (⌘⇧P shows it; below).
-- **Keep sessions running** is off (below), and so are Listening, Point at the screen, Screen access, the
-  Phone page and the Outline (Experimental, below); Automations are always on (below).
+- **Sessions outlive Varnick** (below), with no setting. Listening, Point at the screen, Screen access, the
+  Phone page and the Outline (Experimental, below) are off; Automations are always on (below).
 - **`make install` leaves a skill link it didn't make alone** (see [`building.md`](building.md)).
 
 A Mac that ran an earlier Varnick keeps what it stored. One that has Varnick's sessions file but never
 stored a Skip permissions choice keeps Skip permissions on (it is stored as on at the first launch of this
 version); turn it off in Settings.
 
-## Restarting ends sessions that aren't kept in zmx
+## Sessions outlive Varnick
 
-Varnick runs each Claude and terminal pane as its own child process. Restarting it, quitting it, or a crash ends
-every pane's process. Claude conversations resume (`claude --resume`), but work in flight does not.
+Every Claude, terminal and app pane runs its process in [zmx](https://github.com/neurosnap/zmx), which keeps it
+alive without Varnick. Restarting Varnick, updating it, or a crash leaves every session running, and each pane
+reconnects, with its screen, when you next open it. None of them asks about ending a session.
 
-Settings › **Keep sessions running** avoids that: it runs each pane's process in [zmx](https://github.com/neurosnap/zmx),
-which keeps it alive and lets Varnick reconnect after a restart. It is off until you turn it on. It
-needs the zmx that ships with Varnick, and Varnick only ever uses the copy next to its binary. A reboot or a
-logout ends the sessions either way.
+**Quit asks, while sessions run.** The menu bar menu's Quit brings up a card that lists what is running on this
+Mac: each pane by its name, an automation's run by the automation's name, and the voice session. Sessions on a
+paired machine aren't listed, since quitting here doesn't touch them, and neither is the Phone page's server, which
+only its own switch in Settings › Peers stops.
 
-The menu bar menu's **Restart Varnick** (just above Quit) asks first and lists the panes that would end, if any.
+- **Keep Running** (↩) quits Varnick and ends nothing. Kept sessions go on working, on your Claude plan, with no
+  window, and reconnect when you open Varnick again. A paired Mac or the Phone page can still reach them meanwhile.
+- **End Sessions** ends every one of them, then quits. It takes a click, never a key. Your tabs come back at the
+  next open as after a restart of the Mac (below).
+- **Cancel** (esc, or a click in another app) leaves Varnick and every session as they were.
+
+With nothing running, Quit quits at once.
+
+**A restart or a shutdown of the Mac ends them.** No card holds it up. Your tabs come back when Varnick next opens: a Claude pane
+resumes its conversation (`claude --resume`) when you open it, but work in flight is lost; a terminal starts a fresh shell;
+an app starts its server again.
+
+**Logging out does not end them.** Varnick quits with no card, and the sessions go on running while you are logged out,
+still working on your Claude plan; each pane reconnects when you log in and open Varnick again. To stop them before you
+log out, quit Varnick first and choose End Sessions. (Seen on macOS 26; Varnick itself ends nothing at a logout on any version.)
+
+**A closed lid pauses them.** A MacBook sleeps when its lid closes, and its sessions wait until it opens. Work that
+must go on with the lid closed runs on a paired machine that stays on, another Mac or a headless Linux host, and
+you watch it or take it over from the laptop: see [Peers](#peers).
+
+Varnick only ever uses the zmx next to its own binary, which the app carries. A checkout built without `make` has
+none: its panes then end whenever Varnick does, and Settings › Claude says so.
+
+The menu bar menu's **Restart Varnick** (just above Quit) asks first and says how many panes reconnect; it lists a pane as ending only when zmx is missing.
 In the installed app it opens a new copy of the app and quits this one; the new copy waits for this one to let go.
 From a checkout it restarts without building, with `scripts/restart.sh`, so the macOS permission grants a build
 would void stay. It starts Varnick through launchd, so Varnick holds its own permissions and not those of the terminal
@@ -286,7 +310,7 @@ starts the session, later ones are typed into it, and it is kept until 10 minute
 the request or when Claude goes to the web (in voice mode the menu bar's mark shows it is working), then speaks the answer. **It runs with permissions skipped,
 so anything the microphone hears, a video or another voice in the room included, can run commands on your Mac without asking.** A
 question it asks raises Needs you ("Claude needs your OK in Varnick."), and the session opens from the notice or Settings › Listening ›
-Show beside Hey Varnick; once you have opened it, Varnick never types into it. It needs Keep sessions running (and zmx), Claude Code logged in
+Show beside Hey Varnick; once you have opened it, Varnick never types into it. It needs Claude Code logged in
 and Claude Code's one-time warning for skip-permissions mode accepted: Settings shows what is missing beside Hey Varnick, and Hey Varnick
 says which when you ask, and does not fall back to the other way. Nothing of a spoken request goes to TypeSafe or Text generation. What is
 sent is in [privacy and security](privacy-and-security.md#anthropic-through-the-voice-session).
@@ -560,7 +584,7 @@ hours, daily, weekdays, or weekly at a time, in this Mac's time zone. **Run now*
 - **It runs only while Varnick does on this Mac,** or, for an automation kept on a headless host, on that host's own timer, with every
   Mac asleep. A slot that passed while the Mac slept or Varnick was quit runs once, when
   the Mac wakes or Varnick starts, if it is under 12 hours old; older ones are marked missed. At most one run of an automation goes
-  at a time: a slot that falls due while the last run still works or waits on you is skipped. Keep sessions running must be on.
+  at a time: a slot that falls due while the last run still works or waits on you is skipped.
 - **Permissions follow Settings › Claude's Skip permissions,** as a prompt you type does, unless the automation says Ask (its allowed
   tools run, anything else waits for you with Needs you), Allowed tools only (anything not allowed is refused with no dialog, and
   Claude goes on or ends; "allowed" is the automation's list **and** the allow rules in your own Claude Code settings and in the folder's `.claude/settings.json` and `settings.local.json`, so a rule you have allowed everywhere also applies to the run) or Skip. A run never gets Screen access, Panel access or pane tools (one exception, below), but like every pane it has Varnick's

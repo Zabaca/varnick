@@ -75,8 +75,8 @@ struct AutomationsSettingsView: View {
             ForEach([store.writeError, runStore.writeError].compactMap { $0 }, id: \.self) { error in
                 Text(error).font(.system(size: 11.5)).foregroundStyle(.orange).padding(.horizontal, 14).padding(.bottom, 8)
             }
-            if !Zmx.isEnabled {
-                Text("Keep sessions running is off, so a due run is recorded as one that couldn't start. Turn it on in Settings › Claude.")
+            if !Zmx.isAvailable {
+                Text(Zmx.missingForRuns + ".")
                     .font(.system(size: 11.5)).foregroundStyle(.orange).padding(.horizontal, 14).padding(.bottom, 8)
             }
             SectionLabel(text: PeerIdentity.name ?? "This Mac")

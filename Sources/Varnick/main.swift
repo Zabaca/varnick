@@ -187,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Self.onTerminate()
         Settings.storeSkipPermissionsIfAbsent()
         Settings.storeTextGenerationIfAbsent()
+        Settings.storeKeepSessionsOn()
         PaneFolder.migrateOldScratchFolder()
         makeModel()
         spoken = SpokenRequests(model: model)
@@ -216,7 +217,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         host.layer?.cornerCurve = .continuous
         host.layer?.masksToBounds = true
         panel = LauncherPanel(contentView: host)
-        panel.onHide = { [weak self] in self?.model.cancelRestart() }
+        panel.onHide = { [weak self] in
+            self?.model.cancelRestart()
+            self?.model.answerQuit(.cancel)
+        }
         panel.delegate = self
         sizeSub = model.objectWillChange
             .receive(on: RunLoop.main)
@@ -252,8 +256,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 settings.record(event)
                 return nil
             }
-            // The Restart Varnick card takes every key.
+            // The Restart Varnick card takes every key, and so does the Quit card.
             if self.model.answerRestartKey(event) { return nil }
+            if self.model.answerQuitKey(event) { return nil }
             // Esc cancels a pane being dragged by its grip (`PaneDrag`).
             if self.model.cancelPaneDrag(event) { return nil }
             if self.model.pendingSplit != nil {
@@ -469,7 +474,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private nonisolated(unsafe) static var terminateSource: DispatchSourceRead?
 
     /// What a SIGTERM does (`make run`, `scripts/restart.sh` and `make stop` end Varnick with one): saved audio is closed, then
-    /// `_exit(0)`, and nothing else. No `applicationWillTerminate`, no `stopAppServers`, so app servers and zmx sessions survive a
+    /// `_exit(0)`, and nothing else. No `applicationWillTerminate` and nothing that ends a session, so app servers and zmx sessions survive a
     /// restart as `restartImpact` says; anything added here changes that. A handler, not SIG_IGN with a signal source: an ignored
     /// signal stays ignored in every child Varnick execs, a handled one is reset by exec. Set up once, at launch.
     nonisolated private static func onTerminate() {
@@ -491,47 +496,122 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    /// A quit that is Sparkle's installer ending Varnick for an update waits for Varnick's own Restart question, with the list of panes that would end;
-    /// Not now answers it with no, and the update installs the next time Varnick quits. Every other quit goes straight through, the user's own and the
-    /// system's included (`Updates.quitNeedsQuestion`).
+    /// What a quit does is `SelfUpdate.quitAction`'s to say (where-it-breaks, Quit). Sparkle's installer ending Varnick for an update gets Varnick's own
+    /// Restart question; Not now answers it with no, and the update installs the next time Varnick quits. The person's own Quit (the menu's, ⌘Q with the
+    /// menu open) gets the Quit card while a session runs: keep the sessions running, or end them. A quit that follows an answer goes through as
+    /// answered. Every other quit goes straight through and ends nothing: the system's at logout, restart or shutdown, another app's, a script's.
     ///
-    /// The quit is cancelled at once and the question asked in the ordinary run loop; Restart quits again (`endForUpdate`). Holding the quit with `.terminateLater` would
-    /// leave AppKit in its modal run loop while the card waits, perhaps for hours, which stops every timer in the default mode (the exit watch of a Claude pane, the Chromium
-    /// engine's). Sparkle's installer stays waiting for Varnick to end, and installs and relaunches whenever it does.
+    /// A quit that asks is cancelled at once and its card asked in the ordinary run loop; the answer quits again (`quit(answered:)`). Holding the quit with
+    /// `.terminateLater` would leave AppKit in its modal run loop while the card waits, perhaps for hours, which stops every timer in the default mode (the
+    /// exit watch of a Claude pane, the Chromium engine's), and would hold up a logout. Sparkle's installer stays waiting for Varnick to end, and installs
+    /// and relaunches whenever it does.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if updateAnswered {
-            updateAnswered = false
-            return .terminateNow
+        let answered = quitAnswer
+        quitAnswer = nil
+        endsSessionsAtQuit = false
+        // Read only where it decides (it asks zmx, so never for the system's quit), and the list that made the card ask is the list it shows.
+        var counted: [LauncherModel.QuitSession] = []
+        func sessionsRun() -> Bool {
+            counted = model.quitSessions()
+            return !counted.isEmpty
         }
-        guard Updates.shared.quitNeedsQuestion() else { return .terminateNow }
-        askUpdateRestart()
-        return .terminateCancel
+        switch SelfUpdate.quitAction(Updates.shared.currentQuit(), updateWaiting: Updates.shared.updateWaiting, updaterFolder: Updates.shared.updaterFolder,
+                                     answered: answered, sessionsRunning: sessionsRun()) {
+        case .goThrough:
+            return .terminateNow
+        case .endSessions:
+            endsSessionsAtQuit = true
+            return .terminateNow
+        case .askUpdateQuestion:
+            askUpdateRestart()
+            return .terminateCancel
+        case .askQuitCard:
+            askQuit(counted)
+            return .terminateCancel
+        }
     }
 
-    /// Set by a yes to the update's question, so the quit that follows goes through.
-    private var updateAnswered = false
+    /// Set by an answer that quits (Restart Varnick on the update's question, Keep Running or End Sessions on the Quit card), so the quit that follows
+    /// goes through as answered.
+    private var quitAnswer: SelfUpdate.QuitAnswer?
+    /// The quit going through follows End Sessions: `applicationWillTerminate` ends every session that counts. No other quit sets it.
+    private var endsSessionsAtQuit = false
 
     /// The update's Restart question, for Sparkle's quit and for the menu's Restart Varnick while an update waits (`LauncherModel.askRestart`).
     func askUpdateRestart() {
-        // The question comes up by itself, perhaps while the person types in a pane: what the panel was is kept for Not now (`updateAnsweredNo`). A second ask
-        // while the card shows keeps the first's.
-        if beforeQuestion == nil { beforeQuestion = (wasKey: panel.isVisible && panel.isKeyWindow, wasPinned: model.pinned) }
-        // A panel already up and key is left as it is: `show` would reset a typed search and move the panel.
-        if !(panel.isVisible && panel.isKeyWindow) { show() }
-        setPinned(true)
+        // It takes the Quit card's place when that shows: the installer's quit, or the menu's update line, came meanwhile.
+        if model.askingQuit { swapCards { model.answerQuit(.cancel) } }
+        raisePanelForCard(pinned: true)
         model.askRestart(forUpdate: { [weak self] go in
-            if go { self?.beforeQuestion = nil; self?.endForUpdate() } else { self?.updateAnsweredNo() }
+            if go { self?.quit(answered: .installUpdate) } else { self?.cardAnsweredNo() }
         })
     }
 
-    /// The panel as it was when the update's question came up, while the question shows.
-    private var beforeQuestion: (wasKey: Bool, wasPinned: Bool)?
+    /// The Quit card, for the person's own Quit while sessions run (option 06 of `restart-ends-sessions`). A second Quit while it shows leaves it as it
+    /// is, in front. It takes the place of a Restart card or the update's question; an update then still waits for the next quit, which the card says
+    /// this one is.
+    private func askQuit(_ sessions: [LauncherModel.QuitSession]) {
+        guard !model.askingQuit else {
+            // A click in another app cancels the card, so it should never wait without the keyboard; if it does, the second Quit brings it forward.
+            if !panel.isKeyWindow { bringToFront() }
+            return
+        }
+        if model.askingRestart { swapCards { model.cancelRestart() } }
+        raisePanelForCard(pinned: false)
+        model.askQuit(sessions, installsUpdate: Updates.shared.updateWaiting) { [weak self] answer in
+            switch answer {
+            case .keepRunning: self?.quit(answered: .keepRunning)
+            case .endSessions: self?.quit(answered: .endSessions)
+            case .cancel: self?.cardAnsweredNo()
+            }
+        }
+    }
 
-    /// The update's question was answered no: by ↩, enter, esc or the button (the card is still on a visible panel), or by the panel being hidden (the
-    /// hotkey: `hide` has already ordered it out). What follows is `SelfUpdate.afterNotNow`: a person who was in the panel, and still is (it is the key window
-    /// now), keeps it, pinned as it was, with the keyboard back in the pane that had it, since hiding it would send the keys still being typed to the app behind;
-    /// any other way, it hides as it always did.
-    private func updateAnsweredNo() {
+    /// Brings the panel up for a card a quit asks. The update's question comes up by itself and may wait for hours, so its panel is `pinned`: it can't
+    /// vanish when the person clicks elsewhere. The Quit card is one the person just asked for, as the menu's Restart card is, so its panel is not
+    /// pinned: it floats in front of every app (a pinned panel sits at the normal level, where it opened behind the app in front), and a click in
+    /// another app cancels the card (`windowDidResignKey`).
+    private func raisePanelForCard(pinned: Bool) {
+        // The update's question comes up by itself, perhaps while the person types in a pane: what the panel was is kept for an answer that puts it
+        // back (`cardAnsweredNo`). A second ask while a card shows keeps the first's.
+        if beforeQuestion == nil { beforeQuestion = (wasKey: panel.isVisible && panel.isKeyWindow, wasPinned: model.pinned) }
+        // Before the panel comes up, so it comes up at the floating level; the pin a person had set comes back with Cancel (`cardAnsweredNo`).
+        if !pinned { setPinned(false) }
+        // A panel already up and key is left as it is: `show` would reset a typed search and move the panel.
+        if !(panel.isVisible && panel.isKeyWindow) { show() }
+        if pinned { setPinned(true) }
+        // A card is always asked in front of every app, each time it is asked. After the pin, which changes the panel's level, and for the
+        // panel `show` was not called for: one already up with the keyboard may sit behind another app's window (`putPanelInFront`).
+        putPanelInFront()
+    }
+
+    /// The panel in front of every app's windows at its level, whether or not Varnick is the active app. `makeKeyAndOrderFront` alone gives the
+    /// panel the keyboard but leaves a pinned one, which sits at the normal level, behind the active app's window when Varnick's activation
+    /// has not taken: from the status menu the update's question got the keyboard behind Finder, where ↩ or esc answered a question nobody
+    /// could read (seen in a virtual machine, macOS 26, 2026-12-02). The keyboard is not touched here.
+    private func putPanelInFront() {
+        panel.orderFrontRegardless()
+    }
+
+    /// The panel as it was when a quit's card came up, while the card shows.
+    private var beforeQuestion: (wasKey: Bool, wasPinned: Bool)?
+    /// A card is being closed with the panel left to its caller (`swapCards`): another card takes its place, or the Quit card's panel stays as the
+    /// person had pinned it (`windowDidResignKey`). The card's no then does nothing to the panel.
+    private var swappingCards = false
+
+    private func swapCards(_ close: () -> Void) {
+        swappingCards = true
+        close()
+        swappingCards = false
+    }
+
+    /// The update's question was answered no, or the Quit card cancelled: by ↩, enter or esc (esc alone on the Quit card), or the button (the card is still
+    /// on a visible panel), or by the panel being hidden (the hotkey: `hide` has already ordered it out), or, for the Quit card, by a click in another
+    /// app (`windowDidResignKey`: the panel is visible and no longer key, so it hides). What follows is `SelfUpdate.afterNotNow`: a
+    /// person who was in the panel, and still is (it is the key window now), keeps it, pinned as it was, with the keyboard back in the pane that had it,
+    /// since hiding it would send the keys still being typed to the app behind; any other way, it hides as it always did.
+    private func cardAnsweredNo() {
+        guard !swappingCards else { return }
         let before = beforeQuestion
         beforeQuestion = nil
         let answer: SelfUpdate.NotNowAnswer = panel.isVisible ? .answered : .panelHidden
@@ -540,6 +620,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             hide()
         case .stayUp:
             setPinned(before?.wasPinned ?? false)
+            // The panel keeps the keyboard, so it stays where what is typed can be seen: a pinned one going back to the normal level was seen to
+            // land behind the app in front with the keyboard still on it.
+            putPanelInFront()
             // After the card has left the view, so the pane takes the keyboard and not what the card's overlay held.
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.panel.isVisible else { return }
@@ -548,19 +631,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    private func endForUpdate() {
-        updateAnswered = true
+    /// Quits again after an answer that quits, marked so `applicationShouldTerminate` lets it through as answered.
+    private func quit(answered answer: SelfUpdate.QuitAnswer) {
+        beforeQuestion = nil
+        quitAnswer = answer
         NSApp.terminate(nil)
+        // Reached only when that quit did not go through: an answer never waits for a later quit, which is asked afresh.
+        quitAnswer = nil
+        endsSessionsAtQuit = false
     }
 
     func applicationWillTerminate(_ note: Notification) {
-        // Save open tabs as they are; the claude processes die with the app, unless they run in zmx.
+        // Save open tabs as they are. Every pane's process runs in zmx and outlives the app; one outside it (zmx missing) dies with the app.
         PeerManager.shared.stop()
+        // End Sessions on the Quit card, and no other quit: what must be on record before the save, then the sessions themselves after it.
+        let ending = endsSessionsAtQuit ? model.sessionsToEndAtQuit() : []
         model.saveSessions()
         // The outline's last change, after any write under way (a signal stop saves nothing: at most the last half second is lost).
         model.outline.saveForQuit()
         model.quitting = true
-        model.stopAppServers()
+        if !ending.isEmpty {
+            // Waits until zmx lists none of them, or the exit would outrun it. `quitting` is set, so a pane whose session ends here closes no tab:
+            // the tabs come back at the next launch as after a restart of the Mac.
+            let left = Zmx.endConfirmed(all: ending)
+            if !left.isEmpty { NSLog("Varnick: zmx still listed \(left.count) of \(ending.count) sessions when Varnick quit after End Sessions") }
+        }
         // Saved audio's open files, or the run in progress is unreadable.
         SavedAudio.closeAll()
         ChromiumEngine.shutdown()
@@ -679,8 +774,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         show()
     }
 
-    /// Nothing restarts until the card is confirmed.
+    /// Nothing restarts until the card is confirmed. The card takes the Quit card's place when that shows.
     @objc func restartFromMenu() {
+        if model.askingQuit {
+            swapCards { model.answerQuit(.cancel) }
+            // The plain Restart card keeps no record of the panel, so the pin the Quit card took off goes back now, as the person had it.
+            if let before = beforeQuestion { setPinned(before.wasPinned) }
+            beforeQuestion = nil
+        }
         show()
         model.askRestart()
     }
@@ -769,6 +870,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func bringToFront() {
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        putPanelInFront()
         // A tab under the board, the outline or Settings isn't on screen, so it doesn't take focus. The outline puts the caret back in its bullet.
         if model.showsTerminal, let session = model.activeSession {
             session.focus()
@@ -780,11 +882,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.panelDidShow()
     }
 
-    /// Hiding also unpins, so the next show starts as a normal panel.
+    /// Hiding also unpins, so the next show starts as a normal panel: what the panel was before a quit's card is forgotten first, so nothing the
+    /// card's cancel does below (`windowDidResignKey` runs inside `orderOut`) pins it again.
     func hide() {
+        beforeQuestion = nil
         setPinned(false)
         panel.orderOut(nil)
         model.cancelRestart()
+        model.answerQuit(.cancel)
     }
 
     /// Unpinning while the panel isn't key (the user is in another app) hides it, as an
@@ -874,8 +979,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if panel.pinned { NSApp.activate(ignoringOtherApps: true) }
     }
 
-    /// A pinned panel stays up without the focus: a divider's highlight and cursor go with it (`DividerGrab`).
-    func windowDidResignKey(_ notification: Notification) { model.activeTab?.dividers.release() }
+    /// A pinned panel stays up without the focus: a divider's highlight and cursor go with it (`DividerGrab`). The Quit card goes with the
+    /// keyboard too: a click in another app is Cancel, so the card is never left waiting behind another app's window. The panel then does what
+    /// `SelfUpdate.afterQuitCardLostKeyboard` says: it hides, as an unpinned panel does (`cardAnsweredNo`), unless the person had pinned it before
+    /// the card. AppKit calls this from inside `LauncherPanel.resignKey`, before that reads the pin.
+    func windowDidResignKey(_ notification: Notification) {
+        model.activeTab?.dividers.release()
+        guard notification.object as? NSWindow === panel, model.askingQuit, !panel.keepOpen, !swappingCards else { return }
+        switch SelfUpdate.afterQuitCardLostKeyboard(panelWasPinned: beforeQuestion?.wasPinned ?? false) {
+        case .hide:
+            model.answerQuit(.cancel)
+        case .stayUp:
+            // Only the card goes: the pin is back before `resignKey` reads it, and the keyboard stays with the app the person clicked.
+            beforeQuestion = nil
+            swapCards { model.answerQuit(.cancel) }
+            setPinned(true)
+        }
+    }
 
     func windowDidMove(_ notification: Notification) { rememberFrame() }
     func windowDidResize(_ notification: Notification) { rememberFrame() }

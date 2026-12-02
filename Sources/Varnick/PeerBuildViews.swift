@@ -197,6 +197,49 @@ struct PaneList: View {
     }
 }
 
+/// The status menu's Quit while sessions run (`LauncherModel.askQuit`), over whatever the panel shows and shaped as `RestartCard`: the question, the
+/// sessions that would go on running (read once when Quit was chosen, never as the card draws: zmx is asked for them), what keeping them means, and the
+/// three answers. Keep Running is drawn as the default because ↩ gives it; End Sessions takes a click and no key (`SelfUpdate.quitCardChoice`). The
+/// ground is opaque, as the Restart card's is and for the same reason.
+struct QuitCard: View {
+    @ObservedObject var model: LauncherModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(BuildText.quitQuestion).font(.system(size: 12, weight: .medium))
+            ViewThatFits(in: .vertical) {
+                list
+                ScrollView { list }
+            }
+            .frame(maxHeight: LauncherModel.restartListMaxHeight)
+            Text(BuildText.quitKeptNote).font(.system(size: 11.5)).foregroundStyle(.secondary)
+            if model.quitInstallsUpdate { Text(BuildText.quitUpdateNote).font(.system(size: 11.5)).foregroundStyle(.secondary) }
+            HStack(spacing: 8) {
+                Button("Keep Running") { model.answerQuit(.keepRunning) }.keyboardShortcut(.defaultAction)
+                Button("End Sessions") { model.answerQuit(.endSessions) }
+                Button("Cancel") { model.answerQuit(.cancel) }.keyboardShortcut(.cancelAction)
+            }
+            .controlSize(.small)
+        }
+        .padding(16)
+        .frame(width: 420, alignment: .leading)
+        .background(Theme.cardFill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(BuildText.quitListHeading(PeerBuilds.shared.name(of: .own))).font(.system(size: 11.5)).foregroundStyle(.secondary)
+            ForEach(Array(model.quitLines.enumerated()), id: \.offset) { _, line in
+                Text("• " + line).font(.system(size: 11.5)).lineLimit(1).truncationMode(.tail)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 extension View {
     /// A confirmation's or a report's box in Settings › Peers.
     func tile() -> some View {
@@ -247,8 +290,8 @@ struct RestartConfirmation: View {
     }
 }
 
-/// The status menu's Restart Varnick, over whatever the panel shows. The list is read as the card draws, so Keep sessions running turned on
-/// meanwhile is in it; the panel is sized for it (`LauncherModel.panelHeight`). Its ground is opaque (`Theme.cardFill`): a material takes the colour of
+/// The status menu's Restart Varnick, over whatever the panel shows. The list is read as the card draws, and the panel is sized for it
+/// (`LauncherModel.panelHeight`). Its ground is opaque (`Theme.cardFill`): a material takes the colour of
 /// the pane under it, and the grey lines and the orange note were unreadable over a dark terminal.
 struct RestartCard: View {
     @ObservedObject var model: LauncherModel
@@ -262,7 +305,7 @@ struct RestartCard: View {
                     Text("Restarting Varnick on \(name)…").font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
             } else {
-                let impact = model.restartImpact(viaQuit: model.restartIsForUpdate)
+                let impact = model.restartImpact()
                 RestartConfirmation(name: name, ends: impact.ends, reconnect: impact.reconnect,
                                     notes: (model.restartIsForUpdate ? [BuildText.updateLater] : [model.restartBuildNote]).compactMap { $0 } + [model.restartNote].compactMap { $0 },
                                     maxListHeight: LauncherModel.restartListMaxHeight, forUpdate: model.restartIsForUpdate,

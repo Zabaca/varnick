@@ -39,8 +39,7 @@ struct HeadlessPeerHost: PeerHost {
         } catch {
             return .failure("The state folder couldn't be written: \(error.localizedDescription)")
         }
-        // The same fields a Mac's hello carries. Nothing here types, so there is no Keep sessions
-        // running setting: sessions always outlive the relay.
+        // The same fields a Mac's hello carries. Sessions always outlive the relay, so `keepSessions` is on, as a Mac's is.
         reply.hello = PeerHello(id: id, name: name, address: config.address, build: build, zmx: Zmx.version(),
                                 keepSessions: true, running: true, headless: true, messages: messagesState)
         return reply

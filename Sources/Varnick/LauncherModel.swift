@@ -330,6 +330,7 @@ final class LauncherModel: ObservableObject {
     static let claudeTerminalHeight: CGFloat = 540
     static let settingsHeight: CGFloat = 600
     /// The Restart Varnick card with an empty pane list (`RestartCard`), its margin and both notes; the list adds `restartListLineHeight` a line, up to `restartListMaxHeight`.
+    /// The Quit card (`QuitCard`) is sized by the same three.
     static let restartCardHeight: CGFloat = 250
     static let restartListLineHeight: CGFloat = 16
     static let restartListMaxHeight: CGFloat = 110
@@ -394,9 +395,9 @@ final class LauncherModel: ObservableObject {
         if showingOutline { return Self.outlineHeight }
         if showingResources { return Self.resourcesHeight }
         if activeTab != nil { return Self.claudeHeaderHeight + 1 + Self.claudeTerminalHeight }
-        // The card needs more than a bare search field or a short list has.
-        guard askingRestart else { return searchPanelHeight }
-        let lines = CGFloat(restartImpact(viaQuit: restartIsForUpdate).ends.count + 1)
+        // A card needs more than a bare search field or a short list has. The Quit card is shaped and sized as the Restart card: its list is a heading and a line a session.
+        guard askingRestart || askingQuit else { return searchPanelHeight }
+        let lines = CGFloat((askingQuit ? quitLines.count : restartImpact().ends.count) + 1)
         return max(searchPanelHeight, Self.restartCardHeight + min(lines * Self.restartListLineHeight, Self.restartListMaxHeight))
     }
 
@@ -1302,7 +1303,7 @@ final class LauncherModel: ObservableObject {
 
     /// `^name …`: asks that Mac's Varnick to start the session and opens a pane here once it
     /// exists. The host's own Varnick runs claude, never an ssh login (ADR 0007). The wait shows on
-    /// the prompt line; a refusal (Keep sessions running off there, Varnick not running) shows in it too.
+    /// the prompt line; a refusal (zmx missing there, Varnick not running) shows in it too.
     private func startOnPeer(_ peer: Peer) {
         guard peerStarting == nil else { return }
         if let why = peerListsPending(peer) {
@@ -2284,9 +2285,9 @@ final class LauncherModel: ObservableObject {
     }
 
     /// The mouse in the panel, for the active tab's dividers (`DividerGrab`): nil when a divider's zone took the event. Nothing is taken while the tabs
-    /// are covered, the split picker, the Restart card or a list under the strip shows: they sit over the panes.
+    /// are covered, the split picker, the Restart card, the Quit card or a list under the strip shows: they sit over the panes.
     func grabDivider(_ event: NSEvent) -> NSEvent? {
-        guard showsTerminal, pendingSplit == nil, !askingRestart, strip.openList == nil, let tab = activeTab else {
+        guard showsTerminal, pendingSplit == nil, !askingRestart, !askingQuit, strip.openList == nil, let tab = activeTab else {
             activeTab?.dividers.release()
             return event
         }
@@ -2566,14 +2567,6 @@ final class LauncherModel: ObservableObject {
         Zmx.sweep(keeping: Set(owning.map(\.id)), sparing: Set(PeerManager.shared.peers.map(\.id) + PeerManager.shared.devices.map(\.id)))
     }
 
-    /// Quit ends app servers when Keep sessions running is off; on, they keep running for the
-    /// restored pane to reconnect to. A restored pane not shown yet counts, since its session may be
-    /// running. Waits, so it finishes before exit.
-    func stopAppServers() {
-        guard !Settings.shared.keepSessionsRunning else { return }
-        for session in tabs.flatMap(\.sessions) where session.isApp && session.ownsZmxSession { Zmx.killNow(session.id) }
-    }
-
     /// Folder names of the apps that open panes run, a restored pane not yet shown included. A project's app counts as a user's of the
     /// same name, which errs on the safe side for turning a catalog app off or refreshing it.
     func openAppFolders() -> Set<String> {
@@ -2600,7 +2593,8 @@ final class LauncherModel: ObservableObject {
     var askUpdateRestart: (() -> Void)?
 
     func askRestart() {
-        guard !restarting else { return }
+        // The Quit card is answered first (the menu's Restart takes its place before it asks: `AppDelegate.restartFromMenu`).
+        guard !restarting, !askingQuit else { return }
         // An update waiting is installed by a quit, and a restart that opens a second copy and then exits would let the installer swap the bundle under it: while one waits, a
         // restart is the update's own question.
         if Updates.shared.updateWaiting, let ask = askUpdateRestart { return ask() }
@@ -2610,8 +2604,8 @@ final class LauncherModel: ObservableObject {
     }
 
     /// The same card, for the quit that Sparkle's installer asks for once the user chose Install and Relaunch (ADR 0052): the question is the update's,
-    /// the list follows what a quit does (`restartImpact(viaQuit:)`), and `reply` is given the answer, once. Another quit while the card is up is answered
-    /// with it.
+    /// the list is the restart's (`restartImpact`: that quit ends nothing), and `reply` is given the answer, once. Another quit while the card is up is
+    /// answered with it.
     func askRestart(forUpdate reply: @escaping (Bool) -> Void) {
         guard !restarting else { return reply(false) }
         let earlier = updateReply
@@ -2674,28 +2668,146 @@ final class LauncherModel: ObservableObject {
         return true
     }
 
-    /// What restarting Varnick does to the open panes (the `restart` request's dry run), by what the next launch does (ADR 0004). A started Claude
-    /// or terminal pane in zmx survives only with Keep sessions running on now: the launch sweep kills the session of a restored pane
-    /// otherwise (`ownsZmxSession`). An app's server survives whatever the setting says, since the restart is a SIGTERM whose only
-    /// handler (`AppDelegate.onTerminate`) closes saved audio and exits, so `stopAppServers` never runs. A pane for a session on a peer and one not yet started whose session may run
-    /// reconnect; the rest of the started panes end, by their label.
-    ///
-    /// `viaQuit` is the update's restart (ADR 0052): Sparkle's installer ends Varnick with a quit, not a SIGTERM, so `applicationWillTerminate` runs and
-    /// `stopAppServers` ends the app servers unless Keep sessions running is on. A pane of an app then ends with the others, started or not.
-    func restartImpact(viaQuit: Bool = false) -> (ends: [String], reconnect: Int) {
+    /// What restarting Varnick does to the open panes (the `restart` request's dry run, the Restart card and the update's question), by what the next
+    /// launch does (ADR 0004). A started Claude, terminal or app pane in zmx survives: the restart is a SIGTERM whose only handler
+    /// (`AppDelegate.onTerminate`) closes saved audio and exits, an update's restart is a quit that ends nothing either, and the launch sweep keeps the
+    /// session of every restored pane (`ownsZmxSession`). A pane for a session on a peer and one not yet started whose session may run reconnect. A
+    /// started pane outside zmx ends, by its label: there is one only where zmx is missing next to Varnick (a checkout built without `make`).
+    func restartImpact() -> (ends: [String], reconnect: Int) {
         var ends: [String] = [], reconnect = 0
-        let appServersSurvive = !viaQuit || Settings.shared.keepSessionsRunning
         for session in tabs.flatMap(\.sessions) where session.isClaude || session.isShell || session.isApp {
             if session.isOnPeer {
                 // A page, a file or an app of another machine's tab is a card or a view: nothing of it ends or reconnects.
                 if session.runsInZmx { reconnect += 1 }
             } else if session.started {
-                if session.inZmx, session.isApp ? appServersSurvive : Zmx.isEnabled { reconnect += 1 } else { ends.append(session.label) }
+                if session.inZmx { reconnect += 1 } else { ends.append(session.label) }
             } else if session.ownsZmxSession {
-                if session.isApp, !appServersSurvive { ends.append(session.label) } else { reconnect += 1 }
+                reconnect += 1
             }
         }
         return (ends, reconnect)
+    }
+
+    // MARK: Quit (status menu)
+
+    /// A session that counts at Quit (`quitSessions`): its pane, and the line the Quit card lists it by.
+    struct QuitSession: Equatable {
+        let pane: UUID
+        let line: String
+    }
+
+    enum QuitCardAnswer {
+        case keepRunning, endSessions, cancel
+    }
+
+    /// Quit was chosen while sessions run and waits for its card's answer (`QuitCard`): Keep Running, End Sessions or Cancel.
+    @Published private(set) var askingQuit = false
+    /// What the card lists, read once as it was asked (zmx is asked for it, which a view update must never do).
+    private(set) var quitLines: [String] = []
+    /// An update waits to install at the next quit, so the card says this quit installs it.
+    private(set) var quitInstallsUpdate = false
+    /// Given the card's answer, once (`AppDelegate.askQuit`).
+    private var quitReply: ((QuitCardAnswer) -> Void)?
+
+    private static let quitListingLimit: TimeInterval = 2
+    static let endedAtQuitDetail = "Ended when Varnick quit"
+
+    /// The sessions on this Mac that go on running after Varnick quits, each with the line the Quit card lists it by (option 06 of `restart-ends-sessions`):
+    /// every Claude, terminal or app pane whose zmx session runs, started or restored and not yet shown. A run of an automation nobody has opened, the
+    /// voice session and a session another Mac or the phone has open are among them, since each has a pane here. A pane for a session on another machine
+    /// doesn't count (quitting here doesn't touch it), and the Phone page's server is no pane (only its own setting ends it). This is the one function
+    /// behind whether Quit asks, what its card lists and what End Sessions ends, so the three can't disagree.
+    ///
+    /// It asks zmx which sessions run, with a time limit, so it blocks for a moment: never inside a view update. When zmx doesn't answer, a pane that
+    /// owns a session (`ownsZmxSession`) is taken to have one, since only an answer may say a session is gone.
+    func quitSessions() -> [QuitSession] {
+        guard Zmx.isAvailable else { return [] }
+        let listed = Zmx.listedSessions(timeout: Self.quitListingLimit)
+        return tabs.flatMap(\.sessions).compactMap { session in
+            guard !session.isOnPeer, session.isClaude || session.isShell || session.isApp,
+                  listed?.contains(Zmx.sessionName(session.id)) ?? session.ownsZmxSession else { return nil }
+            return QuitSession(pane: session.id, line: quitLine(of: session))
+        }
+    }
+
+    /// A pane by its label, as the Restart card lists panes; a run nobody has opened by its automation's name; the voice session nobody has opened by what it is.
+    private func quitLine(of session: ClaudeSession) -> String {
+        let record = session.record
+        guard record.runUnopened == true else { return session.label }
+        if record.isVoice { return "Voice session" }
+        if let automation = record.automation { return (automations.automation(automation)?.name ?? session.label) + " (automation)" }
+        return session.label
+    }
+
+    /// Shows the Quit card with the sessions it lists. `reply` is given the answer, once. A second Quit while the card shows leaves it as it is.
+    func askQuit(_ sessions: [QuitSession], installsUpdate: Bool, reply: @escaping (QuitCardAnswer) -> Void) {
+        guard !askingQuit else { return }
+        quitLines = sessions.map(\.line)
+        quitInstallsUpdate = installsUpdate
+        quitReply = reply
+        askingQuit = true
+    }
+
+    /// The card's answer, by a button or a key (`answerQuitKey`); the panel hiding under the card is Cancel. Closes the card and tells whoever asked.
+    func answerQuit(_ answer: QuitCardAnswer) {
+        guard askingQuit else { return }
+        askingQuit = false
+        let reply = quitReply
+        quitReply = nil
+        reply?(answer)
+    }
+
+    /// Every key while the Quit card shows is used up: ↩ and enter keep the sessions running and quit, esc cancels, and the rest never reach a pane or a
+    /// shortcut. No key ends the sessions: End Sessions takes a click (`SelfUpdate.quitCardChoice`).
+    func answerQuitKey(_ event: NSEvent) -> Bool {
+        guard askingQuit else { return false }
+        switch SelfUpdate.quitCardChoice(keyCode: Int(event.keyCode), hasModifiers: !event.modifierFlags.intersection(KeyCombo.relevant).isEmpty) {
+        case .keepRunning: answerQuit(.keepRunning)
+        case .cancel: answerQuit(.cancel)
+        case .ignore: break
+        }
+        return true
+    }
+
+    /// End Sessions on the Quit card, before the last save: which sessions to end (`quitSessions`, read again, since one may have started or ended while
+    /// the card showed), with what must be on record first: each run of an automation still going is recorded as ended. One nobody has opened also leaves
+    /// the saved tabs for its run list, as one a limit ended does (`endRun`); left among them, the next launch would find its session gone and record that instead. Every
+    /// other tab stays saved: at the next launch a Claude pane resumes its conversation when first shown, a terminal starts a fresh shell and an app
+    /// starts its server again, as after a restart of the Mac. The caller ends the sessions after the save (`Zmx.endConfirmed(all:)`).
+    func sessionsToEndAtQuit(now: Date = Date()) -> [UUID] {
+        let ending = Set(quitSessions().map(\.pane))
+        // A run nobody has opened is the one pane of a tab of its own (`startRun`).
+        for tab in tabs where tab.isHiddenRun && tab.sessions.count == 1 {
+            let pane = tab.sessions[0]
+            guard ending.contains(pane.id), pane.record.automation != nil, !pane.record.isVoice, let run = taskRuns.run(pane: pane.id) else { continue }
+            if !pane.readsOwnTurn { pane.checkTurn() }
+            // One still working or waiting on the person is ended by this quit; one that had finished keeps what it finished as.
+            let live = liveState(of: pane)
+            let recorded = taskRuns.update(run.id) {
+                $0.state = live.state.isGoing ? .done : live.state
+                $0.detail = live.state.isGoing ? Self.endedAtQuitDetail : live.detail
+                $0.conversation = pane.record.conversation
+                $0.endedAt = $0.endedAt ?? now
+            }
+            // A run that couldn't be written keeps its tab: the next launch tends it from there.
+            guard recorded else { continue }
+            closing[tab.id] = nil
+            tabs.removeAll { $0 === tab }
+        }
+        // A run someone opened is an ordinary tab and stays one. One still going is recorded as ended too, which is what the run list (and anything
+        // reading the runs file while Varnick is quit) then says; its end is not dated, since the next launch tends it from its restored pane again,
+        // as after a restart of the Mac.
+        for pane in tabs.filter({ !$0.isHiddenRun }).flatMap(\.sessions) {
+            guard ending.contains(pane.id), pane.record.automation != nil, !pane.record.isVoice, let run = taskRuns.run(pane: pane.id) else { continue }
+            if !pane.readsOwnTurn { pane.checkTurn() }
+            guard liveState(of: pane).state.isGoing else { continue }
+            taskRuns.update(run.id) {
+                $0.state = .done
+                $0.detail = Self.endedAtQuitDetail
+                $0.conversation = pane.record.conversation
+            }
+        }
+        return Array(ending)
     }
 
     func saveSessions() {
@@ -2779,9 +2891,29 @@ final class LauncherModel: ObservableObject {
             going = kept
         }
         defer { saveSessions() }
+        // A Claude pane that ended in its first seconds says why, and `ClaudeCommand.quickExitPlace` says where.
+        let quick = session.isClaude && session.started && Date().timeIntervalSince(session.launchedAt) < 3
+        func place(lastPane: Bool) -> ClaudeCommand.QuickExitPlace? {
+            guard quick else { return nil }
+            return ClaudeCommand.quickExitPlace(status: code, lastPane: lastPane, endedByUser: session.endedByUser,
+                                                restarted: session.restartedAt != nil, resumed: session.resuming, onPeer: session.isOnPeer)
+        }
         // Other panes remain: focus moves to a neighbour, if the tab is on screen to take it. A pane closed alone marks nothing and
         // leaves no ended card: the tab stays.
-        if tab.remove(session, focusing: showsTerminal && activeTab === tab) { return }
+        if tab.remove(session, focusing: showsTerminal && activeTab === tab) {
+            // Claude from the split picker with no Claude Code installed: the pane is gone at once, so the pane that takes its place says the line,
+            // for longer than a refusal shows since it names a page to go to. Only in the tab on screen, and not while the tab is closing. The
+            // shell's answer is shown whenever it comes while that pane is still in the tab on screen, even after the first line has timed out.
+            if place(lastPane: false) == .pane, held == nil, activeTab === tab {
+                let neighbour = tab.focused
+                sayQuickExit(of: session, code: code, show: { [weak neighbour] in neighbour?.showRefusal($0, seconds: 15) },
+                             followsAnswer: { [weak self, weak tab, weak neighbour] _ in
+                                 guard let self, let tab, let neighbour else { return false }
+                                 return self.activeTab === tab && tab.contains(neighbour)
+                             })
+            }
+            return
+        }
 
         // The last pane is out: the tab goes to Completed, or is an ended card when it held a Claude pane.
         closing[tab.id] = nil
@@ -2810,25 +2942,12 @@ final class LauncherModel: ObservableObject {
         sessionSelection = min(sessionSelection, max(0, shownTabs.count - 1))
         guard activeTab === tab else { return }   // a background tab ended
 
-        let quick = session.isClaude && session.started && Date().timeIntervalSince(session.launchedAt) < 3
-        if quick && code != 0 {
+        if place(lastPane: true) == .prompt {
             // Died on startup: keep the prompt so it can be retried, and say why.
             activeTab = nil
-            // The shell's "command not found" is a missing Claude Code, said so; the shell is read again to be sure (a `claude` that starts and
-            // exits 127 for its own reasons gets the line below), and the line is put back if it finds one.
-            let missing = !session.resuming && session.restartedAt == nil && !session.isOnPeer && ClaudeCommand.shellFoundNoClaude(status: code)
-            let exited = "Claude exited immediately (code \(code.map(String.init) ?? "?")). Is `claude` installed and logged in?"
-            claudeError = session.restartedAt != nil
-                ? "Claude ended right after restarting \"\(session.label)\" (code \(code.map(String.init) ?? "?"))."
-                : session.resuming
-                ? "Couldn't resume \"\(session.label)\" (code \(code.map(String.init) ?? "?"))."
-                : missing ? ClaudeCodeState.notFoundLine : exited
-            if missing {
-                Task { [weak self] in
-                    guard let self, await !self.textGeneration.claude.claudeIsMissing(), self.claudeError == ClaudeCodeState.notFoundLine else { return }
-                    self.claudeError = exited
-                }
-            }
+            // On the prompt the line stays until something else takes its place, so the shell's answer changes it only while it still shows.
+            sayQuickExit(of: session, code: code, show: { [weak self] in self?.claudeError = $0 },
+                         followsAnswer: { [weak self] first in self?.claudeError == first })
             query = prompt
             focusSearchField()
         } else if !shownTabs.isEmpty {
@@ -2840,6 +2959,32 @@ final class LauncherModel: ObservableObject {
             activate(rest.isEmpty ? shown[min(index, shown.count - 1)] : rest[min(at, rest.count - 1)], keepingBoard: true)
         } else {
             showSearch()
+        }
+    }
+
+    /// Says the line of a Claude pane that ended in its first seconds. Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is
+    /// said so: read from the shell's "command not found", or, for a pane in zmx, which reports no exit code, from the login shell itself. The shell is
+    /// asked whenever its answer would change the line, and the line the answer gives is shown in the first one's place when it differs and
+    /// `followsAnswer` (given the first line) says it is still wanted.
+    private func sayQuickExit(of session: ClaudeSession, code: Int32?, show: @escaping (String) -> Void, followsAnswer: @escaping (_ first: String) -> Bool) {
+        let restarted = session.restartedAt != nil, resumed = session.resuming, onPeer = session.isOnPeer, label = session.label
+        let shown = code.map(String.init) ?? "?"
+        func line(shellFindsClaude: Bool?) -> String {
+            switch ClaudeCommand.quickExitLine(status: code, restarted: restarted, resumed: resumed, onPeer: onPeer, shellFindsClaude: shellFindsClaude) {
+            case .restartFailed: "Claude ended right after restarting \"\(label)\" (code \(shown))."
+            case .resumeFailed: "Couldn't resume \"\(label)\" (code \(shown))."
+            case .exited: "Claude exited immediately (code \(shown)). Is `claude` installed and logged in?"
+            case .notFound: ClaudeCodeState.notFoundLine
+            }
+        }
+        let first = line(shellFindsClaude: nil)
+        show(first)
+        guard line(shellFindsClaude: true) != line(shellFindsClaude: false) else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            let answered = line(shellFindsClaude: !(await self.textGeneration.claude.claudeIsMissing()))
+            guard answered != first, followsAnswer(first) else { return }
+            show(answered)
         }
     }
 
@@ -3535,9 +3680,9 @@ final class LauncherModel: ObservableObject {
     private var zmxCheck: Task<Void, Never>?
 
     /// Whether a pane not started yet has a zmx session. Before zmx has answered, or when it couldn't be asked, it is taken to have one: only an
-    /// answer may say a session is gone, and with Keep sessions running off none is there.
+    /// answer may say a session is gone, and with zmx missing none is there.
     func hasZmxSession(_ pane: ClaudeSession) -> Bool {
-        guard Zmx.isEnabled else { return false }
+        guard Zmx.isAvailable else { return false }
         return zmxSessions?.contains(Zmx.sessionName(pane.id)) ?? true
     }
 
@@ -3547,7 +3692,7 @@ final class LauncherModel: ObservableObject {
 
     /// Which restored panes still have a zmx session, asked off the main actor.
     func checkZmx() {
-        guard Zmx.isEnabled, tabs.contains(where: { $0.sessions.contains { $0.isClaude && !$0.started } }) else { return }
+        guard Zmx.isAvailable, tabs.contains(where: { $0.sessions.contains { $0.isClaude && !$0.started } }) else { return }
         zmxCheck?.cancel()
         zmxCheck = Task { [weak self] in
             let listed = await Task.detached(priority: .userInitiated) { Zmx.listedSessions() }.value
@@ -3617,9 +3762,7 @@ final class LauncherModel: ObservableObject {
     /// that ended here when this Mac restarted, started again the same way (`hostResume`).
     func hostStart(_ request: PeerRequest, by peer: String) async -> PeerReply {
         let here = PeerIdentity.name ?? "this Mac"
-        guard Zmx.isEnabled else {
-            return .failure("Keep sessions running is off on \(here). Turn it on in Settings there, since a session another Mac attaches to runs in zmx.")
-        }
+        guard Zmx.isAvailable else { return .failure(Zmx.missingForPeers(on: here)) }
         guard let start = request.start, let id = UUID(uuidString: start.id) else { return .failure("The request had no session id") }
         let existing = tabs.flatMap(\.sessions).first { $0.id == id }
         if start.resume == true { return await hostResume(id: id, by: peer, existing: existing) }
@@ -3671,13 +3814,11 @@ final class LauncherModel: ObservableObject {
 
     /// A peer's `openTab` (option 07 of `sessions-cant-start-sessions-in-other-projects`): a session on that Mac opened a tab here. As `hostStart`, the session runs in a
     /// background tab of this Mac's strip, labelled for the asker, who controls it; unlike it, this Mac decides first (`RemoteTabOpen.decide`, which the headless relay runs too):
-    /// Keep sessions running and ready for messages, one of its Projects in a fresh scan, the agent, the folder's trust. The record carries the opener's note, so the new session is
+    /// ready for messages, one of its Projects in a fresh scan, the agent, the folder's trust. The record carries the opener's note, so the new session is
     /// told who opened it and `send` to `opener` reaches that Mac's pane. Replies once the session runs.
     func hostOpenTab(_ request: PeerRequest, by peer: String) async -> PeerReply {
         let here = PeerIdentity.name ?? "this Mac"
-        guard Zmx.isEnabled else {
-            return .failure("Keep sessions running is off on \(here). Turn it on in Settings there, since a session another Mac attaches to runs in zmx.")
-        }
+        guard Zmx.isAvailable else { return .failure(Zmx.missingForPeers(on: here)) }
         guard let open = request.open, let id = UUID(uuidString: open.id) else { return .failure("The request had no session id") }
         guard !tabs.flatMap(\.sessions).contains(where: { $0.id == id }) else { return .failure("That session already exists on \(here)") }
         let roots = Settings.shared.projectFolders
@@ -3848,9 +3989,7 @@ final class LauncherModel: ObservableObject {
     /// open a conversation a pane here already holds, which would be a second claude on one transcript.
     func hostResumeConversation(_ request: PeerRequest, by peer: String) async -> PeerReply {
         let here = PeerIdentity.name ?? "this Mac"
-        guard Zmx.isEnabled else {
-            return .failure("Keep sessions running is off on \(here). Turn it on in Settings there, since a session another Mac attaches to runs in zmx.")
-        }
+        guard Zmx.isAvailable else { return .failure(Zmx.missingForPeers(on: here)) }
         guard let start = request.start, let id = UUID(uuidString: start.id), let folder = start.folder,
               let conversation = request.conversation?.lowercased(), UUID(uuidString: conversation) != nil else {
             return .failure("The request needs a session id, a folder and a conversation")
@@ -3946,9 +4085,7 @@ final class LauncherModel: ObservableObject {
     /// A peer's `restartPane` (protocol 32): the machine in control restarts a Claude pane of its tab (`ClaudeSession.restartForPeer`; where-it-breaks, The tab view on the phone).
     func hostRestartPane(_ request: PeerRequest, by peer: String) async -> PeerReply {
         let here = PeerIdentity.name ?? "this Mac"
-        guard Zmx.isEnabled else {
-            return .failure("Keep sessions running is off on \(here). Turn it on in Settings there, since a session another machine attaches to runs in zmx.")
-        }
+        guard Zmx.isAvailable else { return .failure(Zmx.missingForPeers(on: here)) }
         guard let tabID = request.tab.flatMap(UUID.init(uuidString:)), let paneID = request.pane.flatMap(UUID.init(uuidString:)) else {
             return .failure("Not a Varnick tab or pane id")
         }
@@ -3982,9 +4119,7 @@ final class LauncherModel: ObservableObject {
     /// A peer's `reopen`: a tab of this Mac that closed comes back whole for the peer.
     func hostReopen(_ request: PeerRequest, by peer: String) async -> PeerReply {
         let here = PeerIdentity.name ?? "this Mac"
-        guard Zmx.isEnabled else {
-            return .failure("Keep sessions running is off on \(here). Turn it on in Settings there, since a session another Mac attaches to runs in zmx.")
-        }
+        guard Zmx.isAvailable else { return .failure(Zmx.missingForPeers(on: here)) }
         guard let id = request.tab.flatMap(UUID.init(uuidString:)) else { return .failure("Not a Varnick tab id") }
         if tabs.contains(where: { $0.id == id && $0.host == nil }) { return .failure("That tab is open on \(here): take it over from the list") }
         guard let closed = (recent + ended + completed).first(where: { $0.id == id && $0.host == nil }) else {
