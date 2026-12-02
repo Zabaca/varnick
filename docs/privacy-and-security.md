@@ -650,8 +650,7 @@ take focus or clicks, and goes by itself.
 
 Every terminal pane, Claude session and app pane Varnick starts is given the Mac's ssh agent (`SSH_AUTH_SOCK`), as a Terminal window
 is, so a session can use the keys the agent holds for any command it is allowed to run: a `git push` over ssh, for example. That includes
-automation runs and the voice session. The voice session always runs commands without asking, and so does an automation run when Skip
-permissions is on or the automation is set to Skip, so those can use the keys without asking; otherwise Claude Code's own prompts apply
+automation runs and the voice session. The voice session always runs commands without asking, and so does an automation run that follows Skip permissions while it is on, or is set to Skip, so those can use the keys without asking; otherwise Claude Code's own prompts apply
 as for any command. The agent's address stays
 on this Mac: Varnick does not send it to a paired Mac, and a session there has only what that Mac's own login gives it. `TMPDIR` and `SHELL` are
 set the same way and carry nothing private.

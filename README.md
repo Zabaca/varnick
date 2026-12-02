@@ -139,8 +139,7 @@ with the session. It needs no permission.
 
 Every terminal pane, Claude session and app pane Varnick starts is also given your Mac's ssh agent, as a Terminal
 window is, so a session can use its keys for any command it is allowed to run. The voice session always runs
-commands without asking, and so does an automation run when Skip permissions is on or the automation is set to
-Skip, so those can use the keys without asking.
+commands without asking, and so does an automation run that follows Skip permissions while it is on, or is set to Skip, so those can use the keys without asking.
 
 Everything Varnick reads, records and sends, and what it lets others do, is in
 [Privacy and security](docs/privacy-and-security.md).
