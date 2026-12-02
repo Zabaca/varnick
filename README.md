@@ -64,10 +64,11 @@ The app is signed and notarized: Apple checked it for malicious software and non
 isn't installed, Varnick says so and where to get it.
 
 **Updates.** The app updates itself. At its second launch it asks whether it may check for a newer build once a
-day; Settings › Updates turns the check off, and Check for Updates in the menu bar menu checks by hand. Nothing
-installs until you choose Install, which asks the same question as Restart Varnick, with the panes the relaunch
+day; Settings › Updates turns the check off, and Check for Updates in the menu bar menu checks by hand. When the
+check finds a newer build, nothing opens by itself: the menu bar icon gets a small dot and the menu's top line
+reads "Update available", which opens the offer. Nothing installs until you choose Install, which asks the same question as Restart Varnick, with the panes the relaunch
 would end (Return and Escape both mean Not now, so Restart takes a click); Not now installs it the next time you
-quit Varnick, and a logout, restart or shutdown may not install it. Updates are signed with Varnick's update key and checked before
+quit Varnick, with "Restart to update" at the top of the menu meanwhile, and a logout, restart or shutdown may not install it. Updates are signed with Varnick's update key and checked before
 they install. A copy built from a checkout never checks. If you installed 2026.10.22, this is the last release
 you replace by hand.
 
