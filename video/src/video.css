@@ -6,7 +6,7 @@ html, body { margin: 0; }
 
 /* The page's .ha-k key chip, sized in em so a caption can be scaled by its font-size. */
 .vc-cap { position: absolute; left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: .42em; padding: 0 5%; }
-.vc-cap .vc-txt { font: 600 1em/1.2 var(--body); color: var(--ink); text-wrap: balance; text-align: center; }
+.vc-cap .vc-txt { font: 600 1em/1.2 var(--body); color: var(--ink); white-space: pre-line; text-wrap: balance; text-align: center; }
 .vc-cap .ha-k { min-width: 1.5em; height: 1.5em; padding: 0 .3em; border-width: .055em; border-radius: .2em; font-size: .86em; }
 .vc-cap .ha-k .ic { font-size: .95em; }
 @keyframes ha-key { from { transform: scale(.6); } }
@@ -32,3 +32,10 @@ html, body { margin: 0; }
   80% { transform: scale(.95); background: var(--accent); color: var(--on-accent); }
   100% { transform: none; }
 }
+
+/* A macOS menu bar strip, drawn over the top of the stage while a notice is the point. */
+.vc-mb { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; justify-content: flex-end; gap: 1.6em; padding: 0 1.8em;
+  background: color-mix(in srgb, var(--bg) 70%, transparent); border-bottom: 1px solid var(--edge); }
+.vc-mb-clock { font: 500 1em/1 var(--body); color: var(--ink); }
+.vc-mb-icon { position: relative; display: block; }
+.vc-mb-icon i { position: absolute; right: -.18em; top: -.2em; border-radius: 50%; background: #ff9f0a; box-shadow: 0 0 0 .1em var(--bg); }
