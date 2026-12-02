@@ -43,14 +43,17 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
 
 ## What leaves your Mac
 
-Out of the box, three things:
+Out of the box, four things:
 
 - **Requests to the pages in your history,** one each and without cookies, to read and store each page's own
   description. They go to the sites you visited.
 - **Model downloads from Hugging Face,** when you ask, at fixed revisions.
 - **A daily check for a newer build,** in the downloaded app only, to GitHub ([Updates from GitHub](#updates-from-github)).
+- **Session summaries and titles,** on by default, in the background, while Semantic search is on: with Claude Code as Text generation (the default for a
+  new install) the prompts and replies of each block of a session go to Anthropic, under your account and on your plan
+  ([Anthropic, through Text generation](#anthropic-through-text-generation)). Settings › Search turns it off, and Text generation On this Mac keeps it local.
 
-A fourth goes with the Claude sessions you start, which have no switch to refuse it: they can read Varnick's panel and search your sessions and
+A fifth goes with the Claude sessions you start, which have no switch to refuse it: they can read Varnick's panel and search your sessions and
 browsing history through it, and what they read goes to Anthropic ([Anthropic, through Panel access](#anthropic-through-panel-access)).
 Everything else leaves only when you turn it on.
 
@@ -646,8 +649,9 @@ take focus or clicks, and goes by itself.
 ### Panes and sessions get the Mac's ssh agent
 
 Every terminal pane, Claude session and app pane Varnick starts is given the Mac's ssh agent (`SSH_AUTH_SOCK`), as a Terminal window
-is, so a session can use the keys the agent holds: a `git push` over ssh, for example. That includes automation runs and the voice
-session, which run with permission checks skipped, so a command they run can use those keys without asking. The agent's address stays
+is, so a session can use the keys the agent holds for any command it is allowed to run: a `git push` over ssh, for example. That includes
+automation runs and the voice session. The voice session always runs commands without asking, and so does an automation run that follows Skip permissions while it is on, or is set to Skip, so those can use the keys without asking; otherwise Claude Code's own prompts apply
+as for any command. The agent's address stays
 on this Mac: Varnick does not send it to a paired Mac, and a session there has only what that Mac's own login gives it. `TMPDIR` and `SHELL` are
 set the same way and carry nothing private.
 

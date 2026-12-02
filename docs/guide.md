@@ -67,8 +67,8 @@ To build it yourself instead, see [`building.md`](building.md).
   Claude Code still asks before an `rm` it can't resolve or that could hit your home folder or the project's root;
   **Skip the delete prompt too**, off until you turn it on, removes that last prompt for sessions that start skipping permissions,
   an automation set to Skip included, so `rm -rf ~` can then run unasked.
-- **Panes and sessions get your Mac's ssh agent,** as a Terminal window's shell does, so a session can use the keys it holds (a `git push` over
-  ssh, for example); that includes automation runs and the voice session. It stays on this Mac. See
+- **Panes and sessions get your Mac's ssh agent,** as a Terminal window's shell does, so a session can use the keys it holds for any command it is allowed to run (a `git push` over
+  ssh, for example). The voice session always runs commands without asking, and so does an automation run that follows Skip permissions while it is on, or is set to Skip, so those use the keys without asking. It stays on this Mac. See
   [privacy and security](privacy-and-security.md#panes-and-sessions-get-the-macs-ssh-agent).
 - **The relevance filter is off** unless a TypeSafe key is present, in the Keychain, in the environment
   as `TYPESAFE_API_KEY`, or in `.env`. See [privacy and security](privacy-and-security.md#typesafe) for what turning it on sends.
