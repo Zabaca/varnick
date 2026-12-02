@@ -25,6 +25,7 @@ ZMX_STAMP := .build/release/zmx.$(ZMX_SHA256)
 # Page panes: zebkit's engine, Chromium as a library (LGPL-2.1), pinned like zmx and put beside the binary, and by `make app` in the bundle's
 # Contents/Frameworks (Sources/Varnick/Chromium.swift, ResourceFolder). 44 MB fetched, 143 MB unpacked, never committed. Varnick dlopens it the
 # first time a page pane shows, so a build without it runs and its pages say Chromium isn't in it (`ChromiumEngine.unavailableNote`).
+# A new version also needs its licences and source pinned in scripts/engine-licences.pins (`make check-licences` refuses a release build until it does).
 ZEBKIT_VERSION := 0.4.0
 ZEBKIT_SHA256 := b94bf42c6485b6226b667fe5cdb80f341b24d1a4a1d41297039d79ccd02945c8
 ZEBKIT_PACKAGE := zebkit-$(ZEBKIT_VERSION)-aarch64-apple-darwin
@@ -105,7 +106,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles check-transcripts apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles check-transcripts apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -204,6 +205,16 @@ apps-catalog:
 APPS ?= apps
 check-apps:
 	@scripts/check-apps.sh $(APPS)
+
+# The engine's licences and source (scripts/engine-licences.sh, pinned in scripts/engine-licences.pins; docs/releasing.md). `check-licences` is offline and
+# `app-guard` runs it with the ZEBKIT_VERSION and ZEBKIT_SHA256 the build fetches with (a command line override included), so a build never ships
+# the framework with a licences folder or pins that are not its own. `engine-source` fetches the
+# source of every LGPL part at its pinned revision into .build/engine-source/, the one file a release attaches; it uploads nothing.
+check-licences:
+	@ZEBKIT_VERSION=$(ZEBKIT_VERSION) ZEBKIT_SHA256=$(ZEBKIT_SHA256) scripts/engine-licences.sh check
+
+engine-source:
+	@ZEBKIT_VERSION=$(ZEBKIT_VERSION) ZEBKIT_SHA256=$(ZEBKIT_SHA256) scripts/engine-licences.sh source
 
 # What `Varnick --mcp` lists for each set of tools, with no running Varnick (scripts/check-mcp.sh). After `make build`;
 # `make check-mcp BIN=<binary>` checks another build.
@@ -497,6 +508,7 @@ APP_BUILD_VERSION = $(shell date -u -r $(APP_COMMIT_TIME) +%Y%m%d.%H%M)
 # Every refusal is one `error:` line, and none reaches the build. The identity's script says its own reasons.
 app-guard:
 	@$(MAKE) --no-print-directory check-apps
+	@$(MAKE) --no-print-directory check-licences
 	@if ! git diff --quiet HEAD --; then echo "error: app: the checkout has changes to tracked files; a published build matches a commit" >&2; exit 1; fi
 	@scripts/signing-identity.sh --developer-id >/dev/null || { echo "error: app: no Developer ID Application identity to sign with (an app is never ad hoc); fix SIGN_IDENTITY in Makefile.local" >&2; exit 1; }
 	@command -v uvx >/dev/null || { echo "error: app: no uvx on the PATH; the disk image is built with dmgbuild, which uvx runs (uv: https://docs.astral.sh/uv/)" >&2; exit 1; }

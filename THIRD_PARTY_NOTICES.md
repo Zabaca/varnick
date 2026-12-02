@@ -77,12 +77,22 @@ the npm packages below from a committed lockfile. None of them is stored in this
 |---|---|---|---|
 | `mlx.metallib`, MLX's compiled Metal shaders, from the `mlx-metal` 0.32.2 wheel (`MLX_METAL_WHEEL`) | The wheel on PyPI | MIT, Copyright 2023 Apple Inc. | The wheel's `METADATA` (`License: MIT`) and its `licenses/LICENSE`, after checking the wheel's SHA-256 against the Makefile's |
 | zmx 0.8.1, macOS arm64 (`ZMX_URL`) | `neurosnap/zmx` release `v0.8.1` | MIT, Copyright 2025 Eric Bower | `LICENSE` at the `v0.8.1` tag; the tarball's SHA-256 matches the Makefile's |
-| zebkit 0.4.0, macOS arm64 (`ZEBKIT_URL`): `Zebkit.framework`, Chromium 157 as a library, for Chromium panes | `ikey4u/zebkit` release `v0.4.0` | LGPL-2.1 for zebkit, with Chromium and the libraries inside it (PDFium, FFmpeg, ICU, V8 and others) under their own licences | `LICENSE` at the `v0.4.0` tag; the archive's SHA-256 matches the Makefile's. The package carries no licence or notice file (not found in the archive), and a release must not ship the framework until `LICENSES/` has the LGPL-2.1 text, the source offer and Chromium's notices (`docs/releasing.md`). A checkout puts it beside the binary, the app in `Contents/Frameworks` |
+| zebkit 0.4.0, macOS arm64 (`ZEBKIT_URL`): `Zebkit.framework`, Chromium 157.0.8103.38 as a library, for Chromium panes | `ikey4u/zebkit` release `v0.4.0` (commit `bb90a18f09e1c3c4c2ccb481a3d1b79e62f74c78`) | LGPL-2.1-or-later for zebkit, with Chromium and the libraries inside it (PDFium, FFmpeg, ICU, V8 and others) under their own licences. The notices mark these LGPL: FFmpeg (Chromium's copy), libusb and the code Blink took from WebKit; and seven symphonia crates MPL-2.0 | What zebkit says of itself at the tag: `bindings/python/pyproject.toml` has `license = "LGPL-2.1-or-later"`. The tag has no `LICENSE` file (one was added on 2026-11-09, after the release) and the archive carries no licence or notice file (the archive's SHA-256 matches the Makefile's). **What ships:** `LICENSES/LGPL-2.1.txt`, `LICENSES/Chromium-third-party-notices.txt` (Chromium's own licence tool's list for the engine, taken from the macOS archive of zebkit 0.5.0, whose Chromium is the same; the 0.4.0 engine's own list was not generated, which needs Chromium's source tree) `LICENSES/Zebkit-bundled-notices.txt` (what zebkit compiles in itself, which Chromium's tool does not list: see below) and `LICENSES/Engine-source.txt`, which names each LGPL part at its revision and the file that holds its source. **Where the source is:** each release attaches `Varnick-engine-source-zebkit-0.4.0.tar.xz` (`make engine-source`, `docs/releasing.md`). Not verified: that each part is LGPL as built (FFmpeg's `config.h` for macOS arm64 at the tag has `CONFIG_GPL 0` and `CONFIG_NONFREE 0`; libusb and FFmpeg strings are in the binary); that the notices cover 0.4.0 exactly (the build files that differ from 0.5.0's add only Chromium's `find_in_page` component and two patches to Chromium's own code); whether LGPL-headed files outside `third_party/blink` exist in the rest of Chromium. A checkout puts the framework beside the binary, the app in `Contents/Frameworks` |
 | Bun 1.3.14, macOS arm64 (`BUN_URL`) | `oven-sh/bun` release `bun-v1.3.14` | MIT for Bun itself, with statically linked libraries under their own licences, JavaScriptCore among them under the LGPL | `LICENSE.md` at the `bun-v1.3.14` tag, where the libraries and their terms are listed; the archive's SHA-256 matches the Makefile's and the release's `SHASUMS256.txt` |
 
 The downloadable `Varnick.app` carries all four in binary form: `mlx.metallib` in `Contents/Resources`, zmx in
 `Contents/MacOS`, Bun in `Contents/Helpers` and `Zebkit.framework` in `Contents/Frameworks`. This file and `LICENSE` are in the app's `Contents/Resources`, so the
 notices travel with the binaries.
+
+zebkit compiles three more things into the engine itself, outside the Chromium dependency graph its licence tool reads, so the notices above do not name them. Their texts are in `LICENSES/Zebkit-bundled-notices.txt`, taken from each project's own files (`scripts/engine-licences.sh notices` fetches and compares them):
+
+| Component | Licence | Read from |
+|---|---|---|
+| Playwright's scripts (`src/engine/playwright` in zebkit: `injected_script.js`, `clock_script.js` and five more, and `us_keyboard_layout.h`), bundled from `microsoft/playwright` at commit `cfe490d941f992655948eee8fd4fd94e1c4234bf`; they hold code derived from Puppeteer | Apache-2.0, Copyright (c) Microsoft Corporation, with portions Copyright 2017 Google Inc. | Playwright's `NOTICE` and `LICENSE` at that commit, byte for byte the copies in zebkit's tag, which its `upstream.lock` pins to that commit. Section 4(d) of the licence asks for the `NOTICE` to travel, so it is reproduced in full |
+| yaml 2.9.0, bundled into `injected_script.js` (the file's own list of bundled modules names only it from `node_modules`) | ISC, Copyright Eemeli Aro | `LICENSE` of `eemeli/yaml` at `v2.9.0`, the version zebkit's `upstream.lock` pins |
+| pixelmatch, ported to C++ in zebkit's `automation_compare.cc` (a comment there names its licence) | ISC, Copyright (c) 2019, Mapbox | The licence header of pixelmatch's copy in Playwright at the same commit (`packages/utils/third_party/pixelmatch.js`); its own repository's `LICENSE` is dated 2025 |
+
+Not verified: that the yaml in the shipped binary is 2.9.0 (the lock says so; its strings are in the binary), and where Playwright's CSS tokenizer comes from (its bundled copy carries no attribution, and a Playwright file of that name is understood to follow the public-domain parse-css tokenizer; unread).
 
 Bun builds and runs the text helper (`TextHelper/`), whose `agent.js` in `Contents/Resources` is bundled from these npm
 packages, pinned exactly in `TextHelper/package.json` and installed from `TextHelper/bun.lock`:
@@ -191,7 +201,7 @@ The full `NOTICE` files are in those packages' sources and are not reproduced he
 
 ## Licence texts
 
-The Apache License 2.0 is in `LICENSES/Apache-2.0.txt`. The MIT licence, which the components above share apart from their
+The Apache License 2.0 is in `LICENSES/Apache-2.0.txt`, and the LGPL 2.1 in `LICENSES/LGPL-2.1.txt` (zebkit's `LICENSE` from its 0.5.0 archive, byte for byte the text FFmpeg ships as `COPYING.LGPLv2.1`). The MIT licence, which the components above share apart from their
 copyright lines, reads:
 
 ```
