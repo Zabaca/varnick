@@ -55,10 +55,19 @@ has to be found by your login shell.
 
 1. Download `Varnick.dmg` from [the latest release](https://github.com/Zabaca/varnick/releases/latest) and open it.
 2. Drag Varnick onto Applications in the window, then open it. Opened from the disk image instead, it offers to
-   move itself there.
-3. macOS asks for each permission the first time a feature needs it.
+   move itself there. macOS asks once whether to open an app downloaded from the Internet; choose Open.
+3. macOS asks for each permission the first time a feature needs it. Nothing else asks at the first launch.
+   (Pairing a Mac, or opening a page on your local network, brings macOS's local-network question.)
 
-The app is signed and notarized. <!-- update:self --> It checks for a newer build once a day (at its second launch it asks first) and, when one is out, tells you and installs it when you agree, after listing the panes the relaunch would end. Settings turns the check off, and the menu bar menu checks by hand. <!-- /update:self -->
+The app is signed and notarized: Apple checked it for malicious software and none was detected. If Claude Code
+isn't installed, Varnick says so and where to get it.
+
+**Updates.** The app updates itself. At its second launch it asks whether it may check for a newer build once a
+day; Settings › Updates turns the check off, and Check for Updates in the menu bar menu checks by hand. Nothing
+installs until you choose Install, which asks the same question as Restart Varnick, with the panes the relaunch
+would end; Not now installs it at your next quit. Updates are signed with Varnick's update key and checked before
+they install. A copy built from a checkout never checks. If you installed 2026.10.22, this is the last release
+you replace by hand.
 
 Chrome (the only browser it reads), [Bun](https://bun.sh) and [Tailscale](https://tailscale.com) are optional;
 the [guide](docs/guide.md#requirements) says which features need them. Settings › Apps turns on apps from
@@ -71,7 +80,8 @@ Varnick makes these requests:
 
 - to the pages in your history, once each and without cookies, to read their descriptions;
 - to Hugging Face, only when you ask for a model;
-<!-- update:self -->- to GitHub, once a day, for the latest release (nothing of yours goes with it; GitHub sees your address);<!-- /update:self -->
+- to GitHub, in the downloaded app, once a day if you allow it at the second launch, for the release feed (no
+  profile of your Mac goes with it; GitHub sees your address);
 - to Anthropic, through your own Claude Code and on your plan: from the Claude sessions you start (they have no switch to
   refuse it) and from the session summaries and titles below.
 
