@@ -122,7 +122,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles check-transcripts check-update check-sparkle sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-sparkle sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -316,6 +316,11 @@ check-transcripts:
 # Restart question is asked for. Built the same way as check-slots. `update-tool` is the same code, which `app-guard` and `app-appcast` run.
 check-update:
 	@swift run --package-path Packages/VarnickPeer update-check
+
+# The small rules of a stranger's first hour (`FirstRun`, Packages/VarnickPeer; step 7 of released-but-not-launched) over made-up values, with no Varnick: what a pane's shell is
+# given from the app's own environment, the line on the empty panel, when Open at login warns, and what Settings > Peers says of an installed copy.
+check-first-run:
+	@swift run --package-path Packages/VarnickPeer first-run-check
 
 # Offline: Sparkle's licence text is carried as LICENSES/Sparkle-LICENSE.txt, byte for byte the pinned release's LICENSE, and the notices name Sparkle. `app-guard` runs it;
 # the fetch (`$(SPARKLE_STAMP)`) compares the tarball's own LICENSE with the file.

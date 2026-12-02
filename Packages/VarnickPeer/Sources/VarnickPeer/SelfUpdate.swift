@@ -190,4 +190,38 @@ public enum SelfUpdate {
         guard let sender = quit.senderBundlePath else { return true }
         return sender.hasPrefix(updaterFolder.hasSuffix("/") ? updaterFolder : updaterFolder + "/")
     }
+
+    // MARK: What a key does on the Restart card
+
+    /// What a key pressed while the Restart Varnick card shows decides.
+    public enum CardChoice: Equatable {
+        case restart
+        case cancel
+        /// The card takes the key and does nothing with it.
+        case ignore
+    }
+
+    /// The macOS key codes the card reads (`kVK_Escape`, `kVK_Return`, `kVK_ANSI_KeypadEnter`), spelled out here so the rule needs no Carbon.
+    public static let escapeKeyCode = 53
+    public static let returnKeyCodes: Set<Int> = [36, 76]
+
+    /// The card's keys: esc cancels, ↩ restarts, any other key (or one with a modifier) is used up and chooses nothing. The update's question is the exception
+    /// for ↩: it comes up by itself, mid-sentence in a terminal pane, once the download is done, so a ↩ typed for the pane must never end Varnick (with Keep
+    /// sessions running off, that ends the user's panes); there ↩ and esc both answer Not now, and Restart takes a click.
+    public static func cardChoice(keyCode: Int, hasModifiers: Bool, forUpdate: Bool) -> CardChoice {
+        guard !hasModifiers else { return .ignore }
+        if keyCode == escapeKeyCode { return .cancel }
+        if returnKeyCodes.contains(keyCode) { return forUpdate ? .cancel : .restart }
+        return .ignore
+    }
+
+    // MARK: The versions Sparkle's window shows
+
+    /// The version strings Sparkle's offer shows for the update and for the build running, as "Varnick 2026.12.2 is now available, you have 2026.12.2".
+    /// Two builds made on one day share the short version (it is the commit's date), so when the short versions are equal each gets its build number
+    /// (`yyyymmdd.hhmm`) after it, which is what tells them apart; otherwise the plain versions show, as Sparkle would have shown them.
+    public static func offerVersions(updateShort: String, updateBuild: String, currentShort: String, currentBuild: String) -> (update: String, current: String) {
+        guard updateShort == currentShort, updateBuild != currentBuild else { return (updateShort, currentShort) }
+        return ("\(updateShort) (build \(updateBuild))", "\(currentShort) (build \(currentBuild))")
+    }
 }

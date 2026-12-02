@@ -324,6 +324,8 @@ final class LauncherModel: ObservableObject {
     static let footerHeight: CGFloat = 34
     static let emptyHeight: CGFloat = 64
     static let promptHeight: CGFloat = 64
+    /// The one line under a bare search field on a first launch (`showsFirstRunHint`).
+    static let firstRunHintHeight: CGFloat = 34
     static let claudeHeaderHeight: CGFloat = 36
     static let claudeTerminalHeight: CGFloat = 540
     static let settingsHeight: CGFloat = 600
@@ -418,7 +420,7 @@ final class LauncherModel: ObservableObject {
             if !results.isEmpty { return Self.searchHeight + 1 + Self.resultsHeight + 1 + Self.footerHeight }
             return Self.searchHeight + 1 + Self.emptyHeight   // "No results", or the hint under a bare `?`
         case .sessions:
-            guard showsSessionList else { return Self.searchHeight }
+            guard showsSessionList else { return Self.searchHeight + (showsFirstRunHint ? 1 + Self.firstRunHintHeight : 0) }
             let headers = (shownTabs.isEmpty ? 0 : 1) + Set(peerListTabs.map(\.peer.id)).count + (shownRecent.isEmpty ? 0 : 1)
             return Self.searchHeight + 1 + CGFloat(headers) * Self.sessionHeaderHeight
                 + CGFloat(sessionListCount) * Self.sessionRowHeight + 8
@@ -647,6 +649,14 @@ final class LauncherModel: ObservableObject {
 
     /// Empty search lists open and recent sessions so they can be picked with ↑↓ and Return.
     var showsSessionList: Bool { query.isEmpty && !(shownTabs.isEmpty && allRecent.isEmpty && peerOpenRows.isEmpty) }
+
+    /// The empty panel (a bare search field, nothing listed) says how to open it until the global hotkey has been used once, so a stranger who
+    /// has only the menu bar icon and a panel that hides when it loses focus learns both (`FirstRun.hint`). It is gone for good after the
+    /// first press of the hotkey; the menu bar icon never ends it. Any session, recent tab or typed text shows the usual panel instead.
+    var showsFirstRunHint: Bool { mode == .sessions && !showsSessionList && !Settings.shared.hotkeyUsed }
+
+    /// The line itself, with the hotkey as it is set now.
+    var firstRunHint: String { FirstRun.hint(hotkey: Settings.shared.combo(.toggleLauncher)?.label) }
     var shownRecent: ArraySlice<TabRecord> { allRecent.prefix(Self.recentShown) }
 
     /// Rebuilds `allRecent` from this Mac's Recent and the paired Macs': newest first, one entry per tab under the host's id. A tab open
@@ -2651,15 +2661,15 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    /// Every key while the card shows is used up: esc cancels, ↩ confirms, the rest never reach a pane or a shortcut.
+    /// Every key while the card shows is used up: esc cancels, ↩ confirms, the rest never reach a pane or a shortcut. The update's question (it comes up on its
+    /// own, perhaps while the user types in a pane) never takes ↩ for Restart: both keys answer Not now, and Restart takes a click (`SelfUpdate.cardChoice`).
     func answerRestartKey(_ event: NSEvent) -> Bool {
         guard askingRestart else { return false }
-        if event.modifierFlags.intersection(KeyCombo.relevant).isEmpty {
-            switch Int(event.keyCode) {
-            case kVK_Escape: cancelRestart()
-            case kVK_Return, kVK_ANSI_KeypadEnter: confirmRestart()
-            default: break
-            }
+        switch SelfUpdate.cardChoice(keyCode: Int(event.keyCode), hasModifiers: !event.modifierFlags.intersection(KeyCombo.relevant).isEmpty,
+                                     forUpdate: restartIsForUpdate) {
+        case .cancel: cancelRestart()
+        case .restart: confirmRestart()
+        case .ignore: break
         }
         return true
     }

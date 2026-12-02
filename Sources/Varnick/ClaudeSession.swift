@@ -473,9 +473,19 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         startLocal { self.launchShell() }
     }
 
+    /// What a pane's process starts from: SwiftTerm's minimal terminal environment (the login shell rebuilds PATH, and nothing else of the
+    /// launcher's own environment leaks in) plus `SHELL`, `TMPDIR` and `SSH_AUTH_SOCK` (`FirstRun.paneVariables`), which a terminal window gives its
+    /// shell and the minimal set drops: without them an installed copy's pane had `$SHELL` empty and no ssh agent, so a `git push` over ssh failed.
+    /// `shell` is what `SHELL` is set to: the shell a terminal or Claude pane starts, and the account's shell (`claudeShell`) for an app pane, which itself runs
+    /// `/bin/zsh`, as a Terminal window's `SHELL` names the account's shell whatever it runs. Launched from Finder, Varnick has no `SHELL` of its own (launchd gives it none), so it is never read from there.
+    static func paneStart(shell: String) -> [String] {
+        Terminal.getEnvironmentVariables(termName: "xterm-256color", trueColor: true)
+            + FirstRun.paneVariables(inherited: ProcessInfo.processInfo.environment, shell: shell)
+    }
+
     private func launchShell() {
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
-        let env = Terminal.getEnvironmentVariables(termName: "xterm-256color", trueColor: true) + [paneIDVariable]
+        let env = Self.paneStart(shell: shell) + [paneIDVariable]
         startInTerminal(shell, ["-l"], environment: env)
         // As a Claude pane started for a peer does (`launchClaude`): this client lets go once the label names the peer.
         if startedFor != nil { checkControlAfterAttach() }
@@ -521,7 +531,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             onRecordChange()
         }
         // Minimal clean environment, like claude's: the login shell rebuilds PATH.
-        var env = Terminal.getEnvironmentVariables(termName: "xterm-256color", trueColor: true) + [
+        var env = Self.paneStart(shell: Self.claudeShell) + [
             "PORT=\(port)",
             paneIDVariable,
             "VARNICK_PROJECT=\(CustomApp.projectRoot(of: record.directory))",
@@ -695,9 +705,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
                                                  channelPlugin: receivesMessages ? ChannelPlugin.folder.path : nil,
                                                  permissionHooks: !skipsDeletePrompt)
 
-        // Minimal clean environment (TERM, LANG, HOME, USER…): the login shell rebuilds
-        // PATH, and nothing from the launcher's own environment leaks into claude.
-        let env = Terminal.getEnvironmentVariables(termName: "xterm-256color", trueColor: true)
+        // Minimal clean environment (TERM, LANG, HOME, USER, and SHELL, TMPDIR and SSH_AUTH_SOCK: see `paneStart`): the login shell rebuilds
+        // PATH, and nothing else from the launcher's own environment leaks into claude.
+        let env = Self.paneStart(shell: Self.claudeShell)
             + ["VARNICK_SESSION_FILE=\(conversationFile.path)", paneIDVariable,
                "VARNICK_PROJECT=\(CustomApp.projectRoot(of: record.directory))",
                ClaudeCommand.presenceEntry(phoneFolder: PhonePage.folder(in: SupportFolder.url))]
@@ -867,9 +877,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         case .failure(let refusal):
             markAway(.lost(refusal.message))
         case .success(let command):
-            // The usual minimal environment plus the user's ssh agent. The folder is the host's, so
+            // The usual pane environment, with the user's ssh agent among it. The folder is the host's, so
             // it may not exist here.
-            let env = Terminal.getEnvironmentVariables(termName: "xterm-256color", trueColor: true) + SSHRunner.paneEnvironment
+            let env = Self.paneStart(shell: Self.claudeShell)
             attachedAt = Date()
             launchProcess(executable: command.executable, args: command.arguments, environment: env,
                           currentDirectory: NSHomeDirectory())

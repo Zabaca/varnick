@@ -176,6 +176,8 @@ curl -sIL -o /dev/null -w '%{http_code}\n' https://github.com/Zabaca/varnick/rel
 
 The second line prints this release's tag, and the third is the address the feed gives. A release whose feed is missing or names another tag leaves installed copies on their build, or sends them to a zip that isn't there.
 
+**Then ask the feed as an installed copy does.** Open the build just published (installed from the release's own disk image, not a local build; `make app-bundle CHECK_BUILD=1` builds never ask the real feed) and choose **Check for Updates…**: it must say Varnick is up to date. "Update Error! An error occurred in retrieving update information." means the feed is missing, unreadable or not on the latest release (the first run in a virtual machine on 2026-12-01 saw it because the latest public release then carried no feed), and the release is not finished until it answers up to date. Run it before telling anyone the release is out.
+
 A release with the framework also answers 200 for `releases/download/<tag>/Varnick-engine-source-zebkit-<version>.tar.xz`, whose SHA-256 is the one in the notes.
 
 ## 6. When a downloaded file's name changes
@@ -187,7 +189,7 @@ it lacks is a 404 (ADR 0026 kept `Varnick.zip` attached for this reason).
 ## 7. Checking an update
 
 Two parts need no Mac to run an update: `make check-update`, and `make app-bundle CHECK_BUILD=1`, which checks Sparkle's signatures. The rest needs two builds and a Mac running one, the
-virtual machine or the test account. None of it has run, and none of it is a published release.
+virtual machine or the test account. It ran once in the virtual machine on 2026-12-01 with test builds and a test feed, and none of it has been through a published release.
 
 **Making the test builds.** A check build carries the release public key and starts its updater only when a test feed is set, so it cannot ask the real feed by accident. To test with a key
 of your own, make a throwaway key as in [The key](#the-key) with another `--account` (its keychain item deleted the same way) and build both builds with its public half:
@@ -209,7 +211,9 @@ Each case is by hand:
 - **Not now, then a later Quit.** Answer Not now: N keeps running, the panel hides, nothing installs. Check for Updates… shows "Ready to Install", and Install and Relaunch asks the question again. Quit Varnick from the menu (no question): N+1 installs **and opens**; say so
   to anyone who chose Quit and wonders.
 - **Menu Restart Varnick with an update staged.** After Not now, choose Restart Varnick in the menu: it is the update's question (the same card and wording); Restart installs and opens N+1, one Varnick, the new build's resources. With no update staged, Restart Varnick is the plain restart as before.
-- **Logout with an update staged** (after Not now): log out and back in; the question does not hold the logout up, and the staged update is still offered or installed.
+- **Logout with an update staged** (after Not now): log out and back in. The question does not hold the logout up, and the update **may not install** (seen 2026-12-01: Sparkle's installer logged "Agent connection invalidated before installation began"; it aborts when its agent's connection ends before it has seen the app quit, an ordering, not a rule, so either result can happen); Varnick is the old build and is not running unless Open at login is on, and the next Check for Updates offers the update again, which installs.
+- **The question's keys.** With the question up, ↩ and esc both answer Not now, never Restart; type in a terminal pane while the download finishes and press ↩ when the card comes up: Varnick stays running and the panes are untouched. The plain Restart Varnick card (no update staged) still restarts on ↩. Look at the card over a dark terminal pane and over the search panel, in light and in dark appearance: every line, the orange note included, reads.
+- **The offer's versions.** Two builds made on one day: Sparkle's offer shows "(build yyyymmdd.hhmm)" after both versions; builds of different days show the plain versions. Its sentence's em dash and the second-launch question's "from the Varnick menu" are Sparkle's own and stay.
 - **The panel.** Hiding the panel with the question showing answers Not now.
 - **The second launch** asks whether to check automatically, and the answer shows in Settings › Updates.
 - **The real feed, through GitHub's redirect** (a published build, once a second release exists): a Mac on release N, with no test feed set, finds N+1 through `releases/latest/download/appcast.xml`, which GitHub redirects to the asset, and installs it. This is the proof the plan names; no test feed can give it.

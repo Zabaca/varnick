@@ -5,8 +5,8 @@ import CryptoKit
 #endif
 
 // `make check-update`: the rules of the self-update that need no Sparkle (ADR 0052, `SelfUpdate`): what a public key may be, the appcast entry a release
-// writes and what it refuses, whether a signature verifies under the key the app carries, which feed a test may use, and which quit the update's Restart
-// question is asked for. Made-up values only, no Varnick, no Sparkle and no network. Neither Varnick nor this package has a test target; this is how
+// writes and what it refuses, whether a signature verifies under the key the app carries, which feed a test may use, which quit the update's Restart
+// question is asked for, what each key does on that card, and the versions Sparkle's offer shows. Made-up values only, no Varnick, no Sparkle and no network. Neither Varnick nor this package has a test target; this is how
 // `check-slots` checks the slot function. One `error:` line a failed case, exit 1 if there was any.
 
 var failures = 0
@@ -127,6 +127,28 @@ expect("another app's quit does not", !asks(SelfUpdate.Quit(isAppleEvent: true, 
 expect("a copy of Varnick elsewhere is another app", !asks(SelfUpdate.Quit(isAppleEvent: true, senderBundlePath: "/Users/x/Varnick.app/Contents/Frameworks/Sparkle.framework/Versions/B/Updater.app")))
 expect("a folder that only starts with the framework's name is not it", !asks(SelfUpdate.Quit(isAppleEvent: true, senderBundlePath: updater + "-x/Updater.app")))
 expect("a sender that can't be read gets the question: the safe way to be wrong", asks(SelfUpdate.Quit(isAppleEvent: true)))
+
+// MARK: What a key does on the Restart card
+
+let kEscape = 53, kReturn = 36, kEnter = 76, kSpace = 49, kR = 15, kY = 16
+func choice(_ keyCode: Int, mods: Bool = false, forUpdate: Bool) -> SelfUpdate.CardChoice { SelfUpdate.cardChoice(keyCode: keyCode, hasModifiers: mods, forUpdate: forUpdate) }
+expect("the plain card: esc cancels", choice(kEscape, forUpdate: false) == .cancel)
+expect("the plain card: return and enter restart, since the user asked for it", choice(kReturn, forUpdate: false) == .restart && choice(kEnter, forUpdate: false) == .restart)
+expect("the update's question: return is Not now, never Restart", choice(kReturn, forUpdate: true) == .cancel && choice(kEnter, forUpdate: true) == .cancel)
+expect("the update's question: esc is Not now", choice(kEscape, forUpdate: true) == .cancel)
+expect("no key but return and enter ever restarts the update's question", [kSpace, kR, kY, 0, 1, 2, 99].allSatisfy { choice($0, forUpdate: true) != .restart })
+expect("no key restarts the update's question, whatever the modifiers", [kEscape, kReturn, kEnter, kSpace, kR, kY].allSatisfy { choice($0, mods: true, forUpdate: true) == .ignore })
+expect("any other key is used up and chooses nothing", choice(kSpace, forUpdate: true) == .ignore && choice(kSpace, forUpdate: false) == .ignore && choice(kY, forUpdate: false) == .ignore)
+expect("a key with a modifier chooses nothing on the plain card either", choice(kReturn, mods: true, forUpdate: false) == .ignore && choice(kEscape, mods: true, forUpdate: false) == .ignore)
+
+// MARK: The versions Sparkle's offer shows
+
+let same = SelfUpdate.offerVersions(updateShort: "2026.12.2", updateBuild: "20261202.0930", currentShort: "2026.12.2", currentBuild: "20261202.0815")
+expect("two builds of one day each show their build number", same.update == "2026.12.2 (build 20261202.0930)" && same.current == "2026.12.2 (build 20261202.0815)", "\(same)")
+let later = SelfUpdate.offerVersions(updateShort: "2026.12.3", updateBuild: "20261203.0100", currentShort: "2026.12.2", currentBuild: "20261202.0815")
+expect("builds of different days show the plain versions", later.update == "2026.12.3" && later.current == "2026.12.2", "\(later)")
+let alike = SelfUpdate.offerVersions(updateShort: "2026.12.2", updateBuild: "20261202.0815", currentShort: "2026.12.2", currentBuild: "20261202.0815")
+expect("the same build has nothing to tell apart", alike.update == "2026.12.2" && alike.current == "2026.12.2", "\(alike)")
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-update: \(failures) of \(cases) cases failed\n".utf8))
