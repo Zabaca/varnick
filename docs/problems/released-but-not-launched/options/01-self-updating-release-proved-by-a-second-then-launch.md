@@ -1,7 +1,7 @@
 ---
 problem: released-but-not-launched
 title: A self-updating release, proved by a second one the next day, then the launch
-summary: Accepted by the user on 2026-12-01 and in progress. Done by 2026-12-02 (UTC) are the browser engine's licences and source, the two first-hour faults, self-update with Sparkle (option 04 of runs-only-from-a-checkout, cut to what a launch needs), a stranger's first run in a clean macOS virtual machine driven by agents with the fixes it called for, and release N, v2026.12.2. Left, in order, are release N+1 and a real install updating itself to it from the public feed; the user's read of the launch kit; the kit merged, the site deployed and the repository's page set; and the user's posts. Planned at about 13 to 17 hours of agent wall-clock to launch-ready, no sittings of the user's (the virtual machine has no Claude Code login), two public releases.
+summary: Accepted by the user on 2026-12-01 and in progress. Done by 2026-12-02 (UTC) are the browser engine's licences and source, the two first-hour faults, self-update with Sparkle (option 04 of runs-only-from-a-checkout, cut to what a launch needs), a stranger's first run in a clean macOS virtual machine driven by agents with the fixes it called for, release N (v2026.12.2), release N+1 (v2026.12.2-2) with a real install updating itself to it from the public feed, and a third release (v2026.12.2-3) at the user's word of 2026-12-02, after that update showed its offer opening unseen. Left, in order, are the user's read of the launch kit; the kit merged, the site deployed and the repository's page set; and the user's posts. Planned at about 13 to 17 hours of agent wall-clock to launch-ready, no sittings of the user's (the virtual machine has no Claude Code login), two public releases; three were made.
 status: in-progress
 ---
 
@@ -17,13 +17,17 @@ The tenth slide of the pick's deck was Anthropic's terms (below). The yes carrie
 - Text generation, session summaries and titles included, keeps running through each user's own Claude Code, on by default for a new install: the user judges it within Anthropic's terms.
 - The acceptance is the user's word for releases N and N+1.
 
+## Decided by the user (2026-12-02)
+
+The user said yes to a third release before the posts, recommended because whoever downloads on launch day gets the latest build, and from the third build on every update a person receives arrives without a window opening by itself (The real update and the third release, below). It was published the same day.
+
 ## Solution
 
 Nobody is invited until a stranger's Mac can install Varnick, get through the first hour, and receive the next build by itself.
 
 ### The path
 
-Four streams start at once (the notarization trial they waited on passed on 2026-12-01). Each is a branch of its own, reviewed and merged on its own. Steps 1 to 3 and 5 to 8 are done, the kit (4) is drafted, and 9 and 10 are left.
+Four streams start at once (the notarization trial they waited on passed on 2026-12-01). Each is a branch of its own, reviewed and merged on its own. Steps 1 to 3 and 5 to 9 are done, and a third release followed at the user's word; the kit (4) is drafted, and 10 is left.
 
 1. **The engine's licences and source.** Done: merged on 2026-12-01 as 30a51b4, reviewed twice (the notices came from a later zebkit archive of the same Chromium, so nothing had to be generated from source).
 2. **The two first-hour faults.** Done: merged on 2026-12-01 as d3e5ccd. Voice mode's check is fixed; Allowed tools only took the "Otherwise" branch below, stated plainly, with holding a run to its list left to `allowed-tools-only-cant-hold-a-run-to-its-list`.
@@ -31,19 +35,18 @@ Four streams start at once (the notarization trial they waited on passed on 2026
 4. **The launch kit,** drafts only. Drafted: the README and site text on one branch, the video on another, the posts, the repository's description, topics and preview image beside them; nothing merged or published. It waits for the user's read.
 5. **A release candidate** built from main once streams 1 to 3 are merged. Done twice: the first from 53ffdbc (build 20261202.0238), never published; the second from a1d2b45 (build 20261202.0347), which became N.
 6. **A stranger's first run,** in a clean macOS virtual machine on the user's Mac, driven by agents. Done on 2026-12-01, without a Claude Code login (The trial, as run, below).
-7. **Fixes** for what it finds, a new candidate, and a re-run of what failed. Done: 53ffdbc (first launch), f8c7cda (the update's question), a1d2b45 (first run), a3d15c2 (after Not now, which reaches people with N+1).
+7. **Fixes** for what it finds, a new candidate, and a re-run of what failed. Done: 53ffdbc (first launch), f8c7cda (the update's question), a1d2b45 (first run), a3d15c2 (after Not now, which reached people with N+1), and, from the real update in step 9, fd366cc (the update reminder, which reached people with the third release).
 8. **Release N** published: the candidate that passed, the same file. Done: v2026.12.2, published on 2026-12-02 (UTC).
-9. **Release N+1** built from the next commit on main and published. In the virtual machine, N installed from the real release link finds it, asks, installs it and relaunches (about an hour, an agent).
+9. **Release N+1** built from the next commit on main and published. In the virtual machine, N installed from the real release link finds it, asks, installs it and relaunches (about an hour, an agent). Done: v2026.12.2-2, published on 2026-12-02 (UTC), and N updated itself to it from the public feed. It showed the offer opening unseen, so a third release, v2026.12.2-3, followed at the user's word.
 10. **The launch:** the README and varnick.com go live, the repository's preview and topics are set, and the user posts.
 
 From acceptance to launch-ready was planned at about 13 to 17 hours of agent wall-clock, two working days, with no sitting of the user's: an agent drives the virtual machine. Launch day itself is the user's post and two or three hours of answering comments.
 
 ### What is left, in order (2026-12-02)
 
-1. **Release N+1,** v2026.12.2-2 from a3d15c2, and a real install of 2026.12.2 updating itself to it from the public feed (step 9).
-2. **The user's read of the kit:** the README, the site, the posts, the video and the preview image.
-3. **The kit put live:** the README and site branch and the video branch merged, the site deployed, and the repository's description, topics and preview set (step 10).
-4. **The user's posts.**
+1. **The user's read of the kit:** the README, the site, the posts, the video, the repository's description and the preview image. The first-launch line is put to the user with it (a change would need a fourth release), and so is a Claude Code sign-in in the virtual machine (below).
+2. **The kit put live:** the README and site branch and the video branch merged, the site deployed, and the repository's description, topics and preview set (step 10).
+3. **The user's posts.**
 
 Not reached by any trial, and so unproven at the launch: a Claude session in the installed build on a Mac that is not the user's (the virtual machine has no Claude Code login), voice, automations running, the Phone page and peers.
 
@@ -51,7 +54,7 @@ Not reached by any trial, and so unproven at the launch: a Claude session in the
 
 - **How the engine's source is offered** (decided with the pick: attached to each release): it is a promise in Zabaca's name.
 - **A Claude Code login in the virtual machine:** without it the first run there starts no Claude session, voice mode, text generation or automation run. It is the user's own account, so the sign-in is theirs to make or decline. The virtual machine has none, so those steps were not reached.
-- **Two public releases,** N and N+1. Releases are the user's word; accepting this option gives it for these two. N is out (2026-12-02).
+- **Two public releases,** N and N+1. Releases are the user's word; accepting this option gives it for these two. Both are out (2026-12-02), and a third was published at the user's word of 2026-12-02.
 - **The new README and site text,** shown before they go live, since both are published (the README is published the moment it reaches main). Next.
 - **The posts:** the drafts are approved by the user and posted by the user from their own accounts (Hacker News and X don't let an agent post).
 - **Product Hunt,** on a date the user picks; this month is taken by another launch there.
@@ -160,11 +163,19 @@ In the virtual machine above, driven by agents, in place of a test account on th
   - From the first launch: Varnick makes its skill link in Claude Code's folder before Claude Code is installed (left on purpose; whether Claude Code's own install minds it is untried), and the hotkey's first press after a launch can hide the panel, which shows itself at each start (the guide says so).
 - **What fails in the first hour is fixed before N;** anything else the trial finds becomes a problem of its own.
 
+### The real update and the third release (2026-12-01 and 2026-12-02)
+
+- **N to N+1, through the public feed** (the evening of 2026-12-01, local time): an install of N from its public link, with a terminal pane and a Browser pane open, found N+1 about a second after it opened, downloaded the 141.8 MB zip in about 4 seconds, and was back on N+1 about 3 seconds after Restart Varnick, with its panes kept, the update's signature checked, and no password prompt and no Gatekeeper question.
+- **What it found: a scheduled offer opened unseen, in N and N+1.** When the daily check finds an update while the person works in another app, or in Varnick, Sparkle's offer opens behind the front window, where nobody sees it, and nothing on the menu bar icon or its menu says an update is waiting. It comes forward, holding the keyboard, the next time the panel is hidden with the hotkey, where one Return starts the download; it can't restart Varnick without a click, so no work is lost.
+- **The fix, the update reminder (fd366cc):** a scheduled check that finds an update opens nothing by itself. The menu bar icon gets the notices' dot and the menu's top line says an update is available and opens the offer; an update put off with Not now has a line of its own, "Restart to update"; closing the offer, or Remind Me Later, brings the dot back at the next daily check. Tried in the virtual machine with test builds: every case it could raise passed.
+- **The third release, at the user's word of 2026-12-02:** v2026.12.2-3, build 20261202.0551, from fd366cc, published on 2026-12-02 (UTC) as the latest release; its links, feed and checksums were verified. Its two checks in the virtual machine: the installed N+1 found it on the public feed one second after it opened, the signature was checked 5 seconds after Install, and the new build was running within the same second as the click on Restart Varnick, with its panes kept and no password prompt or Gatekeeper question; and a fresh download from the public latest-release address installed and ran clean (macOS's first-open question, the first-launch line, a terminal pane with its environment, a Browser pane drawn by the bundled engine, "You're up to date!", the second launch's question about automatic checks, and a clean log). The virtual machine's verdict: fit to point a launch at. N+1's own offer of it still arrives the old way, as the third release's notes say.
+- **Known and left:** quitting and reopening Varnick drops the update dot until the next daily check; and during the first session, before the second launch asks, Settings › Updates shows the automatic-check switch off.
+
 ### Releases N and N+1 (steps 8 and 9)
 
 - **N** is the candidate that passed, published as the releasing doc says, with the LGPL sources and the appcast attached. Its notes: what is new since 2026.10.22; that the peer protocol moved (35), so every Mac, headless host and phone page moves together; that this is the last update by hand; the requirements; where the engine's source is; signed and notarized; the commit, the build and both SHA-256 sums; not affiliated with or endorsed by Anthropic.
 - **N, as published:** v2026.12.2, build 20261202.0347, from a1d2b45, published on 2026-12-02 (UTC) with the disk image, the zip, their checksums, the appcast and the engine's source file (SHA-256 486d0010716d73a57981c85c2abc833e19c13ea5e8999c4ec62b84bee2a3ba6a). Its links, feed and checksums were verified, and a clean install from the public link answers "You're up to date". The first candidate (53ffdbc, build 20261202.0238) was never published.
-- **N+1** is the next build of main, published within the day: v2026.12.2-2, from a3d15c2. In a fresh copy of the virtual machine N, installed from the real release link this time, finds it, asks the Restart question, installs, relaunches as N+1, and its Browser pane still shows a page. If it doesn't, nothing is launched: the fault is fixed and N+2 proves it, and only N's few installs (the virtual machine's, and anyone who came to GitHub on their own) are left to update by hand.
+- **N+1** is the next build of main, published within the day: v2026.12.2-2, build 20261202.0438, from a3d15c2, published on 2026-12-02 (UTC). In a fresh copy of the virtual machine N, installed from the real release link this time, finds it, asks the Restart question, installs, relaunches as N+1, and its Browser pane still shows a page. If it doesn't, nothing is launched: the fault is fixed and N+2 proves it, and only N's few installs (the virtual machine's, and anyone who came to GitHub on their own) are left to update by hand.
 
 ### The launch kit (stream 4)
 
@@ -186,7 +197,7 @@ Drafts only until the release they describe is out; croft's kit is the model.
 
 - **There is no test target.** The changes are checked by `make build`, the `make check-*` targets and the hand checks below.
 - **Harness seams, at the shared package:** the voice check gains cases for the newer setting alone, both records, neither, and unreadable files (prior art: its skip-warning cases); the slot check asserts the narrowed setting sources appear only with Allowed tools only and never with Skip (prior art: its Allowed tools only command-line cases). Both run without the app.
-- **Self-update:** the real update from N to N+1 in the virtual machine (above), and before N, against a test feed the app is pointed at by a setting only a terminal writes: a feed entry with a wrong EdDSA signature is refused, and a checkout build makes no feed request. The test-feed cases ran on 2026-12-01 with two test builds and a throwaway key (The trial, as run); the real update is step 9.
+- **Self-update:** the real update from N to N+1 in the virtual machine (above), and before N, against a test feed the app is pointed at by a setting only a terminal writes: a feed entry with a wrong EdDSA signature is refused, and a checkout build makes no feed request. The test-feed cases ran on 2026-12-01 with two test builds and a throwaway key (The trial, as run); the real update ran from N to N+1 and from N+1 to the third release (The real update and the third release).
 - **A stranger's first run, in the virtual machine, by an agent** ("login" marks a step that waits on a Claude Code login there; the virtual machine has none, so those were not reached):
   1. The candidate opens from its disk image with only macOS's first-open question; Move to Applications works, and so does a real drag in Finder; no crash report.
   2. The first launch asks nothing without Varnick's words for why (the local-network question, fixed); the hotkey shows the panel on its first press, after a relaunch too.
@@ -213,7 +224,7 @@ Drafts only until the release they describe is out; croft's kit is the model.
 
 ## Further Notes
 
-- **Assumptions.** Apple's notary service accepts the app with the Chromium framework (the trial of 2026-12-01 passed, and 2026.12.2's app and disk image are both notarized). Sparkle's installer works under the hardened runtime with the Chromium framework beside it, and replaces an app in the shared Applications folder for an administrator without a prompt: seen with the test builds in the virtual machine, whose account is an administrator's; with a real release from the public feed it is step 9. Current Claude Code writes the newer acceptance record (the November notes; the fix holds either way). The time figures are estimates in agent wall-clock, except the release build's, which the trial measured loosely at about 20 minutes for the build and the app's notarization.
+- **Assumptions.** Apple's notary service accepts the app with the Chromium framework (the trial of 2026-12-01 passed, and 2026.12.2's app and disk image are both notarized). Sparkle's installer works under the hardened runtime with the Chromium framework beside it, and replaces an app in the shared Applications folder for an administrator without a prompt: seen with the test builds in the virtual machine, whose account is an administrator's, and with the real releases from the public feed on 2026-12-01 and 2026-12-02. Current Claude Code writes the newer acceptance record (the November notes; the fix holds either way). The time figures are estimates in agent wall-clock, except the release build's, which the trial measured loosely at about 20 minutes for the build and the app's notarization.
 - **Why a quiet release first, and never a launch-day release:** the trial has to run on the exact file that is published; a launch-day release would put the first run of the published file in front of everyone at once; and N+1 proves N's updater before anyone relies on it.
 - **Option 04 of runs-only-from-a-checkout.** Accepting this option accepts that option as amended above, with its Settings › Peers part left for later. Option 03 there (Varnick's own updater) answers the same question, and option 04's own notes say the two can't both be accepted; setting it rejected is the user's.
 - **Settled by the probe of 2026-12-01: a plain statement for Allowed tools only.** Confining a run lost the folder's agent, the project notes and the user's deny rules; holding a run to its list is `allowed-tools-only-cant-hold-a-run-to-its-list`.
