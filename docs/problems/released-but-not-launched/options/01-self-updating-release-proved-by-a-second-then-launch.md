@@ -11,10 +11,10 @@ Nobody is invited until a stranger's Mac can install Varnick, get through the fi
 
 ### The path
 
-Four streams start at once (the notarization trial they waited on passed on 2026-12-01). Each is a branch of its own, reviewed and merged on its own.
+Four streams start at once (the notarization trial they waited on passed on 2026-12-01). Each is a branch of its own, reviewed and merged on its own. Streams 1 and 2 are done.
 
-1. **The engine's licences and source** (2 to 3 hours; untried: up to 4 more if Chromium's notices have to be generated from its source).
-2. **The two first-hour faults:** voice mode's check, and Allowed tools only (about 3 hours with review).
+1. **The engine's licences and source.** Done: merged on 2026-12-01 as 30a51b4, reviewed twice (the notices came from a later zebkit archive of the same Chromium, so nothing had to be generated from source).
+2. **The two first-hour faults.** Done: merged on 2026-12-01 as d3e5ccd. Voice mode's check is fixed; Allowed tools only took the "Otherwise" branch below, stated plainly, with holding a run to its list left to `allowed-tools-only-cant-hold-a-run-to-its-list`.
 3. **Self-update** with Sparkle (6 to 8 hours with review and one fix round).
 4. **The launch kit,** drafts only, nothing merged or published (5 to 6 hours across two or three agents).
 
