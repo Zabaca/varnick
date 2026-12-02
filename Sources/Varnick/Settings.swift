@@ -795,7 +795,6 @@ struct SettingsView: View {
                                     .disabled(!Zmx.isAvailable)
                             }
                             if ResourceFolder.current.inBundle { OpenAtLoginRow() }
-                            if ResourceFolder.current.inBundle { UpdatesRow() }
                             SettingRow(title: "Text size", detail: "Terminal font size in points.") {
                                 Button { settings.adjustFont(-0.5) } label: { Image(systemName: "minus") }
                                 Text(String(format: "%.1f", settings.fontSize))
@@ -1113,6 +1112,8 @@ struct SettingsView: View {
                             // It measures only while this tab shows (`Resources.settingsTab`).
                             .onAppear { resources.settingsTab(shown: true) }
                             .onDisappear { resources.settingsTab(shown: false) }
+                            case .updates:
+                            UpdatesRow()
                             case .experimental:
                             SettingRow(title: "Outline",
                                        detail: "Your bullets, shown by \(settings.combo(.outline)?.label ?? "its shortcut") or !outline, kept on this Mac; your listed devices see and edit them on its Phone page, and Claude sessions' Outline tools read and edit them without asking (docs/privacy-and-security.md, Your Outline, on the Phone page). Turning it off hides it and makes both refuse; your outline file is left as it is and is there again when you turn it back on. Experimental.") {
@@ -1183,7 +1184,7 @@ struct SettingsView: View {
 
     private var sidebar: some View {
         VStack(spacing: 2) {
-            ForEach(SettingsSection.allCases) { item in
+            ForEach(SettingsSection.listed) { item in
                 let selected = item == section
                 Button { sectionID = item.rawValue } label: {
                     HStack(spacing: 8) {
@@ -1372,10 +1373,12 @@ struct SettingsView: View {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case claude, notifications, automations, apps, search, listening, peers, models, shortcuts, resources, experimental
+    case claude, notifications, automations, apps, search, listening, peers, models, shortcuts, resources, updates, experimental
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
+    /// The sections the sidebar lists: Updates only in the installed app, the one that updates itself (a checkout has no updater, ADR 0052).
+    static var listed: [SettingsSection] { allCases.filter { $0 != .updates || ResourceFolder.current.inBundle } }
     var symbol: String {
         switch self {
         case .claude: "sparkles"
@@ -1388,6 +1391,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .models: "cpu"
         case .shortcuts: "keyboard"
         case .resources: "memorychip"
+        case .updates: "arrow.down.circle"
         case .experimental: "testtube.2"
         }
     }

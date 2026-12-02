@@ -2651,15 +2651,15 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    /// Every key while the card shows is used up: esc cancels, ↩ confirms, the rest never reach a pane or a shortcut.
+    /// Every key while the card shows is used up: esc cancels, ↩ confirms, the rest never reach a pane or a shortcut. The update's question (it comes up on its
+    /// own, perhaps while the user types in a pane) never takes ↩ for Restart: both keys answer Not now, and Restart takes a click (`SelfUpdate.cardChoice`).
     func answerRestartKey(_ event: NSEvent) -> Bool {
         guard askingRestart else { return false }
-        if event.modifierFlags.intersection(KeyCombo.relevant).isEmpty {
-            switch Int(event.keyCode) {
-            case kVK_Escape: cancelRestart()
-            case kVK_Return, kVK_ANSI_KeypadEnter: confirmRestart()
-            default: break
-            }
+        switch SelfUpdate.cardChoice(keyCode: Int(event.keyCode), hasModifiers: !event.modifierFlags.intersection(KeyCombo.relevant).isEmpty,
+                                     forUpdate: restartIsForUpdate) {
+        case .cancel: cancelRestart()
+        case .restart: confirmRestart()
+        case .ignore: break
         }
         return true
     }

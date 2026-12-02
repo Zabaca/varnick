@@ -49,7 +49,9 @@ whether it may. Choose **Check for Updates…** in the menu bar menu to ask now,
 check off. When there is a newer build, Sparkle's window offers it. Choosing Install and Relaunch then asks Varnick's own
 question, the one Restart Varnick asks, with the panes that would end: **Restart Varnick** installs it and opens the new
 build; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick, which then opens again with the new build (Check for
-Updates brings the offer back). While an update is waiting, the menu's Restart Varnick is the same question. Settings › Peers says
+Updates brings the offer back). Because the question can appear while you type, ↩ and esc both answer **Not now**; Restart takes a click.
+A logout, restart or shutdown does not install a waiting update: Varnick opens as the old build afterwards (if it opens at all; see **Open at login**), and the next
+check offers the update again. While an update is waiting, the menu's Restart Varnick is the same question. Settings › Peers says
 "Installed app: it updates itself; choose Check for Updates in the menu bar menu" for a Mac that runs the app. What the
 check sends is in [privacy and security](privacy-and-security.md#updates-from-github). A copy built from a checkout never
 checks: it updates as [`building.md`](building.md) says.

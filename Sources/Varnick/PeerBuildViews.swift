@@ -230,10 +230,11 @@ struct RestartConfirmation: View {
             } else {
                 list
             }
-            ForEach(notes, id: \.self) { Text($0).font(.system(size: 11.5)).foregroundStyle(.orange) }
+            ForEach(notes, id: \.self) { Text($0).font(.system(size: 11.5)).foregroundStyle(Theme.caution) }
             HStack(spacing: 8) {
                 Button("Restart Varnick", action: confirm)
-                Button(forUpdate ? "Not now" : "Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                // The update's question is answered Not now by ↩ and esc (`SelfUpdate.cardChoice`), so that is the button drawn as the default.
+                Button(forUpdate ? "Not now" : "Cancel", action: cancel).keyboardShortcut(forUpdate ? .defaultAction : .cancelAction)
             }
             .controlSize(.small)
         }
@@ -246,7 +247,8 @@ struct RestartConfirmation: View {
 }
 
 /// The status menu's Restart Varnick, over whatever the panel shows. The list is read as the card draws, so Keep sessions running turned on
-/// meanwhile is in it; the panel is sized for it (`LauncherModel.panelHeight`).
+/// meanwhile is in it; the panel is sized for it (`LauncherModel.panelHeight`). Its ground is opaque (`Theme.cardFill`): a material takes the colour of
+/// the pane under it, and the grey lines and the orange note were unreadable over a dark terminal.
 struct RestartCard: View {
     @ObservedObject var model: LauncherModel
 
@@ -268,7 +270,7 @@ struct RestartCard: View {
         }
         .padding(16)
         .frame(width: 420, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+        .background(Theme.cardFill, in: RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

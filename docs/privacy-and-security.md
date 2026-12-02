@@ -624,7 +624,8 @@ anything is extracted. An update signed with the release key installs whether or
 only that the new app has some valid code signature, not whose. So the key file and write access to Varnick's GitHub releases are, together, what must
 stay protected; whoever holds both can install anything on every Mac that updates itself. The feed is read over HTTPS from GitHub; an update that fails
 the signature check is refused with a message in the log. The update ends Varnick the way Quit does, so Varnick first asks, with the list of panes a
-quit ends; **Not now** leaves Varnick running, and the update installs the next time Varnick quits, when Varnick opens again. A copy built in a
+quit ends; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick, when Varnick opens again. A logout, restart or
+shutdown installs nothing: the next check offers the update again. A copy built in a
 checkout never starts the updater, and a check build starts it only against a test feed set from a terminal.
 
 ### Screen permissions reach every pane
