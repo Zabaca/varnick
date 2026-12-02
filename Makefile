@@ -207,13 +207,14 @@ check-apps:
 	@scripts/check-apps.sh $(APPS)
 
 # The engine's licences and source (scripts/engine-licences.sh, pinned in scripts/engine-licences.pins; docs/releasing.md). `check-licences` is offline and
-# `app-guard` runs it, so a build never ships the framework with a licences folder or pins that are not its own. `engine-source` fetches the
+# `app-guard` runs it with the ZEBKIT_VERSION and ZEBKIT_SHA256 the build fetches with (a command line override included), so a build never ships
+# the framework with a licences folder or pins that are not its own. `engine-source` fetches the
 # source of every LGPL part at its pinned revision into .build/engine-source/, the one file a release attaches; it uploads nothing.
 check-licences:
-	@scripts/engine-licences.sh check
+	@ZEBKIT_VERSION=$(ZEBKIT_VERSION) ZEBKIT_SHA256=$(ZEBKIT_SHA256) scripts/engine-licences.sh check
 
 engine-source:
-	@scripts/engine-licences.sh source
+	@ZEBKIT_VERSION=$(ZEBKIT_VERSION) ZEBKIT_SHA256=$(ZEBKIT_SHA256) scripts/engine-licences.sh source
 
 # What `Varnick --mcp` lists for each set of tools, with no running Varnick (scripts/check-mcp.sh). After `make build`;
 # `make check-mcp BIN=<binary>` checks another build.

@@ -16,8 +16,8 @@ and [0026](adr/0026-varnick-ships-on-a-disk-image-and-moves-itself-to-applicatio
   uses Varnick as large as a launch: they bear on whether the text helper, which runs the user's own `claude` under their own login, may be offered to many people.
   Option 02 of `docs/problems/text-generation-ignores-the-claude-subscription/` is the way back if they don't allow it.
 - `TextHelper/check.sh` passes against the build.
-- **The engine's licences are in `LICENSES/`** and `make check-licences` passes (`make app` runs it): the LGPL 2.1 text, Chromium's third-party notices and
-  `Engine-source.txt`, in step with `scripts/engine-licences.pins` and the Makefile's `ZEBKIT_VERSION`. A new zebkit makes the check fail until its commit, Chromium
+- **The engine's licences are in `LICENSES/`** and `make check-licences` passes (`make app` runs it): the LGPL 2.1 text, Chromium's third-party notices, the notices of
+  what zebkit compiles in itself (Playwright, yaml, pixelmatch) and `Engine-source.txt`, in step with `scripts/engine-licences.pins` and the `ZEBKIT_VERSION` the build fetches. A new zebkit makes the check fail until its commit, Chromium
   revision, notices and source digests are pinned and the three files say so (step 4 says how the source file is made).
 
 ## 2. Build
@@ -98,18 +98,21 @@ Don't publish a build whose Chromium failed this check: Chromium is the only eng
 - **Notes**, in a file: what is new; how to install (open the dmg, drag Varnick to Applications); the requirements; how to update; that
   it is signed and notarized; the commit and build; the SHA-256 of `Varnick.dmg` and of `Varnick.zip`; and that Varnick is not affiliated
   with or endorsed by Anthropic. The latest release is the model: `gh release view <tag>`. A release that carries the framework adds a line of its own, and its SHA-256:
-  "The source of the browser engine's LGPL parts (zebkit, FFmpeg, libusb and Blink's WebKit-derived code) is attached as `Varnick-engine-source-zebkit-0.4.0.tar.xz`;
+  "The source of the browser engine's LGPL parts (zebkit, FFmpeg, libusb and Blink's WebKit-derived code) is attached as `Varnick-engine-source-zebkit-<zebkit version>.tar.xz`;
   `Varnick.app/Contents/Resources/LICENSES/` has the licences and says what is in it."
 
 ```
 gh release create <tag> --repo Zabaca/varnick --target <full commit> --title "<title>" --notes-file <notes> --latest \
   .build/app/Varnick.dmg .build/app/Varnick.dmg.sha256 .build/app/Varnick.zip .build/app/Varnick.zip.sha256 \
-  .build/engine-source/Varnick-engine-source-zebkit-0.4.0.tar.xz .build/engine-source/Varnick-engine-source-zebkit-0.4.0.tar.xz.sha256
+  .build/engine-source/Varnick-engine-source-zebkit-<zebkit version>.tar.xz .build/engine-source/Varnick-engine-source-zebkit-<zebkit version>.tar.xz.sha256
 ```
 
 **Where the choice of offer lives.** Attaching the source is the default way of meeting the LGPL's source duty; the alternative is a written offer, valid for three years, to send the
-source on request, which is a promise in Zabaca's name for that long. Switching is these three places and nothing else: the "Where the source is" part of `LICENSES/Engine-source.txt`,
-the notes line above, and the two attached files in the command above; `make engine-source` and the pins stay, since the source is still made, for whoever asks.
+source on request, which is a promise in Zabaca's name for that long. Switching to it changes every place that says the source is attached, and these are all of them:
+the "Where the source is" part of `LICENSES/Engine-source.txt`; the "Where the source is" sentence of the zebkit row in `THIRD_PARTY_NOTICES.md`; the end of item 12 in
+`docs/agents/where-it-breaks.md`; in this step, the engine source bullet, the notes line and the two attached files in the command above, and the line in step 5;
+and `check()` in `scripts/engine-licences.sh`, which requires the attached file's name in `Engine-source.txt` and in this file (drop those two lines).
+`make engine-source` and the pins stay, since the source is still made, for whoever asks.
 
 ## 5. Verify the links
 

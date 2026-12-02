@@ -1,6 +1,6 @@
-# What the engine's licences and source are pinned to (scripts/engine-licences.sh; docs/releasing.md, "The engine's licences and source").
+# What the engine's licences and source are pinned to (scripts/engine-licences.sh; docs/releasing.md, steps 1 and 4).
 # Plain NAME=value lines, read by that script. `make check-licences` refuses a build when ENGINE_ZEBKIT_VERSION and ENGINE_ZEBKIT_ARCHIVE_SHA256
-# are not the Makefile's ZEBKIT_VERSION and ZEBKIT_SHA256, so a new zebkit means going through every line here and LICENSES/Engine-source.txt.
+# are not the ZEBKIT_VERSION and ZEBKIT_SHA256 the build fetches with, so a new zebkit means going through every line here and LICENSES/Engine-source.txt.
 
 # The engine Varnick.app carries: zebkit's release tag, the commit it points to, and the archive the Makefile fetches.
 ENGINE_ZEBKIT_VERSION=0.4.0
@@ -21,6 +21,14 @@ ENGINE_NOTICES_VERSION=0.5.0
 ENGINE_NOTICES_ARCHIVE_SHA256=7054d6f2079445c008ae78d99ce7ceec697cc927a8632b9e99f0c4d2a632dbd1
 ENGINE_LGPL_SHA256=246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30
 ENGINE_NOTICES_SHA256=bd11d38f424e53b24f22a859ddbe61fa41e09a6d53100aaa1d72698808757574
+
+# What zebkit compiles in itself, outside Chromium's third_party graph, so that Chromium's licence tool never lists it (zebkit's upstream.lock at
+# the tag pins both): Playwright's scripts (src/engine/playwright, Apache-2.0, with code derived from Puppeteer named in its NOTICE) with the yaml
+# library (ISC) bundled into injected_script.js, and the pixelmatch port in automation_compare.cc (ISC). ENGINE_BUNDLED_NOTICES_SHA256 is
+# LICENSES/Zebkit-bundled-notices.txt, made by the script from each project's own text.
+ENGINE_PLAYWRIGHT_COMMIT=cfe490d941f992655948eee8fd4fd94e1c4234bf
+ENGINE_YAML_VERSION=2.9.0
+ENGINE_BUNDLED_NOTICES_SHA256=0cb1a57aa7bea15035a0fe7ed0eaaa2a04e6e4b6e4bf40c7bd491bd0ada58b0c
 
 # The content of each piece of source taken from Chromium's Gitiles (a digest of every file's SHA-256 and every link's target, sorted by
 # path; tree_digest in the script). Gitiles' archives differ byte for byte between downloads, so the content is what is pinned.
