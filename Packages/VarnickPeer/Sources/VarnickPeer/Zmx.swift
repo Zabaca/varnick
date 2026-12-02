@@ -107,8 +107,28 @@ public enum Zmx {
         return answered ? "zmx still lists the session" : "zmx didn't answer"
     }
 
-    /// Same, waiting for zmx to finish: for Quit, which would otherwise exit first.
+    /// Same, waiting for zmx to finish: for a caller that goes on, or exits, right after it.
     public static func killNow(_ id: UUID) { _ = run(["kill", sessionName(id)]) }
+
+    /// Ends every one of these panes' sessions and waits until zmx lists none of them: for End Sessions at Quit (the app's
+    /// `LauncherModel.endSessionsAtQuit`), which would otherwise exit first. Returns the ones still listed when the time ran out, or all
+    /// that were left when zmx stopped answering; empty once every one is gone, and without zmx, where there is nothing to end. Every
+    /// call to zmx has a time limit. Blocks until then.
+    public static func endConfirmed(all ids: [UUID], within seconds: TimeInterval = 10) -> [UUID] {
+        guard binary != nil else { return [] }
+        let deadline = Date().addingTimeInterval(seconds)
+        var left = ids
+        while !left.isEmpty {
+            for id in left where Date() < deadline { _ = run(["kill", sessionName(id)], timeout: max(0.5, deadline.timeIntervalSinceNow)) }
+            if let listing = run(["ls", "--short"], timeout: max(0.5, deadline.timeIntervalSinceNow)) {
+                let listed = Set(listing.split(separator: "\n").map(String.init))
+                left = left.filter { listed.contains(sessionName($0)) }
+            }
+            guard !left.isEmpty, Date() < deadline else { break }
+            usleep(100_000)
+        }
+        return left
+    }
 
     /// Ends a session that isn't a pane's (`attachCommand(named:…)`), waiting for zmx. Never a pane's: its own code ends those.
     public static func killNow(named name: String) {
@@ -142,10 +162,10 @@ public enum Zmx {
         }.map(\.name)
     }
 
-    /// The names of every session zmx lists. Nil when zmx couldn't be asked, which is no evidence that none
-    /// runs: only a listing that came back may say a session is gone.
-    public static func listedSessions() -> Set<String>? {
-        run(["ls", "--short"]).map { Set($0.split(separator: "\n").map(String.init)) }
+    /// The names of every session zmx lists. Nil when zmx couldn't be asked (or didn't answer within `timeout`, when one is given), which
+    /// is no evidence that none runs: only a listing that came back may say a session is gone.
+    public static func listedSessions(timeout: TimeInterval? = nil) -> Set<String>? {
+        run(["ls", "--short"], timeout: timeout).map { Set($0.split(separator: "\n").map(String.init)) }
     }
 
     /// Short-lived, removed at the rename's Cleanup (docs/problems/name-taken-by-another-launcher/options/01-rename-on-one-branch-and-let-varnick-move-its-own-data.md): runs the bundled zmx with `arguments` under a time limit, for the first-launch

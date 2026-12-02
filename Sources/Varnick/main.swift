@@ -217,7 +217,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         host.layer?.cornerCurve = .continuous
         host.layer?.masksToBounds = true
         panel = LauncherPanel(contentView: host)
-        panel.onHide = { [weak self] in self?.model.cancelRestart() }
+        panel.onHide = { [weak self] in
+            self?.model.cancelRestart()
+            self?.model.answerQuit(.cancel)
+        }
         panel.delegate = self
         sizeSub = model.objectWillChange
             .receive(on: RunLoop.main)
@@ -253,8 +256,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 settings.record(event)
                 return nil
             }
-            // The Restart Varnick card takes every key.
+            // The Restart Varnick card takes every key, and so does the Quit card.
             if self.model.answerRestartKey(event) { return nil }
+            if self.model.answerQuitKey(event) { return nil }
             // Esc cancels a pane being dragged by its grip (`PaneDrag`).
             if self.model.cancelPaneDrag(event) { return nil }
             if self.model.pendingSplit != nil {
@@ -492,47 +496,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    /// A quit that is Sparkle's installer ending Varnick for an update waits for Varnick's own Restart question, with the list of panes that would end;
-    /// Not now answers it with no, and the update installs the next time Varnick quits. Every other quit goes straight through, the user's own and the
-    /// system's included (`Updates.quitNeedsQuestion`).
+    /// What a quit does is `SelfUpdate.quitAction`'s to say (where-it-breaks, Quit). Sparkle's installer ending Varnick for an update gets Varnick's own
+    /// Restart question; Not now answers it with no, and the update installs the next time Varnick quits. The person's own Quit (the menu's, ⌘Q with the
+    /// menu open) gets the Quit card while a session runs: keep the sessions running, or end them. A quit that follows an answer goes through as
+    /// answered. Every other quit goes straight through and ends nothing: the system's at logout, restart or shutdown, another app's, a script's.
     ///
-    /// The quit is cancelled at once and the question asked in the ordinary run loop; Restart quits again (`endForUpdate`). Holding the quit with `.terminateLater` would
-    /// leave AppKit in its modal run loop while the card waits, perhaps for hours, which stops every timer in the default mode (the exit watch of a Claude pane, the Chromium
-    /// engine's). Sparkle's installer stays waiting for Varnick to end, and installs and relaunches whenever it does.
+    /// A quit that asks is cancelled at once and its card asked in the ordinary run loop; the answer quits again (`quit(answered:)`). Holding the quit with
+    /// `.terminateLater` would leave AppKit in its modal run loop while the card waits, perhaps for hours, which stops every timer in the default mode (the
+    /// exit watch of a Claude pane, the Chromium engine's), and would hold up a logout. Sparkle's installer stays waiting for Varnick to end, and installs
+    /// and relaunches whenever it does.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if updateAnswered {
-            updateAnswered = false
-            return .terminateNow
+        let answered = quitAnswer
+        quitAnswer = nil
+        endsSessionsAtQuit = false
+        // Read only where it decides (it asks zmx, so never for the system's quit), and the list that made the card ask is the list it shows.
+        var counted: [LauncherModel.QuitSession] = []
+        func sessionsRun() -> Bool {
+            counted = model.quitSessions()
+            return !counted.isEmpty
         }
-        guard Updates.shared.quitNeedsQuestion() else { return .terminateNow }
-        askUpdateRestart()
-        return .terminateCancel
+        switch SelfUpdate.quitAction(Updates.shared.currentQuit(), updateWaiting: Updates.shared.updateWaiting, updaterFolder: Updates.shared.updaterFolder,
+                                     answered: answered, sessionsRunning: sessionsRun()) {
+        case .goThrough:
+            return .terminateNow
+        case .endSessions:
+            endsSessionsAtQuit = true
+            return .terminateNow
+        case .askUpdateQuestion:
+            askUpdateRestart()
+            return .terminateCancel
+        case .askQuitCard:
+            askQuit(counted)
+            return .terminateCancel
+        }
     }
 
-    /// Set by a yes to the update's question, so the quit that follows goes through.
-    private var updateAnswered = false
+    /// Set by an answer that quits (Restart Varnick on the update's question, Keep Running or End Sessions on the Quit card), so the quit that follows
+    /// goes through as answered.
+    private var quitAnswer: SelfUpdate.QuitAnswer?
+    /// The quit going through follows End Sessions: `applicationWillTerminate` ends every session that counts. No other quit sets it.
+    private var endsSessionsAtQuit = false
 
     /// The update's Restart question, for Sparkle's quit and for the menu's Restart Varnick while an update waits (`LauncherModel.askRestart`).
     func askUpdateRestart() {
-        // The question comes up by itself, perhaps while the person types in a pane: what the panel was is kept for Not now (`updateAnsweredNo`). A second ask
-        // while the card shows keeps the first's.
+        // It takes the Quit card's place when that shows: the installer's quit, or the menu's update line, came meanwhile.
+        if model.askingQuit { swapCards { model.answerQuit(.cancel) } }
+        raisePanelForCard()
+        model.askRestart(forUpdate: { [weak self] go in
+            if go { self?.quit(answered: .installUpdate) } else { self?.cardAnsweredNo() }
+        })
+    }
+
+    /// The Quit card, for the person's own Quit while sessions run (option 06 of `restart-ends-sessions`). A second Quit while it shows leaves it as it
+    /// is. It takes the place of a Restart card or the update's question; an update then still waits for the next quit, which the card says this one is.
+    private func askQuit(_ sessions: [LauncherModel.QuitSession]) {
+        guard !model.askingQuit else { return }
+        if model.askingRestart { swapCards { model.cancelRestart() } }
+        raisePanelForCard()
+        model.askQuit(sessions, installsUpdate: Updates.shared.updateWaiting) { [weak self] answer in
+            switch answer {
+            case .keepRunning: self?.quit(answered: .keepRunning)
+            case .endSessions: self?.quit(answered: .endSessions)
+            case .cancel: self?.cardAnsweredNo()
+            }
+        }
+    }
+
+    /// Brings the panel up for a card a quit asks (the update's question, the Quit card), pinned so it can't vanish while the card waits.
+    private func raisePanelForCard() {
+        // The update's question comes up by itself, perhaps while the person types in a pane: what the panel was is kept for an answer that puts it
+        // back (`cardAnsweredNo`). A second ask while a card shows keeps the first's.
         if beforeQuestion == nil { beforeQuestion = (wasKey: panel.isVisible && panel.isKeyWindow, wasPinned: model.pinned) }
         // A panel already up and key is left as it is: `show` would reset a typed search and move the panel.
         if !(panel.isVisible && panel.isKeyWindow) { show() }
         setPinned(true)
-        model.askRestart(forUpdate: { [weak self] go in
-            if go { self?.beforeQuestion = nil; self?.endForUpdate() } else { self?.updateAnsweredNo() }
-        })
     }
 
-    /// The panel as it was when the update's question came up, while the question shows.
+    /// The panel as it was when a quit's card came up, while the card shows.
     private var beforeQuestion: (wasKey: Bool, wasPinned: Bool)?
+    /// One card is taking another's place (`swapCards`): the first card's no leaves the panel, and what it was, to the second.
+    private var swappingCards = false
 
-    /// The update's question was answered no: by ↩, enter, esc or the button (the card is still on a visible panel), or by the panel being hidden (the
-    /// hotkey: `hide` has already ordered it out). What follows is `SelfUpdate.afterNotNow`: a person who was in the panel, and still is (it is the key window
-    /// now), keeps it, pinned as it was, with the keyboard back in the pane that had it, since hiding it would send the keys still being typed to the app behind;
-    /// any other way, it hides as it always did.
-    private func updateAnsweredNo() {
+    private func swapCards(_ close: () -> Void) {
+        swappingCards = true
+        close()
+        swappingCards = false
+    }
+
+    /// The update's question was answered no, or the Quit card cancelled: by ↩, enter or esc (esc alone on the Quit card), or the button (the card is still
+    /// on a visible panel), or by the panel being hidden (the hotkey: `hide` has already ordered it out). What follows is `SelfUpdate.afterNotNow`: a
+    /// person who was in the panel, and still is (it is the key window now), keeps it, pinned as it was, with the keyboard back in the pane that had it,
+    /// since hiding it would send the keys still being typed to the app behind; any other way, it hides as it always did.
+    private func cardAnsweredNo() {
+        guard !swappingCards else { return }
         let before = beforeQuestion
         beforeQuestion = nil
         let answer: SelfUpdate.NotNowAnswer = panel.isVisible ? .answered : .panelHidden
@@ -549,18 +605,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    private func endForUpdate() {
-        updateAnswered = true
+    /// Quits again after an answer that quits, marked so `applicationShouldTerminate` lets it through as answered.
+    private func quit(answered answer: SelfUpdate.QuitAnswer) {
+        beforeQuestion = nil
+        quitAnswer = answer
         NSApp.terminate(nil)
     }
 
     func applicationWillTerminate(_ note: Notification) {
         // Save open tabs as they are. Every pane's process runs in zmx and outlives the app; one outside it (zmx missing) dies with the app.
         PeerManager.shared.stop()
+        // End Sessions on the Quit card, and no other quit: what must be on record before the save, then the sessions themselves after it.
+        let ending = endsSessionsAtQuit ? model.sessionsToEndAtQuit() : []
         model.saveSessions()
         // The outline's last change, after any write under way (a signal stop saves nothing: at most the last half second is lost).
         model.outline.saveForQuit()
         model.quitting = true
+        if !ending.isEmpty {
+            // Waits until zmx lists none of them, or the exit would outrun it. `quitting` is set, so a pane whose session ends here closes no tab:
+            // the tabs come back at the next launch as after a restart of the Mac.
+            let left = Zmx.endConfirmed(all: ending)
+            if !left.isEmpty { NSLog("Varnick: zmx still listed \(left.count) of \(ending.count) sessions when Varnick quit after End Sessions") }
+        }
         // Saved audio's open files, or the run in progress is unreadable.
         SavedAudio.closeAll()
         ChromiumEngine.shutdown()
@@ -679,8 +745,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         show()
     }
 
-    /// Nothing restarts until the card is confirmed.
+    /// Nothing restarts until the card is confirmed. The card takes the Quit card's place when that shows.
     @objc func restartFromMenu() {
+        if model.askingQuit {
+            swapCards { model.answerQuit(.cancel) }
+            beforeQuestion = nil
+        }
         show()
         model.askRestart()
     }
@@ -785,6 +855,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         setPinned(false)
         panel.orderOut(nil)
         model.cancelRestart()
+        model.answerQuit(.cancel)
     }
 
     /// Unpinning while the panel isn't key (the user is in another app) hides it, as an

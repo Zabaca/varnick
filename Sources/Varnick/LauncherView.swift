@@ -108,6 +108,7 @@ struct LauncherView: View {
         }
         .overlay {
             if model.askingRestart { RestartCard(model: model) }
+            if model.askingQuit { QuitCard(model: model) }
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         .overlay {

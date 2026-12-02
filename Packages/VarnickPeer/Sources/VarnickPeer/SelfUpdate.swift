@@ -4,8 +4,10 @@ import CryptoKit
 #endif
 
 /// The rules of Varnick's self-update that need neither Sparkle nor the app (ADR 0052): the public key the app is built with, the feed entry a release
-/// writes, which feed the app may be pointed at for a test, and which quit the update's Restart question is asked for. Foundation only (CryptoKit where
-/// there is one), so `make check-update` runs them over made-up values and `update-tool` serves the release build with the same code.
+/// writes, which feed the app may be pointed at for a test, and which quit the update's Restart question is asked for. Beside that last one, since it
+/// reads a quit the same way, what every quit does (`quitAction`: go through, ask the update's question, ask the Quit card, or end the sessions first;
+/// option 06 of `restart-ends-sessions`) and the Quit card's keys. Foundation only (CryptoKit where there is one), so `make check-update` runs them over
+/// made-up values and `update-tool` serves the release build with the same code.
 public enum SelfUpdate {
     // MARK: The public key
 
@@ -191,6 +193,42 @@ public enum SelfUpdate {
         return sender.hasPrefix(updaterFolder.hasSuffix("/") ? updaterFolder : updaterFolder + "/")
     }
 
+    // MARK: What each quit does
+
+    /// How the Quit card or the update's question was just answered, for the quit that follows the answer.
+    public enum QuitAnswer: Equatable {
+        /// Keep Running on the Quit card.
+        case keepRunning
+        /// End Sessions on the Quit card.
+        case endSessions
+        /// Restart Varnick on the update's question.
+        case installUpdate
+    }
+
+    public enum QuitAction: Equatable {
+        /// The quit goes through, and Varnick ends no session.
+        case goThrough
+        /// The quit goes through once Varnick has ended every session that counts (End Sessions on the Quit card).
+        case endSessions
+        /// The quit is cancelled and the update's Restart question asked (`asksRestartQuestion`).
+        case askUpdateQuestion
+        /// The quit is cancelled and the Quit card asked: keep the running sessions, or end them.
+        case askQuitCard
+    }
+
+    /// What a quit does, in this order. One that follows an answer goes through as answered: End Sessions ends, anything else ends nothing. Sparkle's
+    /// quit while an update waits asks the update's question, as before. A quit that is no Apple event (Quit in the menu bar menu, ⌘Q) asks the Quit
+    /// card while a session that counts runs. Every other quit goes through and ends nothing: the system's at logout, restart or shutdown, which a card
+    /// must never hold up and nobody could answer; another app's or a script's, since nobody may be at the panel and keeping loses nothing; and the
+    /// person's own with nothing running. `sessionsRunning` is read only where it decides (it asks zmx), so never for the system's quit.
+    public static func quitAction(_ quit: Quit, updateWaiting: Bool, updaterFolder: String, answered: QuitAnswer?,
+                                  sessionsRunning: @autoclosure () -> Bool) -> QuitAction {
+        if let answered { return answered == .endSessions ? .endSessions : .goThrough }
+        if asksRestartQuestion(updateWaiting: updateWaiting, quit: quit, updaterFolder: updaterFolder) { return .askUpdateQuestion }
+        if !quit.isAppleEvent, sessionsRunning() { return .askQuitCard }
+        return .goThrough
+    }
+
     // MARK: What a key does on the Restart card
 
     /// What a key pressed while the Restart Varnick card shows decides.
@@ -215,6 +253,26 @@ public enum SelfUpdate {
         return .ignore
     }
 
+    // MARK: What a key does on the Quit card
+
+    /// What a key pressed while the Quit card shows decides. There is no case for End Sessions: it takes a click.
+    public enum QuitCardChoice: Equatable {
+        case keepRunning
+        case cancel
+        /// The card takes the key and does nothing with it.
+        case ignore
+    }
+
+    /// The Quit card's keys, as the Restart card a person asked for from the menu: ↩ and enter give the default, Keep Running, and Varnick quits; esc
+    /// cancels; any other key (or one with a modifier) is used up and chooses nothing. No key ends the sessions, so a reflex never ends work.
+    public static func quitCardChoice(keyCode: Int, hasModifiers: Bool) -> QuitCardChoice {
+        guard !hasModifiers else { return .ignore }
+        if keyCode == escapeKeyCode { return .cancel }
+        return returnKeyCodes.contains(keyCode) ? .keepRunning : .ignore
+    }
+
+    // MARK: What the panel does after a no
+
     /// How the update's question was answered no.
     public enum NotNowAnswer: Equatable {
         /// ↩, enter or esc on the card, or its Not now button: the person is at the card, in the panel.
@@ -230,7 +288,8 @@ public enum SelfUpdate {
         case hide
     }
 
-    /// What the panel does once the update's question is answered no. The question brings the panel up and pins it so it can't vanish while it waits;
+    /// What the panel does once the update's question is answered no, and once the Quit card is cancelled, which follows the same rule (its Cancel, esc
+    /// or the panel hidden under it). The question brings the panel up and pins it so it can't vanish while it waits;
     /// when the person was already in the panel (visible and key, perhaps mid-command in a terminal pane) the answer puts everything back, because hiding it
     /// sends the keys still being typed to the app behind it (a letter selects a Finder item, a ↩ renames it). A panel that was not up, or was behind another
     /// app, goes away again. A panel hidden by the person while the question showed is hidden, whatever it was. It must also be the key window when the answer

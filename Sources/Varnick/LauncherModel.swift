@@ -330,6 +330,7 @@ final class LauncherModel: ObservableObject {
     static let claudeTerminalHeight: CGFloat = 540
     static let settingsHeight: CGFloat = 600
     /// The Restart Varnick card with an empty pane list (`RestartCard`), its margin and both notes; the list adds `restartListLineHeight` a line, up to `restartListMaxHeight`.
+    /// The Quit card (`QuitCard`) is sized by the same three.
     static let restartCardHeight: CGFloat = 250
     static let restartListLineHeight: CGFloat = 16
     static let restartListMaxHeight: CGFloat = 110
@@ -394,9 +395,9 @@ final class LauncherModel: ObservableObject {
         if showingOutline { return Self.outlineHeight }
         if showingResources { return Self.resourcesHeight }
         if activeTab != nil { return Self.claudeHeaderHeight + 1 + Self.claudeTerminalHeight }
-        // The card needs more than a bare search field or a short list has.
-        guard askingRestart else { return searchPanelHeight }
-        let lines = CGFloat(restartImpact().ends.count + 1)
+        // A card needs more than a bare search field or a short list has. The Quit card is shaped and sized as the Restart card: its list is a heading and a line a session.
+        guard askingRestart || askingQuit else { return searchPanelHeight }
+        let lines = CGFloat((askingQuit ? quitLines.count : restartImpact().ends.count) + 1)
         return max(searchPanelHeight, Self.restartCardHeight + min(lines * Self.restartListLineHeight, Self.restartListMaxHeight))
     }
 
@@ -2284,9 +2285,9 @@ final class LauncherModel: ObservableObject {
     }
 
     /// The mouse in the panel, for the active tab's dividers (`DividerGrab`): nil when a divider's zone took the event. Nothing is taken while the tabs
-    /// are covered, the split picker, the Restart card or a list under the strip shows: they sit over the panes.
+    /// are covered, the split picker, the Restart card, the Quit card or a list under the strip shows: they sit over the panes.
     func grabDivider(_ event: NSEvent) -> NSEvent? {
-        guard showsTerminal, pendingSplit == nil, !askingRestart, strip.openList == nil, let tab = activeTab else {
+        guard showsTerminal, pendingSplit == nil, !askingRestart, !askingQuit, strip.openList == nil, let tab = activeTab else {
             activeTab?.dividers.release()
             return event
         }
@@ -2592,7 +2593,8 @@ final class LauncherModel: ObservableObject {
     var askUpdateRestart: (() -> Void)?
 
     func askRestart() {
-        guard !restarting else { return }
+        // The Quit card is answered first (the menu's Restart takes its place before it asks: `AppDelegate.restartFromMenu`).
+        guard !restarting, !askingQuit else { return }
         // An update waiting is installed by a quit, and a restart that opens a second copy and then exits would let the installer swap the bundle under it: while one waits, a
         // restart is the update's own question.
         if Updates.shared.updateWaiting, let ask = askUpdateRestart { return ask() }
@@ -2684,6 +2686,115 @@ final class LauncherModel: ObservableObject {
             }
         }
         return (ends, reconnect)
+    }
+
+    // MARK: Quit (status menu)
+
+    /// A session that counts at Quit (`quitSessions`): its pane, and the line the Quit card lists it by.
+    struct QuitSession: Equatable {
+        let pane: UUID
+        let line: String
+    }
+
+    enum QuitCardAnswer {
+        case keepRunning, endSessions, cancel
+    }
+
+    /// Quit was chosen while sessions run and waits for its card's answer (`QuitCard`): Keep Running, End Sessions or Cancel.
+    @Published private(set) var askingQuit = false
+    /// What the card lists, read once as it was asked (zmx is asked for it, which a view update must never do).
+    private(set) var quitLines: [String] = []
+    /// An update waits to install at the next quit, so the card says this quit installs it.
+    private(set) var quitInstallsUpdate = false
+    /// Given the card's answer, once (`AppDelegate.askQuit`).
+    private var quitReply: ((QuitCardAnswer) -> Void)?
+
+    private static let quitListingLimit: TimeInterval = 2
+    static let endedAtQuitDetail = "Ended when Varnick quit"
+
+    /// The sessions on this Mac that go on running after Varnick quits, each with the line the Quit card lists it by (option 06 of `restart-ends-sessions`):
+    /// every Claude, terminal or app pane whose zmx session runs, started or restored and not yet shown. A run of an automation nobody has opened, the
+    /// voice session and a session another Mac or the phone has open are among them, since each has a pane here. A pane for a session on another machine
+    /// doesn't count (quitting here doesn't touch it), and the Phone page's server is no pane (only its own setting ends it). This is the one function
+    /// behind whether Quit asks, what its card lists and what End Sessions ends, so the three can't disagree.
+    ///
+    /// It asks zmx which sessions run, with a time limit, so it blocks for a moment: never inside a view update. When zmx doesn't answer, a pane that
+    /// owns a session (`ownsZmxSession`) is taken to have one, since only an answer may say a session is gone.
+    func quitSessions() -> [QuitSession] {
+        guard Zmx.isAvailable else { return [] }
+        let listed = Zmx.listedSessions(timeout: Self.quitListingLimit)
+        return tabs.flatMap(\.sessions).compactMap { session in
+            guard !session.isOnPeer, session.isClaude || session.isShell || session.isApp,
+                  listed?.contains(Zmx.sessionName(session.id)) ?? session.ownsZmxSession else { return nil }
+            return QuitSession(pane: session.id, line: quitLine(of: session))
+        }
+    }
+
+    /// A pane by its label, as the Restart card lists panes; a run nobody has opened by its automation's name; the voice session nobody has opened by what it is.
+    private func quitLine(of session: ClaudeSession) -> String {
+        let record = session.record
+        guard record.runUnopened == true else { return session.label }
+        if record.isVoice { return "Voice session" }
+        if let automation = record.automation { return (automations.automation(automation)?.name ?? session.label) + " (automation)" }
+        return session.label
+    }
+
+    /// Shows the Quit card with the sessions it lists. `reply` is given the answer, once. A second Quit while the card shows leaves it as it is.
+    func askQuit(_ sessions: [QuitSession], installsUpdate: Bool, reply: @escaping (QuitCardAnswer) -> Void) {
+        guard !askingQuit else { return }
+        quitLines = sessions.map(\.line)
+        quitInstallsUpdate = installsUpdate
+        quitReply = reply
+        askingQuit = true
+    }
+
+    /// The card's answer, by a button or a key (`answerQuitKey`); the panel hiding under the card is Cancel. Closes the card and tells whoever asked.
+    func answerQuit(_ answer: QuitCardAnswer) {
+        guard askingQuit else { return }
+        askingQuit = false
+        let reply = quitReply
+        quitReply = nil
+        reply?(answer)
+    }
+
+    /// Every key while the Quit card shows is used up: ↩ and enter keep the sessions running and quit, esc cancels, and the rest never reach a pane or a
+    /// shortcut. No key ends the sessions: End Sessions takes a click (`SelfUpdate.quitCardChoice`).
+    func answerQuitKey(_ event: NSEvent) -> Bool {
+        guard askingQuit else { return false }
+        switch SelfUpdate.quitCardChoice(keyCode: Int(event.keyCode), hasModifiers: !event.modifierFlags.intersection(KeyCombo.relevant).isEmpty) {
+        case .keepRunning: answerQuit(.keepRunning)
+        case .cancel: answerQuit(.cancel)
+        case .ignore: break
+        }
+        return true
+    }
+
+    /// End Sessions on the Quit card, before the last save: which sessions to end (`quitSessions`, read again, since one may have started or ended while
+    /// the card showed), with what must be on record first. A run of an automation nobody has opened is recorded as ended and leaves the saved tabs for
+    /// its run list, as one a limit ended does (`endRun`); left among them, the next launch would find its session gone and record that instead. Every
+    /// other tab stays saved: at the next launch a Claude pane resumes its conversation when first shown, a terminal starts a fresh shell and an app
+    /// starts its server again, as after a restart of the Mac. The caller ends the sessions after the save (`Zmx.endConfirmed(all:)`).
+    func sessionsToEndAtQuit(now: Date = Date()) -> [UUID] {
+        let ending = Set(quitSessions().map(\.pane))
+        // A run nobody has opened is the one pane of a tab of its own (`startRun`).
+        for tab in tabs where tab.isHiddenRun && tab.sessions.count == 1 {
+            let pane = tab.sessions[0]
+            guard ending.contains(pane.id), pane.record.automation != nil, !pane.record.isVoice, let run = taskRuns.run(pane: pane.id) else { continue }
+            if !pane.readsOwnTurn { pane.checkTurn() }
+            // One still working or waiting on the person is ended by this quit; one that had finished keeps what it finished as.
+            let live = liveState(of: pane)
+            let recorded = taskRuns.update(run.id) {
+                $0.state = live.state.isGoing ? .done : live.state
+                $0.detail = live.state.isGoing ? Self.endedAtQuitDetail : live.detail
+                $0.conversation = pane.record.conversation
+                $0.endedAt = $0.endedAt ?? now
+            }
+            // A run that couldn't be written keeps its tab: the next launch tends it from there.
+            guard recorded else { continue }
+            closing[tab.id] = nil
+            tabs.removeAll { $0 === tab }
+        }
+        return Array(ending)
     }
 
     func saveSessions() {

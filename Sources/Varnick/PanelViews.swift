@@ -49,9 +49,11 @@ enum PanelViews {
     static let all: [any PanelAccessView.Type] = [BoardPanelView.self, PanePanelView.self, OutlinePanelView.self]
 
     /// What `keys` presses into: the view on the panel as `LauncherView` picks it, with what lies over it first (the Restart Varnick card, the
-    /// split picker, the tab's rename field). Settings and a tab take none; the search has no tool, so it answers for keys alone.
+    /// Quit card, the split picker, the tab's rename field). Settings and a tab take none; the search has no tool, so it answers for keys alone.
     @MainActor static func onScreen(_ model: LauncherModel) -> any PanelKeyView {
         if model.askingRestart { return NoKeys("The Restart Varnick card is showing: ask the user to answer it first") }
+        // A session must never answer it: ↩ would quit Varnick.
+        if model.askingQuit { return NoKeys("The Quit card is showing: ask the user to answer it first") }
         if model.pendingSplit != nil { return NoKeys("The split picker is showing: ask the user to answer it first") }
         if model.renamingTab != nil { return NoKeys("A tab is being renamed: ask the user to finish first") }
         if let list = model.strip.openList { return NoKeys("The \(list.name) is showing: ask the user to answer it first") }
