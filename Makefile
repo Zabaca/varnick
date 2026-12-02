@@ -39,6 +39,20 @@ BUN_SHA256 := d8b96221828ad6f97ac7ac0ab7e95872341af763001e8803e8267652c2652620
 BUN_URL := https://github.com/oven-sh/bun/releases/download/bun-v$(BUN_VERSION)/bun-darwin-aarch64.zip
 BUN_STAMP := .build/release/bun.$(BUN_SHA256)
 BUN_IDENTIFIER := $(LABEL).bun
+# Self-update (ADR 0052): Sparkle 2, carried like the Chromium framework: pinned by version and checksum, fetched only by `make app-bundle` (and `make sparkle`), put only in
+# the app's Contents/Frameworks, signed inside out (`sparkle-codesign`), loaded at run time only by the app (Sources/Varnick/Updates.swift). A checkout neither fetches,
+# links nor loads it, and makes no feed request. The pin names the release tarball; its LICENSE is carried as LICENSES/Sparkle-LICENSE.txt, and the fetch refuses a
+# tarball whose LICENSE differs from that file. A new version also needs its SHA-256 here, `check-sparkle` to agree and ADR 0052 to say so.
+SPARKLE_VERSION := 2.10.1
+SPARKLE_SHA256 := 1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+SPARKLE_LICENSE_SHA256 := 389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe
+SPARKLE_URL := https://github.com/sparkle-project/Sparkle/releases/download/$(SPARKLE_VERSION)/Sparkle-$(SPARKLE_VERSION).tar.xz
+SPARKLE_DIR := .build/sparkle
+SPARKLE_STAMP := $(SPARKLE_DIR)/stamp.$(SPARKLE_SHA256)
+# The one address every installed Varnick reads: the appcast attached to the latest release (docs/releasing.md, "The key" and step 4).
+SPARKLE_FEED_URL := https://github.com/Zabaca/varnick/releases/latest/download/appcast.xml
+# SPARKLE_KEY_FILE (optional here, required by `make app`): the path of the EdDSA private key file, set in the git-ignored Makefile.local or on the command line. Never in
+# a tracked file; owner-only; read at the release only, as the notary key is, so it works with the screen locked.
 # The helper's source and its build: TextHelper/ is bundled to one file with `bun build` (no --compile), and the reminders filter of
 # @zabaca/agent is copied beside it as real files, since `claude` can't read a path inside a compiled binary.
 TEXT_HELPER_DIR := TextHelper
@@ -106,7 +120,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles check-transcripts apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles check-transcripts check-update check-sparkle sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -294,6 +308,19 @@ check-titles:
 check-transcripts:
 	@swift run --package-path Packages/VarnickPeer transcripts-check
 
+# The self-update's pure rules (`SelfUpdate`, Packages/VarnickPeer; ADR 0052) over made-up values, with no Varnick, no Sparkle and no network: what a public key may be, the
+# appcast entry a release writes and what it refuses, whether a signature verifies under the key the app carries, which feed a test may use, and which quit the update's
+# Restart question is asked for. Built the same way as check-slots. `update-tool` is the same code, which `app-guard` and `app-appcast` run.
+check-update:
+	@swift run --package-path Packages/VarnickPeer update-check
+
+# Offline: Sparkle's licence text is carried as LICENSES/Sparkle-LICENSE.txt, byte for byte the pinned release's LICENSE, and the notices name Sparkle. `app-guard` runs it;
+# the fetch (`$(SPARKLE_STAMP)`) compares the tarball's own LICENSE with the file.
+check-sparkle:
+	@test -f LICENSES/Sparkle-LICENSE.txt || { echo "error: sparkle: LICENSES/Sparkle-LICENSE.txt is missing" >&2; exit 1; }
+	@[ "$$(shasum -a 256 LICENSES/Sparkle-LICENSE.txt | cut -d' ' -f1)" = "$(SPARKLE_LICENSE_SHA256)" ] || { echo "error: sparkle: LICENSES/Sparkle-LICENSE.txt is not the licence of Sparkle $(SPARKLE_VERSION) that the Makefile pins" >&2; exit 1; }
+	@grep -qF "Sparkle $(SPARKLE_VERSION)" THIRD_PARTY_NOTICES.md || { echo "error: sparkle: THIRD_PARTY_NOTICES.md does not name Sparkle $(SPARKLE_VERSION)" >&2; exit 1; }
+
 # Moved into place by rename, so a reader never sees half a line. `git diff HEAD` looks at tracked files only:
 # untracked ones don't make a build dirty. Outside a git checkout there is no commit to name, so there is no stamp.
 build-stamp:
@@ -397,6 +424,34 @@ zebkit-codesign:
 	@$(ZEBKIT_CODESIGN) $(ZEBKIT_DIR)/Versions/A
 	@codesign --verify --strict --deep $(ZEBKIT_DIR)/Versions/A
 
+# Sparkle, unpacked and checked in the fetch folder, then moved into place: the framework, the two tools a release needs (`sign_update`; `generate_keys` makes the key once)
+# and the licence. Nothing here runs in a checkout's build. The framework stays as Sparkle signed it (ad hoc) until `sparkle-codesign` signs the copy in the app.
+sparkle: $(SPARKLE_STAMP)
+
+$(SPARKLE_STAMP):
+	rm -rf .build/sparkle-fetch && mkdir -p .build/sparkle-fetch
+	curl -sfL -o .build/sparkle-fetch/sparkle.tar.xz $(SPARKLE_URL)
+	echo "$(SPARKLE_SHA256)  .build/sparkle-fetch/sparkle.tar.xz" | shasum -a 256 -c -
+	tar -xJf .build/sparkle-fetch/sparkle.tar.xz -C .build/sparkle-fetch ./Sparkle.framework ./bin/sign_update ./bin/generate_keys ./LICENSE
+	cmp .build/sparkle-fetch/LICENSE LICENSES/Sparkle-LICENSE.txt
+	test -f .build/sparkle-fetch/Sparkle.framework/Versions/B/Sparkle
+	rm -rf $(SPARKLE_DIR) && mkdir -p $(SPARKLE_DIR)
+	mv .build/sparkle-fetch/Sparkle.framework .build/sparkle-fetch/bin $(SPARKLE_DIR)/
+	rm -rf .build/sparkle-fetch
+	@touch $@
+
+# Inside out, never --deep (the XPC services and helpers first, the framework last), each with the identity, the hardened runtime and the secure timestamp; Sparkle's own
+# documentation ("Sandboxing", Code Signing) gives the order and the flags. Varnick isn't sandboxed, so the two XPC services are signed but never used. The Downloader keeps the
+# entitlements it was shipped with (none, in 2.10.1); the others lose theirs, which drops Autoupdate's `com.apple.application-identifier`, a restricted entitlement that would
+# keep it from launching under a Developer ID. `$(SPARKLE_FRAMEWORK_DIR)` is the framework to sign and `$(SIGN_ID)` the identity.
+sparkle-codesign:
+	@codesign -f -s "$(SIGN_ID)" -o runtime --timestamp $(SPARKLE_FRAMEWORK_DIR)/Versions/B/XPCServices/Installer.xpc
+	@codesign -f -s "$(SIGN_ID)" -o runtime --timestamp --preserve-metadata=entitlements $(SPARKLE_FRAMEWORK_DIR)/Versions/B/XPCServices/Downloader.xpc
+	@codesign -f -s "$(SIGN_ID)" -o runtime --timestamp $(SPARKLE_FRAMEWORK_DIR)/Versions/B/Autoupdate
+	@codesign -f -s "$(SIGN_ID)" -o runtime --timestamp $(SPARKLE_FRAMEWORK_DIR)/Versions/B/Updater.app
+	@codesign -f -s "$(SIGN_ID)" -o runtime --timestamp $(SPARKLE_FRAMEWORK_DIR)
+	@codesign --verify --strict --deep $(SPARKLE_FRAMEWORK_DIR)
+
 # Short-lived, removed at the rename's Cleanup (docs/problems/name-taken-by-another-launcher/options/01-rename-on-one-branch-and-let-varnick-move-its-own-data.md):
 # run, install and uninstall touch the Mac's running Launchy and its LaunchAgent, so while our Launchy's support folder exists (an unrelated
 # launcher is also called Launchy: scripts/old-launchy-folder.sh tests the folder's contents) and Varnick's doesn't they work only in the
@@ -491,6 +546,10 @@ APP_DIR := .build/app
 APP := $(APP_DIR)/Varnick.app
 APP_ZIP := $(APP_DIR)/Varnick.zip
 APP_DMG := $(APP_DIR)/Varnick.dmg
+# The appcast every Mac reads (`app-appcast`), attached to the release beside the disk image and the zip.
+APP_APPCAST := $(APP_DIR)/appcast.xml
+# The release's own rules for the self-update (Packages/VarnickPeer, `update-tool`): the key check and the appcast entry. Built by `app-guard`.
+UPDATE_TOOL := Packages/VarnickPeer/.build/debug/update-tool
 # A check build's image has another name, so it never looks publishable.
 APP_DMG_CHECK := $(APP_DIR)/Varnick-check.dmg
 # What dmgbuild writes: a published image is moved to Varnick.dmg only once it has passed every step.
@@ -503,7 +562,7 @@ APP_COMMIT_TIME = $(shell git show -s --format=%ct HEAD)
 APP_SHORT_VERSION = $(shell date -u -r $(APP_COMMIT_TIME) +%Y.%m.%d | sed 's/\.0*\([0-9]\)/.\1/g')
 APP_BUILD_VERSION = $(shell date -u -r $(APP_COMMIT_TIME) +%Y%m%d.%H%M)
 
-.PHONY: app app-bundle app-guard app-image
+.PHONY: app app-bundle app-guard app-image app-appcast sparkle-codesign
 
 # Every refusal is one `error:` line, and none reaches the build. The identity's script says its own reasons.
 app-guard:
@@ -512,11 +571,21 @@ app-guard:
 	@if ! git diff --quiet HEAD --; then echo "error: app: the checkout has changes to tracked files; a published build matches a commit" >&2; exit 1; fi
 	@scripts/signing-identity.sh --developer-id >/dev/null || { echo "error: app: no Developer ID Application identity to sign with (an app is never ad hoc); fix SIGN_IDENTITY in Makefile.local" >&2; exit 1; }
 	@command -v uvx >/dev/null || { echo "error: app: no uvx on the PATH; the disk image is built with dmgbuild, which uvx runs (uv: https://docs.astral.sh/uv/)" >&2; exit 1; }
+	@$(MAKE) --no-print-directory check-sparkle
+	@swift build --package-path Packages/VarnickPeer --product update-tool 2>&1 | tail -1
+	@if [ "$(CHECK_BUILD)" = 1 ]; then \
+	  $(UPDATE_TOOL) check-key "$$(plutil -extract SUPublicEDKey raw -o - Info.plist)" 2>/dev/null || echo "note: app: SUPublicEDKey in Info.plist is not a usable key, so the app built here never starts the updater (a check build, never published)"; \
+	else \
+	  $(UPDATE_TOOL) check-key "$$(plutil -extract SUPublicEDKey raw -o - Info.plist 2>/dev/null)" || { echo "error: app: a published build needs the real public key in Info.plist (SUPublicEDKey); the app would refuse every update it was sent. CHECK_BUILD=1 builds without it" >&2; exit 1; }; \
+	fi
 	@if [ -n "$$NOTARY_KEY$$NOTARY_KEY_ID$$NOTARY_ISSUER" ]; then \
 	  if [ -z "$$NOTARY_KEY" ] || [ -z "$$NOTARY_KEY_ID" ] || [ -z "$$NOTARY_ISSUER" ]; then echo "error: app: the notary API key is incomplete; NOTARY_KEY, NOTARY_KEY_ID and NOTARY_ISSUER go together (Makefile.local.example)" >&2; exit 1; fi; \
 	  if [ ! -f "$$NOTARY_KEY" ] || [ ! -r "$$NOTARY_KEY" ]; then echo "error: app: NOTARY_KEY isn't a readable file" >&2; exit 1; fi; \
 	elif [ -z "$$NOTARY_PROFILE" ]; then echo "error: app: no notary credential; set NOTARY_PROFILE, or NOTARY_KEY with NOTARY_KEY_ID and NOTARY_ISSUER, in Makefile.local or on the command line (Makefile.local.example)" >&2; exit 1; fi
 	@if [ "$(CHECK_BUILD)" != 1 ]; then \
+	  if [ -z "$(SPARKLE_KEY_FILE)" ]; then echo "error: app: no EdDSA private key file for the update's signature; set SPARKLE_KEY_FILE in Makefile.local or on the command line (docs/releasing.md, \"The key\")" >&2; exit 1; fi; \
+	  if [ ! -f "$(SPARKLE_KEY_FILE)" ] || [ ! -r "$(SPARKLE_KEY_FILE)" ]; then echo "error: app: SPARKLE_KEY_FILE isn't a readable file" >&2; exit 1; fi; \
+	  case "$$(stat -f %Lp "$(SPARKLE_KEY_FILE)")" in 400|600) ;; *) echo "error: app: SPARKLE_KEY_FILE can be read by others; chmod 600 it" >&2; exit 1 ;; esac; \
 	  if [ "$$(git branch --show-current)" != main ] || ! git merge-base --is-ancestor HEAD origin/main 2>/dev/null; then \
 	    echo "error: app: a published build comes from main, with HEAD in origin/main as last fetched; CHECK_BUILD=1 builds anything else, without the zip" >&2; exit 1; fi; fi
 
@@ -524,6 +593,11 @@ app-guard:
 # identifier. All carry the secure timestamp that only notarization needs. Lines that name the identity start with @.
 app-bundle: app-guard
 	@$(MAKE) --no-print-directory build
+	@$(MAKE) --no-print-directory $(SPARKLE_STAMP)
+	@if [ "$(CHECK_BUILD)" != 1 ]; then \
+	  signature=$$($(SPARKLE_DIR)/bin/sign_update --ed-key-file "$(SPARKLE_KEY_FILE)" -p Info.plist) && \
+	  $(UPDATE_TOOL) verify --archive Info.plist --signature "$$signature" --public-key "$$(plutil -extract SUPublicEDKey raw -o - Info.plist)" \
+	    || { echo "error: app: SPARKLE_KEY_FILE doesn't hold the private half of SUPublicEDKey in Info.plist; found now, not after the notary service has waited (docs/releasing.md, \"The key\")" >&2; exit 1; }; fi
 	rm -rf $(APP) $(APP_DIR)/Varnick.iconset
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp -c .build/release/Varnick $(APP)/Contents/MacOS/Varnick
@@ -532,6 +606,7 @@ app-bundle: app-guard
 	cp -c .build/release/bun $(APP)/Contents/Helpers/bun
 	mkdir -p $(APP)/Contents/Frameworks
 	cp -cR $(ZEBKIT) $(APP)/Contents/Frameworks/Zebkit.framework
+	cp -cR $(SPARKLE_DIR)/Sparkle.framework $(APP)/Contents/Frameworks/Sparkle.framework
 	cp -c .build/release/agent.js $(APP)/Contents/Resources/agent.js
 	rsync -a .build/release/mods/ $(APP)/Contents/Resources/mods/ --exclude '.DS_Store'
 	cp -c .build/release/mlx.metallib $(APP)/Contents/Resources/mlx.metallib
@@ -555,15 +630,28 @@ app-bundle: app-guard
 	plutil -insert LSMinimumSystemVersion -string 14.0 $(APP)/Contents/Info.plist
 	plutil -insert LSUIElement -bool YES $(APP)/Contents/Info.plist
 	plutil -insert VarnickCommit -string "$$(git rev-parse HEAD)" $(APP)/Contents/Info.plist
+	plutil -insert SUFeedURL -string "$(SPARKLE_FEED_URL)" $(APP)/Contents/Info.plist
+	plutil -insert SUEnableSystemProfiling -bool NO $(APP)/Contents/Info.plist
+	plutil -insert SUVerifyUpdateBeforeExtraction -bool YES $(APP)/Contents/Info.plist
+	plutil -insert SUAllowsAutomaticUpdates -bool NO $(APP)/Contents/Info.plist
 	plutil -lint $(APP)/Contents/Info.plist
 	@id=$$(scripts/signing-identity.sh --developer-id 2>/dev/null) || { echo "error: app: no Developer ID Application identity" >&2; exit 1; }; \
 	  codesign -f -s "$$id" -o runtime --timestamp $(APP)/Contents/MacOS/zmx || exit 1; \
 	  codesign -f -s "$$id" -o runtime --timestamp --entitlements Bun.entitlements -i $(BUN_IDENTIFIER) $(APP)/Contents/Helpers/bun || exit 1; \
 	  $(MAKE) --no-print-directory zebkit-codesign ZEBKIT_DIR=$(APP)/Contents/Frameworks/Zebkit.framework ZEBKIT_TIMESTAMP=--timestamp SIGN_ID="$$id" || exit 1; \
+	  $(MAKE) --no-print-directory sparkle-codesign SPARKLE_FRAMEWORK_DIR=$(APP)/Contents/Frameworks/Sparkle.framework SIGN_ID="$$id" || exit 1; \
 	  codesign -f -s "$$id" -o runtime --timestamp --entitlements Varnick.entitlements -i $(LABEL) $(APP) || exit 1
 	@helper="$(APP)/Contents/Frameworks/Zebkit.framework/Versions/A/Helpers/Zebkit Helper.app"; \
 	  { codesign -d --verbose=2 "$$helper" 2>&1 | grep -q 'flags=0x[0-9a-f]*([a-z,]*runtime' && codesign -d --entitlements - --xml "$$helper" 2>/dev/null | grep -q 'com.apple.security.cs.allow-jit'; } \
 	  || { echo "error: app: the framework's helper lacks the hardened runtime or the allow-jit entitlement (Zebkit.entitlements, ADR 0048); notarization wouldn't say" >&2; exit 1; }
+	@for part in XPCServices/Installer.xpc XPCServices/Downloader.xpc Autoupdate Updater.app .; do \
+	  piece="$(APP)/Contents/Frameworks/Sparkle.framework/Versions/B/$$part"; \
+	  info=$$(codesign -d --verbose=2 "$$piece" 2>&1); \
+	  { printf '%s\n' "$$info" | grep -q 'flags=0x[0-9a-f]*([a-z,]*runtime' && printf '%s\n' "$$info" | grep -q '^Timestamp=' && ! printf '%s\n' "$$info" | grep -q 'Signature=adhoc'; } \
+	    || { echo "error: app: Sparkle's $$part lacks the hardened runtime, the secure timestamp or the identity; notarization wouldn't say which (docs/agents/where-it-breaks.md, Signing)" >&2; exit 1; }; \
+	  if codesign -d --entitlements - --xml "$$piece" 2>/dev/null | grep -q 'application-identifier'; then \
+	    echo "error: app: Sparkle's $$part still carries com.apple.application-identifier, a restricted entitlement a Developer ID can't hold" >&2; exit 1; fi; \
+	done
 	codesign --verify --deep --strict --verbose=2 $(APP)
 
 # The notary service answers in minutes, the first time perhaps longer. Anything but Accepted prints its log and fails.
@@ -583,10 +671,31 @@ app: app-bundle
 	@if [ "$(CHECK_BUILD)" = 1 ]; then echo "CHECK_BUILD=1: no zip written"; else \
 	  rm -f $(APP_ZIP) $(APP_ZIP).sha256 && ditto -c -k --keepParent $(APP) $(APP_ZIP) && \
 	  (cd $(APP_DIR) && shasum -a 256 Varnick.zip > Varnick.zip.sha256 && cat Varnick.zip.sha256); fi
+	@if [ "$(CHECK_BUILD)" != 1 ]; then $(MAKE) --no-print-directory app-appcast || exit 1; fi
 	@$(MAKE) --no-print-directory app-image FROM_APP=1
 	@if [ "$(CHECK_BUILD)" != 1 ]; then \
 	  echo "version $$(plutil -extract CFBundleShortVersionString raw $(APP)/Contents/Info.plist) ($$(plutil -extract CFBundleVersion raw $(APP)/Contents/Info.plist)), commit $$(plutil -extract VarnickCommit raw $(APP)/Contents/Info.plist)" && \
-	  echo "the published build: $(APP_DMG) and $(APP_ZIP)"; fi
+	  echo "the published build: $(APP_DMG), $(APP_ZIP) and $(APP_APPCAST)"; fi
+
+# The appcast, written once the zip is stapled and zipped (`app`), or by hand for a zip made some other way (`make app-appcast APP_ZIP=<zip> APP=<app> APP_APPCAST=<file>`): the
+# zip signed with the EdDSA key in SPARKLE_KEY_FILE, that signature checked under the SUPublicEDKey of the app the zip holds (a key file that isn't the release key would make
+# an appcast no Mac accepts), and the entry written by `update-tool` (ADR 0052). RELEASE_TAG is the tag docs/releasing.md step 4 creates, `v` and the short version unless a
+# release of the same date already exists; the zip's address in the appcast is that release's. Nothing is uploaded.
+RELEASE_TAG ?= v$(APP_SHORT_VERSION)
+app-appcast:
+	@swift build --package-path Packages/VarnickPeer --product update-tool 2>&1 | tail -1
+	@test -f "$(APP_ZIP)" || { echo "error: app-appcast: no $(APP_ZIP) to sign" >&2; exit 1; }
+	@test -n "$(SPARKLE_KEY_FILE)" && test -f "$(SPARKLE_KEY_FILE)" || { echo "error: app-appcast: SPARKLE_KEY_FILE isn't a file (docs/releasing.md, \"The key\")" >&2; exit 1; }
+	@$(MAKE) --no-print-directory $(SPARKLE_STAMP)
+	@signature=$$($(SPARKLE_DIR)/bin/sign_update --ed-key-file "$(SPARKLE_KEY_FILE)" -p "$(APP_ZIP)") || { echo "error: app-appcast: sign_update didn't sign the zip" >&2; exit 1; }; \
+	  rm -f $(APP_APPCAST).tmp; \
+	  $(UPDATE_TOOL) appcast --archive "$(APP_ZIP)" --signature "$$signature" \
+	    --public-key "$$(plutil -extract SUPublicEDKey raw -o - $(APP)/Contents/Info.plist)" \
+	    --short "$$(plutil -extract CFBundleShortVersionString raw -o - $(APP)/Contents/Info.plist)" \
+	    --build "$$(plutil -extract CFBundleVersion raw -o - $(APP)/Contents/Info.plist)" \
+	    --tag "$(RELEASE_TAG)" --time "$(APP_COMMIT_TIME)" > $(APP_APPCAST).tmp || { rm -f $(APP_APPCAST).tmp; exit 1; }; \
+	  mv -f $(APP_APPCAST).tmp $(APP_APPCAST)
+	@echo "the appcast: $(APP_APPCAST) for release tag $(RELEASE_TAG) (create the release with exactly this tag)"
 
 # The disk image, made from the app already in $(APP_DIR) (stapled, when `app` runs it): Varnick, an arrow and a shortcut to Applications
 # on a background drawn from the Fold, laid out by scripts/dmg-settings.json (its paths are relative to the checkout, where make runs).

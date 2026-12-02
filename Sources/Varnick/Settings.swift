@@ -795,6 +795,7 @@ struct SettingsView: View {
                                     .disabled(!Zmx.isAvailable)
                             }
                             if ResourceFolder.current.inBundle { OpenAtLoginRow() }
+                            if ResourceFolder.current.inBundle { UpdatesRow() }
                             SettingRow(title: "Text size", detail: "Terminal font size in points.") {
                                 Button { settings.adjustFont(-0.5) } label: { Image(systemName: "minus") }
                                 Text(String(format: "%.1f", settings.fontSize))
@@ -1505,6 +1506,28 @@ struct OpenAtLoginRow: View {
             failure = error.localizedDescription
         }
         status = SMAppService.mainApp.status
+    }
+}
+
+/// Sparkle's automatic-check switch, and Check now beside it (ADR 0052). An installed app only; a copy without the release's update key says so.
+struct UpdatesRow: View {
+    @State private var automatic = Updates.shared.automaticChecks
+
+    var body: some View {
+        SettingRow(title: "Updates",
+                   detail: Updates.shared.isRunning
+                    ? "Once a day Varnick asks GitHub whether a newer build is out, and sends nothing about this Mac beyond what any web request carries. You choose whether to install it. docs/privacy-and-security.md says more."
+                    : Updates.shared.unavailableNote ?? "This copy doesn't look for updates.") {
+            if Updates.shared.isRunning {
+                Button("Check now") { Updates.shared.checkNow() }
+                Toggle("", isOn: Binding(get: { automatic }, set: { Updates.shared.automaticChecks = $0; automatic = Updates.shared.automaticChecks }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+        }
+        .onAppear { automatic = Updates.shared.automaticChecks }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            if Updates.shared.isRunning { automatic = Updates.shared.automaticChecks }
+        }
     }
 }
 

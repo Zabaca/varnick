@@ -113,6 +113,16 @@ zmx 0.8.1 builds on libghostty from `ghostty-org/ghostty` (named in its `build.z
 `LICENSE` at that revision is MIT, Copyright 2024 Mitchell Hashimoto and Ghostty contributors. The
 licences of the other code libghostty and zmx are built with were not verified.
 
+### Sparkle, in the downloadable app only
+
+`make app-bundle` (not `make build`: a checkout neither fetches, links nor loads it) fetches one more prebuilt file, checked against a pinned SHA-256 in the `Makefile` (`SPARKLE_SHA256`), and puts it in the app's `Contents/Frameworks`. It updates the installed app (ADR 0052).
+
+| Component | Where from | Licence | Read from |
+|---|---|---|---|
+| Sparkle 2.10.1 (`SPARKLE_URL`): `Sparkle.framework`, the updater, and `sign_update`, which the release build runs and does not ship | `sparkle-project/Sparkle` release `2.10.1`, `Sparkle-2.10.1.tar.xz` | MIT, Copyright (c) 2006-2013 Andy Matuschak, (c) 2009-2013 Elgato Systems GmbH, (c) 2011-2014 Kornel Lesiński, (c) 2015-2017 Mayur Pawashe, (c) 2014 C.W. Betts, (c) 2014 Petroules Corporation, (c) 2014 Big Nerd Ranch. The same file lists the licences of code bundled in it (bsdiff, sais-lite and ed25519 among them) | `LICENSE` in the release's tarball, whose SHA-256 the Makefile pins (`SPARKLE_LICENSE_SHA256`) and the fetch compares byte for byte with `LICENSES/Sparkle-LICENSE.txt`. The tarball's SHA-256 matches the Makefile's and the digest GitHub shows for the release asset |
+
+The downloadable `Varnick.app` carries the framework in `Contents/Frameworks` and the licence file in `Contents/Resources/LICENSES`, with this file. `make check-sparkle` fails a change that leaves the pinned version out of this file or the licence file different from the pin.
+
 ## What the Linux installer downloads
 
 `scripts/install-peer.sh` builds the headless relay on the headless host from this repository's

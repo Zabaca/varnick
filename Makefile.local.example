@@ -18,3 +18,7 @@ NOTARY_PROFILE := example-notary-profile
 # NOTARY_KEY := $(HOME)/keys/AuthKey_EXAMPLE.p8
 # NOTARY_KEY_ID := EXAMPLEKEY1
 # NOTARY_ISSUER := 00000000-0000-0000-0000-000000000000
+
+# Where `make app` reads the EdDSA private key that signs each update's zip (docs/releasing.md, "The key"). One file, owner-only (chmod 600), kept outside the repository and
+# copied into the maintainers' encrypted store; `make app` refuses a missing file or one others can read. It is read from a file, never from the keychain, so it works with the screen locked.
+# SPARKLE_KEY_FILE := $(HOME)/keys/varnick-update-key
