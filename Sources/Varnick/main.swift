@@ -96,6 +96,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var pinItem: NSMenuItem!
     private var restartItem: NSMenuItem!
     private var updatesItem: NSMenuItem!
+    /// The menu's top line while an update is to be told of, and the line under it (`showUpdateLine`; `UpdateReminder`).
+    private var updateLineItem: NSMenuItem!
+    private var updateLineSeparator: NSMenuItem!
+    /// The standing notices the icon's dot also follows (`showDot`).
+    private var standingNotices: [SessionNotifier.Notice] = []
     /// The menu bar icon's dot while a notice stands (`SessionNotifier`), and the menu's items for them, found by this tag.
     private let noticeDot = NoticeDot()
     private static let noticeItemTag = 9001
@@ -287,6 +292,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.applicationIconImage = FoldMark.appIcon()
         let menu = NSMenu()
         menu.autoenablesItems = false   // the listening item is disabled below macOS 26
+        // Above everything, hidden until a scheduled check finds an update while the person is elsewhere, or one waits for the next quit (`UpdateReminder`).
+        updateLineItem = menu.addItem(withTitle: "Update available", action: #selector(updateLineChosen), keyEquivalent: "")
+        updateLineItem.target = self
+        updateLineItem.isHidden = true
+        updateLineSeparator = NSMenuItem.separator()
+        updateLineSeparator.isHidden = true
+        menu.addItem(updateLineSeparator)
         showItem = menu.addItem(withTitle: "Show Varnick", action: #selector(showFromMenu), keyEquivalent: "")
         pinItem = menu.addItem(withTitle: "Pin Varnick", action: #selector(togglePinFromMenu), keyEquivalent: "")
         menu.addItem(.separator())
@@ -314,6 +326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // The saved tabs are restored and the notifier reads by now. The first check runs a slot missed while Varnick was quit, once.
         model.startAutomations()
         // Last: the updater's first check, or its question at the second launch, comes with Varnick settled. Only in an installed app (ADR 0052).
+        Updates.shared.onReminderChange = { [weak self] in self?.showUpdateLine() }
         Updates.shared.start()
         model.startVoiceSession()
         MessagesSetup.shared.start(model: model, claudeCode: claudeCode)
@@ -577,9 +590,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// The icon's dot follows the standing notices.
     private func showNotices(_ notices: [SessionNotifier.Notice]) {
+        standingNotices = notices
+        showDot()
+    }
+
+    /// The icon's dot: on for a standing notice (orange when one is urgent) and, in the same quiet blue, for an update a scheduled check found while the person
+    /// was elsewhere (`UpdateReminder.marksIcon`). VoiceOver hears both.
+    private func showDot() {
+        let notices = standingNotices
+        let update = Updates.shared.reminder
         noticeDot.urgent = notices.contains { $0.kind.isUrgent }
-        noticeDot.isHidden = notices.isEmpty
-        statusItem.button?.setAccessibilityValue(notices.isEmpty ? nil : notices.count == 1 ? "1 session needs a look" : "\(notices.count) sessions need a look")
+        noticeDot.isHidden = notices.isEmpty && !update.marksIcon
+        let spoken = [notices.isEmpty ? nil : notices.count == 1 ? "1 session needs a look" : "\(notices.count) sessions need a look", update.iconNote].compactMap { $0 }
+        statusItem.button?.setAccessibilityValue(spoken.isEmpty ? nil : spoken.joined(separator: ", "))
+    }
+
+    /// The reminder changed: the menu's top line and the icon's dot follow it.
+    private func showUpdateLine() {
+        let line = Updates.shared.reminder.line
+        updateLineItem.title = line.map(UpdateReminder.title(of:)) ?? "Update available"
+        updateLineItem.isHidden = line == nil
+        updateLineSeparator.isHidden = line == nil
+        showDot()
+    }
+
+    /// The line's choice: an update found while the person was elsewhere opens Sparkle's offer in front; a staged one opens Varnick's update question.
+    @objc func updateLineChosen() {
+        switch Updates.shared.reminder.line {
+        case .available: Updates.shared.checkNow()
+        case .restart: askUpdateRestart()
+        case nil: break
+        }
     }
 
     /// The notices above the usual items, newest first, as the menu opens.

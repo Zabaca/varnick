@@ -150,6 +150,55 @@ expect("a panel the question brought up over another app goes away again", SelfU
 expect("a panel the person left for another app while the question showed, no longer key when they answer, hides rather than sitting over their apps", SelfUpdate.afterNotNow(.answered, panelWasKey: true, panelIsKeyNow: false) == .hide)
 expect("a panel hidden while the question showed stays hidden, whether or not it had been key", SelfUpdate.afterNotNow(.panelHidden, panelWasKey: true, panelIsKeyNow: true) == .hide && SelfUpdate.afterNotNow(.panelHidden, panelWasKey: false, panelIsKeyNow: false) == .hide)
 
+// MARK: What shows of an update the person has not been shown (UpdateReminder)
+
+typealias Reminder = UpdateReminder
+func title(_ line: Reminder.Line?) -> String? { line.map(Reminder.title(of:)) }
+var quiet = Reminder()
+expect("nothing is shown with no update", quiet.line == nil && !quiet.marksIcon && quiet.iconNote == nil)
+expect("Sparkle never shows a scheduled update: with the person in Varnick it would hide the offer behind every window, elsewhere it takes the keyboard", !Reminder.sparkleShowsScheduledUpdate)
+
+var found = Reminder()
+found.willShow(handledBySparkle: false, userInitiated: false, version: "2026.12.3")
+expect("a scheduled update left to Varnick marks the icon and tops the menu", found.marksIcon && title(found.line) == "Update available: 2026.12.3…" && found.iconNote == "update available")
+var inVarnick = Reminder()
+inVarnick.willShow(handledBySparkle: false, userInitiated: false, version: "2026.12.3")
+expect("a scheduled update found with the person in Varnick marks the icon and tops the menu just the same, since nothing else shows it", inVarnick.marksIcon && title(inVarnick.line) == "Update available: 2026.12.3…")
+var asked = Reminder()
+asked.willShow(handledBySparkle: true, userInitiated: true, version: "2026.12.3")
+expect("Check for Updates, which Sparkle always shows, is no reminder", !asked.marksIcon && asked.line == nil)
+var oddly = Reminder()
+oddly.willShow(handledBySparkle: false, userInitiated: true, version: "2026.12.3")
+expect("an update the person asked for is never left as a reminder", !oddly.marksIcon)
+let sameDay = SelfUpdate.offerVersions(updateShort: "2026.12.2", updateBuild: "20261202.1530", currentShort: "2026.12.2", currentBuild: "20261202.0930").update
+var twoBuilds = Reminder()
+twoBuilds.willShow(handledBySparkle: false, userInitiated: false, version: sameDay)
+expect("two builds of one day are told apart in the line", title(twoBuilds.line) == "Update available: 2026.12.2 (build 20261202.1530)…", "\(title(twoBuilds.line) ?? "nil")")
+
+var seen = found
+seen.receivedAttention()
+expect("the mark and the line go when the person gives the offer attention", !seen.marksIcon && seen.line == nil)
+var skipped = found
+skipped.sessionFinished()
+expect("they go when the session ends (skipped, put off, failed); a put-off update returns with Sparkle's next scheduled check", !skipped.marksIcon && skipped.line == nil)
+var again = skipped
+again.willShow(handledBySparkle: false, userInitiated: false, version: "2026.12.3")
+expect("the next scheduled check marks it again", again.marksIcon && title(again.line) == "Update available: 2026.12.3…")
+
+var staged = found
+staged.willInstall()
+expect("Install and Relaunch ends the reminder and stages the update: a line of its own, no mark", !staged.marksIcon && title(staged.line) == "Restart to update…" && staged.iconNote == nil)
+var stagedStill = staged
+stagedStill.receivedAttention()
+stagedStill.sessionFinished()
+expect("a staged update stays through the end of its session, which is what Not now leaves", title(stagedStill.line) == "Restart to update…")
+var aborted = staged
+aborted.aborted()
+expect("an abort clears everything", aborted.line == nil && !aborted.marksIcon)
+var foundWhileStaged = staged
+foundWhileStaged.willShow(handledBySparkle: false, userInitiated: false, version: "2026.12.4")
+expect("the staged update's line comes before another offer's", title(foundWhileStaged.line) == "Restart to update…" && foundWhileStaged.marksIcon)
+
 // MARK: The versions Sparkle's offer shows
 
 let same = SelfUpdate.offerVersions(updateShort: "2026.12.2", updateBuild: "20261202.0930", currentShort: "2026.12.2", currentBuild: "20261202.0815")

@@ -122,7 +122,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-sparkle sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -328,6 +328,12 @@ check-sparkle:
 	@test -f LICENSES/Sparkle-LICENSE.txt || { echo "error: sparkle: LICENSES/Sparkle-LICENSE.txt is missing" >&2; exit 1; }
 	@[ "$$(shasum -a 256 LICENSES/Sparkle-LICENSE.txt | cut -d' ' -f1)" = "$(SPARKLE_LICENSE_SHA256)" ] || { echo "error: sparkle: LICENSES/Sparkle-LICENSE.txt is not the licence of Sparkle $(SPARKLE_VERSION) that the Makefile pins" >&2; exit 1; }
 	@grep -qF "Sparkle $(SPARKLE_VERSION)" THIRD_PARTY_NOTICES.md || { echo "error: sparkle: THIRD_PARTY_NOTICES.md does not name Sparkle $(SPARKLE_VERSION)" >&2; exit 1; }
+
+# Sparkle's standard user driver delegate as Varnick implements it (gentle scheduled reminders, the version displayer) against the pinned framework: the protocol's method types,
+# the selectors, and their spelling in Updates.swift. Fetches the framework (`make sparkle`) when it isn't there; no network after that. A wrong selector is a silent no-op in
+# every installed copy and a wrong type a crash, and nothing else would say so.
+check-sparkle-delegate: $(SPARKLE_STAMP)
+	@scripts/check-sparkle-delegate.sh $(SPARKLE_DIR)/Sparkle.framework
 
 # Moved into place by rename, so a reader never sees half a line. `git diff HEAD` looks at tracked files only:
 # untracked ones don't make a build dirty. Outside a git checkout there is no commit to name, so there is no stamp.
@@ -580,6 +586,7 @@ app-guard:
 	@scripts/signing-identity.sh --developer-id >/dev/null || { echo "error: app: no Developer ID Application identity to sign with (an app is never ad hoc); fix SIGN_IDENTITY in Makefile.local" >&2; exit 1; }
 	@command -v uvx >/dev/null || { echo "error: app: no uvx on the PATH; the disk image is built with dmgbuild, which uvx runs (uv: https://docs.astral.sh/uv/)" >&2; exit 1; }
 	@$(MAKE) --no-print-directory check-sparkle
+	@$(MAKE) --no-print-directory check-sparkle-delegate
 	@swift build -q --package-path Packages/VarnickPeer --product update-tool
 	@if [ "$(CHECK_BUILD)" = 1 ]; then \
 	  $(UPDATE_TOOL) check-key "$$(plutil -extract SUPublicEDKey raw -o - Info.plist)" 2>/dev/null || echo "note: app: SUPublicEDKey in Info.plist is not a usable key, so the app built here never starts the updater (a check build, never published)"; \
