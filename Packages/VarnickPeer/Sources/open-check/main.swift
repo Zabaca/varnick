@@ -4,7 +4,7 @@ import VarnickPeer
 // `make check-open`: the pure parts of `tab_open` (option 01 of `sessions-cant-start-sessions-in-other-projects`) and of the note option 04 gives the
 // session it opens, over a table of cases, with no Varnick, no claude and no network: which project a word means, a session's name picked out of sample
 // session files by session id (in a scratch folder), the note's paragraph and its saved form, and where the appended system prompt goes in the claude
-// command. Option 06 adds the decision of `tab_done` (`TabDone`). Neither Varnick nor this package has a test target; this is how `check-slots` checks the slot function. One `error:` line a failed case,
+// command, and whether a Claude client that ended did so because the login shell found no `claude` (`ClaudeCommand.shellFoundNoClaude`). Option 06 adds the decision of `tab_done` (`TabDone`). Neither Varnick nor this package has a test target; this is how `check-slots` checks the slot function. One `error:` line a failed case,
 // exit 1 if there was any.
 
 var failures = 0
@@ -170,6 +170,18 @@ expect("everything else is the same with the note", told.filter { $0 != "--appen
 let resumed = arguments(append: addressed.paragraph, resuming: "0f3c2a9e-1111-4222-8333-944455566677", prompt: "")
 expect("a resume passes it again", resumed.contains("--append-system-prompt") && resumed.contains("--resume"), "\(resumed)")
 expect("a resume has no prompt operand", !resumed.contains("--"))
+
+// MARK: A Claude client that ended because the shell found no claude
+
+// The terminal reports either the exit status or the raw waitpid status (the exit status shifted left 8): the screenshot's "code 32512" was 127.
+expect("the shell's not-found status, exit form", ClaudeCommand.shellFoundNoClaude(status: 127))
+expect("the shell's not-found status, raw form", ClaudeCommand.shellFoundNoClaude(status: 127 << 8), "\(127 << 8)")
+expect("a claude that exits 1 is not a missing claude", !ClaudeCommand.shellFoundNoClaude(status: 1))
+expect("a claude that exits 1, raw form, is not a missing claude", !ClaudeCommand.shellFoundNoClaude(status: 1 << 8))
+expect("a claude that exits 0 is not a missing claude", !ClaudeCommand.shellFoundNoClaude(status: 0))
+expect("a claude killed by a signal is not a missing claude", !ClaudeCommand.shellFoundNoClaude(status: 9))
+expect("a client with no status is not a missing claude", !ClaudeCommand.shellFoundNoClaude(status: nil))
+expect("exit 126 (found, not executable) is not a missing claude", !ClaudeCommand.shellFoundNoClaude(status: 126) && !ClaudeCommand.shellFoundNoClaude(status: 126 << 8))
 
 // MARK: Whether a session may mark a tab Done (option 06)
 
