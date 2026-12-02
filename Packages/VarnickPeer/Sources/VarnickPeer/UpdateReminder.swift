@@ -1,9 +1,10 @@
 import Foundation
 
 /// What Varnick shows of an update it has not put in front of the person (ADR 0052, the amendment of 2026-12-02), pure so `make check-update` can run it over
-/// made-up events: Sparkle's standard window, which Sparkle shows over the app the person is in (or hides behind every window of Varnick) when a scheduled check finds an update, is shown
-/// never shown by Sparkle: Varnick marks the menu bar icon and adds a line to the menu, and the person opens the offer from there. A staged update that waits for the next quit (Not now, `Updates.updateWaiting`) has a line of its own. `Updates` feeds it Sparkle's
-/// standard user driver delegate calls and the installer's, and the app draws what it says.
+/// made-up events. Sparkle's standard window is never shown for a scheduled check: over the app the person is in it takes the keyboard, and with Varnick active it
+/// goes behind every window and stays unseen. Varnick marks the menu bar icon and adds a line to the menu instead, and the person opens the offer from there. A
+/// staged update that waits for the next quit (Not now, `Updates.updateWaiting`) has a line of its own. `Updates` feeds it Sparkle's standard user driver
+/// delegate calls and the installer's, and the app draws what it says.
 public struct UpdateReminder: Equatable {
     /// The version text of an update a scheduled check found while the person was elsewhere, and who has not looked at its offer yet.
     public private(set) var available: String?

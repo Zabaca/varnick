@@ -41,7 +41,7 @@ done
 grep -o '@objc(standardUserDriver[^)]*)' "$source" | sed 's/^@objc(//; s/)$//' | while read -r spelled; do
   printf '%s\n' "$selectors" | grep -qxF "$spelled" || { echo "error: sparkle-delegate: $source has @objc($spelled), which is not a selector of the pinned Sparkle" >&2; exit 1; }
 done
-# The names Updates.swift reads by key-value coding (`value(forKey:)`): a key the framework no longer has makes the read nil, which is a silent wrong answer.
+# The names Updates.swift reads by key-value coding (`value(forKey:)`): a key the framework no longer has raises NSUnknownKeyException, a crash, in every installed copy.
 # `userInitiated` is SPUUserUpdateState's, the other two SUAppcastItem's.
 for key in userInitiated displayVersionString versionString; do
   grep -qxF "$key" .build/sparkle/binary-strings.txt || { echo "error: sparkle-delegate: the framework has no property $key, which $source reads by key" >&2; exit 1; }
