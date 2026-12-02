@@ -2770,8 +2770,8 @@ final class LauncherModel: ObservableObject {
     }
 
     /// End Sessions on the Quit card, before the last save: which sessions to end (`quitSessions`, read again, since one may have started or ended while
-    /// the card showed), with what must be on record first. A run of an automation nobody has opened is recorded as ended and leaves the saved tabs for
-    /// its run list, as one a limit ended does (`endRun`); left among them, the next launch would find its session gone and record that instead. Every
+    /// the card showed), with what must be on record first: each run of an automation still going is recorded as ended. One nobody has opened also leaves
+    /// the saved tabs for its run list, as one a limit ended does (`endRun`); left among them, the next launch would find its session gone and record that instead. Every
     /// other tab stays saved: at the next launch a Claude pane resumes its conversation when first shown, a terminal starts a fresh shell and an app
     /// starts its server again, as after a restart of the Mac. The caller ends the sessions after the save (`Zmx.endConfirmed(all:)`).
     func sessionsToEndAtQuit(now: Date = Date()) -> [UUID] {
@@ -2793,6 +2793,19 @@ final class LauncherModel: ObservableObject {
             guard recorded else { continue }
             closing[tab.id] = nil
             tabs.removeAll { $0 === tab }
+        }
+        // A run someone opened is an ordinary tab and stays one. One still going is recorded as ended too, which is what the run list (and anything
+        // reading the runs file while Varnick is quit) then says; its end is not dated, since the next launch tends it from its restored pane again,
+        // as after a restart of the Mac.
+        for pane in tabs.filter({ !$0.isHiddenRun }).flatMap(\.sessions) {
+            guard ending.contains(pane.id), pane.record.automation != nil, !pane.record.isVoice, let run = taskRuns.run(pane: pane.id) else { continue }
+            if !pane.readsOwnTurn { pane.checkTurn() }
+            guard liveState(of: pane).state.isGoing else { continue }
+            taskRuns.update(run.id) {
+                $0.state = .done
+                $0.detail = Self.endedAtQuitDetail
+                $0.conversation = pane.record.conversation
+            }
         }
         return Array(ending)
     }
@@ -2913,27 +2926,27 @@ final class LauncherModel: ObservableObject {
         if quick && code != 0 {
             // Died on startup: keep the prompt so it can be retried, and say why.
             activeTab = nil
-            // The shell's "command not found" is a missing Claude Code, said so; the shell is read again to be sure (a `claude` that starts and
-            // exits 127 for its own reasons gets the line below), and the line is put back if it finds one.
-            let isNew = !session.resuming && session.restartedAt == nil && !session.isOnPeer
-            let missing = isNew && ClaudeCommand.shellFoundNoClaude(status: code)
-            let exited = "Claude exited immediately (code \(code.map(String.init) ?? "?")). Is `claude` installed and logged in?"
-            claudeError = session.restartedAt != nil
-                ? "Claude ended right after restarting \"\(session.label)\" (code \(code.map(String.init) ?? "?"))."
-                : session.resuming
-                ? "Couldn't resume \"\(session.label)\" (code \(code.map(String.init) ?? "?"))."
-                : missing ? ClaudeCodeState.notFoundLine : exited
-            if missing {
-                Task { [weak self] in
-                    guard let self, await !self.textGeneration.claude.claudeIsMissing(), self.claudeError == ClaudeCodeState.notFoundLine else { return }
-                    self.claudeError = exited
+            // Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is said so: read from the shell's "command not found", or,
+            // for a pane in zmx, which reports no exit code, from the login shell itself. The shell is asked whenever its answer would change the
+            // line, and the line follows the answer if it is still the one showing.
+            let restarted = session.restartedAt != nil, resumed = session.resuming, onPeer = session.isOnPeer, label = session.label
+            let shown = code.map(String.init) ?? "?"
+            func line(shellFindsClaude: Bool?) -> String {
+                switch ClaudeCommand.quickExitLine(status: code, restarted: restarted, resumed: resumed, onPeer: onPeer, shellFindsClaude: shellFindsClaude) {
+                case .restartFailed: "Claude ended right after restarting \"\(label)\" (code \(shown))."
+                case .resumeFailed: "Couldn't resume \"\(label)\" (code \(shown))."
+                case .exited: "Claude exited immediately (code \(shown)). Is `claude` installed and logged in?"
+                case .notFound: ClaudeCodeState.notFoundLine
                 }
-            } else if isNew, code == nil {
-                // A pane in zmx reports no exit code (zmx's client exits 0 however its session ended), so the 127 can't be read from it: the shell is
-                // asked instead, and the not-found line takes the other's place when it finds no `claude`.
+            }
+            let first = line(shellFindsClaude: nil)
+            claudeError = first
+            if line(shellFindsClaude: true) != line(shellFindsClaude: false) {
                 Task { [weak self] in
-                    guard let self, await self.textGeneration.claude.claudeIsMissing(), self.claudeError == exited else { return }
-                    self.claudeError = ClaudeCodeState.notFoundLine
+                    guard let self else { return }
+                    let missing = await self.textGeneration.claude.claudeIsMissing()
+                    guard self.claudeError == first else { return }
+                    self.claudeError = line(shellFindsClaude: !missing)
                 }
             }
             query = prompt

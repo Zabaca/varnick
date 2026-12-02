@@ -210,6 +210,33 @@ public enum ClaudeCommand {
         return status == commandNotFoundStatus || (status & 0x7f == 0 && (status >> 8) & 0xff == commandNotFoundStatus)
     }
 
+    /// The line a Claude pane that ended in its first seconds leaves on the prompt (`quickExitLine`).
+    public enum QuickExitLine: Equatable {
+        /// "Claude ended right after restarting …"
+        case restartFailed
+        /// "Couldn't resume …"
+        case resumeFailed
+        /// "Claude exited immediately (code …). Is `claude` installed and logged in?"
+        case exited
+        /// Claude Code was not found, with the install page.
+        case notFound
+    }
+
+    /// Which line a Claude pane that ended in its first seconds shows. A pane that restarted or resumed keeps its own line, and one on a peer the
+    /// plain one (its status is ssh's and says nothing of this machine's `claude`). For a new pane here the shell's not-found status means a missing
+    /// Claude Code, and so does no status at all when the login shell finds no `claude`: a pane in zmx reports none (zmx's client exits 0 however its
+    /// session ended). `shellFindsClaude` is what the login shell said when asked, nil before it has answered: until then the status alone decides,
+    /// and the answer may change the line either way (a `claude` that starts and exits 127 for its own reasons is not missing). The shell is worth
+    /// asking exactly when its two answers give different lines.
+    public static func quickExitLine(status: Int32?, restarted: Bool, resumed: Bool, onPeer: Bool, shellFindsClaude: Bool?) -> QuickExitLine {
+        if restarted { return .restartFailed }
+        if resumed { return .resumeFailed }
+        guard !onPeer else { return .exited }
+        if shellFoundNoClaude(status: status) { return shellFindsClaude == true ? .exited : .notFound }
+        if status == nil { return shellFindsClaude == false ? .notFound : .exited }
+        return .exited
+    }
+
     /// What follows `claude` in the script's arguments: the MCP config, the hooks' settings, skip permissions and agent,
     /// then `--resume <conversation>` or `--session-id <sessionID>` and the prompt after `--`. The order is
     /// part of the contract, and user text stays one argument each. `agent` is the one the host has found

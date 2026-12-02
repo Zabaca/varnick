@@ -4,7 +4,7 @@ import VarnickPeer
 // `make check-open`: the pure parts of `tab_open` (option 01 of `sessions-cant-start-sessions-in-other-projects`) and of the note option 04 gives the
 // session it opens, over a table of cases, with no Varnick, no claude and no network: which project a word means, a session's name picked out of sample
 // session files by session id (in a scratch folder), the note's paragraph and its saved form, and where the appended system prompt goes in the claude
-// command, and whether a Claude client that ended did so because the login shell found no `claude` (`ClaudeCommand.shellFoundNoClaude`). Option 06 adds the decision of `tab_done` (`TabDone`). Neither Varnick nor this package has a test target; this is how `check-slots` checks the slot function. One `error:` line a failed case,
+// command, and whether a Claude client that ended did so because the login shell found no `claude` (`ClaudeCommand.shellFoundNoClaude`) and which line a pane that ended in its first seconds shows (`quickExitLine`). Option 06 adds the decision of `tab_done` (`TabDone`). Neither Varnick nor this package has a test target; this is how `check-slots` checks the slot function. One `error:` line a failed case,
 // exit 1 if there was any.
 
 var failures = 0
@@ -182,6 +182,36 @@ expect("a claude that exits 0 is not a missing claude", !ClaudeCommand.shellFoun
 expect("a claude killed by a signal is not a missing claude", !ClaudeCommand.shellFoundNoClaude(status: 9))
 expect("a client with no status is not a missing claude", !ClaudeCommand.shellFoundNoClaude(status: nil))
 expect("exit 126 (found, not executable) is not a missing claude", !ClaudeCommand.shellFoundNoClaude(status: 126) && !ClaudeCommand.shellFoundNoClaude(status: 126 << 8))
+
+// MARK: The line a Claude pane that ended in its first seconds shows (option 06 of `restart-ends-sessions`)
+
+// A new pane here; `shell` is what the login shell said when asked whether `claude` is there, nil before it has answered.
+func quickLine(_ status: Int32?, shell: Bool?, restarted: Bool = false, resumed: Bool = false, onPeer: Bool = false) -> ClaudeCommand.QuickExitLine {
+    ClaudeCommand.quickExitLine(status: status, restarted: restarted, resumed: resumed, onPeer: onPeer, shellFindsClaude: shell)
+}
+// A pane in zmx reports no status (zmx's client exits 0 however its session ended), so the shell's answer is all there is.
+expect("no status and a shell that finds no claude gives the not-found line", quickLine(nil, shell: false) == .notFound)
+expect("no status and a shell that finds claude gives the code ? line", quickLine(nil, shell: true) == .exited)
+expect("no status, before the shell has answered, gives the code ? line", quickLine(nil, shell: nil) == .exited)
+// A pane outside zmx reports the shell's status: the not-found line at once, taken back when the shell finds a claude after all.
+expect("the not-found status gives the not-found line before the shell has answered", quickLine(127, shell: nil) == .notFound && quickLine(127 << 8, shell: nil) == .notFound)
+expect("the not-found status and a shell that finds no claude gives the not-found line", quickLine(127, shell: false) == .notFound)
+expect("the not-found status and a shell that finds claude gives the plain line", quickLine(127, shell: true) == .exited)
+expect("a claude that exits 1 gives the plain line whatever the shell says", [nil, true, false].allSatisfy { quickLine(1, shell: $0) == .exited })
+// A pane that resumed or restarted keeps its own line, and one on a peer the plain one, whatever the status and the shell say.
+let statuses: [Int32?] = [nil, 127, 127 << 8, 1]
+let answers: [Bool?] = [nil, true, false]
+expect("a resumed pane keeps its own line", statuses.allSatisfy { status in answers.allSatisfy { quickLine(status, shell: $0, resumed: true) == .resumeFailed } })
+expect("a restarted pane keeps its own line", statuses.allSatisfy { status in answers.allSatisfy { quickLine(status, shell: $0, restarted: true) == .restartFailed } })
+expect("a restarted pane that had resumed keeps the restart's line", quickLine(nil, shell: false, restarted: true, resumed: true) == .restartFailed)
+expect("a pane on a peer never gets the not-found line", statuses.allSatisfy { status in answers.allSatisfy { quickLine(status, shell: $0, onPeer: true) == .exited } })
+// The shell is asked exactly when its answer would change the line: a new pane here with no status or the not-found status.
+func asksShell(_ status: Int32?, restarted: Bool = false, resumed: Bool = false, onPeer: Bool = false) -> Bool {
+    quickLine(status, shell: true, restarted: restarted, resumed: resumed, onPeer: onPeer) != quickLine(status, shell: false, restarted: restarted, resumed: resumed, onPeer: onPeer)
+}
+expect("the shell is asked for a new pane with no status or the not-found status", asksShell(nil) && asksShell(127) && asksShell(127 << 8))
+expect("the shell is not asked for another status, a resume, a restart or a peer's pane",
+       !asksShell(1) && !asksShell(nil, resumed: true) && !asksShell(nil, restarted: true) && !asksShell(127, onPeer: true))
 
 // MARK: Whether a session may mark a tab Done (option 06)
 
