@@ -215,6 +215,31 @@ public enum SelfUpdate {
         return .ignore
     }
 
+    /// How the update's question was answered no.
+    public enum NotNowAnswer: Equatable {
+        /// ↩, enter or esc on the card, or its Not now button: the person is at the card, in the panel.
+        case answered
+        /// The panel was hidden while the question showed (the hotkey, a click away, the pin): the person chose to leave it.
+        case panelHidden
+    }
+
+    public enum AfterNotNow: Equatable {
+        /// The panel stays up, pinned as it was, with the keyboard back where it was, so typing carries on in the pane that had it.
+        case stayUp
+        /// The panel goes, as it was never there: the question had brought it up by itself over another app.
+        case hide
+    }
+
+    /// What the panel does once the update's question is answered no. The question brings the panel up and pins it so it can't vanish while it waits;
+    /// when the person was already in the panel (visible and key, perhaps mid-command in a terminal pane) the answer puts everything back, because hiding it
+    /// sends the keys still being typed to the app behind it (a letter selects a Finder item, a ↩ renames it). A panel that was not up, or was behind another
+    /// app, goes away again. A panel hidden by the person while the question showed is hidden, whatever it was. It must also be the key window when the answer
+    /// comes: a person who clicked into another app meanwhile left the pinned panel visible but not key, `resignKey` has already run, and an unpinned panel
+    /// left that way would sit over their apps with nothing to hide it.
+    public static func afterNotNow(_ answer: NotNowAnswer, panelWasKey: Bool, panelIsKeyNow: Bool) -> AfterNotNow {
+        answer == .answered && panelWasKey && panelIsKeyNow ? .stayUp : .hide
+    }
+
     // MARK: The versions Sparkle's window shows
 
     /// The version strings Sparkle's offer shows for the update and for the build running, as "Varnick 2026.12.2 is now available, you have 2026.12.2".
