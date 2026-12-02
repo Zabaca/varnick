@@ -50,7 +50,7 @@ Out of the box, three things:
 - **Model downloads from Hugging Face,** when you ask, at fixed revisions.
 - **A daily check for a newer build,** in the downloaded app only, to GitHub ([Updates from GitHub](#updates-from-github)).
 
-A third goes with the Claude sessions you start, which have no switch to refuse it: they can read Varnick's panel and search your sessions and
+A fourth goes with the Claude sessions you start, which have no switch to refuse it: they can read Varnick's panel and search your sessions and
 browsing history through it, and what they read goes to Anthropic ([Anthropic, through Panel access](#anthropic-through-panel-access)).
 Everything else leaves only when you turn it on.
 

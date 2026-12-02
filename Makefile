@@ -574,7 +574,7 @@ app-guard:
 	@scripts/signing-identity.sh --developer-id >/dev/null || { echo "error: app: no Developer ID Application identity to sign with (an app is never ad hoc); fix SIGN_IDENTITY in Makefile.local" >&2; exit 1; }
 	@command -v uvx >/dev/null || { echo "error: app: no uvx on the PATH; the disk image is built with dmgbuild, which uvx runs (uv: https://docs.astral.sh/uv/)" >&2; exit 1; }
 	@$(MAKE) --no-print-directory check-sparkle
-	@swift build --package-path Packages/VarnickPeer --product update-tool 2>&1 | tail -1
+	@swift build -q --package-path Packages/VarnickPeer --product update-tool
 	@if [ "$(CHECK_BUILD)" = 1 ]; then \
 	  $(UPDATE_TOOL) check-key "$$(plutil -extract SUPublicEDKey raw -o - Info.plist)" 2>/dev/null || echo "note: app: SUPublicEDKey in Info.plist is not a usable key, so the app built here never starts the updater (a check build, never published)"; \
 	  echo "note: app: a check build starts its updater only with a test feed (the sparkleTestFeed default), and carries the release key unless SPARKLE_PUBLIC_KEY is given"; \
@@ -588,7 +588,7 @@ app-guard:
 	@if [ "$(CHECK_BUILD)" != 1 ]; then \
 	  if [ -z "$(SPARKLE_KEY_FILE)" ]; then echo "error: app: no EdDSA private key file for the update's signature; set SPARKLE_KEY_FILE in Makefile.local or on the command line (docs/releasing.md, \"The key\")" >&2; exit 1; fi; \
 	  if [ ! -f "$(SPARKLE_KEY_FILE)" ] || [ ! -r "$(SPARKLE_KEY_FILE)" ]; then echo "error: app: SPARKLE_KEY_FILE isn't a readable file" >&2; exit 1; fi; \
-	  case "$$(stat -f %Lp "$(SPARKLE_KEY_FILE)")" in 400|600) ;; *) echo "error: app: SPARKLE_KEY_FILE can be read by others; chmod 600 it" >&2; exit 1 ;; esac; \
+	  case "$$(stat -L -f %Lp "$(SPARKLE_KEY_FILE)")" in 400|600) ;; *) echo "error: app: SPARKLE_KEY_FILE can be read by others; chmod 600 it" >&2; exit 1 ;; esac; \
 	  if [ "$$(git branch --show-current)" != main ] || ! git merge-base --is-ancestor HEAD origin/main 2>/dev/null; then \
 	    echo "error: app: a published build comes from main, with HEAD in origin/main as last fetched; CHECK_BUILD=1 builds anything else, without the zip" >&2; exit 1; fi; fi
 
@@ -601,6 +601,7 @@ app-bundle: app-guard
 	  signature=$$($(SPARKLE_DIR)/bin/sign_update --ed-key-file "$(SPARKLE_KEY_FILE)" -p Info.plist) && \
 	  $(UPDATE_TOOL) verify --archive Info.plist --signature "$$signature" --public-key "$$(plutil -extract SUPublicEDKey raw -o - Info.plist)" \
 	    || { echo "error: app: SPARKLE_KEY_FILE doesn't hold the private half of SUPublicEDKey in Info.plist; found now, not after the notary service has waited (docs/releasing.md, \"The key\")" >&2; exit 1; }; fi
+	rm -f $(APP_ZIP) $(APP_ZIP).sha256 $(APP_APPCAST)
 	rm -rf $(APP) $(APP_DIR)/Varnick.iconset
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp -c .build/release/Varnick $(APP)/Contents/MacOS/Varnick
@@ -690,7 +691,7 @@ app: app-bundle
 # release of the same date already exists; the zip's address in the appcast is that release's. Nothing is uploaded.
 RELEASE_TAG ?= v$(APP_SHORT_VERSION)
 app-appcast:
-	@swift build --package-path Packages/VarnickPeer --product update-tool 2>&1 | tail -1
+	@swift build -q --package-path Packages/VarnickPeer --product update-tool
 	@test -f "$(APP_ZIP)" || { echo "error: app-appcast: no $(APP_ZIP) to sign" >&2; exit 1; }
 	@test -n "$(SPARKLE_KEY_FILE)" && test -f "$(SPARKLE_KEY_FILE)" || { echo "error: app-appcast: SPARKLE_KEY_FILE isn't a file (docs/releasing.md, \"The key\")" >&2; exit 1; }
 	@$(MAKE) --no-print-directory $(SPARKLE_STAMP)

@@ -30,7 +30,7 @@ releases, lets whoever holds both install anything on every Mac that updates its
 the release access are what to protect.
 
 **Do not check the key with `sign_update --account ...` after `generate_keys`:** a second program reading the keychain item raises a macOS keychain dialog, which hangs a headless run until someone answers it.
-Check the exported file with the file form (`sign_update --ed-key-file <file> -p <any file>`, then `.build/debug/update-tool verify` as `make app-bundle` does) and delete the keychain item first or after, never read it twice.
+Check the exported file with the file form (`sign_update --ed-key-file <file> -p <any file>`, then `Packages/VarnickPeer/.build/debug/update-tool verify` as `make app-bundle` does) and delete the keychain item first or after, never read it twice.
 
 Then point the build at the file, in `Makefile.local` (git-ignored) or on the command line: `SPARKLE_KEY_FILE := $(HOME)/keys/varnick-update-key`
 ([`Makefile.local.example`](../Makefile.local.example)). It is read from the file, not the keychain, so a release works with the screen locked. `make app` refuses a missing file, one others can read,
@@ -192,7 +192,7 @@ virtual machine or the test account. None of it has run, and none of it is a pub
 **Making the test builds.** A check build carries the release public key and starts its updater only when a test feed is set, so it cannot ask the real feed by accident. To test with a key
 of your own, make a throwaway key as in [The key](#the-key) with another `--account` (its keychain item deleted the same way) and build both builds with its public half:
 `make app-bundle CHECK_BUILD=1 SPARKLE_PUBLIC_KEY=<throwaway public half>`, N from one commit and N+1 from a later one (the version comes from the commit's time). Zip each `Varnick.app` (`ditto -c -k --keepParent`),
-and write N+1's feed with `make app-appcast APP=<N+1 app> APP_ZIP=<N+1 zip> APP_APPCAST=<file> SPARKLE_KEY_FILE=<throwaway key file>` (it signs the zip with that key and checks the signature under the build's public key; edit the entry's `url` to
+and write N+1's feed with `make app-appcast APP=<N+1 app> APP_ZIP=<N+1 zip> APP_APPCAST=<file> SPARKLE_KEY_FILE=<throwaway key file> RELEASE_TAG=<tag>` (it signs the zip itself, so sign nothing by hand, and checks the signature under the build's public key; the default tag is made from the checked-out commit, which is not N+1's unless N+1 is checked out, so pass `RELEASE_TAG=v<N+1's short version>`; edit the entry's `url` to
 `http://127.0.0.1:8000/Varnick.zip`). Serve the folder with `python3 -m http.server 8000 --bind 127.0.0.1`, open N, and point it at the feed with a setting only a terminal writes, **before** it opens:
 `defaults write com.zabaca.varnick sparkleTestFeed http://127.0.0.1:8000/appcast.xml` (`defaults delete` removes it; the log says when the test feed is read). Only https, or http to this Mac, is taken.
 

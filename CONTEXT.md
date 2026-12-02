@@ -145,7 +145,7 @@ A **Build** that is signed, notarized and attached to a release, which a person 
 _Avoid_: Release (it already means giving up control of a pane), version
 
 **Appcast**:
-The one file, `appcast.xml`, attached to every release of a **Published build** beside the disk image and the zip, which installed apps read through the latest release's download address to learn the newest build. It holds one item: the zip's address, size and EdDSA signature, signed by the update key whose public half is `SUPublicEDKey` in `Info.plist`. A checkout never reads it.
+The one file, `appcast.xml`, attached to every release of a **Published build** beside the disk image and the zip, which installed apps read through the latest release's download address to learn the newest build. It holds one item: the zip's address and size and the zip's EdDSA signature, made with the update key whose public half is `SUPublicEDKey` in `Info.plist`; the feed itself is not signed. A checkout never reads it.
 
 **Device**:
 Another device of the user's on the tailnet, such as the phone, listed on a **Host** by its tailnet node so it may use that host's **Phone page**. It can be **in control** of a session, and is never contacted.
