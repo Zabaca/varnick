@@ -737,7 +737,7 @@ document.addEventListener("click", (e) => {
         <p class="kicker">06 · Messages</p>
         <h2 id="h-messages">Let sessions hand work to each other</h2>
         <p>With Messages between sessions on, a Claude session can send text to another session on the same Mac, or, with a second switch, on a Mac you have paired. The receiver sees who sent it and from which project, and answers the same way. A session started from another can report back to the one that started it.</p>
-        <p class="fine">Off until you turn it on. Turning it on takes a short checklist, including one administrator-password approval of Varnick's channel in this Mac's Claude Code policy. <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#anthropic-through-messages-between-sessions">What that allows</a>.</p>
+        <p class="fine">Off until you turn it on. Turning it on takes a short checklist, including one administrator-password approval of Varnick's channel in this Mac's Claude Code policy. <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#anthropic-through-messages-between-sessions">What a message allows</a>.</p>
       </div>
       <figure class="mock" role="img" aria-label="Two sessions side by side. The planner session sends the reviewer session a message asking it to check a migration before a rename. The reviewer reads the migration and answers that it is safe to run twice.">
         <div class="app">
@@ -760,7 +760,7 @@ document.addEventListener("click", (e) => {
         <p class="kicker">07 · Automations</p>
         <h2 id="h-automations">Run a prompt on a schedule</h2>
         <p>An automation is a prompt, a folder and a time, from every 15 minutes up to weekly. Varnick starts a Claude session for each run in the background, on your Claude plan, and keeps its tab out of the way until you open it. It tells you when a run needs you or stops on an error, and, if you ask, when each run is done. Make one in Settings, from the phone page, or by asking a Claude session.</p>
-        <p class="fine">It runs while Varnick runs on the Mac, and needs Keep sessions running. <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#automations-act-while-you-are-away">What that allows</a>.</p>
+        <p class="fine">It runs while Varnick runs on the Mac, and needs Keep sessions running. <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#automations-act-while-you-are-away">What a run can do while you are away</a>.</p>
       </div>
       <figure class="mock" role="img" aria-label="Settings, Automations. Three automations: a morning review of open pull requests on weekdays at 8, a weekly dependency check whose last run needs you, and a release notes draft every 6 hours.">
         <div class="app">
@@ -777,7 +777,7 @@ document.addEventListener("click", (e) => {
         <p class="kicker">08 · Peers</p>
         <h2 id="h-peers">Reach a session that runs on another machine</h2>
         <p>Pair Varnick on your other Macs, and with a headless Linux machine (x86_64, set up from a source checkout), over SSH with your own keys. A session runs on one machine and stays there. The others show its live screen and can take it over. Start one elsewhere by typing <code>^name</code> in the prompt.</p>
-        <p class="fine">Pairing shares your history and session records between your own Macs. <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#paired-macs">What is sent</a>.</p>
+        <p class="fine">Pairing shares your history, session records and Listening transcripts between your own Macs. <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#paired-macs">What is sent</a>.</p>
       </div>
       <figure class="mock" role="img" aria-label="Two panels. Settings, Peers lists three machines: this Mac, a laptop and a Linux box that is a headless host, with a field to add one by address. Next to it, a card for a session running on the laptop shows its live screen and a Take over button.">
         <div class="app">
@@ -804,7 +804,7 @@ document.addEventListener("click", (e) => {
       <div class="feature-text">
         <p class="kicker">09 · Phone</p>
         <h2 id="h-phone">Check on a session from your phone</h2>
-        <p>Turn on the Phone page and each machine serves a small web page to your own devices: its open sessions, Recent, a new session and a terminal. It is published with <code>tailscale serve</code> to your tailnet only, and only to devices you list.</p>
+        <p>Turn on the Phone page and each machine serves a small web page to your own devices: its open sessions, Recent, a new session and a terminal. It is published with <code>tailscale serve</code> to your tailnet only, for devices you list.</p>
         <p>The page can also notify your phone, per machine and per kind, when a session needs you, finishes or stops on an error.</p>
         <p class="fine">Off until you turn it on. It needs Bun and Tailscale. How it is protected, and its limits, are in <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#the-phone-page">Privacy and security</a>.</p>
       </div>
