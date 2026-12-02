@@ -22,28 +22,40 @@ setting lets others do, is in [privacy and security](privacy-and-security.md).
 
 Download `Varnick.dmg` from [the latest release](https://github.com/Zabaca/varnick/releases/latest) (the
 link `https://github.com/Zabaca/varnick/releases/latest/download/Varnick.dmg` always reaches the newest
-one). The app and the disk image are signed and notarized, so macOS opens them without a security warning.
-Each release also carries `Varnick.zip`, the same app zipped.
+one). The app and the disk image are signed and notarized: Apple checked them for malicious software and none was detected. A download still
+gets macOS's own first-open question, once, the first time you open it: "Varnick" is an app downloaded from the Internet, are you sure you want to
+open it? Choose **Open**. Each release also carries `Varnick.zip`, the same app zipped.
 
 1. Open the disk image and drag Varnick onto Applications in its window, then open it from Applications.
    Opened straight from the disk image or from Downloads, Varnick offers **Move to Applications**: it moves
    itself there, opens the moved copy and ejects the image, so peers and the Phone page never point at a
    path that is gone at the next launch. If it can't (Applications isn't writable, or a Varnick is running),
-   it says why and quits.
+   it says why and quits. Varnick shows its panel each time it starts, so while that panel is still up its key (⌃Space unless you
+   changed it in Settings › Shortcuts) hides it, and the next press shows it again.
 2. macOS asks for permissions when a feature first needs one, not at the first launch. Listening asks for
    the microphone and system audio; Point at the screen and Screen access ask for Accessibility and Screen
    Recording (Settings shows each and has a button to grant it). Screen Recording takes effect after a
-   restart, which Settings offers.
+   restart, which Settings offers. The first time Varnick reaches something on your local network (pairing a Mac, or a
+   page in a Browser pane at a local address), macOS asks whether Varnick may find devices on local networks,
+   with a sentence of Varnick's saying why. With no paired Macs and no Browser pane restored at a local address, Varnick makes no such request at launch, so nothing asks then.
 3. Settings › **Open at login** (off until you turn it on) starts Varnick with your Mac through Login Items.
    Remove it there or in System Settings.
 4. The app writes its log to `~/Library/Logs/Varnick.log`, and keeps its state in
    `~/Library/Application Support/Varnick`. One Varnick runs per account: a second one says where the
    first runs from and quits.
 
-**Updating.** The app does not update itself. Quit Varnick (the menu bar menu), then replace the app in
-Applications with the one in the newest download. Replacing it while it runs would leave peers reaching the
-new executable before Varnick has restarted. Settings › Peers says "Installed app: update it by downloading
-the newest build" for a Mac that runs the app.
+**Updating.** The app updates itself. Once a day it asks GitHub whether a newer build is out; at the second launch it asks
+whether it may. Choose **Check for Updates…** in the menu bar menu to ask now, and **Settings › Updates** to turn the daily
+check off. When the daily check finds a newer build, Varnick does not put a window in front of your work, in another app or in Varnick: the menu bar icon gets a small blue dot and the
+menu's top line reads "Update available: 2026.12.3…", which opens Sparkle's offer (put it off with Remind Me Later and the dot returns at the next daily check). **Check for Updates…** shows Sparkle's window at once. Choosing Install and Relaunch then asks Varnick's own
+question, the one Restart Varnick asks, with the panes that would end: **Restart Varnick** installs it and opens the new
+build; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick, which then opens again with the new build (Check for
+Updates brings the offer back). Because the question can appear while you type, ↩ and esc both answer **Not now**; Restart takes a click. If you were in the panel, it stays up with the keyboard back in your pane, and the ↩ that answered is not typed into it.
+A logout, restart or shutdown may not install a waiting update: Varnick can come back as the old build afterwards (if it opens at all; see **Open at login**), and the next
+check offers the update again. While an update is waiting (after Not now), the menu's top line reads "Restart to update…", and it and the menu's Restart Varnick are the same question. Settings › Peers says
+"Installed app: it updates itself; choose Check for Updates in the menu bar menu" for a Mac that runs the app. What the
+check sends is in [privacy and security](privacy-and-security.md#updates-from-github). A copy built from a checkout never
+checks: it updates as [`building.md`](building.md) says.
 
 To build it yourself instead, see [`building.md`](building.md).
 
@@ -55,6 +67,9 @@ To build it yourself instead, see [`building.md`](building.md).
   Claude Code still asks before an `rm` it can't resolve or that could hit your home folder or the project's root;
   **Skip the delete prompt too**, off until you turn it on, removes that last prompt for sessions that start skipping permissions,
   an automation set to Skip included, so `rm -rf ~` can then run unasked.
+- **Panes and sessions get your Mac's ssh agent,** as a Terminal window's shell does, so a session can use the keys it holds (a `git push` over
+  ssh, for example); that includes automation runs and the voice session. It stays on this Mac. See
+  [privacy and security](privacy-and-security.md#panes-and-sessions-get-the-macs-ssh-agent).
 - **The relevance filter is off** unless a TypeSafe key is present, in the Keychain, in the environment
   as `TYPESAFE_API_KEY`, or in `.env`. See [privacy and security](privacy-and-security.md#typesafe) for what turning it on sends.
 - **A session with no `#project` starts in Home,** a folder of Varnick's own, `~/Library/Application Support/Varnick/Home`, made the
@@ -178,7 +193,7 @@ other Mac: see [privacy and security](privacy-and-security.md#peers-over-ssh).
 
 Settings › Peers also shows each Mac's build and can upgrade it from `origin/main`, which fetches and builds the
 checkout (see [privacy and security](privacy-and-security.md#upgrades-from-originmain)). Only a Mac that runs a checkout can be upgraded this way; an
-installed app is updated by downloading the newest build. A Mac on the app speaks the protocol of the build it
+installed app updates itself. A Mac on the app speaks the protocol of the build it
 was made from, so when `main` has moved on, the two kinds of Mac may only be able to exchange hellos until the
 app is updated.
 

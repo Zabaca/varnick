@@ -411,17 +411,12 @@ enum SSHRunner {
 
     /// The command a pane runs to hold a terminal on `address`, with the same options and shared
     /// connection as every other call. Nil for an address ssh can't use. The pane's environment
-    /// is `paneEnvironment` on top of its own.
+    /// is `ClaudeSession.paneStart`, which carries the user's ssh agent.
     static func terminalCommand(address: String, command: String) -> (executable: String, arguments: [String])? {
         guard PeerAddress.isValid(address) else { return nil }
         try? FileManager.default.createDirectory(at: controlDirectory, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
         return (executable, options(for: address, terminal: true) + ["--", address, command])
-    }
-
-    /// What a pane's ssh needs beyond the minimal terminal environment: the user's agent.
-    static var paneEnvironment: [String] {
-        ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"].map { ["SSH_AUTH_SOCK=\($0)"] } ?? []
     }
 
     /// Runs `command` on `address` through the user's own ssh config. The command goes to the

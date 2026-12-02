@@ -200,6 +200,16 @@ public enum ClaudeCommand {
         ["-l", "-i", "-c", script, "claude"] + claudeArguments
     }
 
+    /// What a login shell exits with when `exec claude` finds nothing to run.
+    static let commandNotFoundStatus: Int32 = 127
+
+    /// Whether a client that ended is the shell saying it found no `claude`, as against a `claude` that started and exited. `status` is what the terminal
+    /// reported, which is the exit status when one path noticed the end and the raw `waitpid` status (the exit status shifted left 8) when another did.
+    public static func shellFoundNoClaude(status: Int32?) -> Bool {
+        guard let status else { return false }
+        return status == commandNotFoundStatus || (status & 0x7f == 0 && (status >> 8) & 0xff == commandNotFoundStatus)
+    }
+
     /// What follows `claude` in the script's arguments: the MCP config, the hooks' settings, skip permissions and agent,
     /// then `--resume <conversation>` or `--session-id <sessionID>` and the prompt after `--`. The order is
     /// part of the contract, and user text stays one argument each. `agent` is the one the host has found

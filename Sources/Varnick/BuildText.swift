@@ -70,6 +70,14 @@ enum BuildText {
         return line
     }
 
+    /// This Mac's build line when it is the installed app: its version and build, commit and protocol, and where it updates. It has no checkout, so
+    /// nothing is said of origin/main or fetching (`FirstRun.installedBuildLine`; a checkout's line is `buildLine`).
+    static func installedLine(_ report: PeerUpgradeReport, bundle: Bundle = .main) -> String {
+        let info = bundle.infoDictionary
+        return FirstRun.installedBuildLine(version: info?["CFBundleShortVersionString"] as? String, build: info?["CFBundleVersion"] as? String,
+                                           commit: report.commit, protocolVersion: report.protocolVersion)
+    }
+
     /// A paired Mac's details line start: "Varnick 4a61de4 · protocol 15 · 3 behind".
     static func summary(_ report: PeerUpgradeReport) -> [String] {
         var parts = [running(report)]
@@ -142,6 +150,10 @@ enum BuildText {
 
     /// The confirmation's wording, for the Mac `name`.
     static func restartQuestion(_ name: String) -> String { "Restart Varnick on \(name)? Only Varnick restarts, not the Mac." }
+
+    /// The update's version of the confirmation (ADR 0052), asked when Sparkle's installer is about to end Varnick, and what its other answer does.
+    static func updateQuestion(_ name: String) -> String { "Install the update and restart Varnick on \(name)? Only Varnick restarts, not the Mac." }
+    static let updateLater = "Not now installs it the next time Varnick quits."
 
     static func reconnecting(_ count: Int) -> String { "\(count) pane\(count == 1 ? "" : "s") reconnect\(count == 1 ? "s" : "")" }
 }

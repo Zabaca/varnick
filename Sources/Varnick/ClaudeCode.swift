@@ -64,11 +64,11 @@ final class ClaudeCodeState: ObservableObject, TextGenerating {
 
     // MARK: The environment
 
-    /// What a pane's login shell starts from, not Varnick's own environment: a Varnick started from a pane doesn't feed its pane's
-    /// variables back in.
+    /// What a pane's login shell starts from (`ClaudeSession.paneStart`), not Varnick's own environment: a Varnick started from a pane doesn't
+    /// feed its pane's variables back in.
     static func shellStart() -> [String: String] {
         var start: [String: String] = [:]
-        for entry in Terminal.getEnvironmentVariables(termName: "xterm-256color", trueColor: true) {
+        for entry in ClaudeSession.paneStart(shell: ClaudeSession.claudeShell) {
             guard let equals = entry.firstIndex(of: "=") else { continue }
             start[String(entry[..<equals])] = String(entry[entry.index(after: equals)...])
         }
@@ -90,6 +90,17 @@ final class ClaudeCodeState: ObservableObject, TextGenerating {
             environmentNote = found.shellFailure == nil ? nil : "Couldn't read your shell's environment; using Varnick's own"
         }
         return found
+    }
+
+    /// What the prompt line says when a session died because the login shell found no `claude` (`LauncherModel.sessionExited`).
+    static let notFoundLine = "Claude Code wasn't found on your login shell's PATH. Install it from claude.com/claude-code, then start again."
+
+    /// Whether the login shell finds no `claude` now. The shell is read again: a session that just died may have been started before Claude Code was
+    /// installed, and what was kept from launch would still say it is missing. A shell that can't be read says nothing, so that is false.
+    func claudeIsMissing() async -> Bool {
+        reading = nil
+        let found = await environment()
+        return found.shellFailure == nil && found.claude == nil
     }
 
     /// Starts the one read at launch, off the main thread.
