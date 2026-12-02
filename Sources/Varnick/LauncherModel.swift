@@ -2804,7 +2804,8 @@ final class LauncherModel: ObservableObject {
             activeTab = nil
             // The shell's "command not found" is a missing Claude Code, said so; the shell is read again to be sure (a `claude` that starts and
             // exits 127 for its own reasons gets the line below), and the line is put back if it finds one.
-            let missing = !session.resuming && session.restartedAt == nil && !session.isOnPeer && ClaudeCommand.shellFoundNoClaude(status: code)
+            let isNew = !session.resuming && session.restartedAt == nil && !session.isOnPeer
+            let missing = isNew && ClaudeCommand.shellFoundNoClaude(status: code)
             let exited = "Claude exited immediately (code \(code.map(String.init) ?? "?")). Is `claude` installed and logged in?"
             claudeError = session.restartedAt != nil
                 ? "Claude ended right after restarting \"\(session.label)\" (code \(code.map(String.init) ?? "?"))."
@@ -2815,6 +2816,13 @@ final class LauncherModel: ObservableObject {
                 Task { [weak self] in
                     guard let self, await !self.textGeneration.claude.claudeIsMissing(), self.claudeError == ClaudeCodeState.notFoundLine else { return }
                     self.claudeError = exited
+                }
+            } else if isNew, code == nil {
+                // A pane in zmx reports no exit code (zmx's client exits 0 however its session ended), so the 127 can't be read from it: the shell is
+                // asked instead, and the not-found line takes the other's place when it finds no `claude`.
+                Task { [weak self] in
+                    guard let self, await self.textGeneration.claude.claudeIsMissing(), self.claudeError == exited else { return }
+                    self.claudeError = ClaudeCodeState.notFoundLine
                 }
             }
             query = prompt
