@@ -2,7 +2,8 @@
 problem: closed-lid-pauses-sessions
 title: Hold a system-sleep assertion while on AC
 summary: A Stay awake on AC setting, off by default. While it is on, the Mac is on AC and isn't running hot, Launchy holds one PreventSystemSleep power assertion, the one `caffeinate -s` takes, and otherwise holds none. The menu bar item toggles the setting and says why nothing is held, and the icon shows when something is. The assertion dies with Launchy's process, so a quit or crash can't leave the Mac awake. No root and no helper. It solves the problem only if PreventSystemSleep keeps a closed Mac awake with no external display, which the user is testing.
-status: proposed
+status: rejected
+reason: On 2026-12-02 the owner decided a closed lid needs no engineering in Varnick ("use an always on paired machine", relayed by the lead). A session that must outlast a closed lid runs on a paired machine that stays on, another Mac or a headless Linux host, and the laptop watches it or takes it over. The `caffeinate -s` test this option was gated on was never recorded.
 ---
 
 ## Solution
