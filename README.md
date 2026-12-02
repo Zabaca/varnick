@@ -19,7 +19,6 @@
 </p>
 
 <p align="center">
-  <!-- demo: the re-cut gif (made-up data only) replaces this file; same path -->
   <img src="docs/assets/varnick-demo.gif" width="960" alt="Varnick's panel. Describing an old Claude session finds it and return resumes it; # picks the project and return starts Claude there. A session opens a web page beside itself, reads it, picks a date range and clicks Export, and the file lands in Downloads. With messages switched on in Settings, one session messages another and gets an answer. The session board lists sessions by what Claude is doing, one marked Needs permission. The Runs tab shows an automation that ran on its schedule and is waiting on you, with the mark in the menu bar.">
 </p>
 
@@ -41,12 +40,15 @@
   error, the menu bar icon gets a dot, a sound plays and the menu lists the session. The session board shows every tab
   by what Claude is doing in it. No macOS notification permission is asked for.
 - **Find any session or page by describing it.** Every Claude Code session you've had is listed and searchable, by
-  meaning as well as by words, and so is a Chrome history archive on your Mac that outlives Chrome's own.
-- **Reach a session on another machine, or from your phone.** Pair your other Macs, or a headless x86_64 Linux host set up from a source checkout, over SSH.
-  The phone page, served to your own devices over Tailscale, lists your sessions, takes notifications and has a voice mode.
-- **Ask out loud.** Turn on Listening, say "Hey Varnick" and your request goes to a Claude Code session of yours that
-  runs with permissions skipped, so anything the microphone hears can run a command on your Mac. It needs macOS 26,
-  Keep sessions running and Claude Code logged in. Listening is off at each launch.
+  words, and by meaning once you download the 650 MB search model (only when you ask). So is a Chrome history archive on your Mac that outlives Chrome's own.
+- **Reach a session on another machine, or from your phone.** Pair your other Macs over SSH, or a headless x86_64
+  Linux host (set up from a source checkout, with Swift, `apt` and passwordless `sudo` on it). The phone page, served to
+  your own devices over Tailscale, lists your sessions, takes notifications and has a voice mode. Both reach panes only
+  while Keep sessions running is on.
+- **Ask out loud.** In Settings, turn on Keep sessions running, Listening and Hey Varnick (all off until you do;
+  Listening needs macOS 26 and is off again at each launch), then say "Hey Varnick". Your request goes to a Claude
+  Code session of yours that runs with permissions skipped, so anything the microphone hears can run a command on
+  your Mac. It needs Claude Code logged in, and Claude Code's one-time skip-permissions warning accepted.
 
 ## Install
 
@@ -69,8 +71,8 @@ check finds a newer build, nothing opens by itself: the menu bar icon gets a sma
 reads "Update available", which opens the offer. Nothing installs until you choose Install, which asks the same question as Restart Varnick, with the panes the relaunch
 would end (Return and Escape both mean Not now, so Restart takes a click); Not now installs it the next time you
 quit Varnick, with "Restart to update" at the top of the menu meanwhile, and a logout, restart or shutdown may not install it. Updates are signed with Varnick's update key and checked before
-they install. A copy built from a checkout never checks. If you installed 2026.10.22, this is the last release
-you replace by hand.
+they install. A copy built from a checkout never checks. If you installed 2026.10.22 or 2026.10.10, replace the
+app by hand once with the 2026.12.2 build or later; after that it updates itself.
 
 Chrome (the only browser it reads), [Bun](https://bun.sh) and [Tailscale](https://tailscale.com) are optional;
 the [guide](docs/guide.md#requirements) says which features need them. Settings › Apps turns on apps from
@@ -97,7 +99,9 @@ On by default, through your own Claude Code:
 
 Anything else leaves only when you turn it on:
 
-- **Pairing a Mac** copies your browsing history and Claude prompts to it.
+- **Pairing a Mac** copies to it your whole browsing-history archive, your Claude prompts with Claude's last reply to
+  each, which tab holds each session, and Listening's transcripts (what you and the other side of your calls said, as
+  text), about once a minute while both Macs are awake.
 - **Choosing TypeSafe** for the relevance filter sends your searches, and the titles, sites and descriptions of
   their results, to TypeSafe. Experimental's own-steps Hey Varnick and Point at the screen send more, listed in
   [Privacy and security](docs/privacy-and-security.md#typesafe).
@@ -113,7 +117,12 @@ Anything else leaves only when you turn it on:
   also means approving Varnick's channel in this Mac's Claude Code policy (the administrator password, once) and letting Claude Code send Anthropic usage data.
   With **Also between my Macs and hosts** on, the same reaches sessions on your paired Macs that have turned it on, and on your headless hosts once you have approved them from a Mac's Settings, over the link they already use.
 - **Automations** start Claude sessions with nobody there to answer a dialog. A run acts with the permissions its
-  automation allows, which follow your Skip permissions setting unless the automation says otherwise.
+  automation allows, which follow your Skip permissions setting unless the automation says otherwise. You make
+  one in Settings, and a Claude session can make one too (Claude Code asks first unless Skip permissions is on).
+- **The phone page** is off until you turn it on. Its notifications go through Apple's or Google's push service, which
+  sees that a push went and when, never what is in it. It is served to your tailnet only, and has a known weakness:
+  on a Mac with the Tailscale app, any program on the Mac can pose as a listed device, so don't serve it on a Mac
+  others use or that runs programs you don't trust ([details](docs/privacy-and-security.md#the-phone-page)).
 - **A model server** you name gets your searches, your prompts and the text it embeds, and nothing goes past it.
 
 Claude sessions in Varnick's panes can also, with no switch, read what Varnick's own panel shows: whether it is open, which tab, pane or
@@ -129,8 +138,9 @@ Claude's replies (never tool output), and open what they find as Return does. Wh
 with the session. It needs no permission.
 
 Every terminal pane, Claude session and app pane Varnick starts is also given your Mac's ssh agent, as a Terminal
-window is. That includes automation runs and the voice session, which run with permission checks skipped, so a
-command they run can use your ssh keys without asking.
+window is, so a session can use its keys for any command it is allowed to run. The voice session always runs
+commands without asking, and so does an automation run when Skip permissions is on or the automation is set to
+Skip, so those can use the keys without asking.
 
 Everything Varnick reads, records and sends, and what it lets others do, is in
 [Privacy and security](docs/privacy-and-security.md).

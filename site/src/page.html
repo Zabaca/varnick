@@ -9,7 +9,7 @@
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Cpath%20d%3D%27M6%204.5L24%204.5L30.25%2027.94L30.25%2051.13ZM58%2011.5L40%2011.5L33.75%2034.94L33.75%2058.13Z%27%20fill%3D%27%238f3c12%27/%3E%3C/svg%3E">
 <style>
-/* ===== Tokens. Variant A is the default; B and C override them. light-dark() follows the theme toggle. ===== */
+/* ===== Tokens. light-dark() follows the theme toggle. ===== */
 *, *::before, *::after { box-sizing: border-box; }
 :root {
   color-scheme: light dark;
@@ -77,7 +77,6 @@ a:hover { text-decoration-thickness: 2px; }
 .top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--edge); }
 .top .wrap { display: flex; align-items: center; gap: 1.5rem; min-height: 3.5rem; }
 .brand { display: inline-flex; align-items: center; gap: .6rem; color: var(--ink); text-decoration: none; font: 700 1.15rem/1 var(--head); letter-spacing: .01em; }
-/* APP MARK SLOT: the menu-bar / app icon goes here. Placeholder: a serif V. Swap the .mark's contents for the real mark. */
 .mark { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; color: var(--accent); }
 .mark .fold, .hero-mark .fold { width: 100%; height: 100%; display: block; }
 .hero-mark { display: block; width: 4rem; height: 4rem; margin: 0 auto 1.6rem; color: var(--accent); }
@@ -229,6 +228,12 @@ html[data-variant="d"] .faq, html[data-variant="d"] .closing { width: min(100%, 
 .wb .ln { display: flex; gap: 8px; align-items: center; }
 .wb .ln i { flex: 1; } .wb .ln b { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #1f6f3a; background: #d6efdd; padding: 3px 6px; border-radius: 99px; }
 .wb .ln b.w { color: #8a5a00; background: #f6e7c7; }
+@container (max-width: 560px) {
+  .hdr .tabx:not(.on) { display: none; }
+  .row .t2 { flex-wrap: wrap; white-space: normal; row-gap: 2px; }
+}
+.hdr .tabx { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.hdr .tabs { min-width: 0; }
 @container (max-width: 520px) {
   .panes { grid-template-columns: 1fr; grid-template-rows: auto auto auto; height: auto; }
   .pane.big { grid-row: auto; }
@@ -509,8 +514,7 @@ document.addEventListener("click", (e) => {
 <header class="top">
   <div class="wrap">
     <a class="brand" href="#top" aria-label="Varnick, top of page">
-      <!-- APP MARK SLOT -->
-      <span class="mark" data-slot="app-mark"><svg class="fold" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 4.5L24 4.5L30.25 27.94L30.25 51.13ZM58 11.5L40 11.5L33.75 34.94L33.75 58.13Z" fill="currentColor"/></svg></span>
+      <span class="mark"><svg class="fold" viewBox="0 0 64 64" aria-hidden="true"><path d="M6 4.5L24 4.5L30.25 27.94L30.25 51.13ZM58 11.5L40 11.5L33.75 34.94L33.75 58.13Z" fill="currentColor"/></svg></span>
       <span>Varnick</span>
     </a>
     <nav aria-label="Main">
@@ -755,7 +759,7 @@ document.addEventListener("click", (e) => {
       <div class="feature-text">
         <p class="kicker">07 · Automations</p>
         <h2 id="h-automations">Run a prompt on a schedule</h2>
-        <p>An automation is a prompt, a folder and a time, from every 15 minutes up to weekly. Varnick starts a Claude session for each run in the background, on your Claude plan, and keeps its tab out of the way until you open it. It tells you when a run needs you or stops on an error, and, if you ask, when each run is done. Make one in Settings, from the phone page, or by asking a Claude session.</p>
+        <p>An automation is a prompt, a folder and a time, from every 15 minutes up to weekly. Varnick starts a Claude session for each run in the background, on your Claude plan, and keeps its tab out of the way until you open it. It tells you when a run needs you or stops on an error, and, if you ask, when each run is done. Make one in Settings, from the phone page, or by asking a Claude session (Claude Code asks first unless Skip permissions is on).</p>
         <p class="fine">It runs while Varnick runs on the Mac, and needs Keep sessions running. A run acts with the permissions you give its automation, with nobody there to answer a dialog: <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#automations-act-while-you-are-away">what that allows</a>.</p>
       </div>
       <figure class="mock" role="img" aria-label="Settings, Automations. Three automations: a morning review of open pull requests on weekdays at 8, a weekly dependency check whose last run needs you, and a release notes draft every 6 hours.">
@@ -773,7 +777,7 @@ document.addEventListener("click", (e) => {
         <p class="kicker">08 · Peers</p>
         <h2 id="h-peers">Reach a session that runs on another machine</h2>
         <p>Pair Varnick on your other Macs, and with a headless Linux machine (x86_64, set up from a source checkout), over SSH with your own keys. A session runs on one machine and stays there. The others show its live screen and can take it over. Start one elsewhere by typing <code>^name</code> in the prompt.</p>
-        <p class="fine">Pairing copies your Claude prompts and your Chrome history to the other Mac. <a href="#privacy">What is sent</a>.</p>
+        <p class="fine">Pairing copies to the other Mac your whole Chrome history archive, your Claude prompts with Claude's last reply to each, which tab holds each session, and Listening's transcripts (what you and the other side of your calls said, as text), about once a minute while both are awake. <a href="#privacy">What is sent</a>.</p>
       </div>
       <figure class="mock" role="img" aria-label="Two panels. Settings, Peers lists three machines: this Mac, a laptop and a Linux box that is a headless host, with a field to add one by address. Next to it, a card for a session running on the laptop shows its live screen and a Take over button.">
         <div class="app">
@@ -823,9 +827,9 @@ document.addEventListener("click", (e) => {
       <div class="feature-text">
         <p class="kicker">10 · Voice</p>
         <h2 id="h-spoken">Ask out loud</h2>
-        <p>Turn on Listening, say &ldquo;Hey Varnick&rdquo; and ask, and end the request with &ldquo;over&rdquo;. Your request goes to a Claude Code session of yours, which has your settings, your history search and Varnick's tools, and answers aloud. Voice mode keeps the conversation going without the wake phrase, here and on the phone page.</p>
+        <p>In Settings, turn on Keep sessions running, Listening and Hey Varnick (all off until you do), say &ldquo;Hey Varnick&rdquo; and ask, and end the request with &ldquo;over&rdquo;. Your request goes to a Claude Code session of yours, which has your settings, your history search and Varnick's tools, and answers aloud. Voice mode keeps the conversation going without the wake phrase, here and on the phone page.</p>
         <p><b>The session runs with permissions skipped.</b> Anything the microphone hears, a video or a person in the room included, can make it run a command on your Mac. Leave Listening off if that is too much.</p>
-        <p class="fine">Listening is off each time Varnick starts and needs macOS 26. Voice needs Keep sessions running and Claude Code signed in, and sends what you say and what the session reads to Anthropic: see <a href="#privacy">what is sent</a>. The arrow in the picture is Point at the screen, an experiment in Settings that needs a TypeSafe key.</p>
+        <p class="fine">Listening is off each time Varnick starts and needs macOS 26. Voice needs Claude Code signed in and its one-time skip-permissions warning accepted, and sends what you say and what the session reads to Anthropic: see <a href="#privacy">what is sent</a>. The arrow in the picture is Point at the screen, an experiment in Settings that needs a TypeSafe key and Answer with Varnick's own steps.</p>
       </div>
       <figure class="mock" role="img" aria-label="A dialog titled Backup with a button named Allow. A red ring is drawn around the Allow button, an arrow points at it, and a sign beside it reads: The Allow button. Under the picture, a transcript shows the spoken request and the spoken answer.">
         <div class="app">
@@ -874,7 +878,7 @@ document.addEventListener("click", (e) => {
   <!-- ============ Privacy ============ -->
   <section class="privacy" id="privacy" aria-labelledby="h-privacy">
     <h2 id="h-privacy">What stays on your Mac, and what is sent</h2>
-    <p class="intro">Varnick works on your own data. Your history archive, search model and transcripts are stored on your Mac. The Claude sessions you start go to Anthropic, as they do without Varnick, and so does what they read through Varnick. By default your own Claude Code also writes summaries and titles of your sessions in the background, which sends those exchanges to Anthropic; you can turn that off. The downloaded app also asks GitHub once a day for the release feed, if you allow it at the second launch, with no profile of your Mac. Every pane and session is given your Mac's ssh agent, as a Terminal window is, so a session that runs with permission checks skipped (an automation run, the voice session) can use your ssh keys without asking. What else leaves, and when, is listed in <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md">Privacy and security</a>.</p>
+    <p class="intro">Varnick works on your own data. Your history archive, search model and transcripts are stored on your Mac. The Claude sessions you start go to Anthropic, as they do without Varnick, and so does what they read through Varnick. By default your own Claude Code also writes summaries and titles of your sessions in the background, which sends those exchanges to Anthropic; you can turn that off. The downloaded app also asks GitHub once a day for the release feed, if you allow it at the second launch, with no profile of your Mac. Every pane and session is given your Mac's ssh agent, as a Terminal window is, so a session can use its keys for any command it is allowed to run. The voice session always runs commands without asking, and so does an automation run when Skip permissions is on or the automation is set to Skip, so those can use the keys without asking. What else leaves, and when, is listed in <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md">Privacy and security</a>.</p>
   </section>
 
   <!-- ============ FAQ ============ -->
@@ -882,7 +886,7 @@ document.addEventListener("click", (e) => {
     <h2 id="h-faq">Questions</h2>
     <div class="faq-list">
       <details><summary>What do I need to run it?</summary><div>
-        <p>An Apple Silicon Mac on macOS 14 or later, and the Claude Code command line, which Varnick's Claude panes run through your login shell. Chrome, if you want its history and bookmarks searched. Bun for the Phone page and for app panes. Tailscale for peers and the Phone page. Listening needs macOS 26. Automations and voice need the Keep sessions running setting. If Claude Code isn't installed, Varnick says so and where to get it.</p></div></details>
+        <p>An Apple Silicon Mac on macOS 14 or later, and the Claude Code command line, which Varnick's Claude panes run through your login shell. Chrome, if you want its history and bookmarks searched. Bun for the Phone page and for app panes. Tailscale for peers and the Phone page. Listening needs macOS 26. Automations, voice, peers and the Phone page's sessions need the Keep sessions running setting. If Claude Code isn't installed, Varnick says so and where to get it.</p></div></details>
       <details><summary>What will macOS say when I open it?</summary><div>
         <p>Varnick is signed and notarized: Apple checked it for malicious software and none was detected. A download still gets macOS's own question the first time you open it, that it is an app downloaded from the Internet; choose Open. Varnick's panel then opens and names its hotkey and the menu bar icon. After that macOS asks for a permission only when a feature first needs one, so nothing else asks at the first launch. The local-network question comes when you pair a Mac, or open a page on your local network.</p></div></details>
       <details><summary>Does it send my browsing history anywhere?</summary><div>
@@ -892,7 +896,7 @@ document.addEventListener("click", (e) => {
       <details><summary>Which browsers does it read?</summary><div>
         <p>The history and bookmarks search reads Chrome only, every profile; no other browser is read. Pages you open in Varnick are drawn by its own copy of Chromium, with logins of its own, and never use your Chrome's.</p></div></details>
       <details><summary>Does it work on Windows or Linux?</summary><div>
-        <p>The app is for Macs. An x86_64 Linux machine with no Varnick app can host sessions for a Mac: you install a small relay on it from a Mac, from a checkout of the source (it builds on the Linux machine, which needs Swift), and the Mac starts and controls sessions there.</p></div></details>
+        <p>The app is for Macs. An x86_64 Linux machine with no Varnick app can host sessions for a Mac: you install a small relay on it from a Mac, from a checkout of the source (it builds on the Linux machine, which needs Swift, apt and passwordless sudo), and the Mac starts and controls sessions there.</p></div></details>
       <details><summary>Do my sessions survive a restart or a closed lid?</summary><div>
         <p>Not by default. Restarting Varnick ends the process in every pane, though Claude conversations resume. Settings has a Keep sessions running option that holds each pane in zmx so Varnick can reconnect. A Mac that sleeps pauses everything on it, including with the lid closed. A fix for that is not built yet.</p></div></details>
       <details><summary>Will it tell me when a session finishes?</summary><div>
@@ -902,7 +906,7 @@ document.addEventListener("click", (e) => {
       <details><summary>Can the arrow point at anything?</summary><div>
         <p>This is Point at the screen, an experiment (Settings › Experimental, with Answer with Varnick's own steps on). It points at what the window shows to macOS Accessibility, and at text it can read from a picture of the window if you grant Screen Recording. It does not point into a terminal pane. It needs the relevance filter on TypeSafe with a key, because TypeSafe chooses the element. Chrome pages need Screen Recording.</p></div></details>
       <details><summary>Is the Phone page safe?</summary><div>
-        <p>It is off until you turn it on, reachable only through your tailnet, and answers only devices you list. One weakness is known and written down: when Tailscale can't serve a socket, the page falls back to a mode in which any program on the Mac can pose as a listed device. Settings says when that is the case, and <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#the-phone-page">Privacy and security</a> says how to avoid it.</p></div></details>
+        <p>It is off until you turn it on, published only to your tailnet, and answers only devices you list. One weakness is known and written down: on a Mac with the Tailscale app installed, the usual case, the page runs in loopback mode, and updating the app does not change that. In that mode any program on the Mac, other accounts' included, can pose as a listed device and start and drive sessions as you. Don't serve the page on a Mac other people have accounts on, or that runs programs you don't trust. Settings says which mode it is in, and <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#the-phone-page">Privacy and security</a> has the details.</p></div></details>
       <details><summary>How is it licensed?</summary><div>
         <p>The source is available, and the licence is Fair Source: the Functional Source License. Use it, at work too, read and change the code, but don't offer it or a fork of it in a commercial product or service that competes with Varnick. Each version also becomes Apache 2.0 two years after its release. It is not open source until then. The source is on <a href="https://github.com/Zabaca/varnick">GitHub</a>, and third-party code and models are credited in the notices file.</p></div></details>
       <details><summary>Does it update itself?</summary><div>
