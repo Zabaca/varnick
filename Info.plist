@@ -9,10 +9,10 @@
     <string>Varnick</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>While listening is on, Varnick transcribes what you say into today's transcript, on this Mac.</string>
-    <!-- The one tracked place for the public half of the release's EdDSA key (ADR 0052): what the installed app checks every update's signature against. Until the real
-         key is committed it is the placeholder, and `make app` refuses to publish with it while the app never starts its updater. Never a private key. -->
+    <!-- The one tracked place for the public half of the release's EdDSA key (ADR 0052): what the installed app checks every update's signature against. Never a private key.
+         A build with the placeholder instead is refused by `make app`, and the app never starts its updater. -->
     <key>SUPublicEDKey</key>
-    <string>PLACEHOLDER-the-release-key-has-not-been-made-yet</string>
+    <string>6YmX7DeNJUixyo46agxCPO9GhD/yZNugJs5ju2+D53Y=</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>While listening is on, Varnick transcribes what your Mac plays (calls, videos) into today's transcript, on this Mac.</string>
 </dict>

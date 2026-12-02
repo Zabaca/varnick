@@ -9,7 +9,7 @@ and [0026](adr/0026-varnick-ships-on-a-disk-image-and-moves-itself-to-applicatio
 Every release's zip is signed with an EdDSA key of its own, apart from the Developer ID, and the installed apps check that signature before they extract an update (ADR
 [0052](adr/0052-the-installed-app-updates-itself-with-sparkle-loaded-at-run-time-and-a-release-signs-its-zip-with-a-key-of-its-own.md)). The key is made **once**, by the maintainer,
 on the Mac that releases. The private half is a 44-character file that never enters the repository, a message or a log; the public half is in `Info.plist` (`SUPublicEDKey`), the only tracked place it
-appears, and is a marked placeholder until it is committed: `make app` refuses to publish while it is, and `make app-bundle CHECK_BUILD=1` builds with it, an app that never starts its updater.
+appears. Were it the marked placeholder again, `make app` would refuse to publish, and `make app-bundle CHECK_BUILD=1` would build an app that never starts its updater.
 
 To make it, with the Sparkle tool the build pins (`make sparkle` fetches it into `.build/sparkle/`):
 
@@ -26,6 +26,9 @@ The first line of `generate_keys` makes the key and leaves it in the login keych
 to allow it), `-x` writes the private half to the file, `-p` prints the public half (44 characters of base64, ending in `=`), and the last command removes the keychain copy, so the file is the only
 one. Put the public half in `Info.plist` as the `SUPublicEDKey` string and commit it; copy the file into the maintainers' encrypted store, since **losing it strands no one** (a release signed with
 the Developer ID and a new `SUPublicEDKey` rotates the key, ADR 0052). A leaked file is not enough to forge an update, since the new app must also be signed by this Developer ID team, but it is one of the two locks: rotate it the same way.
+
+**Do not check the key with `sign_update --account ...` after `generate_keys`:** a second program reading the keychain item raises a macOS keychain dialog, which hangs a headless run until someone answers it.
+Check the exported file with the file form (`sign_update --ed-key-file <file> -p <any file>`, then `.build/debug/update-tool verify` as `make app-bundle` does) and delete the keychain item first or after, never read it twice.
 
 Then point the build at the file, in `Makefile.local` (git-ignored) or on the command line: `SPARKLE_KEY_FILE := $(HOME)/keys/varnick-update-key`
 ([`Makefile.local.example`](../Makefile.local.example)). It is read from the file, not the keychain, so a release works with the screen locked. `make app` refuses a missing file, one others can read,
