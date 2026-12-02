@@ -1,0 +1,32 @@
+# What the engine's licences and source are pinned to (scripts/engine-licences.sh; docs/releasing.md, "The engine's licences and source").
+# Plain NAME=value lines, read by that script. `make check-licences` refuses a build when ENGINE_ZEBKIT_VERSION and ENGINE_ZEBKIT_ARCHIVE_SHA256
+# are not the Makefile's ZEBKIT_VERSION and ZEBKIT_SHA256, so a new zebkit means going through every line here and LICENSES/Engine-source.txt.
+
+# The engine Varnick.app carries: zebkit's release tag, the commit it points to, and the archive the Makefile fetches.
+ENGINE_ZEBKIT_VERSION=0.4.0
+ENGINE_ZEBKIT_COMMIT=bb90a18f09e1c3c4c2ccb481a3d1b79e62f74c78
+ENGINE_ZEBKIT_ARCHIVE_SHA256=b94bf42c6485b6226b667fe5cdb80f341b24d1a4a1d41297039d79ccd02945c8
+
+# The Chromium release zebkit's upstream.lock names at that tag, and the commit its tag points to (git ls-remote on Chromium's repository).
+ENGINE_CHROMIUM_VERSION=157.0.8103.38
+ENGINE_CHROMIUM_COMMIT=a733b5afbb3ba618844ff8876b89ad1a774b2f18
+# Chromium's FFmpeg, from `ffmpeg_revision` in Chromium's DEPS at that commit.
+ENGINE_FFMPEG_COMMIT=5c85ff666b3434d9323b83437f910ad8431ab7c9
+
+# The notices. zebkit 0.4.0's archive carries none; zebkit 0.5.0's macOS archive carries Chromium's own licence tool's list for the engine
+# (the same Chromium; what differs in the build files between the two tags is Chromium's find_in_page component, a BSD-style part of
+# Chromium itself, and two patches to Chromium's own content/ code). ENGINE_LGPL_SHA256 is its LICENSE, the LGPL 2.1 text, byte for byte FFmpeg's COPYING.LGPLv2.1;
+# ENGINE_NOTICES_SHA256 is the engine part of its THIRD_PARTY_NOTICES.txt (what comes before the Rust crates of zebkit-mcp, which Varnick does not ship).
+ENGINE_NOTICES_VERSION=0.5.0
+ENGINE_NOTICES_ARCHIVE_SHA256=7054d6f2079445c008ae78d99ce7ceec697cc927a8632b9e99f0c4d2a632dbd1
+ENGINE_LGPL_SHA256=246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30
+ENGINE_NOTICES_SHA256=bd11d38f424e53b24f22a859ddbe61fa41e09a6d53100aaa1d72698808757574
+
+# The content of each piece of source taken from Chromium's Gitiles (a digest of every file's SHA-256 and every link's target, sorted by
+# path; tree_digest in the script). Gitiles' archives differ byte for byte between downloads, so the content is what is pinned.
+ENGINE_DIGEST_FFMPEG=14a3a45c1d068b6c0ba8cc4bf50180596683730054036386bbfd0a247837f763
+ENGINE_DIGEST_LIBUSB=04b7165c2f3a76d1f69d91c3e1ce431c7a63326c544bd4569ed0deca00aacdd0
+ENGINE_DIGEST_BLINK_RENDERER=66b3309690a501aa149dd27e50e642fbc74dd2c710d32ba25affbb4d323625a5
+ENGINE_DIGEST_BLINK_PUBLIC=e5c6009c451c0f7507b1c8b15ebfc59bea6383ab6858f36b59b4686a4c900717
+ENGINE_DIGEST_BLINK_COMMON=f256a6c359a8cdb4b9e65d7c6bdf0f93f457f4db5123835c138ec431ea9daa35
+ENGINE_DIGEST_SYMPHONIA=0ee4e6159d7e2cdc98da972f44006f9ac7ecfda657c062e181636d3eda9ea2fe

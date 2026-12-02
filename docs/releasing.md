@@ -11,13 +11,14 @@ and [0026](adr/0026-varnick-ships-on-a-disk-image-and-moves-itself-to-applicatio
   key file; [`Makefile.local.example`](../Makefile.local.example) shows both. Use the key file when the screen is locked, because the
   keychain profile cannot be read then. Neither goes in a tracked file or a message.
 - `uv` is on the PATH: the disk image is built with dmgbuild, which `uvx` runs.
-- **Anthropic's legal agreements are read** (https://code.claude.com/docs/en/legal-and-compliance) before the first release that
-  ships the Agent SDK, which `agent.js` in the app contains (ADR 0029; its licence is in `THIRD_PARTY_NOTICES.md`). Option 02 of
-  `docs/problems/text-generation-ignores-the-claude-subscription/` is the way back if they don't allow it.
+- **Anthropic's legal agreements were read on 2026-10-21**, before the first release that shipped the Agent SDK, which `agent.js` in the app contains
+  (ADR 0029; `THIRD_PARTY_NOTICES.md` records it and the SDK's licence). Read them again (https://code.claude.com/docs/en/legal-and-compliance) before a change in who
+  uses Varnick as large as a launch: they bear on whether the text helper, which runs the user's own `claude` under their own login, may be offered to many people.
+  Option 02 of `docs/problems/text-generation-ignores-the-claude-subscription/` is the way back if they don't allow it.
 - `TextHelper/check.sh` passes against the build.
-- **Chromium's notices are an open release blocker, and James's to resolve.** A release must not ship `Zebkit.framework` until `LICENSES/` carries the
-  LGPL-2.1 text, the source offer the LGPL requires and Chromium's third-party notices. The zebkit archive ships no licence or notice file (its credits
-  may be inside `zebkit.pak`, unverified). Step 8 of option 02 of `docs/problems/two-browser-panes/` has the requirement; `THIRD_PARTY_NOTICES.md` lists the framework.
+- **The engine's licences are in `LICENSES/`** and `make check-licences` passes (`make app` runs it): the LGPL 2.1 text, Chromium's third-party notices and
+  `Engine-source.txt`, in step with `scripts/engine-licences.pins` and the Makefile's `ZEBKIT_VERSION`. A new zebkit makes the check fail until its commit, Chromium
+  revision, notices and source digests are pinned and the three files say so (step 4 says how the source file is made).
 
 ## 2. Build
 
@@ -38,8 +39,10 @@ makes the same numbers: `CFBundleShortVersionString` is `2026.10.10` (no leading
 `Varnick.app` carries `Zebkit.framework` (Chromium) in `Contents/Frameworks`, signed as ADR [0048](adr/0048-a-chromium-pane-embeds-zebkit-and-serves-cdp-so-a-session-can-drive-the-page-the-user-sees.md)
 says. It is 143 MB unpacked; the app zips to 140.2 MB and the framework alone to 61.0 MB (as the reviewer measured on 2026-11-13); the disk image's size is unmeasured.
 
-**Notarization with the framework in the app has not been tried.** The trial, from a clean checkout of `main` with the notary credential in `Makefile.local`,
-sends the app (not the disk image) to Apple's notary service and publishes nothing, and is the user's to start:
+**Notarization with the framework in the app was tried on 2026-12-01 and passed.** `Varnick.app` built from bb41b80 with `make app CHECK_BUILD=1` (Apple's notary
+service answered Accepted with no issues, submission a5ef25da-2e1c-4e36-95d8-07351152b9cb), was stapled, and a quarantined copy passed `spctl` as `source=Notarized Developer ID`.
+Not yet run: the Chromium check below, from a bundle. The trial sends the app (not the disk image) to Apple's notary service and publishes nothing; to repeat it, from a clean
+checkout of `main` with the notary credential in `Makefile.local`:
 
 ```
 make app CHECK_BUILD=1
@@ -87,14 +90,26 @@ Don't publish a build whose Chromium failed this check: Chromium is the only eng
   `v2026.10.10-2`. `gh release list` shows what exists.
 - **Title:** `Varnick <short version> (build <CFBundleVersion>)`.
 - **Target:** the full SHA of the commit the app was built from (the commit the build printed), not `main`, which may have moved.
+- **The engine's source file**, which the LGPL parts of `Zebkit.framework` need (`LICENSES/Engine-source.txt` is the offer the app carries). `make engine-source` builds
+  `.build/engine-source/Varnick-engine-source-zebkit-<zebkit version>.tar.xz` and its `.sha256` from public upstream repositories, each at the revision and with the
+  content `scripts/engine-licences.pins` pins (zebkit at its release tag; Chromium's FFmpeg; Chromium's libusb, Blink and symphonia files), and stops at any mismatch.
+  It needs the network and several minutes; it uploads nothing. Its SHA-256 goes in the notes. The file is the same for every release that carries the same zebkit, so a
+  release may attach the one an earlier release made, if its checksum is the same.
 - **Notes**, in a file: what is new; how to install (open the dmg, drag Varnick to Applications); the requirements; how to update; that
   it is signed and notarized; the commit and build; the SHA-256 of `Varnick.dmg` and of `Varnick.zip`; and that Varnick is not affiliated
-  with or endorsed by Anthropic. The latest release is the model: `gh release view <tag>`.
+  with or endorsed by Anthropic. The latest release is the model: `gh release view <tag>`. A release that carries the framework adds a line of its own, and its SHA-256:
+  "The source of the browser engine's LGPL parts (zebkit, FFmpeg, libusb and Blink's WebKit-derived code) is attached as `Varnick-engine-source-zebkit-0.4.0.tar.xz`;
+  `Varnick.app/Contents/Resources/LICENSES/` has the licences and says what is in it."
 
 ```
 gh release create <tag> --repo Zabaca/varnick --target <full commit> --title "<title>" --notes-file <notes> --latest \
-  .build/app/Varnick.dmg .build/app/Varnick.dmg.sha256 .build/app/Varnick.zip .build/app/Varnick.zip.sha256
+  .build/app/Varnick.dmg .build/app/Varnick.dmg.sha256 .build/app/Varnick.zip .build/app/Varnick.zip.sha256 \
+  .build/engine-source/Varnick-engine-source-zebkit-0.4.0.tar.xz .build/engine-source/Varnick-engine-source-zebkit-0.4.0.tar.xz.sha256
 ```
+
+**Where the choice of offer lives.** Attaching the source is the default way of meeting the LGPL's source duty; the alternative is a written offer, valid for three years, to send the
+source on request, which is a promise in Zabaca's name for that long. Switching is these three places and nothing else: the "Where the source is" part of `LICENSES/Engine-source.txt`,
+the notes line above, and the two attached files in the command above; `make engine-source` and the pins stay, since the source is still made, for whoever asks.
 
 ## 5. Verify the links
 
@@ -105,6 +120,8 @@ gh release create <tag> --repo Zabaca/varnick --target <full commit> --title "<t
 curl -sIL -o /dev/null -w '%{http_code}\n' https://github.com/Zabaca/varnick/releases/latest/download/Varnick.zip
 curl -sL https://github.com/Zabaca/varnick/releases/latest/download/Varnick.dmg | shasum -a 256
 ```
+
+A release with the framework also answers 200 for `releases/download/<tag>/Varnick-engine-source-zebkit-<version>.tar.xz`, whose SHA-256 is the one in the notes.
 
 ## 6. When a downloaded file's name changes
 
