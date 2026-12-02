@@ -2,7 +2,7 @@
 # Sparkle's standard user driver delegate, as Varnick implements it (Sources/Varnick/Updates.swift, `SparkleUserDriverDelegate`; ADR 0052). Sparkle reads every method of it
 # with `respondsToSelector` and calls it with the types its header gives, so a selector spelled wrong is a silent no-op in every installed copy and a wrong type is a crash.
 # This reads the pinned framework (`make sparkle` fetches it) and says: (1) the protocol's twelve optional methods have the type encodings below, in the header's order;
-# (2) every selector Varnick implements is in the framework's binary; (3) Updates.swift spells each of them in an @objc(...) and nothing else. A Swift Bool in an @objc
+# (2) every selector Varnick implements is in the framework's binary; (3) Updates.swift spells each of them in an @objc(...) and nothing else, and (4) the framework has the three properties Updates.swift reads by key. A Swift Bool in an @objc
 # method is `B` on arm64, which is what `BOOL` is there, so the encodings of Varnick's methods are the ones read here.
 #
 #   scripts/check-sparkle-delegate.sh <Sparkle.framework>    (`make check-sparkle-delegate`)
@@ -41,4 +41,10 @@ done
 grep -o '@objc(standardUserDriver[^)]*)' "$source" | sed 's/^@objc(//; s/)$//' | while read -r spelled; do
   printf '%s\n' "$selectors" | grep -qxF "$spelled" || { echo "error: sparkle-delegate: $source has @objc($spelled), which is not a selector of the pinned Sparkle" >&2; exit 1; }
 done
-echo "check-sparkle-delegate: ok (Sparkle's 12 optional methods have the pinned types; 6 selectors present and spelled in $source)"
+# The names Updates.swift reads by key-value coding (`value(forKey:)`): a key the framework no longer has makes the read nil, which is a silent wrong answer.
+# `userInitiated` is SPUUserUpdateState's, the other two SUAppcastItem's.
+for key in userInitiated displayVersionString versionString; do
+  grep -qxF "$key" .build/sparkle/binary-strings.txt || { echo "error: sparkle-delegate: the framework has no property $key, which $source reads by key" >&2; exit 1; }
+  grep -qF "forKey: \"$key\"" "$source" || { echo "error: sparkle-delegate: $source does not read $key by key" >&2; exit 1; }
+done
+echo "check-sparkle-delegate: ok (Sparkle's 12 optional methods have the pinned types; 6 selectors present and spelled in $source; 3 key-value names present)"

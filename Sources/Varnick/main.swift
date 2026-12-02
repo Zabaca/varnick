@@ -326,11 +326,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // The saved tabs are restored and the notifier reads by now. The first check runs a slot missed while Varnick was quit, once.
         model.startAutomations()
         // Last: the updater's first check, or its question at the second launch, comes with Varnick settled. Only in an installed app (ADR 0052).
-        Updates.shared.personIsInVarnick = { [weak self] in
-            // Key, not active: a panel that doesn't activate Varnick still takes the person's keys.
-            guard let self else { return false }
-            return self.panel.isVisible && self.panel.isKeyWindow
-        }
         Updates.shared.onReminderChange = { [weak self] in self?.showUpdateLine() }
         Updates.shared.start()
         model.startVoiceSession()

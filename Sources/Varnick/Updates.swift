@@ -29,9 +29,6 @@ final class Updates: NSObject {
         didSet { if reminder != oldValue { onReminderChange?() } }
     }
     var onReminderChange: (() -> Void)?
-    /// Whether the person is in Varnick now (its panel is the key window of the active app), set by the app: a scheduled check that finds an update then lets Sparkle
-    /// show the offer at once, and otherwise leaves it to the reminder.
-    var personIsInVarnick: () -> Bool = { false }
 
     var isRunning: Bool { controller != nil }
 
@@ -144,11 +141,11 @@ private final class SparkleUserDriverDelegate: NSObject {
     @objc(supportsGentleScheduledUpdateReminders)
     var supportsGentleScheduledUpdateReminders: Bool { true }
 
-    /// A scheduled check found an update: Sparkle shows the offer at once only when the person is in Varnick; anywhere else it is Varnick's reminder
-    /// (`UpdateReminder.whoShowsScheduled`), whatever `immediateFocus` (a recent launch) says. Not asked for a check the person started.
+    /// A scheduled check found an update: never Sparkle's window, wherever the person is and whatever `immediateFocus` (a recent launch) says; it is Varnick's
+    /// reminder (`UpdateReminder.sparkleShowsScheduledUpdate` says why). Not asked for a check the person started: Sparkle always shows that one.
     @objc(standardUserDriverShouldHandleShowingScheduledUpdate:andInImmediateFocus:)
     func shouldHandleShowingScheduledUpdate(_ update: AnyObject, andInImmediateFocus immediateFocus: Bool) -> Bool {
-        MainActor.assumeIsolated { UpdateReminder.whoShowsScheduled(personInVarnick: Updates.shared.personIsInVarnick()) == .sparkle }
+        UpdateReminder.sparkleShowsScheduledUpdate
     }
 
     /// An update is about to be shown, by Sparkle (`handleShowingUpdate`) or left to Varnick: the one left to Varnick becomes the reminder.

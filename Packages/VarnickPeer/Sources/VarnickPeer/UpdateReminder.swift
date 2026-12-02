@@ -1,9 +1,8 @@
 import Foundation
 
 /// What Varnick shows of an update it has not put in front of the person (ADR 0052, the amendment of 2026-12-02), pure so `make check-update` can run it over
-/// made-up events: Sparkle's standard window, which Sparkle shows over the app the person is in when a scheduled check finds an update at launch, is shown
-/// by Sparkle only when the person is in Varnick; otherwise Varnick marks the menu bar icon and adds a line to the menu, and the person opens the offer
-/// from there. A staged update that waits for the next quit (Not now, `Updates.updateWaiting`) has a line of its own. `Updates` feeds it Sparkle's
+/// made-up events: Sparkle's standard window, which Sparkle shows over the app the person is in (or hides behind every window of Varnick) when a scheduled check finds an update, is shown
+/// never shown by Sparkle: Varnick marks the menu bar icon and adds a line to the menu, and the person opens the offer from there. A staged update that waits for the next quit (Not now, `Updates.updateWaiting`) has a line of its own. `Updates` feeds it Sparkle's
 /// standard user driver delegate calls and the installer's, and the app draws what it says.
 public struct UpdateReminder: Equatable {
     /// The version text of an update a scheduled check found while the person was elsewhere, and who has not looked at its offer yet.
@@ -15,23 +14,17 @@ public struct UpdateReminder: Equatable {
 
     // MARK: Who shows a scheduled update
 
-    public enum Shown: Equatable {
-        /// Sparkle's standard window, at once, as it always did.
-        case sparkle
-        /// Varnick's mark and menu line; the offer comes up when the person asks for it.
-        case varnick
-    }
-
-    /// `standardUserDriverShouldHandleShowingScheduledUpdate`: a scheduled check that finds an update never takes the keyboard or comes in front of the
-    /// person's work. In Varnick (its panel is the key window of the active app) Sparkle shows the offer at once; anywhere else it is Varnick's reminder,
-    /// whatever Sparkle's own idea of "immediate focus" (a recent launch, an idle Mac) says. A check the person asked for never gets here: Sparkle always
-    /// shows it.
-    public static func whoShowsScheduled(personInVarnick: Bool) -> Shown { personInVarnick ? .sparkle : .varnick }
+    /// `standardUserDriverShouldHandleShowingScheduledUpdate`: always no, so a scheduled check that finds an update never shows Sparkle's window, whoever is where.
+    /// Sparkle 2.10.1 treats Varnick (no Dock icon) as a background app: with the app active and a key window up, it would put the offer *behind* every window and
+    /// bring it forward never (`SPUStandardUserDriver.m`, `showingUpdateInBack`), the pending session would block later scheduled checks, and nothing would say
+    /// there is an update; over another app, or at launch, it takes the keyboard with Install Update as the default button. Varnick's reminder is the same
+    /// in every case, the icon's mark and the menu's line, and the offer comes up in front only when the person asks for it (Check for Updates, or the line).
+    public static let sparkleShowsScheduledUpdate = false
 
     // MARK: Events
 
-    /// `standardUserDriverWillHandleShowingUpdate`: an update is about to be shown, by Sparkle (`handledBySparkle`, a check the person asked for or a scheduled
-    /// one while they were in Varnick) or left to Varnick. Only a scheduled update left to Varnick becomes a reminder; any other is on screen already.
+    /// `standardUserDriverWillHandleShowingUpdate`: an update is about to be shown, by Sparkle (`handledBySparkle`: a check the person asked for) or left to
+    /// Varnick (every scheduled one). Only a scheduled update left to Varnick becomes a reminder; one the person asked for is on screen already.
     public mutating func willShow(handledBySparkle: Bool, userInitiated: Bool, version: String) {
         available = !handledBySparkle && !userInitiated ? version : nil
     }

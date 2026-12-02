@@ -156,14 +156,14 @@ typealias Reminder = UpdateReminder
 func title(_ line: Reminder.Line?) -> String? { line.map(Reminder.title(of:)) }
 var quiet = Reminder()
 expect("nothing is shown with no update", quiet.line == nil && !quiet.marksIcon && quiet.iconNote == nil)
-expect("a scheduled check in Varnick is Sparkle's offer at once, anywhere else Varnick's reminder", Reminder.whoShowsScheduled(personInVarnick: true) == .sparkle && Reminder.whoShowsScheduled(personInVarnick: false) == .varnick)
+expect("Sparkle never shows a scheduled update: with the person in Varnick it would hide the offer behind every window, elsewhere it takes the keyboard", !Reminder.sparkleShowsScheduledUpdate)
 
 var found = Reminder()
 found.willShow(handledBySparkle: false, userInitiated: false, version: "2026.12.3")
 expect("a scheduled update left to Varnick marks the icon and tops the menu", found.marksIcon && title(found.line) == "Update available: 2026.12.3…" && found.iconNote == "update available")
-var sparkleShows = Reminder()
-sparkleShows.willShow(handledBySparkle: true, userInitiated: false, version: "2026.12.3")
-expect("an offer Sparkle shows (the person was in Varnick) is no reminder", !sparkleShows.marksIcon && sparkleShows.line == nil)
+var inVarnick = Reminder()
+inVarnick.willShow(handledBySparkle: false, userInitiated: false, version: "2026.12.3")
+expect("a scheduled update found with the person in Varnick marks the icon and tops the menu just the same, since nothing else shows it", inVarnick.marksIcon && title(inVarnick.line) == "Update available: 2026.12.3…")
 var asked = Reminder()
 asked.willShow(handledBySparkle: true, userInitiated: true, version: "2026.12.3")
 expect("Check for Updates, which Sparkle always shows, is no reminder", !asked.marksIcon && asked.line == nil)
