@@ -500,11 +500,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// The update's Restart question, for Sparkle's quit and for the menu's Restart Varnick while an update waits (`LauncherModel.askRestart`).
     func askUpdateRestart() {
-        show()
+        // The question comes up by itself, perhaps while the person types in a pane: what the panel was is kept for Not now (`updateAnsweredNo`). A second ask
+        // while the card shows keeps the first's.
+        if beforeQuestion == nil { beforeQuestion = (wasKey: panel.isVisible && panel.isKeyWindow, wasPinned: model.pinned) }
+        // A panel already up and key is left as it is: `show` would reset a typed search and move the panel.
+        if !(panel.isVisible && panel.isKeyWindow) { show() }
         setPinned(true)
         model.askRestart(forUpdate: { [weak self] go in
-            if go { self?.endForUpdate() } else { self?.hide() }
+            if go { self?.beforeQuestion = nil; self?.endForUpdate() } else { self?.updateAnsweredNo() }
         })
+    }
+
+    /// The panel as it was when the update's question came up, while the question shows.
+    private var beforeQuestion: (wasKey: Bool, wasPinned: Bool)?
+
+    /// The update's question was answered no: by ↩, enter, esc or the button (the card is still on a visible panel), or by the panel being hidden (the
+    /// hotkey: `hide` has already ordered it out). What follows is `SelfUpdate.afterNotNow`: a person who was in the panel keeps it, pinned as it was, with the
+    /// keyboard back in the pane that had it, since hiding it would send the keys still being typed to the app behind; any other way, it hides as it always did.
+    private func updateAnsweredNo() {
+        let before = beforeQuestion
+        beforeQuestion = nil
+        let answer: SelfUpdate.NotNowAnswer = panel.isVisible ? .answered : .panelHidden
+        switch SelfUpdate.afterNotNow(answer, panelWasKey: before?.wasKey ?? false) {
+        case .hide:
+            hide()
+        case .stayUp:
+            setPinned(before?.wasPinned ?? false)
+            // After the card has left the view, so the pane takes the keyboard and not what the card's overlay held.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.panel.isVisible else { return }
+                if self.model.showsTerminal, let session = self.model.activeSession { session.focus() } else { self.model.focusToken += 1 }
+            }
+        }
     }
 
     private func endForUpdate() {

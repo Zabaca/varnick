@@ -50,6 +50,15 @@ public enum FirstRun {
 
     // MARK: Settings › Peers, This Mac
 
+    /// What Settings › Peers' origin/main row says, or nil for no row. Check again makes every watched Mac fetch origin/main, which only a checkout has: on this
+    /// Mac it reads and compares its own checkout, and each paired Mac with one does the same. An installed copy has no checkout, so the row speaks only of the
+    /// paired Macs (and says it is theirs), and is gone while there are none.
+    public static func originRowDetail(installed: Bool, hasPairedMacs: Bool) -> String? {
+        guard installed else { return "Each Mac fetches it when this opens and about hourly, and never upgrades by itself. Check again makes every Mac fetch now." }
+        guard hasPairedMacs else { return nil }
+        return "A paired Mac that runs from a checkout fetches it when this opens and about hourly, and never upgrades by itself. Check again makes each one fetch now."
+    }
+
     /// This Mac's build line for an installed copy, which has no checkout to be behind: "Varnick 2026.12.2 (build 20261202.0930) · commit 53ffdbc · protocol 35
     /// · updates itself: Settings › Updates". Any part that isn't known is left out.
     public static func installedBuildLine(version: String?, build: String?, commit: String?, protocolVersion: Int?) -> String {

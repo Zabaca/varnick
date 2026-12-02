@@ -95,10 +95,18 @@ struct AllMachinesRow: View {
     // Upgrade all shows when a headless host offers Upgrade, which only its state says.
     @ObservedObject var installs = HeadlessUpgrade.shared
 
+    @ObservedObject var peers = PeerManager.shared
+
     var body: some View {
+        // An installed copy has no checkout to fetch into: with no paired Mac there is nothing for the row to speak about (`FirstRun.originRowDetail`).
+        if let detail = FirstRun.originRowDetail(installed: ResourceFolder.current.inBundle, hasPairedMacs: !peers.peers.isEmpty) {
+            content(detail)
+        }
+    }
+
+    private func content(_ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingRow(title: "origin/main",
-                       detail: "Each Mac fetches it when this opens and about hourly, and never upgrades by itself. Check again makes every Mac fetch now.") {
+            SettingRow(title: "origin/main", detail: detail) {
                 if builds.checking {
                     ProgressView().controlSize(.small)
                     Text("Checking…").font(.system(size: 12)).foregroundStyle(.secondary)
