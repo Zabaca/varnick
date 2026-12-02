@@ -143,5 +143,9 @@ enum BuildText {
     /// The confirmation's wording, for the Mac `name`.
     static func restartQuestion(_ name: String) -> String { "Restart Varnick on \(name)? Only Varnick restarts, not the Mac." }
 
+    /// The update's version of the confirmation (ADR 0052), asked when Sparkle's installer is about to end Varnick, and what its other answer does.
+    static func updateQuestion(_ name: String) -> String { "Install the update and restart Varnick on \(name)? Only Varnick restarts, not the Mac." }
+    static let updateLater = "Not now installs it the next time Varnick quits."
+
     static func reconnecting(_ count: Int) -> String { "\(count) pane\(count == 1 ? "" : "s") reconnect\(count == 1 ? "s" : "")" }
 }
