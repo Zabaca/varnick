@@ -14,6 +14,12 @@ enum Theme {
     static let hairline = Color.primary.opacity(0.08)
     static let selection = Color.primary.opacity(0.09)
     static let tileFill = Color.primary.opacity(0.06)
+    /// The ground of a card that must read over any pane, dark terminal or light page: opaque, so its text keeps the contrast the window's own appearance gives it.
+    static let cardFill = Color(nsColor: .windowBackgroundColor)
+    /// Orange text that holds its contrast on `cardFill` and the window's ground in both appearances: the system orange is too light on a light ground (about 2:1).
+    static let caution = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .systemOrange : NSColor(red: 0.65, green: 0.30, blue: 0, alpha: 1)
+    })
     /// The ground of a column beside a tab's panes: the file tree and the projects column.
     static let sidebar = Color(nsColor: NSColor(white: 0.12, alpha: 1))
     /// A word the outline's filter found.
@@ -135,6 +141,9 @@ struct LauncherView: View {
                 if model.showsSessionList {
                     Theme.hairline.frame(height: 1)
                     sessionList
+                } else if model.showsFirstRunHint {
+                    Theme.hairline.frame(height: 1)
+                    firstRunHint
                 }
             }
         }
@@ -242,7 +251,7 @@ struct LauncherView: View {
                     Text(error)
                         .font(.system(size: 11.5))
                         .foregroundStyle(.orange)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 } else if let mac = model.peerStarting {
                     Text("Starting on \(mac)…")
                         .font(.system(size: 11.5))
@@ -282,6 +291,18 @@ struct LauncherView: View {
             }
         }
         .padding(.bottom, 8)
+    }
+
+    /// The one quiet line of a first launch: the hotkey as set and the menu bar icon (`LauncherModel.showsFirstRunHint`).
+    private var firstRunHint: some View {
+        Text(model.firstRunHint)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+            .frame(height: LauncherModel.firstRunHintHeight)
     }
 
     /// A bare `?`: what it searches.

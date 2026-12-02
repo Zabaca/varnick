@@ -43,15 +43,29 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
 
 ## What leaves your Mac
 
-Out of the box, two things:
+Out of the box, four things:
 
 - **Requests to the pages in your history,** one each and without cookies, to read and store each page's own
   description. They go to the sites you visited.
 - **Model downloads from Hugging Face,** when you ask, at fixed revisions.
+- **A daily check for a newer build,** in the downloaded app only, to GitHub ([Updates from GitHub](#updates-from-github)).
+- **Session summaries and titles,** on by default, in the background, while Semantic search is on: with Claude Code as Text generation (the default for a
+  new install) the prompts and replies of each block of a session go to Anthropic, under your account and on your plan
+  ([Anthropic, through Text generation](#anthropic-through-text-generation)). Settings › Search turns it off, and Text generation On this Mac keeps it local.
 
-A third goes with the Claude sessions you start, which have no switch to refuse it: they can read Varnick's panel and search your sessions and
+A fifth goes with the Claude sessions you start, which have no switch to refuse it: they can read Varnick's panel and search your sessions and
 browsing history through it, and what they read goes to Anthropic ([Anthropic, through Panel access](#anthropic-through-panel-access)).
 Everything else leaves only when you turn it on.
+
+### Updates from GitHub
+
+The downloaded app (never a checkout, which makes no such request) asks GitHub once a day for one small file, the newest release's
+`appcast.xml` (`https://github.com/Zabaca/varnick/releases/latest/download/appcast.xml`). The request carries no cookie, no query and no
+profile of your Mac: GitHub sees your IP address, as it does for any request, and a user agent of Varnick's name and version and Sparkle's
+version (`Varnick/<version> Sparkle/<version>`). `SUEnableSystemProfiling` is off, so Sparkle sends no hardware or system details.
+Sparkle asks at the second launch whether to check automatically; the answer, and **Settings › Updates**, turn the daily check off, and
+**Check for Updates…** in the menu bar menu still checks when you ask. Nothing downloads until you choose Install in Sparkle's window,
+and that download, of `Varnick.zip`, is from GitHub too. [Updates install a new app](#updates-install-a-new-app) says what that trusts.
 
 ### Paired Macs
 
@@ -605,6 +619,18 @@ one whose `main` and `origin/main` have each moved on. A restart is separate and
 
 The Linux installer builds the committed `Packages/VarnickPeer` at its own checkout's `HEAD`, not `origin`'s.
 
+### Updates install a new app
+
+Choosing Install in Sparkle's window replaces Varnick with the build in the update, and the new build has everything this page lists. What stands
+between a forged update and your Mac is one signature: the zip's EdDSA signature, checked against the public key in the app's `Info.plist` before
+anything is extracted. An update signed with the release key installs whether or not Zabaca's Developer ID signed the app inside it: Sparkle checks
+only that the new app has some valid code signature, not whose. So the key file and write access to Varnick's GitHub releases are, together, what must
+stay protected; whoever holds both can install anything on every Mac that updates itself. The feed is read over HTTPS from GitHub; an update that fails
+the signature check is refused with a message in the log. The update ends Varnick the way Quit does, so Varnick first asks, with the list of panes a
+quit ends; **Not now** leaves Varnick running, and the update installs the next time you quit Varnick, when Varnick opens again. A logout, restart or
+shutdown may not install it: the next check then offers the update again. A copy built in a
+checkout never starts the updater, and a check build starts it only against a test feed set from a terminal.
+
 ### Screen permissions reach every pane
 
 Point at the screen and Screen access ask macOS for Accessibility, which lets a process read and drive any app's
@@ -620,6 +646,15 @@ may also ask again after some weeks whether Varnick may keep recording (not veri
 Point at the screen itself only reads the window in front, and only when you ask about the screen. The arrow it draws can't
 take focus or clicks, and goes by itself.
 
+### Panes and sessions get the Mac's ssh agent
+
+Every terminal pane, Claude session and app pane Varnick starts is given the Mac's ssh agent (`SSH_AUTH_SOCK`), as a Terminal window
+is, so a session can use the keys the agent holds for any command it is allowed to run: a `git push` over ssh, for example. That includes
+automation runs and the voice session. The voice session always runs commands without asking, and so does an automation run that follows Skip permissions while it is on, or is set to Skip, so those can use the keys without asking; otherwise Claude Code's own prompts apply
+as for any command. The agent's address stays
+on this Mac: Varnick does not send it to a paired Mac, and a session there has only what that Mac's own login gives it. `TMPDIR` and `SHELL` are
+set the same way and carry nothing private.
+
 ### Home is marked trusted in Claude Code
 
 When Varnick makes `Home` (`~/Library/Application Support/Varnick/Home`), it sets that one folder's trust in Claude Code's own
@@ -632,7 +667,10 @@ An automation (Settings › Automations) starts Claude sessions with nobody ther
 may use without asking is yours to set per automation: by default it follows Skip permissions, as a prompt you type does, and an
 install that predates that setting has it on, so such a run runs any command, edit and fetch without asking, in its folder and as your
 account. The choices that narrow it are Ask (a command that is not allowed waits for you, and Needs you is raised) and Allowed tools only
-(anything not allowed is refused with no dialog; Claude Code's read-only tools and commands still run).
+(anything not allowed is refused with no dialog; Claude Code's read-only tools and commands still run). **Allowed is the automation's list and also the
+allow rules Claude Code reads from your own settings and the folder's** (`~/.claude/settings.json`, and the folder's `.claude/settings.json` and `settings.local.json`),
+so a run can use whatever those allow, not only what the list names. Varnick passes no setting sources, because narrowing them loses the folder's agents and its
+CLAUDE.md; to hold a run to its list, keep broad allow rules out of those files.
 
 - **A run reaches the screen the way every pane does.** It gets no Screen access or Panel access tool, but a shell command it
   runs inherits Varnick's Accessibility and Screen Recording (see Screen permissions reach every pane, above). With permission
@@ -754,7 +792,8 @@ puts it in the Trash. It never asks for an administrator password: on an account
 
 ### Downloads are pinned and checked
 
-The build checks the Metal shaders, zmx and Bun against SHA-256 digests in the `Makefile`; the Linux installer does
+The build checks the Metal shaders, zmx and Bun against SHA-256 digests in the `Makefile`, and `make app-bundle` does the same for Sparkle and
+for the Chromium framework; the Linux installer does
 the same for zmx and Bun; the models download at fixed revisions. The text helper's packages (`@zabaca/agent` and the
 Agent SDK) are pinned in `TextHelper/package.json` and install from a committed lockfile, frozen. A catalog app's packages are pinned by a
 `bun.lock` committed beside it, which holds an integrity hash for every package, and review makes sure it is in step

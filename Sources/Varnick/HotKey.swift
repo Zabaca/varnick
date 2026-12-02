@@ -1,4 +1,5 @@
 import Carbon
+import Foundation
 
 /// System-wide hotkey via Carbon. Works without Accessibility permission.
 final class HotKey {
@@ -28,8 +29,10 @@ final class HotKey {
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handlerRef)
 
         let hotKeyID = EventHotKeyID(signature: OSType(0x4C4E_4348), id: id) // 'LNCH'
-        RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), hotKeyID,
-                            GetApplicationEventTarget(), 0, &hotKeyRef)
+        let status = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), hotKeyID,
+                                         GetApplicationEventTarget(), 0, &hotKeyRef)
+        // Another app holding the same keys is the usual reason; the key then does nothing, so the log says so.
+        if status != noErr { NSLog("Varnick: the global key (code \(keyCode), id \(id)) couldn't be registered (status \(status))") }
     }
 
     deinit {

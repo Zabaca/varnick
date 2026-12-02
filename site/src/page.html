@@ -4,8 +4,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Varnick: a launcher for Claude Code sessions and your Chrome history</title>
-<meta name="description" content="Varnick is a floating panel for your Mac: your Claude Code sessions, terminals and every page you've visited, one keystroke away.">
+<title>Varnick: a floating panel for Claude Code sessions, terminals and web pages</title>
+<meta name="description" content="Varnick is a floating panel for your Mac: your Claude Code sessions, terminals and web pages side by side, and every session and page you've visited one search away.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Cpath%20d%3D%27M6%204.5L24%204.5L30.25%2027.94L30.25%2051.13ZM58%2011.5L40%2011.5L33.75%2034.94L33.75%2058.13Z%27%20fill%3D%27%238f3c12%27/%3E%3C/svg%3E">
 <style>
@@ -112,7 +112,7 @@ code { font: .92em var(--mono); }
 .grid .gi { width: 1.4rem; height: 1.4rem; color: var(--accent); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .grid h3 { font-size: 1.25rem; font-weight: 600; margin: .7rem 0 .35rem; }
 .grid p { margin: 0; color: var(--muted); font-size: .95rem; line-height: 1.55; }
-@media (max-width: 56rem) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 56rem) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid li:last-child:nth-child(odd) { grid-column: 1 / -1; } }
 @media (max-width: 36rem) { .grid { grid-template-columns: minmax(0, 1fr); margin: 4rem 0; } }
 
 /* ===== Privacy: a dark panel in either theme ===== */
@@ -227,6 +227,12 @@ footer { border-top: 1px solid var(--edge); padding: 2.2rem 0 2.5rem; font-size:
 .wb .ln { display: flex; gap: 8px; align-items: center; }
 .wb .ln i { flex: 1; } .wb .ln b { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #1f6f3a; background: #d6efdd; padding: 3px 6px; border-radius: 99px; }
 .wb .ln b.w { color: #8a5a00; background: #f6e7c7; }
+@container (max-width: 560px) {
+  .hdr .tabx:not(.on) { display: none; }
+  .row .t2 { flex-wrap: wrap; white-space: normal; row-gap: 2px; }
+}
+.hdr .tabx { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.hdr .tabs { min-width: 0; }
 @container (max-width: 520px) {
   .panes { grid-template-columns: 1fr; grid-template-rows: auto auto auto; height: auto; }
   .pane.big { grid-row: auto; }
@@ -462,12 +468,12 @@ document.addEventListener("click", (e) => {
     <div class="hero-text">
       <p class="eyebrow">A launcher for Claude Code · macOS</p>
       <h1 id="h-hero">Your Claude sessions, one keystroke away</h1>
-      <p class="lead">A floating panel that finds any Claude Code session or page you've visited by describing it, keeps the session beside what it works on, and reaches it from your other Macs and your phone.</p>
+      <p class="lead">A floating panel for Claude Code, terminals and web pages, with every session and page you've visited one search away, and your sessions within reach from your other Macs and your phone.</p>
       <div class="cta" id="download">
         <a class="btn" href="https://github.com/Zabaca/varnick/releases/latest/download/Varnick.dmg"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><use href="#i-down"/></svg>Download for Mac</a>
         <a class="btn ghost" href="https://github.com/Zabaca/varnick">View source</a>
       </div>
-      <p class="note">macOS 14+, Apple Silicon · Fair Source</p>
+      <p class="note">Apple silicon Mac, macOS 14+, and the Claude Code CLI</p>
     </div>
 
     <figure class="mock hero-mock hero-anim" id="hero-anim" role="group" aria-label="Animated demo of the Varnick panel. A description finds an old Claude session even when its title uses other words. Then a new session is started from the prompt: a word starting with hash picks the project, at picks the agent, caret picks the Mac it runs on, and Return starts Claude there. A word starting with an exclamation mark runs a command, here the session board with its Running, Stopped and Completed columns.">
@@ -520,10 +526,10 @@ document.addEventListener("click", (e) => {
 
   <!-- ============ Trust strip ============ -->
   <ul class="trust" aria-label="At a glance">
-    <li><b>On your Mac</b>History, transcripts and search models</li>
+    <li><b>On your Mac</b>History, transcripts and search model</li>
     <li><b>Claude Code</b>Your own CLI and login</li>
-    <li><b>Any of your Macs</b>Plus Linux, over SSH</li>
-    <li><b>Fair Source</b>The code is on GitHub</li>
+    <li><b>Any of your Macs</b>Plus an x86_64 Linux host, over SSH</li>
+    <li><b>Source available</b>Fair Source, on GitHub</li>
   </ul>
 
   <!-- ============ Three chapters ============ -->
@@ -570,13 +576,14 @@ document.addEventListener("click", (e) => {
       <div class="txt">
         <span class="num">02 · Work</span>
         <h2 id="h-work">The session sits next to what it works on</h2>
-        <p>A tab splits into panes: a Claude Code session beside a terminal, a web page, a file or a small web app of your own. The session board shows each tab as one card, sorted by what Claude is doing in it right now.</p>
+        <p>A tab splits into panes: a Claude Code session beside a terminal, a web page, a file or a small web app of your own. A page in a pane is Chromium, running inside the app with logins of its own, and a session can read and drive it. The session board shows each tab as one card, sorted by what Claude is doing in it right now.</p>
         <ul>
           <li>Pick a pane's kind from a picker when you split.</li>
           <li>The board's columns: Running, Stopped and Completed. Tabs open on your other Macs are on it too.</li>
           <li>A card is marked when Claude waits on you for a permission, a question or a plan to approve.</li>
+          <li>When a turn ends or a session stops on one of those or an error, the menu bar icon gets a dot, a sound plays and the menu lists the session. No macOS notification to allow; each kind has its own switch.</li>
         </ul>
-        <p class="fine">It does not send notifications yet.</p>
+        <p class="fine">Chromium starts when a page first shows and holds about 200 MB until Varnick quits. While a session drives pages, any program on this Mac can reach them too: <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#pages-in-chromium">what that allows</a>.</p>
       </div>
       <div class="mocks">
         <figure class="mock" role="img" aria-label="A Varnick tab with three panes. On the left, a Claude Code session working on an upload test. On the right, a web page at localhost showing an uploads list, and a terminal with a passing test run.">
@@ -623,13 +630,13 @@ document.addEventListener("click", (e) => {
       <div class="txt">
         <span class="num">03 · Reach</span>
         <h2 id="h-reach">Any session, from any of your machines</h2>
-        <p>Pair Varnick on your other Macs, and with a headless Linux machine, over SSH with your own keys. A session runs on one machine and stays there. The others show its live screen and can take it over.</p>
+        <p>Pair Varnick on your other Macs, and with a headless Linux machine (x86_64, set up from a source checkout), over SSH with your own keys. A session runs on one machine and stays there. The others show its live screen and can take it over.</p>
         <ul>
           <li>Type <code>^name</code> in the prompt to start Claude on that machine.</li>
           <li>Take over a session from another Mac in one click.</li>
-          <li>The Phone page: each machine's open sessions, Recent, a new session and a terminal, on your phone.</li>
+          <li>The Phone page: each machine's open sessions, Recent, a new session and a terminal, on your phone, which it can also notify when a session needs you, finishes or stops on an error.</li>
         </ul>
-        <p class="fine">Pairing copies your Claude prompts and your Chrome history to the other Mac. The Phone page is off until you turn it on, and needs Bun and Tailscale. <a href="#privacy">What is sent</a>.</p>
+        <p class="fine">Pairing copies to the other Mac your whole Chrome history archive, your Claude prompts with Claude's last reply to each, which tab holds each session, and Listening's transcripts (what you and the other side of your calls said, as text), about once a minute while both are awake. The Phone page is off until you turn it on, and needs Bun and Tailscale. <a href="#privacy">What is sent</a>.</p>
       </div>
       <div class="reach">
         <figure class="mock" role="img" aria-label="A card for a session running on the laptop, seen from another Mac. It shows the session's live screen and a Take over button.">
@@ -656,31 +663,34 @@ document.addEventListener("click", (e) => {
 
   <!-- ============ Six tiles ============ -->
   <ul class="grid" aria-label="More of what it does">
-    <li><svg class="gi" aria-hidden="true"><use href="#i-wave"/></svg><h3>Hey Varnick</h3><p>Turn on Listening and ask out loud. Your own Claude Code answers aloud from your history, bookmarks and sessions.</p></li>
+    <li><svg class="gi" aria-hidden="true"><use href="#i-wave"/></svg><h3>Hey Varnick</h3><p>Turn on Keep sessions running, Listening and Hey Varnick, ask out loud and end with &ldquo;over&rdquo;. A Claude Code session of yours answers aloud. <b>It runs with permissions skipped</b>, so anything the microphone hears can make it run a command; leave Listening off if that is too much.</p></li>
     <li><svg class="gi" aria-hidden="true"><use href="#i-sparkle"/></svg><h3>Keyboard first</h3><p><code>#</code> picks the project, <code>@</code> the agent, <code>^</code> the Mac, and <code>!</code> runs a command, all from one prompt.</p></li>
     <li><svg class="gi" aria-hidden="true"><use href="#i-split3"/></svg><h3>Custom apps</h3><p>A small web server in a folder of its own, picked when you split and shown in a pane beside Claude.</p></li>
-    <li><svg class="gi" aria-hidden="true"><use href="#i-desktop"/></svg><h3>Local models</h3><p>Search by meaning runs on your Mac with MLX, or on a model server on your tailnet. Downloaded only when you ask.</p></li>
-    <li><svg class="gi" aria-hidden="true"><use href="#i-clock"/></svg><h3>Sessions survive restarts</h3><p>Keep sessions running holds each pane in zmx, so Varnick reconnects after a restart. Off until you turn it on.</p></li>
+    <li><svg class="gi" aria-hidden="true"><use href="#i-desktop"/></svg><h3>Local models</h3><p>Search by meaning runs on your Mac with MLX, downloaded when you ask. Summaries and titles are written by your own Claude Code by default, or on this Mac or a server on your tailnet.</p></li>
+    <li><svg class="gi" aria-hidden="true"><use href="#i-check"/></svg><h3>Sessions survive restarts</h3><p>Keep sessions running holds each pane in zmx, so Varnick reconnects after a restart. Off until you turn it on; automations, voice, peers and the Phone page's sessions need it.</p></li>
     <li><svg class="gi" aria-hidden="true"><use href="#i-align"/></svg><h3>Call transcripts</h3><p>Listening writes the day's transcript on your Mac, and paired Macs copy it as text, so a session on either finds the call.</p></li>
+    <li><svg class="gi" aria-hidden="true"><use href="#i-globe"/></svg><h3>Pages a session drives</h3><p>A session reads and drives the Chromium page you are watching in the pane beside it, and can open a page next to its own pane.</p></li>
+    <li><svg class="gi" aria-hidden="true"><use href="#i-tray"/></svg><h3>Messages between sessions</h3><p>One session hands work to another, on this Mac or a paired one, and hears back. Off until you turn it on; a message runs with the receiver's permissions.</p></li>
+    <li><svg class="gi" aria-hidden="true"><use href="#i-clock"/></svg><h3>Automations</h3><p>A prompt, a folder and a time, from every 15 minutes up to weekly. Each run is a Claude session in the background, on your plan, acting with the permissions you give it.</p></li>
   </ul>
 
   <!-- ============ Privacy ============ -->
   <section class="priv" id="privacy" aria-labelledby="h-privacy">
     <div>
       <span class="num">Privacy</span>
-      <h2 id="h-privacy">It stays on your Mac until you turn something on</h2>
-      <p>Your history archive, Claude transcripts, voice transcripts and search models stay on your Mac. Out of the box, the only requests Varnick makes are to the pages in your history, once each and without cookies, to read their descriptions. It downloads models from Hugging Face only when you ask.</p>
-      <p>Everything it reads and sends, and when, is in <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md">Privacy and security</a>.</p>
+      <h2 id="h-privacy">What stays on your Mac, and what is sent</h2>
+      <p>Your history archive, search model and transcripts are stored on your Mac. The Claude sessions you start go to Anthropic, as they do without Varnick, and so does what they read through Varnick. By default your own Claude Code also writes summaries and titles of your sessions in the background, which sends those exchanges to Anthropic; you can turn that off. The downloaded app also asks GitHub once a day for the release feed, if you allow it at the second launch, with no profile of your Mac. Every pane and session is given your Mac's ssh agent, as a Terminal window is, so a session can use its keys for any command it is allowed to run. The voice session always runs commands without asking, and so does an automation run that follows Skip permissions while it is on, or is set to Skip, so those can use the keys without asking.</p>
+      <p>What else leaves, and when, is listed in <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md">Privacy and security</a>.</p>
     </div>
     <dl>
-      <dt>Pair a Mac</dt><dd>Copies your Chrome history, your Claude prompts and Listening's transcripts, as text, to it.</dd>
-      <dt>TypeSafe</dt><dd>Only if you choose it and give it a key: your searches, with the titles, sites and descriptions of up to 20 results. Pointing at the screen needs it and the Accessibility permission, and sends it the window's text.</dd>
-      <dt>Hey Varnick</dt><dd>Off until you turn it on. Your own Claude Code writes the answers, so what you say and the results it reads go to Anthropic under your Claude account.</dd>
+      <dt>Pair a Mac</dt><dd>Copies your whole Chrome history archive, your Claude prompts with Claude's last reply to each, which tab holds each session, and Listening's transcripts, as text, to it.</dd>
+      <dt>TypeSafe</dt><dd>Only if you choose it and give it a key: your searches, with the titles, sites and descriptions of up to 20 results. Point at the screen, an experiment, needs it and the Accessibility permission, and sends it the window's text.</dd>
+      <dt>Hey Varnick</dt><dd>Off until you turn it on. Your request goes to a Claude Code session of yours that runs with permissions skipped, so what you say and what it reads go to Anthropic under your Claude account.</dd>
       <dt>Answer from the web</dt><dd>Only the words you said, with the date and time, go to Anthropic, and Claude's search words to its search provider.</dd>
       <dt>ElevenLabs</dt><dd>Only if you pick one of its voices: then every line Varnick speaks goes to ElevenLabs. Voices installed on your Mac send nothing.</dd>
       <dt>Screen access</dt><dd>Off by default. Claude sessions can read or take a picture of the window in front, which goes to Anthropic with the session, and click and type for you without asking.</dd>
       <dt>Model server</dt><dd>One you name, on your tailnet or this Mac, gets your searches, prompts and the text it embeds. Nothing goes past it.</dd>
-      <dt>Phone page</dt><dd>Off until you turn it on. Published with <code>tailscale serve</code> to your tailnet only, and only to devices you list.</dd>
+      <dt>Phone page</dt><dd>Off until you turn it on. Published to your tailnet only, and only to devices you list. With the Tailscale app installed it runs in loopback mode, in which any program on the Mac can pose as a listed device: don't serve it on a Mac others use.</dd>
     </dl>
   </section>
 
@@ -689,25 +699,31 @@ document.addEventListener("click", (e) => {
     <h2 id="h-faq">Questions</h2>
     <div class="faq-list">
       <details><summary>What do I need to run it?</summary><div>
-        <p>An Apple Silicon Mac on macOS 14 or later, and the Claude Code command line, which Varnick's Claude panes run through your login shell. Chrome, if you want its history and bookmarks searched. Bun for the Phone page and for app panes. Tailscale for peers and the Phone page. Listening needs macOS 26.</p></div></details>
+        <p>An Apple Silicon Mac on macOS 14 or later, and the Claude Code command line, which Varnick's Claude panes run through your login shell. Chrome, if you want its history and bookmarks searched. Bun for the Phone page and for app panes. Tailscale for peers and the Phone page. Listening needs macOS 26. Automations, voice, peers and the Phone page's sessions need the Keep sessions running setting. If Claude Code isn't installed, Varnick says so and where to get it.</p></div></details>
+      <details><summary>What will macOS say when I open it?</summary><div>
+        <p>Varnick is signed and notarized: Apple checked it for malicious software and none was detected. A download still gets macOS's own question the first time you open it, that it is an app downloaded from the Internet; choose Open. Varnick's panel then opens and names its hotkey and the menu bar icon. After that macOS asks for a permission only when a feature first needs one, so nothing else asks at the first launch. The local-network question comes when you pair a Mac, or open a page on your local network.</p></div></details>
       <details><summary>Does it send my browsing history anywhere?</summary><div>
-        <p>The archive stays on your Mac. Varnick does request each page in it once, without cookies, to read its description, so those requests reach the sites you visited. The archive goes to another Mac only if you pair that Mac. A search goes to TypeSafe, with the titles, sites and descriptions of up to 20 results, only if you choose TypeSafe and give it a key. The full list is in <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md">Privacy and security</a>.</p></div></details>
+        <p>The archive stays on your Mac. Varnick does request each page in it once, without cookies, to read its description, so those requests reach the sites you visited. The archive goes to another Mac only if you pair that Mac. A search goes to TypeSafe, with the titles, sites and descriptions of up to 20 results, only if you choose TypeSafe and give it a key. A Claude session you start can search your history through Varnick, and what it reads goes to Anthropic with that session. The full list is in <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md">Privacy and security</a>.</p></div></details>
+      <details><summary>Does it send my Claude conversations anywhere?</summary><div>
+        <p>Your Claude sessions are Claude Code, so they go to Anthropic as they would without Varnick. Beyond that, by default Varnick has your own Claude Code write a sentence on what each stretch of six exchanges is about, and a title for a session with no name, so that searching finds it. That sends those prompts and replies (less code blocks, tables, links and long numbers) to Anthropic, under your account and counted against your plan. Switch it off in Settings › Search, or choose On this Mac for Text generation in Settings › Models, to keep it local.</p></div></details>
       <details><summary>Which browsers does it read?</summary><div>
-        <p>Chrome only, every profile. No other browser is read.</p></div></details>
+        <p>The history and bookmarks search reads Chrome only, every profile; no other browser is read. Pages you open in Varnick are drawn by its own copy of Chromium, with logins of its own, and never use your Chrome's.</p></div></details>
       <details><summary>Does it work on Windows or Linux?</summary><div>
-        <p>The app is for Macs. A Linux machine with no Varnick app can host sessions for a Mac: you install a small relay on it from a Mac, and the Mac starts and controls sessions there.</p></div></details>
+        <p>The app is for Macs. An x86_64 Linux machine with no Varnick app can host sessions for a Mac: you install a small relay on it from a Mac, from a checkout of the source (it builds on the Linux machine, which needs Swift, apt and passwordless sudo), and the Mac starts and controls sessions there.</p></div></details>
       <details><summary>Do my sessions survive a restart or a closed lid?</summary><div>
         <p>Not by default. Restarting Varnick ends the process in every pane, though Claude conversations resume. Settings has a Keep sessions running option that holds each pane in zmx so Varnick can reconnect. A Mac that sleeps pauses everything on it, including with the lid closed. A fix for that is not built yet.</p></div></details>
       <details><summary>Will it tell me when a session finishes?</summary><div>
-        <p>Not yet. The board shows what each session is doing and marks the ones waiting on you, but Varnick sends no notifications.</p></div></details>
+        <p>Yes. When a turn ends, or a session stops on a permission dialog, a question, a plan to approve or an API error, the menu bar icon gets a dot, a sound plays and the menu lists the session. That uses no macOS notification, so nothing asks for a permission. The phone page can notify your phone too, once you turn it on. Each kind has a switch in Settings, and a session you left running a background job stays quiet until the job ends.</p></div></details>
       <details><summary>Is it always listening?</summary><div>
-        <p>No. Listening is off each time Varnick starts, and nothing is heard while it is off. When it is on, the microphone and the Mac's audio are transcribed on this Mac, and a phrase starting &ldquo;Hey Varnick&rdquo; becomes a request. The answer is spoken. Nothing is opened, clicked or selected.</p></div></details>
+        <p>No. Listening is off each time Varnick starts, and nothing is heard while it is off. When it is on, the microphone and the Mac's audio are transcribed on this Mac, and a phrase starting &ldquo;Hey Varnick&rdquo; becomes a request. The request goes to a Claude Code session of yours that runs with permissions skipped, so anything the microphone hears, a video or a person in the room included, can make it run a command on your Mac. In voice mode every line the microphone hears is a request until it ends. If that is too much, leave Listening off, or turn on Settings › Experimental › Answer with Varnick's own steps, which only reads, searches and answers.</p></div></details>
       <details><summary>Can the arrow point at anything?</summary><div>
-        <p>At what the window shows to macOS Accessibility, and at text it can read from a picture of the window if you grant Screen Recording. It does not point into a terminal pane. It needs the relevance filter on TypeSafe with a key, because TypeSafe chooses the element. Chrome pages need Screen Recording.</p></div></details>
+        <p>This is Point at the screen, an experiment (Settings › Experimental, with Answer with Varnick's own steps on). It points at what the window shows to macOS Accessibility, and at text it can read from a picture of the window if you grant Screen Recording. It does not point into a terminal pane. It needs the relevance filter on TypeSafe with a key, because TypeSafe chooses the element. Chrome pages need Screen Recording.</p></div></details>
       <details><summary>Is the Phone page safe?</summary><div>
-        <p>It is off until you turn it on, reachable only through your tailnet, and answers only devices you list. One weakness is known and written down: when Tailscale can't serve a socket, the page falls back to a mode in which any program on the Mac can pose as a listed device. Settings says when that is the case, and <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#the-phone-page">Privacy and security</a> says how to avoid it.</p></div></details>
+        <p>It is off until you turn it on, published only to your tailnet, and answers only devices you list. One weakness is known and written down: on a Mac with the Tailscale app installed, the usual case, the page runs in loopback mode, and updating the app does not change that. In that mode any program on the Mac, other accounts' included, can pose as a listed device and start and drive sessions as you. Don't serve the page on a Mac other people have accounts on, or that runs programs you don't trust. Settings says which mode it is in, and <a href="https://github.com/Zabaca/varnick/blob/main/docs/privacy-and-security.md#the-phone-page">Privacy and security</a> has the details.</p></div></details>
       <details><summary>How is it licensed?</summary><div>
-        <p>It is Fair Source, under the Functional Source License: use it, at work too, read and change the code, but don't sell it or a fork of it as a competing product or service. Each version also becomes Apache 2.0 two years after its release. The source is on <a href="https://github.com/Zabaca/varnick">GitHub</a>, and third-party code and models are credited in the notices file.</p></div></details>
+        <p>The source is available, and the licence is Fair Source: the Functional Source License. Use it, at work too, read and change the code, but don't offer it or a fork of it in a commercial product or service that competes with Varnick. Each version also becomes Apache 2.0 two years after its release. It is not open source until then. The source is on <a href="https://github.com/Zabaca/varnick">GitHub</a>, and third-party code and models are credited in the notices file.</p></div></details>
+      <details><summary>Does it update itself?</summary><div>
+        <p>Yes. At its second launch it asks whether it may check for a newer build once a day. The check asks GitHub for the release feed; no profile of your Mac goes with it, and GitHub sees your address. Settings › Updates turns it off, and Check for Updates in the menu bar menu checks by hand. When the check finds a newer build nothing opens by itself: the menu bar icon gets a small dot and the menu's top line reads &ldquo;Update available&rdquo;, which opens the offer. Nothing installs until you choose Install, which asks the same question as Restart Varnick, with the panes the relaunch would end (Return and Escape both mean Not now, so Restart takes a click); Not now installs it the next time you quit Varnick (the menu's top line reads &ldquo;Restart to update&rdquo; meanwhile), and a logout, restart or shutdown may not install it. Updates are signed with Varnick's update key and checked before they install. A copy built from a checkout never checks.</p></div></details>
       <details><summary>Is it from Anthropic?</summary><div>
         <p>No. Varnick is not affiliated with or endorsed by Anthropic. Claude and Claude Code are Anthropic's.</p></div></details>
     </div>
@@ -721,7 +737,7 @@ document.addEventListener("click", (e) => {
       <a class="btn" href="https://github.com/Zabaca/varnick/releases/latest/download/Varnick.dmg"><svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><use href="#i-down"/></svg>Download for Mac</a>
       <a class="btn ghost" href="https://github.com/Zabaca/varnick">View source on GitHub</a>
     </div>
-    <p class="note">macOS 14+, Apple Silicon · Fair Source</p>
+    <p class="note">Apple silicon Mac, macOS 14+, and the Claude Code CLI</p>
   </section>
 
 </div>

@@ -251,6 +251,13 @@ final class Settings: ObservableObject {
     /// when it changes.
     @Published var servePhonePage: Bool { didSet { defaults.set(servePhonePage, forKey: Self.servePhonePageKey) } }
     static let servePhonePageKey = "servePhonePage"
+    /// Set the first time the global hotkey (`ShortcutAction.toggleLauncher`) is pressed, never by the menu bar icon: until then the empty panel says the hotkey and the
+    /// icon open it (`LauncherModel.showsFirstRunHint`). Not published: it only decides what the panel shows the next time it opens.
+    static let hotkeyUsedKey = "hotkeyUsed"
+    var hotkeyUsed: Bool {
+        get { defaults.bool(forKey: Self.hotkeyUsedKey) }
+        set { defaults.set(newValue, forKey: Self.hotkeyUsedKey) }
+    }
     /// Experimental (Settings › Experimental): the Outline, its shortcut and `!outline` (`!wf`), and Panel access's Outline tools. Off by
     /// default, for every install; the file (ADR 0030) is never touched by the switch, so turning it on shows the same Outline.
     @Published var outlineOn: Bool { didSet { defaults.set(outlineOn, forKey: Self.outlineOnKey) } }
@@ -721,7 +728,8 @@ struct SettingsView: View {
     @AppStorage("settingsSection") private var sectionID = SettingsSection.claude.rawValue
 
     private var section: SettingsSection {
-        SettingsSection(rawValue: sectionID) ?? .claude
+        // A section the sidebar doesn't list here (Updates, saved by an installed copy that shares these defaults) falls back to the first.
+        SettingsSection(rawValue: sectionID).flatMap { SettingsSection.listed.contains($0) ? $0 : nil } ?? .claude
     }
 
     var body: some View {
@@ -1112,6 +1120,8 @@ struct SettingsView: View {
                             // It measures only while this tab shows (`Resources.settingsTab`).
                             .onAppear { resources.settingsTab(shown: true) }
                             .onDisappear { resources.settingsTab(shown: false) }
+                            case .updates:
+                            UpdatesRow()
                             case .experimental:
                             SettingRow(title: "Outline",
                                        detail: "Your bullets, shown by \(settings.combo(.outline)?.label ?? "its shortcut") or !outline, kept on this Mac; your listed devices see and edit them on its Phone page, and Claude sessions' Outline tools read and edit them without asking (docs/privacy-and-security.md, Your Outline, on the Phone page). Turning it off hides it and makes both refuse; your outline file is left as it is and is there again when you turn it back on. Experimental.") {
@@ -1182,7 +1192,7 @@ struct SettingsView: View {
 
     private var sidebar: some View {
         VStack(spacing: 2) {
-            ForEach(SettingsSection.allCases) { item in
+            ForEach(SettingsSection.listed) { item in
                 let selected = item == section
                 Button { sectionID = item.rawValue } label: {
                     HStack(spacing: 8) {
@@ -1371,10 +1381,12 @@ struct SettingsView: View {
 }
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case claude, notifications, automations, apps, search, listening, peers, models, shortcuts, resources, experimental
+    case claude, notifications, automations, apps, search, listening, peers, models, shortcuts, resources, updates, experimental
 
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
+    /// The sections the sidebar lists: Updates only in the installed app, the one that updates itself (a checkout has no updater, ADR 0052).
+    static var listed: [SettingsSection] { allCases.filter { $0 != .updates || ResourceFolder.current.inBundle } }
     var symbol: String {
         switch self {
         case .claude: "sparkles"
@@ -1387,6 +1399,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .models: "cpu"
         case .shortcuts: "keyboard"
         case .resources: "memorychip"
+        case .updates: "arrow.down.circle"
         case .experimental: "testtube.2"
         }
     }
@@ -1476,18 +1489,31 @@ struct OpenAtLoginRow: View {
     @State private var status = SMAppService.mainApp.status
     /// What the last register or unregister threw; cleared by the next try.
     @State private var failure: String?
+    /// The switch was turned on in this window: only then can "not found" be true. A copy never registered reads `.notFound` before that, and
+    /// switching it on works (a clean virtual machine, 2026-12-01), so the warning waits for an attempt (`FirstRun.loginItemNote`).
+    @State private var switchTried = false
 
     private var isOn: Bool { status == .enabled || status == .requiresApproval }
+
+    private var note: FirstRun.LoginNote? {
+        let words: FirstRun.LoginStatus = switch status {
+        case .enabled: .enabled
+        case .requiresApproval: .requiresApproval
+        case .notFound: .notFound
+        default: .notRegistered
+        }
+        return FirstRun.loginItemNote(status: words, switchTried: switchTried)
+    }
 
     var body: some View {
         SettingRow(title: "Open at login",
                    detail: "Starts Varnick when you log in to this Mac, through Login Items. Off until you turn it on.") {
             if let failure {
                 Text(failure).font(.system(size: 12)).foregroundStyle(.orange).lineLimit(2)
-            } else if status == .requiresApproval {
+            } else if note == .needsApproval {
                 Text("Needs approval in Login Items").font(.system(size: 12)).foregroundStyle(.orange)
                 Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
-            } else if status == .notFound {
+            } else if note == .notFound {
                 Text("Login Items can't find this copy of Varnick").font(.system(size: 12)).foregroundStyle(.orange)
             }
             Toggle("", isOn: Binding(get: { isOn }, set: { change(to: $0) }))
@@ -1499,12 +1525,35 @@ struct OpenAtLoginRow: View {
 
     private func change(to on: Bool) {
         failure = nil
+        if on { switchTried = true }
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             failure = error.localizedDescription
         }
         status = SMAppService.mainApp.status
+    }
+}
+
+/// Sparkle's automatic-check switch, and Check now beside it (ADR 0052). An installed app only; a copy without the release's update key says so.
+struct UpdatesRow: View {
+    @State private var automatic = Updates.shared.automaticChecks
+
+    var body: some View {
+        SettingRow(title: "Updates",
+                   detail: Updates.shared.isRunning
+                    ? "On, Varnick asks GitHub once a day whether a newer build is out, and sends nothing about this Mac beyond what any web request carries. Nothing installs until you choose Install, and Varnick asks before it restarts. See Updates from GitHub in docs/privacy-and-security.md."
+                    : Updates.shared.unavailableNote ?? "This copy doesn't look for updates.") {
+            if Updates.shared.isRunning {
+                Button("Check now") { Updates.shared.checkNow() }
+                Toggle("", isOn: Binding(get: { automatic }, set: { Updates.shared.automaticChecks = $0; automatic = Updates.shared.automaticChecks }))
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+        }
+        .onAppear { automatic = Updates.shared.automaticChecks }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            if Updates.shared.isRunning { automatic = Updates.shared.automaticChecks }
+        }
     }
 }
 

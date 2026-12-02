@@ -95,6 +95,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var showItem: NSMenuItem!
     private var pinItem: NSMenuItem!
     private var restartItem: NSMenuItem!
+    private var updatesItem: NSMenuItem!
+    /// The menu's top line while an update is to be told of, and the line under it (`showUpdateLine`; `UpdateReminder`).
+    private var updateLineItem: NSMenuItem!
+    private var updateLineSeparator: NSMenuItem!
+    /// The standing notices the icon's dot also follows (`showDot`).
+    private var standingNotices: [SessionNotifier.Notice] = []
     /// The menu bar icon's dot while a notice stands (`SessionNotifier`), and the menu's items for them, found by this tag.
     private let noticeDot = NoticeDot()
     private static let noticeItemTag = 9001
@@ -200,6 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         PhonePageServer.shared.apply()
         model.onDismiss = { [weak self] in self?.hide() }
         model.onTogglePin = { [weak self] in self?.togglePin() }
+        model.askUpdateRestart = { [weak self] in self?.askUpdateRestart() }
 
         let host = NSHostingView(rootView: LauncherView(model: model))
         host.sizingOptions = []
@@ -285,6 +292,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSApp.applicationIconImage = FoldMark.appIcon()
         let menu = NSMenu()
         menu.autoenablesItems = false   // the listening item is disabled below macOS 26
+        // Above everything, hidden until a scheduled check finds an update while the person is elsewhere, or one waits for the next quit (`UpdateReminder`).
+        updateLineItem = menu.addItem(withTitle: "Update available", action: #selector(updateLineChosen), keyEquivalent: "")
+        updateLineItem.target = self
+        updateLineItem.isHidden = true
+        updateLineSeparator = NSMenuItem.separator()
+        updateLineSeparator.isHidden = true
+        menu.addItem(updateLineSeparator)
         showItem = menu.addItem(withTitle: "Show Varnick", action: #selector(showFromMenu), keyEquivalent: "")
         pinItem = menu.addItem(withTitle: "Pin Varnick", action: #selector(togglePinFromMenu), keyEquivalent: "")
         menu.addItem(.separator())
@@ -292,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         voiceItem = menu.addItem(withTitle: "Start Voice mode", action: #selector(toggleVoiceMode), keyEquivalent: "")
         menu.addItem(withTitle: "Show Transcript", action: #selector(showTranscript), keyEquivalent: "")
         menu.addItem(.separator())
+        updatesItem = menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdatesFromMenu), keyEquivalent: "")
         restartItem = menu.addItem(withTitle: "Restart Varnick", action: #selector(restartFromMenu), keyEquivalent: "")
         menu.delegate = self
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -310,6 +325,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.notifier.start(model: model)
         // The saved tabs are restored and the notifier reads by now. The first check runs a slot missed while Varnick was quit, once.
         model.startAutomations()
+        // Last: the updater's first check, or its question at the second launch, comes with Varnick settled. Only in an installed app (ADR 0052).
+        Updates.shared.onReminderChange = { [weak self] in self?.showUpdateLine() }
+        Updates.shared.start()
         model.startVoiceSession()
         MessagesSetup.shared.start(model: model, claudeCode: claudeCode)
         PresenceReader.shared.start()
@@ -420,7 +438,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard settings.recording == nil else { return }
         if let combo = settings.combo(.toggleLauncher) {
             // ⌃Space conflicts with "Select previous input source" if that macOS shortcut is on.
-            hotKey = HotKey(id: Self.toggleHotKeyID, keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { [weak self] in self?.toggle() }
+            hotKey = HotKey(id: Self.toggleHotKeyID, keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { [weak self] in
+                // Once used, the first-launch line on the empty panel is not shown again (`LauncherModel.showsFirstRunHint`).
+                if !settings.hotkeyUsed { settings.hotkeyUsed = true }
+                self?.toggle()
+            }
             showItem?.title = "Show Varnick (\(combo.label))"
         }
         let pinCombo = settings.combo(.pinLauncher)
@@ -469,6 +491,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    /// A quit that is Sparkle's installer ending Varnick for an update waits for Varnick's own Restart question, with the list of panes that would end;
+    /// Not now answers it with no, and the update installs the next time Varnick quits. Every other quit goes straight through, the user's own and the
+    /// system's included (`Updates.quitNeedsQuestion`).
+    ///
+    /// The quit is cancelled at once and the question asked in the ordinary run loop; Restart quits again (`endForUpdate`). Holding the quit with `.terminateLater` would
+    /// leave AppKit in its modal run loop while the card waits, perhaps for hours, which stops every timer in the default mode (the exit watch of a Claude pane, the Chromium
+    /// engine's). Sparkle's installer stays waiting for Varnick to end, and installs and relaunches whenever it does.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if updateAnswered {
+            updateAnswered = false
+            return .terminateNow
+        }
+        guard Updates.shared.quitNeedsQuestion() else { return .terminateNow }
+        askUpdateRestart()
+        return .terminateCancel
+    }
+
+    /// Set by a yes to the update's question, so the quit that follows goes through.
+    private var updateAnswered = false
+
+    /// The update's Restart question, for Sparkle's quit and for the menu's Restart Varnick while an update waits (`LauncherModel.askRestart`).
+    func askUpdateRestart() {
+        // The question comes up by itself, perhaps while the person types in a pane: what the panel was is kept for Not now (`updateAnsweredNo`). A second ask
+        // while the card shows keeps the first's.
+        if beforeQuestion == nil { beforeQuestion = (wasKey: panel.isVisible && panel.isKeyWindow, wasPinned: model.pinned) }
+        // A panel already up and key is left as it is: `show` would reset a typed search and move the panel.
+        if !(panel.isVisible && panel.isKeyWindow) { show() }
+        setPinned(true)
+        model.askRestart(forUpdate: { [weak self] go in
+            if go { self?.beforeQuestion = nil; self?.endForUpdate() } else { self?.updateAnsweredNo() }
+        })
+    }
+
+    /// The panel as it was when the update's question came up, while the question shows.
+    private var beforeQuestion: (wasKey: Bool, wasPinned: Bool)?
+
+    /// The update's question was answered no: by ↩, enter, esc or the button (the card is still on a visible panel), or by the panel being hidden (the
+    /// hotkey: `hide` has already ordered it out). What follows is `SelfUpdate.afterNotNow`: a person who was in the panel, and still is (it is the key window
+    /// now), keeps it, pinned as it was, with the keyboard back in the pane that had it, since hiding it would send the keys still being typed to the app behind;
+    /// any other way, it hides as it always did.
+    private func updateAnsweredNo() {
+        let before = beforeQuestion
+        beforeQuestion = nil
+        let answer: SelfUpdate.NotNowAnswer = panel.isVisible ? .answered : .panelHidden
+        switch SelfUpdate.afterNotNow(answer, panelWasKey: before?.wasKey ?? false, panelIsKeyNow: panel.isKeyWindow) {
+        case .hide:
+            hide()
+        case .stayUp:
+            setPinned(before?.wasPinned ?? false)
+            // After the card has left the view, so the pane takes the keyboard and not what the card's overlay held.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.panel.isVisible else { return }
+                if self.model.showsTerminal, let session = self.model.activeSession { session.focus() } else { self.model.focusToken += 1 }
+            }
+        }
+    }
+
+    private func endForUpdate() {
+        updateAnswered = true
+        NSApp.terminate(nil)
+    }
+
     func applicationWillTerminate(_ note: Notification) {
         // Save open tabs as they are; the claude processes die with the app, unless they run in zmx.
         PeerManager.shared.stop()
@@ -492,6 +576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// again, and a call holding the microphone, read off the main actor, disables it while the menu is open.
     func menuNeedsUpdate(_ menu: NSMenu) {
         restartItem.isHidden = !BuildUpgrade.menuRestartAvailable(database: model.store.path)
+        updatesItem.isHidden = !Updates.shared.isRunning
         showNoticeItems(in: menu)
         showVoiceItem()
         callRead?.cancel()
@@ -505,9 +590,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// The icon's dot follows the standing notices.
     private func showNotices(_ notices: [SessionNotifier.Notice]) {
+        standingNotices = notices
+        showDot()
+    }
+
+    /// The icon's dot: on for a standing notice (orange when one is urgent) and, in the same quiet blue, for an update a scheduled check found while the person
+    /// was elsewhere (`UpdateReminder.marksIcon`). VoiceOver hears both.
+    private func showDot() {
+        let notices = standingNotices
+        let update = Updates.shared.reminder
         noticeDot.urgent = notices.contains { $0.kind.isUrgent }
-        noticeDot.isHidden = notices.isEmpty
-        statusItem.button?.setAccessibilityValue(notices.isEmpty ? nil : notices.count == 1 ? "1 session needs a look" : "\(notices.count) sessions need a look")
+        noticeDot.isHidden = notices.isEmpty && !update.marksIcon
+        let spoken = [notices.isEmpty ? nil : notices.count == 1 ? "1 session needs a look" : "\(notices.count) sessions need a look", update.iconNote].compactMap { $0 }
+        statusItem.button?.setAccessibilityValue(spoken.isEmpty ? nil : spoken.joined(separator: ", "))
+    }
+
+    /// The reminder changed: the menu's top line and the icon's dot follow it.
+    private func showUpdateLine() {
+        let line = Updates.shared.reminder.line
+        updateLineItem.title = line.map(UpdateReminder.title(of:)) ?? "Update available"
+        updateLineItem.isHidden = line == nil
+        updateLineSeparator.isHidden = line == nil
+        showDot()
+    }
+
+    /// The line's choice: an update found while the person was elsewhere opens Sparkle's offer in front; a staged one opens Varnick's update question.
+    @objc func updateLineChosen() {
+        switch Updates.shared.reminder.line {
+        case .available: Updates.shared.checkNow()
+        case .restart: askUpdateRestart()
+        case nil: break
+        }
     }
 
     /// The notices above the usual items, newest first, as the menu opens.
@@ -571,6 +684,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         show()
         model.askRestart()
     }
+
+    @objc func checkForUpdatesFromMenu() { Updates.shared.checkNow() }
 
     @objc func showTranscript() {
         model.openTranscript()
