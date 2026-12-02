@@ -648,7 +648,7 @@ take focus or clicks, and goes by itself.
 Every terminal pane, Claude session and app pane Varnick starts is given the Mac's ssh agent (`SSH_AUTH_SOCK`), as a Terminal window
 is, so a session can use the keys the agent holds: a `git push` over ssh, for example. That includes automation runs and the voice
 session, which run with permission checks skipped, so a command they run can use those keys without asking. The agent's address stays
-on this Mac: Varnick does not send it to a paired Mac, and a session on a paired Mac gets that Mac's own. `TMPDIR` and `SHELL` are
+on this Mac: Varnick does not send it to a paired Mac, and a session there has only what that Mac's own login gives it. `TMPDIR` and `SHELL` are
 set the same way and carry nothing private.
 
 ### Home is marked trusted in Claude Code
