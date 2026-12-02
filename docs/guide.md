@@ -94,7 +94,8 @@ reconnects, with its screen, when you next open it. None of them asks about endi
 
 **Quit asks, while sessions run.** The menu bar menu's Quit brings up a card that lists what is running on this
 Mac: each pane by its name, an automation's run by the automation's name, and the voice session. Sessions on a
-paired machine aren't listed, since quitting here doesn't touch them.
+paired machine aren't listed, since quitting here doesn't touch them, and neither is the Phone page's server, which
+only its own switch in Settings › Peers stops.
 
 - **Keep Running** (↩) quits Varnick and ends nothing. Kept sessions go on working, on your Claude plan, with no
   window, and reconnect when you open Varnick again. A paired Mac or the Phone page can still reach them meanwhile.

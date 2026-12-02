@@ -73,7 +73,9 @@ quit Varnick, with "Restart to update" at the top of the menu meanwhile, and a l
 they install. A copy built from a checkout never checks. If you installed 2026.10.22 or 2026.10.10, replace the
 app by hand once with the 2026.12.2 build or later; after that it updates itself.
 
-**Removing it.** Quit Varnick and choose End Sessions, then move it to the Trash. Sessions you chose to keep running
+**Removing it.** If the Phone page is on, turn it off first (Settings › Peers): its server runs apart from Varnick's
+sessions. Quit Varnick, choosing End Sessions when it asks (it asks only while sessions run), then move the app to the
+Trash. Sessions you chose to keep running
 would go on without the app until you log out or restart the Mac.
 
 Chrome (the only browser it reads), [Bun](https://bun.sh) and [Tailscale](https://tailscale.com) are optional;

@@ -610,6 +610,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         beforeQuestion = nil
         quitAnswer = answer
         NSApp.terminate(nil)
+        // Reached only when that quit did not go through: an answer never waits for a later quit, which is asked afresh.
+        quitAnswer = nil
+        endsSessionsAtQuit = false
     }
 
     func applicationWillTerminate(_ note: Notification) {
@@ -749,6 +752,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func restartFromMenu() {
         if model.askingQuit {
             swapCards { model.answerQuit(.cancel) }
+            // The plain Restart card keeps no record of the panel, so the pin the Quit card set goes back now: esc there must not leave it pinned.
+            if let before = beforeQuestion { setPinned(before.wasPinned) }
             beforeQuestion = nil
         }
         show()

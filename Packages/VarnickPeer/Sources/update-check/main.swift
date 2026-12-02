@@ -145,7 +145,7 @@ expect("the quit after Keep Running goes through and ends nothing", action(menuQ
 expect("the quit after End Sessions ends them", action(menuQuit, answered: .endSessions, running: true) == .endSessions)
 expect("an answer is not asked again, with an update waiting or not", action(menuQuit, waiting: true, answered: .keepRunning, running: true) == .goThrough
        && action(menuQuit, waiting: true, answered: .endSessions, running: true) == .endSessions)
-expect("a logout, a restart and a shutdown go through and end nothing, with sessions running and the card up or not",
+expect("a logout, a restart and a shutdown go through and end nothing, with sessions running or not",
        [logout, restartOfMac, shutdown].allSatisfy { action($0, running: true) == .goThrough && action($0, running: false) == .goThrough })
 expect("and with an update waiting too: the system's quit is never held", [logout, restartOfMac, shutdown].allSatisfy { action($0, waiting: true, running: true) == .goThrough })
 var askedZmx = 0
