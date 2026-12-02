@@ -55,7 +55,8 @@ has to be found by your login shell.
 
 1. Download `Varnick.dmg` from [the latest release](https://github.com/Zabaca/varnick/releases/latest) and open it.
 2. Drag Varnick onto Applications in the window, then open it. Opened from the disk image instead, it offers to
-   move itself there. macOS asks once whether to open an app downloaded from the Internet; choose Open.
+   move itself there. macOS asks once whether to open an app downloaded from the Internet; choose Open. Varnick's
+   panel opens and names its hotkey and the menu bar icon.
 3. macOS asks for each permission the first time a feature needs it. Nothing else asks at the first launch.
    (Pairing a Mac, or opening a page on your local network, brings macOS's local-network question.)
 
@@ -65,7 +66,8 @@ isn't installed, Varnick says so and where to get it.
 **Updates.** The app updates itself. At its second launch it asks whether it may check for a newer build once a
 day; Settings › Updates turns the check off, and Check for Updates in the menu bar menu checks by hand. Nothing
 installs until you choose Install, which asks the same question as Restart Varnick, with the panes the relaunch
-would end; Not now installs it at your next quit. Updates are signed with Varnick's update key and checked before
+would end (Return and Escape both mean Not now, so Restart takes a click); Not now installs it the next time you
+quit Varnick, and a logout, restart or shutdown may not install it. Updates are signed with Varnick's update key and checked before
 they install. A copy built from a checkout never checks. If you installed 2026.10.22, this is the last release
 you replace by hand.
 
@@ -124,6 +126,10 @@ the ones they opened, and a session that reads a page pane is given an address w
 (it has no password and stays up for 30 minutes after the last read, so any program on this Mac can use it meanwhile). They can search your Claude sessions, browsing history and bookmarks as the panel does, read another session's prompts and
 Claude's replies (never tool output), and open what they find as Return does. What they read, history addresses included, goes to Anthropic
 with the session. It needs no permission.
+
+Every terminal pane, Claude session and app pane Varnick starts is also given your Mac's ssh agent, as a Terminal
+window is. That includes automation runs and the voice session, which run with permission checks skipped, so a
+command they run can use your ssh keys without asking.
 
 Everything Varnick reads, records and sends, and what it lets others do, is in
 [Privacy and security](docs/privacy-and-security.md).
