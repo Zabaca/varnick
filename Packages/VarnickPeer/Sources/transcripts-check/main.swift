@@ -231,7 +231,7 @@ expect("and it took more than one reply", minutes > 1)
 // MARK: Folder names
 
 expect("a name is used as it is", TranscriptFolders.clean("Office Mac") == "Office Mac")
-expect("a slash and a colon are replaced", TranscriptFolders.clean("James's Mac: office/desk") == "James's Mac- office-desk")
+expect("a slash and a colon are replaced", TranscriptFolders.clean("Sam's Mac: office/desk") == "Sam's Mac- office-desk")
 expect("leading dots are dropped, so a folder is never hidden or a path up", TranscriptFolders.clean("..hidden") == "hidden" && TranscriptFolders.clean("..") == "Mac" && TranscriptFolders.clean(".") == "Mac")
 expect("a name of dots and spaces is a Mac, never this folder or its parent",
        [". .", ". ..", " . . ", ".. ..", "..."].allSatisfy { TranscriptFolders.clean($0) == "Mac" }, "\([". .", ". ..", " . . "].map(TranscriptFolders.clean))")

@@ -1,7 +1,7 @@
 ---
 problem: work-cant-be-shared-with-other-people
 title: A live public link for a Scratch, served from the Mac through a relay Worker on the user's own Cloudflare account
-summary: Proposed; accepted by James on 2026-11-08, then set back the same day (Further Notes). Links on first-level subdomains of varnick.com. A Share button in a Scratch pane's bar, after a confirm that lists every file viewers will be able to read, makes a link like https://<26 random characters>.varnick.com/ that serves the running page, hot reloads included. Each link has its own origin, same-site with varnick.com, and an expiry (a day by default, a week at most). It can be stopped from the pane or the status menu, and shows a viewer count while live. Viewers reach the link relay, a Worker beside the site's with one Durable Object per link, on a wildcard route. The deploy setup declares that route with the zone's DNS records and checks the zone before and after every apply, so the route can't take the apex, www or any later host. Varnick's connector on the Mac keeps an outbound websocket to the link's object and carries viewers' requests to Scratch's own public front. The front is a second local listener that serves GET, HEAD and Vite's hot-reload socket for the page's own files and packages only, with the Mac's folder paths and source maps taken out. No inbound port, no tailnet name in public, no new binary, and nothing that needs a paid plan. Behind a Public links switch in Settings › Experimental. A spike first (about 2 to 2.5 hours of agent time and 45 minutes of the user's), then about 20 to 23 hours of agent building.
+summary: Proposed; accepted by the owner on 2026-11-08, then set back the same day (Further Notes). Links on first-level subdomains of varnick.com. A Share button in a Scratch pane's bar, after a confirm that lists every file viewers will be able to read, makes a link like https://<26 random characters>.varnick.com/ that serves the running page, hot reloads included. Each link has its own origin, same-site with varnick.com, and an expiry (a day by default, a week at most). It can be stopped from the pane or the status menu, and shows a viewer count while live. Viewers reach the link relay, a Worker beside the site's with one Durable Object per link, on a wildcard route. The deploy setup declares that route with the zone's DNS records and checks the zone before and after every apply, so the route can't take the apex, www or any later host. Varnick's connector on the Mac keeps an outbound websocket to the link's object and carries viewers' requests to Scratch's own public front. The front is a second local listener that serves GET, HEAD and Vite's hot-reload socket for the page's own files and packages only, with the Mac's folder paths and source maps taken out. No inbound port, no tailnet name in public, no new binary, and nothing that needs a paid plan. Behind a Public links switch in Settings › Experimental. A spike first (about 2 to 2.5 hours of agent time and 45 minutes of the user's), then about 20 to 23 hours of agent building.
 status: proposed
 ---
 
@@ -65,7 +65,7 @@ status: proposed
 
 ### Same site with varnick.com
 
-On 2026-11-08 James chose first-level subdomains of varnick.com over a zone of the links' own, knowing that links are then same-site with varnick.com. What follows, and what the link relay and the site are held to:
+On 2026-11-08 the owner chose first-level subdomains of varnick.com over a zone of the links' own, knowing that links are then same-site with varnick.com. What follows, and what the link relay and the site are held to:
 
 - **Cookies.** A link's page can use script to set a cookie for the whole of varnick.com. Every link, the site and the link relay's name then receive it.
   - The link relay drops viewers' `Cookie` headers on the way to the Mac and every `Set-Cookie` on the way back, but it can't stop a page's script.
@@ -76,7 +76,7 @@ On 2026-11-08 James chose first-level subdomains of varnick.com over a zone of t
   - Nothing on varnick.com treats `same-site` as trusted, as the port proxy doesn't (ADR 0035).
   - The link relay's control calls answer without CORS headers, so a page can send one but never read the answer. Without the key, every call is refused.
 - **`document.domain` and processes.** `Origin-Agent-Cluster: ?1` keeps any link's page from relaxing its origin to varnick.com. A browser may put a site's pages in one process, so a link and the site may share one. Nothing secret is on the site's pages.
-- **Reputation.** If a safe-browsing list flags a link, the warning can spread to varnick.com itself, the page users download Varnick from. Links are unlisted, marked noindex and live a week at most, which keeps that unlikely. It is the cost James accepted.
+- **Reputation.** If a safe-browsing list flags a link, the warning can spread to varnick.com itself, the page users download Varnick from. Links are unlisted, marked noindex and live a week at most, which keeps that unlikely. It is the cost the owner accepted.
 - **Later, for every Varnick user.** A link relay for every user would need a links domain on the Public Suffix List, and varnick.com can't be one. Such a relay would use another domain, and the links made here would stay where they are.
 
 ### Hosts the link relay must never take
@@ -139,14 +139,14 @@ On 2026-11-08 James chose first-level subdomains of varnick.com over a zone of t
 - **Dev mode is chatty.** A dev page loads its modules one by one, so a first load is tens to a couple of hundred requests, each a round trip to the Mac. Expect a slower first load than localhost. The spike measures it.
 - **The page's source is public by design:** everything in the area, and every file added while the link is live. The confirm lists it, and since a long-lived link would multiply the exposure, the longest expiry is a week.
 - **The page can't reach a third-party server through the link.** The public front proxies nothing. A page that reads from another local server works on the Mac and not for viewers.
-- **Same-site with varnick.com,** James's choice. It binds the site and the link relay to the rules in "Same site with varnick.com", and a flagged link can reach the site's reputation. A zone of the links' own would have avoided both.
+- **Same-site with varnick.com,** the owner's choice. It binds the site and the link relay to the rules in "Same site with varnick.com", and a flagged link can reach the site's reputation. A zone of the links' own would have avoided both.
 - **The zone becomes declared state.** The deploy setup takes on varnick.com's DNS records, and checks the zone on every apply. A host added by hand now fails the next apply instead of being silently taken.
 - **Cost: nothing here needs a paid plan.** Inferred from Cloudflare's published plans, as known to the planner; the spike reads the real usage.
   - **The zone is on the Free plan (verified).** A proxied wildcard record, a wildcard Worker route, the first-level wildcard certificate (verified: it is served now) and websockets all work on it.
   - **Durable Objects are on Workers Free** when they use SQLite storage, which the link relay's class does.
   - **The account is most likely on Workers Paid already.** It runs a Worker of a kind only Workers Paid allows (inferred from its Durable Object namespaces; the deploy credential can't read billing).
     - The link relay's requests then count against that plan's monthly allowance, which the account's other Workers share. A few hundred viewer loads a day stay well inside it.
-    - Usage beyond the allowance is billed on that plan, and spending it is James's call. The link relay's usage shows on its own in the dashboard.
+    - Usage beyond the allowance is billed on that plan, and spending it is the owner's call. The link relay's usage shows on its own in the dashboard.
   - **On Workers Free, two limits would bite:** 100,000 requests a day (a first load counts once at the Worker and once at the object per module) and 10 ms of CPU per request. The spike measures both.
   - **Hibernation keeps idle links cheap.** The connector's keepalive and viewers' pings get the object's automatic replies, which don't wake it, so an idle link costs no duration.
 
@@ -282,12 +282,12 @@ It answers whether a live dev page works, and is fast and cheap enough, through 
   - every response the desktop viewer received (saved as a HAR), searched for the home folder, the account name and the project name.
 - **Pass, each:**
   - an edit reaches both viewers without a reload, either with no `hmr` settings or with one setting the public front can carry;
-  - a first load on the phone on mobile data, cold, takes 5 s or less. From 5 to 15 s it passes, with the figure sent to James. Over 15 s it fails;
+  - a first load on the phone on mobile data, cold, takes 5 s or less. From 5 to 15 s it passes, with the figure sent to the owner. Over 15 s it fails;
   - an update takes 1 s or less on the Mac through the link relay;
   - an open page comes back by itself within 30 s of the connector's return;
   - no bypass pattern reads a file outside the allowed set, and no response names the home folder, the account or the project;
   - an idle hour costs close to no duration, CPU per request stays under 10 ms, and the requests per first load leave room for a few hundred loads a day inside Workers Free's daily allowance.
-- **A fail** stops the work before the next ticket. The figures go to James, with what would have to change.
+- **A fail** stops the work before the next ticket. The figures go to the owner, with what would have to change.
 - **Recorded:** the verdicts and the timings in this option's Further Notes. The throwaway addresses, the Worker's name and anything about the account go only in the problem's scratch folder.
 - **Size:** about 2 to 2.5 hours of agent time (the four pieces, the steps and the write-up) and about 45 minutes of the user's (the deploy, the runs, the phone on mobile data, the deletion).
 
@@ -336,7 +336,7 @@ It answers whether a live dev page works, and is fast and cheap enough, through 
 ## Out of Scope
 
 - A link relay hosted for every Varnick user, and links for other apps or for web panes (problem › Later).
-- A links domain of the links' own (James chose varnick.com).
+- A links domain of the links' own (the owner chose varnick.com).
 - Password-protected links.
 - Choosing which files are public: the whole area is, live.
 - A static copy (option 07, rejected).
@@ -344,8 +344,8 @@ It answers whether a live dev page works, and is fast and cheap enough, through 
 
 ## Further Notes
 
-- **Set back to proposed on 2026-11-08,** hours after James accepted it over 05, 06 and 07: he wants no new dependency in Varnick for Scratch sharing for now, and shares Scratch pages himself, outside Varnick, with a cloudflared quick tunnel (his user-level `scratch-share` skill). The decisions below (links domain, reserved hosts) stand if this option is taken up again.
-- **The links domain** is first-level subdomains of varnick.com, `https://<id>.varnick.com/`, chosen by James on 2026-11-08 over a zone of the links' own, knowing that links are same-site with varnick.com. "Same site with varnick.com" and "Hosts the link relay must never take" record the consequences, and what this spec does about them.
+- **Set back to proposed on 2026-11-08,** hours after the owner accepted it over 05, 06 and 07: he wants no new dependency in Varnick for Scratch sharing for now, and shares Scratch pages himself, outside Varnick, with a cloudflared quick tunnel (his user-level `scratch-share` skill). The decisions below (links domain, reserved hosts) stand if this option is taken up again.
+- **The links domain** is first-level subdomains of varnick.com, `https://<id>.varnick.com/`, chosen by the owner on 2026-11-08 over a zone of the links' own, knowing that links are same-site with varnick.com. "Same site with varnick.com" and "Hosts the link relay must never take" record the consequences, and what this spec does about them.
 - **Checked against main at fbbfc6a (2026-11-08). What moved since the option was written, and what changed here:**
   - **Scratch's server and its pinned Vite 6.4.3:** unchanged since the option was written.
   - **Settings › Experimental** now holds Problems board, Outline, Tasks, and Answer with Varnick's own steps (with rows of its own while on). Automations and Panel access have left it, and a row's text is now at most three sentences. The switch's rows follow both.
@@ -369,7 +369,7 @@ It answers whether a live dev page works, and is fast and cheap enough, through 
 - **Slices.** The tickets come later, from `/to-tickets`:
   1. the spike;
   2. Scratch's public front, with its rules and its tests;
-  3. the link relay, the declared zone, the offline check, the guard and the proof. Its first apply changes the live zone, so it waits for James's go;
+  3. the link relay, the declared zone, the offline check, the guard and the proof. Its first apply changes the live zone, so it waits for the owner's go;
   4. the connector and its runner;
   5. Varnick's side.
 
