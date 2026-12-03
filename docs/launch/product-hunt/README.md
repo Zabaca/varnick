@@ -68,6 +68,8 @@ The slides' words (headline in two lines, the second in the accent colour):
 upload it to YouTube (public or unlisted, not private) and paste the URL. Suggested YouTube title: `Varnick: your
 Claude Code sessions, one keystroke away`. YouTube thumbnail: `video/youtube-thumbnail.png` (1280×720).
 
+Uploaded 2026-12-02, unlisted until launch day: `https://youtu.be/OPlHKIvHaoo`. Paste that address into the form's video field. The custom thumbnail is not set yet (the channel must be verified first).
+
 The narration, one line per scene (the captions show the same words):
 
 | Scene | Picture | Narration |
