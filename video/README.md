@@ -19,7 +19,7 @@ Needs Node 20+ (tested on 24). The first render downloads Remotion's headless Ch
 npm run studio
 ```
 
-Compositions: `Landscape` (1920x1080), `Square` (1080x1080), and `LandscapeDark`, `SquareDark`.
+Compositions: `Landscape` (1920x1080), `Square` (1080x1080), and `LandscapeDark`, `SquareDark`; `Launch` (1920x1080, the narrated Product Hunt video, below) and `LaunchThumbnail` (1280x720).
 
 ## Render
 
@@ -39,6 +39,22 @@ Output goes to `out/` (gitignored):
 | `social-preview.png` | 1280x640 repository social preview (the `Social` still), with `social` |
 
 Or one by one: `npx remotion render src/index.ts Square out/square.mp4 --codec=h264 --crf=14`.
+
+## The Product Hunt video (`Launch`)
+
+A narrated, captioned 61 s video for the Product Hunt launch: hook, find, workspace, computer, voice, together, end (the narration table is in `docs/launch/product-hunt/README.md`, "Video"). Its files are `src/launch/`: `scenes.json` (the narration, one line per scene, with the shortest a scene may last), `timeline.json` (when each scene starts and its narration plays, written by the audio script), `Launch.tsx` (the scenes, the captions and the cross-fades), `Workspace.tsx` and `Story.tsx` (the page's Workspace and story demos, ported as functions of time), `sceneSvg.ts` (the story demo's phone-simulator picture), `Thumb.tsx` (the YouTube thumbnail). Find and the messages and Runs scenes replay `src/hero/timeline.ts`, so a change to the hero script changes them too.
+
+```sh
+# Narration and music, from ElevenLabs. A clip or the music that already exists is kept (every call costs credits);
+# name one to remake it: bun scripts/launch-audio.ts vo-end music. With no key it only rewrites timeline.json.
+ELEVEN_LABS_API=<the key, from the environment> bun scripts/launch-audio.ts
+node scripts/render-launch.mjs            # the video and the thumbnail
+node scripts/render-launch.mjs video      # just the video: a silent render into out/, then the mix (narration at each scene's start, the music low under it)
+node scripts/render-launch.mjs mix        # just the mix, after a change to the audio or the timeline
+node scripts/render-launch.mjs thumbnail
+```
+
+The video, the thumbnail and the audio clips are written to `docs/launch/product-hunt/video/`. Changing a line in `scenes.json` means remaking its clip, which changes the timeline: check the scenes' timings in `Launch.tsx`, `Workspace.tsx` and `Story.tsx` (they are in seconds from each scene's start) and remake the music if the video's length changed.
 
 ## How it works
 
