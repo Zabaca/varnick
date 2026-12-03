@@ -51,7 +51,7 @@ The first image is also the launch's social preview. Each is 2540×1520 (Product
 5. `gallery/05-together.png`: sessions message each other, run on a schedule, and reach other Macs and the phone
 6. `gallery/06-download.png`: free for the Mac, at varnick.com
 
-The slides' words (headline in two lines, the second in the accent colour, as on croft's):
+The slides' words (headline in two lines, the second in the accent colour):
 
 | Slide | Kicker | Headline | Under it |
 |---|---|---|---|
