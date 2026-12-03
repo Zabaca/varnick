@@ -5,7 +5,7 @@ description: Custom apps for Varnick, local Bun web servers that open in a pane 
 
 # Custom apps
 
-A custom app is a local web server the user writes, in a folder of its own. Varnick lists it in the split picker (⌃⌘⇧E / ⌃⌘⇧O), runs it when picked, and shows it in a web pane. There is one Varnick call, below ("Send text to the session"), and no other API: everything else the app knows comes from its environment. For why it is shaped this way read `adr-0005.md` in this folder (and `adr-0049.md` for the one call); for the term, **Custom app** in `CONTEXT.md` in this folder (both are links into the Varnick repo, whose root is `"$(readlink ~/.claude/skills/custom-apps)/../../.."`).
+A custom app is a local web server the user writes, in a folder of its own. Varnick lists it in the split picker (⌘⇧E / ⌘⇧O), runs it when picked, and shows it in a web pane. There is one Varnick call, below ("Send text to the session"), and no other API: everything else the app knows comes from its environment. For why it is shaped this way read `adr-0005.md` in this folder (and `adr-0049.md` for the one call); for the term, **Custom app** in `CONTEXT.md` in this folder (both are links into the Varnick repo, whose root is `"$(readlink ~/.claude/skills/custom-apps)/../../.."`).
 
 ## Make one
 

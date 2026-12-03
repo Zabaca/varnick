@@ -139,7 +139,7 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var peerAgents: [String: [Agent]] = [:] { didSet { promptWordsResolved() } }
     /// Highlighted `!` command.
     @Published var commandSelection = 0
-    /// ⌘⌃⇧E / ⌘⌃⇧O: waiting for the user to pick what the new pane holds.
+    /// ⌘⇧E / ⌘⇧O: waiting for the user to pick what the new pane holds.
     @Published var pendingSplit: SplitAxis? {
         didSet {
             if pendingSplit == nil {
@@ -2058,13 +2058,6 @@ final class LauncherModel: ObservableObject {
         return true
     }
 
-    /// ⌘⇧E / ⌘⇧O: splits the focused pane; the new pane is a fresh session of the same
-    /// kind (Claude or shell) in the same folder. With ⌃ (`otherKind`), the other kind.
-    func split(_ axis: SplitAxis) {
-        guard let focused = activeSession else { return }
-        split(axis, kind: focused.isWeb ? .web : focused.isShell ? .terminal : .claude)   // a file or transcript pane splits as Claude
-    }
-
     /// The new pane is fresh, in the focused pane's folder; a web pane starts with its
     /// address bar focused.
     func split(_ axis: SplitAxis, kind: PaneKind, address: String? = nil) {
@@ -2167,7 +2160,7 @@ final class LauncherModel: ObservableObject {
                 in: tab, beside: tab.focused)
     }
 
-    // MARK: Split picker (⌘⌃⇧E / ⌘⌃⇧O)
+    // MARK: Split picker (⌘⇧E / ⌘⇧O)
 
     /// Reads the custom apps from disk each time, for the focused pane's project.
     func askSplit(_ axis: SplitAxis) {

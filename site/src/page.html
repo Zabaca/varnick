@@ -1609,12 +1609,12 @@ document.addEventListener("click", (e) => {
     seg(3); await cap("click", "opens a file beside the session"); files.querySelector('[data-f="test"]').classList.add("hit"); await W(520);
     pane("p-file", "#e0b44c", "retry.test.ts", "i-doc", '<div class="ln"><span class="c1">test</span>(<span class="c3">"retries after a timeout"</span>,</div><div class="ln">&nbsp;&nbsp;<span class="c1">async</span> () =&gt; {</div><div class="ln">&nbsp;&nbsp;<span class="c1">const</span> t = <span class="c2">useFakeTimer</span>()</div><div class="ln">&nbsp;&nbsp;<span class="c1">await</span> <span class="c2">upload</span>(file)</div><div class="ln">&nbsp;&nbsp;<span class="c2">expect</span>(t.calls).<span class="c2">toBe</span>(3)</div><div class="ln">})</div>');
     await W(1600);
-    seg(4); await cap("⌃⌘⇧E", "splits the tab, here with Scratch"); await choose("scratch");
+    seg(4); await cap("⌘⇧E", "splits the tab, here with Scratch"); await choose("scratch");
     const sc = pane("p-scratch web", "#6699fa", "Scratch", "i-globe", "");
     sc.querySelector("br").remove();
     sc.insertAdjacentHTML("beforeend", '<div class="wsa-bars"><div><span>uploads</span><i class="hot" style="width:62%"></i>41 s</div><div><span>billing</span><i style="width:22%"></i>14 s</div><div><span>auth</span><i style="width:13%"></i>8 s</div><div><span>search</span><i style="width:8%"></i>5 s</div></div>');
     await line(c, '<span class="o">· drew a chart in Scratch</span>', 1700);
-    seg(5); await cap("⌃⌘⇧E", "and a terminal"); await choose("terminal"); files.classList.remove("on");
+    seg(5); await cap("⌘⇧E", "and a terminal"); await choose("terminal"); files.classList.remove("on");
     const t = pane("p-term", "#73c78c", "Terminal", "i-terminal", '<span class="g">$</span> bun test uploads');
     await line(t, '<span class="g">✓</span> retries after a timeout', 380); await line(t, '<span class="g">✓</span> gives up after 3 tries', 380); await line(t, '<span class="o">3 pass, 0 fail</span>', 2200);
     capEl.classList.remove("on"); await W(500);
