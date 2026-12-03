@@ -175,8 +175,17 @@
   .hide { visibility: hidden; }
 
   /* 2: the pane picture, its three panes a little shorter so the text in them can be larger */
-  .z-ws .panes { height: 300px; grid-template-columns: 1.5fr 1fr; }
-  .z-ws .pk { display: flex; }
+  .z-ws .panes { height: 310px; grid-template-columns: 1.5fr 1fr; }
+  .z-ws .pk { display: flex; font-size: 10.5px; }
+  .z-ws .pane { font-size: 13.5px; }
+  .z-ws .hdr { font-size: 13px; }
+  .z-ws .pill { font-size: 11.5px; }
+  .z-ws .url { font-size: 12px; }
+  .z-ws .wb .ln b { font-size: 10.5px; }
+
+  /* 1 and 4: the words across the top, the picture across the full width under them */
+  .body.v { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .body.v .lede { font-size: 22px; }
   .z-ws .pane { font-size: 11.5px; }
 
   /* 3: the steps strip beside the scene */
@@ -237,9 +246,9 @@
 <section class="slide" id="01-sessions">
   <p class="eyebrow">For Claude Code, on the Mac</p>
   <h1>Your Claude Code sessions,<br /><em>one keystroke away.</em></h1>
-  <div class="body l">
+  <div class="body v">
     <p class="lede">A floating panel for Claude Code: sessions, terminals and web pages side by side, and every session you've had one search away.</p>
-    <figure class="mock pic" style="width:580px; zoom:1.3">
+    <figure class="mock pic" style="width:750px; zoom:1.5">
       <div class="app">
         <div class="bar"><svg class="ic claude" aria-hidden="true"><use href="#i-sparkle"/></svg><span class="q">cache misses on cold start<span class="caret"></span></span></div>
         <hr class="hr">
@@ -258,7 +267,7 @@
   <h1>Keep a session next to<br /><em>what it works on.</em></h1>
   <div class="body l">
     <p class="lede">Split a tab into panes: a Claude Code session beside a terminal, a web page, a file, or a small web app of your own.</p>
-    <figure class="mock pic z-ws" style="width:600px; zoom:1.26">
+    <figure class="mock pic z-ws" style="width:640px; zoom:1.18">
       <div class="app">
         <div class="hdr"><div class="tabs"><span class="tabx on">Fix flaky upload test</span><span class="tabx">Release notes</span><span class="tabx">+</span></div><span class="pill">#shop-api</span><span class="pill">@reviewer</span></div>
         <hr class="hr">
@@ -350,9 +359,9 @@
 <section class="slide" id="04-voice">
   <p class="eyebrow">Voice and transcripts</p>
   <h1 style="font-size:50px">Say “Hey Varnick”.<br /><em>It answers aloud, and keeps the transcript.</em></h1>
-  <div class="body l">
-    <p class="lede">What you say, what it says and what your Mac plays is written down as you go.</p>
-    <figure class="mock pic" style="width:460px; zoom:1.65">
+  <div class="body v">
+    <p class="lede" style="font-size:24px">What you say, what it says and what your Mac plays is written down as you go.</p>
+    <figure class="mock pic" style="width:460px; zoom:2.44">
       <div class="app">
         <div class="sh">Transcript <small>Today</small></div>
         <div class="tr tr-day"><span>13:40:52</span> <em class="s">system</em>&nbsp;&nbsp; so can we say the 12th for the launch?<br><span>13:41:03</span> <em>mic</em>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; The 12th works if signup is fixed.<br><span>13:41:09</span> <em class="s">system</em>&nbsp;&nbsp; Good. I'll tell the others.<br><span>14:02:11</span> <em>mic</em>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Hey Varnick, try it without the plus sign<br><span>14:02:24</span> <em class="v">varnick</em>&nbsp; That works. The plus sign was the problem.</div>
