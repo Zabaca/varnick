@@ -91,7 +91,7 @@ extension PickerItem {
     }
 }
 
-/// Card over the panes asking what a ⌘⌃⇧E / ⌘⌃⇧O split should hold. Keys go through the
+/// Card over the panes asking what a ⌘⇧E / ⌘⇧O split should hold. Keys go through the
 /// app's key monitor (LauncherModel.pickerKey), so the terminal never sees them.
 struct SplitPicker: View {
     @ObservedObject var model: LauncherModel

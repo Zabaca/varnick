@@ -522,7 +522,7 @@ Anthropic with the session: see [privacy and security](privacy-and-security.md#a
 
 ## Custom apps
 
-A custom app is a small web server in a folder of its own. It is listed in the split picker (⌃⌘⇧E or ⌃⌘⇧O),
+A custom app is a small web server in a folder of its own. It is listed in the split picker (⌘⇧E or ⌘⇧O),
 run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh's PATH.
 
 - **The catalog.** Settings › **Apps** lists the apps that ship with this release of Varnick, reviewed in its

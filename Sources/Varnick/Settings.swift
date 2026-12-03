@@ -85,7 +85,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     case toggleLauncher, pinLauncher, toggleListening, toggleVoiceMode, settings, outline, resources
     case backToSearch, newTerminalTab, renameTab, endPane, doneSession, restartSession, paste, previousTab, nextTab, toggleFiles, sessionBoard
     case toggleProjects, previousProject, nextProject
-    case splitSideBySide, splitStacked, splitSideBySideOther, splitStackedOther, focusLeft, focusDown, focusUp, focusRight
+    case splitSideBySide, splitStacked, focusLeft, focusDown, focusUp, focusRight
     case swapLeft, swapDown, swapUp, swapRight, maximizePane
     case webAddress, webReload
     case fontBigger, fontSmaller, fontReset
@@ -127,10 +127,8 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .toggleProjects: "Show / hide projects"
         case .previousProject: "Previous project"
         case .nextProject: "Next project"
-        case .splitSideBySide: "Split side by side"
-        case .splitStacked: "Split top and bottom"
-        case .splitSideBySideOther: "Split side by side, choose Claude / terminal / browser"
-        case .splitStackedOther: "Split top and bottom, choose Claude / terminal / browser"
+        case .splitSideBySide: "Split side by side, choose what it holds"
+        case .splitStacked: "Split top and bottom, choose what it holds"
         case .focusLeft: "Focus pane left"
         case .focusDown: "Focus pane below"
         case .focusUp: "Focus pane above"
@@ -153,7 +151,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .toggleLauncher, .pinLauncher, .toggleListening, .toggleVoiceMode, .settings, .outline, .resources: "Varnick"
         case .backToSearch, .newTerminalTab, .renameTab, .endPane, .doneSession, .restartSession, .paste, .previousTab, .nextTab, .toggleFiles, .sessionBoard,
              .toggleProjects, .previousProject, .nextProject: "Tabs"
-        case .splitSideBySide, .splitStacked, .splitSideBySideOther, .splitStackedOther, .focusLeft, .focusDown, .focusUp, .focusRight,
+        case .splitSideBySide, .splitStacked, .focusLeft, .focusDown, .focusUp, .focusRight,
              .swapLeft, .swapDown, .swapUp, .swapRight, .maximizePane: "Splits"
         case .webAddress, .webReload: "Web"
         case .fontBigger, .fontSmaller, .fontReset: "Terminal"
@@ -185,8 +183,6 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .nextProject: KeyCombo(keyCode: kVK_ANSI_RightBracket, [.command, .control])
         case .splitSideBySide: KeyCombo(keyCode: kVK_ANSI_E, [.command, .shift])
         case .splitStacked: KeyCombo(keyCode: kVK_ANSI_O, [.command, .shift])
-        case .splitSideBySideOther: KeyCombo(keyCode: kVK_ANSI_E, [.command, .control, .shift])
-        case .splitStackedOther: KeyCombo(keyCode: kVK_ANSI_O, [.command, .control, .shift])
         case .focusLeft: KeyCombo(keyCode: kVK_ANSI_H, [.command, .shift])
         case .focusDown: KeyCombo(keyCode: kVK_ANSI_J, [.command, .shift])
         case .focusUp: KeyCombo(keyCode: kVK_ANSI_K, [.command, .shift])
@@ -529,8 +525,14 @@ final class Settings: ObservableObject {
         relevanceFilter = storedFilter.flatMap(RelevanceBackend.init) ?? .typesafe
         relevanceFilterOn = defaults.object(forKey: Self.relevanceFilterOnKey) as? Bool
             ?? (storedFilter.map { $0 != "off" } ?? (key != nil))
-        let stored = defaults.data(forKey: "shortcuts")
+        var stored = defaults.data(forKey: "shortcuts")
             .flatMap { try? JSONDecoder().decode([String: KeyCombo?].self, from: $0) } ?? [:]
+        // The picker keys were `splitSideBySideOther` and `splitStackedOther` until 2026-12-03, when the plain split keys took over opening the picker. Binding an
+        // Other action to a key unbound the plain one (`set`), so a saved Other combo beside an explicit nil for the plain action goes to the plain action;
+        // otherwise no key would open that picker.
+        for (plain, other) in [("splitSideBySide", "splitSideBySideOther"), ("splitStacked", "splitStackedOther")] {
+            if case .some(.none) = stored[plain], case .some(.some(let combo)) = stored[other] { stored[plain] = combo }
+        }
         overrides = Dictionary(uniqueKeysWithValues: stored.compactMap { key, combo in
             ShortcutAction(rawValue: key).map { ($0, combo) }
         })
