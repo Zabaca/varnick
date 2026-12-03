@@ -36,5 +36,5 @@ Verified at aaa8f9d unless marked.
 ## Unverified
 
 - Whether a Claude session already running when Scratch is refreshed reads the new skill, or only sessions started afterwards (also open in `custom-apps-must-be-written-first`).
-- Whether Chromium on macOS finds the Mac's own fonts (SF Pro, SF Mono, New York) by name, as Safari does through `ui-` font names.
+- Whether Varnick's own Chromium finds the Mac's fonts as a stock Chromium on the Mac does: the system font gives San Francisco, while SF Mono, New York and Safari's `ui-` font names are not found by name (tried by option 01's sample on 2026-12-03).
 - How Vite resolves React for a component that lives outside the scratch root (in Scratch's folder or a kit folder): believed to need Vite's shared-package rule (`dedupe`) so the page and the component share one React.

@@ -43,7 +43,7 @@ Nothing live changes until a release carries it. Merging any slice into main cha
 - **Bounds this relies on:**
   - the refresh carries packages across when the package files are unchanged: in the catalog's code and its harness since option 01 of `custom-apps-must-be-written-first`; not tried with this change;
   - one React shared by a page and a kit component that lives outside the scratch root: not tried (step 1 of slice 1 proves it before anything else is built);
-  - Chromium finding the Mac's fonts by name: not tried;
+  - the Mac's fonts in Varnick's Chromium: tried in a stock Chromium on the Mac by the sample (San Francisco found through the system font; SF Mono and New York not found by name, so Menlo and Georgia stand in); Varnick's own not tried;
   - a running Claude session reading the new skill: not tried; a session started after the refresh does.
 
 ## User Stories
@@ -79,9 +79,9 @@ Nothing live changes until a release carries it. Merging any slice into main cha
 - **No new packages.** The kit is a stylesheet, one small script and React components that use the pages' own React. Scratch's package file and lockfile don't change, so a refresh fetches nothing.
 - **Every piece works two ways:** as class names a plain HTML page uses, and as a React component of the same name for a React page, rendering the same markup. The few pieces that behave (the deck, tabs, the copy button, media, the checklist, the reply form) behave the same in both, from the one script.
 - **Names are shadcn's** where shadcn has the piece (Card with its header, title, description, content and footer; Badge and its variants; Alert; Table and its parts; Tabs and its list, trigger and content; Button and its variants; Separator; Progress), with the same props, written in plain CSS with no Tailwind. Pieces shadcn lacks get plain names in the same style. The catalog lists only what differs from shadcn and the pieces it lacks, so a session reads little.
-- **Tokens are CSS custom properties** (colours, chart series, type scale, spacing, corners, shadows, focus ring), and every piece reads only tokens, so setting a token on a page or in a layer restyles every piece. Their values come from Varnick's own look (the Phone page's light and dark variables, the app's corners and hairlines).
-- **Light and dark** follow the Mac's setting; a page can pin one.
-- **Fonts are the Mac's own,** named so Chromium finds them, with plain fallbacks; nothing is fetched. A layer may add font files it ships itself.
+- **Tokens are CSS custom properties** (colours, chart series, type scale, spacing, corners, shadows, focus ring), and every piece reads only tokens, so setting a token on a page or in a layer restyles every piece. Their values come from Varnick's own look (the Phone page's light and dark variables, the app's corners and hairlines). Varnick's look has no red for errors and no chart colours, so the kit adds both, each at 3:1 contrast or more in both themes (the sample's, below).
+- **Light and dark** follow the Mac's setting; a page can pin one. One set of tokens serves both through the browser's own light-and-dark colour function, which needs Chromium 123 or later; Varnick's Chromium is 157 (ADR 0048), and a frozen page opened in a browser from before 2024 loses its colours.
+- **Fonts are the Mac's own,** and nothing is fetched: the system font (San Francisco) for text, Menlo for code and Georgia for a serif. Chromium does not find SF Mono or New York by name, nor the `ui-` font names Safari knows (tried in a stock Chromium on the Mac by the sample, 2026-12-03; Varnick's own Chromium not tried). A layer may add font files it ships itself.
 - **Accessibility is part of each piece:** visible keyboard focus, reduced motion honoured, roles on tabs and the deck, contrast checked in both themes.
 - **The deck shell** is the scrolling, snapping kind with keys, phone reflow and print, the shape the user's own deck template already proves. Not a fixed stage scaled down, which shrinks text to nothing on a phone.
 - **Charts** are SVG components with their numbers as props; a plain page gets the bar chart and the meter as CSS alone.
@@ -160,6 +160,8 @@ About 15 hours of agent time in all (13 to 17), run one slice after another, wit
 
 **Why this option.** It is the smallest design that answers both asks for every Varnick user: standard pieces from the first page, and pieces of one's own that every later page can use, without code. Serving the kit by name keeps pages small and lets a fix or a restyle reach them, and the add-only rule and freezing keep that from ever changing a page someone relies on. It rides the catalog's existing refresh, adds no package and no Swift code, and its one risky change (how the server finds the kit) is proved first and covered by a server check.
 
+**The sample (2026-12-03).** Another agent built a stand-in of this kit under the limits above, and a deck, a dashboard of Varnick's public releases and the gallery from it, at a computer's and a phone's width, light and dark; the user's deck shows its pictures. It found the font names above and the missing red and chart colours, and drew the charts in about 200 lines of SVG that refit to their width. It did not prove the one name pages import from or the one shared React (its pages were bundled outside Scratch's server), its kept timeline is a copy rather than a real "keep that", and its reply box posts nowhere.
+
 **Weighed inside this option**
 - **A kit with names of our own** instead of shadcn's: Claude would read a fuller page about it before every page. shadcn's names and props are ones Claude knows by heart, so only the extras need a line each.
 - **Tailwind under the pieces:** it would need a build step in Scratch, a source rule for the scratch root's ignore file, and pages full of class lists; plain CSS works in plain pages too. Option 03 is the full version.
@@ -168,7 +170,7 @@ About 15 hours of agent time in all (13 to 17), run one slice after another, wit
 
 **Assumptions**
 - Most pages are decks, reading pages, dashboards and worksheets, which a kit of this size covers; read from the user's own pages (figures kept locally).
-- A kit of this size stays small enough to ship every version for good (tens of kilobytes per version; inferred, not measured).
+- A kit of this size stays small enough to ship every version for good: the sample's stand-in kit came to about 41 KB unminified (stylesheet 19, script 6, components 8, charts 8).
 - Sessions follow the skill's instruction to read the catalogs and build from pieces; how often they still hand-style a page is only known after the release.
 
 **Open questions, each with a recommendation**
