@@ -103,7 +103,7 @@ const MenuStrip: React.FC<{ ms: number }> = ({ ms }) => {
   );
 };
 
-const PHONE_AT = 6.2;
+const PHONE_AT = 4.9;
 const Phone: React.FC = () => (
   <div className="mock lv-phone" style={{ width: 300 }}>
     <div className="phone">
@@ -119,13 +119,14 @@ const Phone: React.FC = () => (
 );
 
 const Together: React.FC<{ t: number }> = ({ t }) => {
-  const msgMs = Math.min(24300, 19500 + t * 1300);
-  const runMs = Math.min(33300, 29200 + Math.max(0, t - 3.7) * 1600);
-  const runsIn = fin(t, 3.7, XF), phoneIn = fin(t, PHONE_AT, 0.35);
+  // The words: "Sessions message each other," 2.0 to 3.6, "run on a schedule," 3.6 to 4.6, then the phone's. The Runs row turns to Needs you at 31906 ms of the hero script.
+  const msgMs = Math.min(24300, 19900 + t * 1200);
+  const runMs = Math.min(33300, 30100 + Math.max(0, t - 3.3) * 2400);
+  const runsIn = fin(t, 3.25, 0.2), phoneIn = fin(t, PHONE_AT, 0.3);
   return (
     <div className="lv-stage">
       <Anchored w={L.appW} scale={2.2} top={150}><Panel ms={msgMs} /></Anchored>
-      {t >= 3.7 && (
+      {t >= 3.25 && (
         <div style={{ position: "absolute", inset: 0, opacity: runsIn, background: "var(--panel)" }}>
           <MenuStrip ms={runMs} />
           <Anchored w={L.appW} scale={2.2} top={150}><Panel ms={runMs} /></Anchored>
@@ -147,7 +148,7 @@ const Work: React.FC<{ t: number }> = ({ t }) => (
   <div className="lv-stage"><Anchored w={760} scale={2.2} top={150}><Workspace t={t} /></Anchored></div>
 );
 const StoryScene: React.FC<{ part: "computer" | "voice"; t: number }> = ({ part, t }) => (
-  <div className="lv-stage"><Anchored w={560} scale={1.75} top={44}><Story part={part} t={t} /></Anchored></div>
+  <div className="lv-stage"><Anchored w={780} scale={2.3} top={120}><Story part={part} t={t} /></Anchored></div>
 );
 
 const End: React.FC<{ t: number }> = ({ t }) => {

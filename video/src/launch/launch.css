@@ -41,14 +41,15 @@
 .lv-ws .wsa-prow { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; color: var(--m-sec); }
 
 /* The story: the Mac scene over the transcript strip. */
-.lv-story .scene { display: block; width: 100%; aspect-ratio: 480 / 290; }
-.lv-story .tr { padding: 10px 16px 12px; font: 11.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; color: var(--m-sec); border-top: 1px solid var(--m-hair); }
+.lv-story .app { display: flex; }
+.lv-story .scene { flex: none; width: 480px; height: 290px; }
+.lv-story .tr { flex: 1; padding: 12px 14px; font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; color: var(--m-sec); border-left: 1px solid var(--m-hair); }
 .lv-story .tr span { color: var(--m-ter); }
 .lv-story .tr em { font-style: normal; color: var(--m-fg); }
 .lv-story .tr .s { color: var(--m-sec); }
 .lv-story .tr .v { color: var(--c-transcript); }
-.lv-story .va-strip { height: 122px; overflow: hidden; }
-.lv-story .va-strip > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-story .va-strip { height: 290px; overflow: hidden; }
+.lv-story .va-strip > div { margin-bottom: 5px; }
 .lv-story .va-strip .hd { font: 600 10px/1.9 -apple-system, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--m-ter); }
 .lv-story .va-strip .dot { display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: #e5484d; }
 .lv-story .va-strip .wave { display: inline-flex; gap: 2px; margin-left: 8px; align-items: center; height: 10px; vertical-align: middle; }

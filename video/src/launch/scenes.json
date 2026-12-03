@@ -4,6 +4,6 @@
   {"id": "workspace", "vo": "Split a tab, and put a session beside a terminal, a file, or a live web page.", "min": 8.5},
   {"id": "computer", "vo": "A session can use your whole Mac, not only a browser. It looks at a window, then clicks and types.", "min": 9},
   {"id": "voice", "vo": "Say \"Hey Varnick\", and ask out loud. It answers aloud, and keeps the transcript.", "min": 8.5},
-  {"id": "together", "vo": "Sessions message each other, run on a schedule, and reach you on your other Macs and your phone.", "min": 11, "lead": 1},
-  {"id": "end", "vo": "Varnick. Free to download for the Mac, at varnick dot com.", "min": 6}
+  {"id": "together", "vo": "Sessions message each other, run on a schedule, and reach you on your other Macs and your phone.", "min": 11, "lead": 2},
+  {"id": "end", "vo": "Varnick. Free to download for the Mac, at varnick.com.", "say": "Varnick. Free to download for the Mac, at varnick dot com.", "min": 6}
 ]
