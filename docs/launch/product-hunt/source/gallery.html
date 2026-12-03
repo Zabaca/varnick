@@ -1,0 +1,421 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Varnick · Product Hunt gallery</title>
+<!-- Each .slide is one 1270x760 gallery image; render.mjs screenshots them at 2x. The tokens, the mock pictures
+     (their markup and CSS) and the words are the landing page's (site/src/page.html) and the README's, so the
+     listing says what the site says. Light theme only. -->
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #fbf9f6; --ink: #1a1815; --muted: #56514a; --accent: #8f3c12; --on-accent: #fbf9f6;
+    --edge: #e2dbd1; --panel: #f3ede4; --r: 8px;
+    --head: ui-serif, Georgia, "Iowan Old Style", "Times New Roman", serif;
+    --body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+/* ---- the page's mock pictures (page.html) ---- */
+.tr-day { border-top: 1px solid var(--m-hair); white-space: normal; }
+.tr .s { color: var(--m-sec); }
+.mock { --m-bg: light-dark(#f4f4f3, #242424); --m-fg: light-dark(#1d1d1f, #f5f5f5); --m-sec: light-dark(#666666, #a3a3a3);
+  --m-ter: light-dark(#6e6e6e, #8e8e8e); --m-hair: light-dark(rgba(0,0,0,.09), rgba(255,255,255,.09));
+  --m-sel: light-dark(rgba(0,0,0,.08), rgba(255,255,255,.10)); --m-tile: light-dark(rgba(0,0,0,.05), rgba(255,255,255,.07));
+  --c-claude: light-dark(#9f4126, #e8896a); --c-chrome: light-dark(#2a74c8, #61adfa); --c-bookmark: light-dark(#9a6706, #f2b84d);
+  --c-terminal: light-dark(#23773f, #73c78c); --c-web: light-dark(#3558c7, #6699fa); --c-file: light-dark(#5d6272, #b8bdcc);
+  --c-app: light-dark(#a8337a, #e68cbf); --c-transcript: light-dark(#6a3fb8, #b38ff2); --green: light-dark(#23773f, #73c78c);
+  --orange: light-dark(#a85a00, #ff9f0a);
+  margin: 0; container-type: inline-size; }
+.app { background: var(--m-bg); color: var(--m-fg); font: 400 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  border: 1px solid light-dark(rgba(0,0,0,.14), rgba(255,255,255,.14)); border-radius: 12px; overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 18px 48px -12px light-dark(rgba(60,40,20,.28), rgba(0,0,0,.7)); text-align: left; letter-spacing: 0; }
+.app * { min-width: 0; }
+.ic { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.hr { height: 1px; background: var(--m-hair); border: 0; margin: 0; }
+.bar { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 18px; }
+.bar .ic { font-size: 17px; color: var(--m-ter); }
+.bar .ic.claude { color: var(--c-claude); }
+.bar .q { font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.caret { display: inline-block; width: 1.5px; height: 1.05em; background: var(--m-fg); margin-left: 1px; vertical-align: -.15em; animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
+.lab { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 16px; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--m-ter); }
+.lab::after { content: ""; flex: 1; height: 1px; background: var(--m-hair); }
+.row { display: flex; align-items: center; gap: 12px; height: 44px; margin: 0 6px; padding: 0 10px; border-radius: 8px; }
+.row.tall { height: 48px; }
+.row.sel, .prow.sel { background: var(--m-sel); }
+.prow { display: flex; align-items: center; gap: 12px; height: 64px; margin: 6px 8px; padding: 0 8px; border-radius: 8px; }
+.tile { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 7px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); font-size: 12px; }
+.tile.claude { --c: var(--c-claude); } .tile.chrome { --c: var(--c-chrome); } .tile.bookmark { --c: var(--c-bookmark); }
+.tile.terminal { --c: var(--c-terminal); } .tile.web { --c: var(--c-web); } .tile.file { --c: var(--c-file); } .tile.app { --c: var(--c-app); }
+.stack { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.t1 { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t2 { font-size: 11.5px; color: var(--m-sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+.t1b { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.pill { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 99px; background: color-mix(in srgb, var(--c-claude) 15%, transparent); color: var(--c-claude); white-space: nowrap; flex: none; }
+.kh { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--m-sec); flex: none; }
+.kh kbd { font: 500 10.5px/18px -apple-system, system-ui, sans-serif; min-width: 18px; text-align: center; padding: 0 4px; border-radius: 4px; background: var(--m-tile); color: var(--m-sec); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
+.spk { font-size: 10px; color: var(--m-ter); flex: none; }
+.dim { opacity: .55; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+/* panes */
+.hdr { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; font-size: 11.5px; }
+.tabs { display: flex; gap: 4px; align-items: center; flex: 1; overflow: hidden; }
+.tabx { padding: 3px 10px; border-radius: 6px; color: var(--m-sec); white-space: nowrap; }
+.tabx.on { background: var(--m-sel); color: var(--m-fg); font-weight: 500; }
+.panes { display: grid; grid-template-columns: 1.15fr 1fr; grid-template-rows: 1fr 1fr; gap: 2px; padding: 2px 0 0 2px; background: #1a1a1a; height: 290px; }
+.pane { background: #1a1a1a; color: #e8e8e8; padding: 10px 12px; overflow: hidden; white-space: nowrap; font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; position: relative; border: 1px solid #2c2c2c; }
+.pane.big { grid-row: span 2; }
+.pk { display: inline-flex; align-items: center; gap: 5px; font: 600 9.5px/1 -apple-system, system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase; color: #9a9a9a; margin-bottom: 8px; }
+.pk .ic { color: var(--k); font-size: 11px; }
+.g { color: #73c78c; } .o { color: #8a8a8a; } .y { color: #f2b84d; }
+.pane .you { color: #fff; }
+.web { background: #fafafa; color: #1d1d1f; font-family: -apple-system, system-ui, sans-serif; padding: 0; }
+.web .pk { padding: 8px 12px 0; color: #6b6b6b; }
+.url { margin: 0 10px 8px; padding: 3px 9px; border-radius: 99px; background: #ececec; font: 10.5px/1.5 ui-monospace, Menlo, monospace; color: #55555a; }
+.wb { padding: 0 12px; display: grid; gap: 6px; }
+.wb i { display: block; height: 9px; border-radius: 3px; background: #e2e2e2; }
+.wb .h { width: 38%; height: 12px; background: #c9c9cf; }
+.wb .ln { display: flex; gap: 8px; align-items: center; }
+.wb .ln i { flex: 1; } .wb .ln b { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #1f6f3a; background: #d6efdd; padding: 3px 6px; border-radius: 99px; }
+.wb .ln b.w { color: #8a5a00; background: #f6e7c7; }
+@container (max-width: 560px) {
+  .hdr .tabx:not(.on) { display: none; }
+  .row .t2 { flex-wrap: wrap; white-space: normal; row-gap: 2px; }
+}
+.hdr .tabx { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+.hdr .tabs { min-width: 0; }
+@container (max-width: 520px) {
+  .panes { grid-template-columns: 1fr; grid-template-rows: auto auto auto; height: auto; }
+  .pane.big { grid-row: auto; }
+}
+
+/* board */
+.btabs { display: flex; gap: 18px; padding: 0 18px; height: 44px; align-items: center; font-size: 15px; color: var(--m-sec); }
+.btabs b { color: var(--m-fg); font-weight: 600; }
+.cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0 10px 12px; }
+.colh { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 6px; font-weight: 500; }
+.cnt { font-size: 11.5px; font-weight: 400; color: var(--m-sec); background: var(--m-tile); padding: 0 6px; border-radius: 99px; }
+.cd { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.cd.run { background: var(--c-claude); } .cd.stop { border: 1.5px solid var(--m-sec); } .cd.done { background: var(--m-ter); }
+.need { margin-left: auto; font-size: 11.5px; font-weight: 500; color: var(--orange); white-space: nowrap; }
+.card { background: var(--m-tile); border: 1px solid var(--m-hair); border-radius: 10px; padding: 8px 10px; display: grid; gap: 4px; margin-bottom: 6px; }
+.card .t2 { flex-wrap: wrap; }
+.card .run { color: var(--c-claude); }
+.mk { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: #ff9f0a; color: rgba(0,0,0,.85); white-space: nowrap; }
+@container (max-width: 560px) { .cols { grid-template-columns: 1fr; } .need { display: none; } }
+
+/* peers */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.two > * + * { border-left: 1px solid var(--m-hair); }
+.sh { padding: 12px 16px 6px; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.sh small { font-size: 11.5px; font-weight: 400; color: var(--m-sec); }
+.prr { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-top: 1px solid var(--m-hair); }
+.prr .st { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; }
+.btn2 { font: 500 11.5px/1 -apple-system, system-ui, sans-serif; padding: 6px 10px; border-radius: 6px; background: var(--m-tile); border: 1px solid var(--m-hair); color: var(--m-fg); white-space: nowrap; }
+.btn2.pri { background: var(--c-claude); color: light-dark(#fff, #1a1210); border-color: transparent; font-weight: 600; }
+.live { margin: 8px 14px; padding: 9px 11px; border-radius: 6px; background: #1a1a1a; color: #e8e8e8; font: 11px/1.5 ui-monospace, Menlo, monospace; }
+.addr { margin: 8px 16px 12px; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--m-hair); background: var(--m-tile); color: var(--m-sec); font-size: 12px; }
+@container (max-width: 560px) { .two { grid-template-columns: 1fr; } .two > * + * { border-left: 0; border-top: 1px solid var(--m-hair); } }
+
+/* phone */
+.phonewrap { display: grid; place-items: center; padding: 2.2rem 1rem; border-radius: var(--r); background: var(--panel); border: 1px solid var(--edge); }
+.phone { --p-bg: light-dark(#f5f5f4, #111); --p-panel: light-dark(#fff, #1c1c1c); --p-line: light-dark(#d8d8d4, #333); --p-text: light-dark(#1d1d1b, #e8e8e8);
+  --p-muted: light-dark(#666, #9a9a9a); --p-accent: light-dark(#197a3e, #5fd08a); --p-btn: light-dark(#ececea, #2a2a2a);
+  width: min(100%, 300px); border-radius: 34px; border: 9px solid light-dark(#2a2a2a, #3a3a3a); background: var(--p-bg); color: var(--p-text);
+  padding: 22px 14px 18px; font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 24px 50px -16px rgba(0,0,0,.45); text-align: left; }
+.phone .hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.phone h4 { margin: 0; font: 600 18px/1.2 system-ui, sans-serif; }
+.phone .sub { font-size: 12px; color: var(--p-muted); margin: 2px 0 0; }
+.phone .rb { font-size: 12px; padding: 8px 10px; border-radius: 8px; background: var(--p-btn); border: 1px solid var(--p-line); }
+.phone .np { display: block; text-align: center; font-weight: 600; padding: 11px; border-radius: 8px; background: var(--p-accent); color: light-dark(#fff, #0c1d12); margin: 8px 0 4px; }
+.phone h5 { margin: 16px 0 6px; font: 600 11px/1 system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase; color: var(--p-muted); }
+.phone .li { background: var(--p-panel); border: 1px solid var(--p-line); border-radius: 10px; padding: 10px 11px; margin-bottom: 7px; }
+.phone .li b { font-weight: 600; display: block; }
+.phone .meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 3px; font-size: 12px; color: var(--p-muted); }
+.phone .meta code { font: 11px ui-monospace, Menlo, monospace; }
+.phone .ag { border: 1px solid var(--p-line); border-radius: 99px; padding: 0 7px; font-size: 11px; }
+.phone .ctl { margin-top: 4px; font-size: 12px; color: var(--p-muted); }
+.phone .ctl.me { color: var(--p-accent); }
+
+/* spoken request and arrow */
+.scene { display: block; width: 100%; height: auto; }
+.tr { padding: 10px 16px 12px; font: 11.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; color: var(--m-sec); border-top: 1px solid var(--m-hair); }
+.tr span { color: var(--m-ter); }
+.tr em { font-style: normal; color: var(--m-fg); }
+.tr .v { color: var(--c-transcript); }
+
+/* models */
+.mrow { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--m-hair); flex-wrap: wrap; }
+.mrow .stack { min-width: 12rem; }
+.seg { display: inline-flex; border: 1px solid var(--m-hair); border-radius: 7px; overflow: hidden; font-size: 11.5px; }
+.seg span { padding: 5px 11px; color: var(--m-sec); }
+.seg span.on { background: var(--m-sel); color: var(--m-fg); font-weight: 600; }
+.ok { color: var(--green); font-size: 11.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---- the slides ---- */
+  body { margin: 0; background: #888; font-family: var(--body); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  .slide { width: 1270px; height: 760px; background: var(--bg); position: relative; overflow: hidden; padding: 38px 72px 0; margin-bottom: 20px; display: flex; flex-direction: column; }
+  .slide::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 16px; background: var(--accent); }
+  .top { display: flex; align-items: center; justify-content: space-between; height: 40px; margin-bottom: 24px; flex: none; }
+  .brand { display: flex; align-items: center; gap: 12px; font: 700 30px/1 var(--head); letter-spacing: .01em; color: var(--ink); }
+  .brand svg { width: 38px; height: 38px; color: var(--accent); }
+  .site { font: 500 21px var(--mono); color: var(--muted); }
+  .eyebrow { font: 600 17px/1 var(--mono); color: var(--accent); letter-spacing: .06em; text-transform: uppercase; margin: 0 0 14px; }
+  h1 { font: 700 62px/1.07 var(--head); letter-spacing: -.02em; margin: 0 0 22px; color: var(--ink); text-wrap: balance; }
+  h1 em { font-style: normal; color: var(--accent); }
+  .lede { font-size: 23px; line-height: 1.45; color: var(--ink); margin: 0; }
+  .body { flex: 1; min-height: 0; display: grid; gap: 40px; padding-bottom: 36px; align-items: start; }
+  .body.l { grid-template-columns: 330px minmax(0, 1fr); }
+  .body.l .pic { justify-self: end; }
+  .body.r { grid-template-columns: minmax(0, 1fr) 640px; }
+  .body.mid { align-items: center; }
+  .pic { min-width: 0; }
+  .hide { visibility: hidden; }
+
+  /* 2: the pane picture, its three panes a little shorter so the text in them can be larger */
+  .z-ws .panes { height: 300px; grid-template-columns: 1.5fr 1fr; }
+  .z-ws .pk { display: flex; }
+  .z-ws .pane { font-size: 11.5px; }
+
+  /* 3: the steps strip beside the scene */
+  .steps { margin-top: 26px; }
+  .steps .tr { border-top: 0; padding: 14px 18px 16px; }
+
+  /* 5: four cards */
+  .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; flex: 1; min-height: 0; padding-bottom: 36px; }
+  .feat { background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; padding: 20px 20px 22px; display: flex; flex-direction: column; min-width: 0; }
+  .feat .eyebrow { font-size: 15px; margin-bottom: 10px; }
+  .feat h3 { font: 700 25px/1.15 var(--head); letter-spacing: -.012em; margin: 0 0 10px; }
+  .feat p { margin: 0; font-size: 18px; line-height: 1.4; color: var(--muted); }
+  .feat .mock { margin-top: auto; padding-top: 16px; }
+  .feat .mock .app { box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 8px 20px -10px rgba(60,40,20,.28); }
+  .feat .prr:first-of-type { border-top: 0; }
+  .feat .phone { width: 100%; padding: 14px 12px 8px; border: 1px solid var(--p-line); border-radius: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 8px 20px -10px rgba(60,40,20,.28); }
+  .feat .phone .hd { margin-bottom: 0; }
+
+  /* 6: download */
+  .end { align-items: center; text-align: center; padding-top: 38px; }
+  .end .top { align-self: stretch; }
+  .end .mid6 { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 60px; }
+  .end h1 { font-size: 72px; margin-bottom: 30px; }
+  .addr6 { display: inline-block; font: 600 64px/1 var(--mono); letter-spacing: -.01em; background: #fff; color: var(--ink); border: 2px solid var(--edge); border-radius: 16px; padding: 26px 48px; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 18px 40px -16px rgba(60,40,20,.3); }
+  .req { font-size: 26px; color: var(--ink); margin: 34px 0 10px; }
+  .fine { font-size: 20px; color: var(--muted); margin: 0; }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l2 6.5L20.5 12 14 14.5 12 21l-2-6.5L3.5 12 10 9.5z" style="fill:currentColor;stroke:none"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/><path d="M12 8v4.5l3 1.5"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 3.5h10v17l-5-4-5 4z" style="fill:currentColor"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M7 10l3 2.5L7 15M12.5 15H17"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3.5 3 13.5 0 17M12 3.5c-3 3.5-3 13.5 0 17"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M9 12h6M9 15.5h6"/></symbol>
+  <symbol id="i-apple" viewBox="0 0 24 24"><path d="M12 5.5c1-1.6 2.6-2.2 3.6-2-.2 1.6-1.2 2.9-3.6 3.2M16.5 8.5c-1.5-1-3.2-1-4.5-.2-1.3-.8-3-.8-4.5.2-2.3 1.6-2 5.2-.5 8 1 1.8 2 3 3.3 3 .8 0 1.2-.5 1.7-.5s.9.5 1.7.5c1.3 0 2.3-1.2 3.3-3 .5-.9.8-1.6 1-2.3-2-.9-2.4-3.8-.5-5.2z" style="fill:currentColor;stroke:none"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></symbol>
+  <symbol id="i-align" viewBox="0 0 24 24"><path d="M4 6h16M4 10.7h10M4 15.3h16M4 20h10"/></symbol>
+  <symbol id="i-split3" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-tray" viewBox="0 0 24 24"><path d="M3 13l2.6-7h12.8L21 13v5a1.6 1.6 0 0 1-1.6 1.6H4.6A1.6 1.6 0 0 1 3 18z"/><path d="M3 13h5l1 2.2h6L16 13h5M9 9.5h6"/></symbol>
+  <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2H10l2 2.5h6.5a2 2 0 0 1 2 2V17.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.4 18.2c1.3-2.3 3.2-3.4 5.6-3.4s4.300 1.100 5.600 3.400"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+</svg>
+<template id="top">
+  <div class="top">
+    <div class="brand">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 4.5L24 4.5L30.25 27.94L30.25 51.13ZM58 11.5L40 11.5L33.75 34.94L33.75 58.13Z" fill="currentColor"/></svg>
+      Varnick
+    </div>
+    <div class="site">varnick.com</div>
+  </div>
+</template>
+
+<section class="slide" id="01-sessions">
+  <p class="eyebrow">For Claude Code, on the Mac</p>
+  <h1>Your Claude Code sessions,<br /><em>one keystroke away.</em></h1>
+  <div class="body l">
+    <p class="lede">A floating panel for Claude Code: sessions, terminals and web pages side by side, and every session you've had one search away.</p>
+    <figure class="mock pic" style="width:580px; zoom:1.3">
+      <div class="app">
+        <div class="bar"><svg class="ic claude" aria-hidden="true"><use href="#i-sparkle"/></svg><span class="q">cache misses on cold start<span class="caret"></span></span></div>
+        <hr class="hr">
+        <div class="lab">Sessions</div>
+        <div class="row sel"><span class="tile claude" style="opacity:.7"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="stack"><div class="t1">Cache layer: why cold starts miss</div><div class="t2"><span class="pill">#shop-api</span>Ended 5 weeks ago</div></div><span class="kh">Open tab <kbd>↩</kbd></span></div>
+        <div class="row"><span class="tile claude" style="opacity:.7"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="stack"><div class="t1">Add a warm-up job before deploys</div><div class="t2"><span class="pill">#shop-api</span><span class="pill">@planner</span>Ended 2 months ago</div></div></div>
+        <div class="row pad8"><span class="tile claude" style="opacity:.7"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg></span><div class="stack"><div class="t1">Profile the first request after a restart</div><div class="t2"><span class="pill">^laptop</span><span class="pill">#site</span>Ended 3 months ago</div></div></div>
+        <div style="height:8px"></div>
+      </div>
+    </figure>
+  </div>
+</section>
+
+<section class="slide" id="02-workspace">
+  <p class="eyebrow">Workspace</p>
+  <h1>Keep a session next to<br /><em>what it works on.</em></h1>
+  <div class="body l">
+    <p class="lede">Split a tab into panes: a Claude Code session beside a terminal, a web page, a file, or a small web app of your own.</p>
+    <figure class="mock pic z-ws" style="width:600px; zoom:1.26">
+      <div class="app">
+        <div class="hdr"><div class="tabs"><span class="tabx on">Fix flaky upload test</span><span class="tabx">Release notes</span><span class="tabx">+</span></div><span class="pill">#shop-api</span><span class="pill">@reviewer</span></div>
+        <hr class="hr">
+        <div class="panes">
+          <div class="pane big" style="--k:#e8896a"><div class="pk"><svg class="ic" aria-hidden="true"><use href="#i-sparkle"/></svg>Claude Code</div>
+<span class="you">› look at why the upload test is flaky</span>
+<br><span class="o">· read uploads/retry.test.ts</span>
+<br><span class="o">· read uploads/retry.ts</span>
+<br>The two cases share one timer. The second
+<br>starts before the first has cleared it.
+<br>I'll reset it in the teardown and run the
+<br>suite again.
+<br><span class="o">· edit uploads/retry.test.ts</span>
+<br><span class="y">?</span> Run bun test uploads <span class="o">(y/n)</span></div>
+          <div class="pane web" style="--k:#6699fa"><div class="pk"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Web page</div><div class="url">localhost:3000/uploads</div>
+            <div class="wb"><i class="h"></i><div class="ln"><i></i><b>done</b></div><div class="ln"><i></i><b>done</b></div><div class="ln"><i></i><b class="w">retry</b></div></div></div>
+          <div class="pane" style="--k:#73c78c"><div class="pk"><svg class="ic" aria-hidden="true"><use href="#i-terminal"/></svg>Terminal</div>
+<span class="g">$</span> bun test uploads
+<br><span class="g">✓</span> retries after a timeout
+<br><span class="g">✓</span> gives up after 3 tries
+<br><span class="g">✓</span> keeps the partial file
+<br><span class="o">3 pass, 0 fail</span></div>
+        </div>
+      </div>
+    </figure>
+  </div>
+</section>
+
+<section class="slide" id="03-computer-use">
+  <p class="eyebrow">Computer use</p>
+  <h1>A session that uses your Mac,<br /><em>not only a browser.</em></h1>
+  <div class="body r">
+    <div>
+      <p class="lede">It looks at any window, then clicks, types and drags in it.</p>
+      <figure class="mock steps" style="width:330px; zoom:1.35">
+        <div class="app"><div class="tr"><em>› try signing up in the Simulator</em><br>· looked at the Simulator window<br>· typed an email and a name<br>· clicked "Continue"<br><em>Continue does nothing: the email check rejects a plus sign.</em></div></div>
+      </figure>
+    </div>
+    <figure class="mock pic" style="width:640px">
+      <div class="app">
+          <svg class="scene" viewBox="0 0 480 290" aria-hidden="true" focusable="false">
+            <defs><linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#31507f"/><stop offset=".55" stop-color="#5a5aa0"/><stop offset="1" stop-color="#9a5b8f"/></linearGradient></defs>
+            <rect width="480" height="290" fill="url(#wall)"/>
+            <!-- the Mac's menu bar -->
+            <rect width="480" height="15" style="fill:light-dark(rgba(255,255,255,.78),rgba(28,28,30,.72))"/>
+            <text x="12" y="10.5" font-size="8.5" font-weight="700" font-family="system-ui,sans-serif" style="fill:light-dark(#1d1d1f,#f2f2f2)">Simulator</text>
+            <text x="68" y="10.5" font-size="8.5" font-family="system-ui,sans-serif" style="fill:light-dark(#1d1d1f,#f2f2f2)" xml:space="preserve">File    Edit    View    Device    Debug    Window    Help</text>
+            <text x="468" y="10.5" text-anchor="end" font-size="8.5" font-family="system-ui,sans-serif" style="fill:light-dark(#1d1d1f,#f2f2f2)">Tue 14:02</text>
+            <!-- a code editor window behind -->
+            <rect x="24" y="30" width="270" height="206" rx="9" fill="#1e1f24" stroke="rgba(0,0,0,.45)"/>
+            <rect x="24" y="30" width="270" height="24" rx="9" fill="#2a2b31"/><rect x="24" y="44" width="270" height="10" fill="#2a2b31"/>
+            <circle cx="38" cy="42" r="4" fill="#ff5f57"/><circle cx="51" cy="42" r="4" fill="#febc2e"/><circle cx="64" cy="42" r="4" fill="#28c840"/>
+            <text x="159" y="45.5" text-anchor="middle" font-size="9" font-family="system-ui,sans-serif" fill="#b9bbc4">SignUpView.swift</text>
+            <rect x="40" y="70" width="60" height="5" rx="2.5" fill="#c678dd" opacity=".85"/><rect x="104" y="70" width="90" height="5" rx="2.5" fill="#e5c07b" opacity=".85"/><rect x="52" y="82" width="44" height="5" rx="2.5" fill="#61afef" opacity=".85"/><rect x="100" y="82" width="120" height="5" rx="2.5" fill="#abb2bf" opacity=".85"/><rect x="52" y="94" width="150" height="5" rx="2.5" fill="#abb2bf" opacity=".85"/><rect x="64" y="106" width="38" height="5" rx="2.5" fill="#c678dd" opacity=".85"/><rect x="106" y="106" width="96" height="5" rx="2.5" fill="#98c379" opacity=".85"/><rect x="64" y="118" width="128" height="5" rx="2.5" fill="#abb2bf" opacity=".85"/><rect x="52" y="130" width="24" height="5" rx="2.5" fill="#abb2bf" opacity=".85"/><rect x="52" y="148" width="70" height="5" rx="2.5" fill="#61afef" opacity=".85"/><rect x="126" y="148" width="60" height="5" rx="2.5" fill="#e5c07b" opacity=".85"/><rect x="64" y="160" width="170" height="5" rx="2.5" fill="#abb2bf" opacity=".85"/><rect x="64" y="172" width="92" height="5" rx="2.5" fill="#98c379" opacity=".85"/><rect x="52" y="184" width="24" height="5" rx="2.5" fill="#abb2bf" opacity=".85"/><rect x="40" y="196" width="18" height="5" rx="2.5" fill="#abb2bf" opacity=".85"/><rect x="40" y="214" width="110" height="5" rx="2.5" fill="#5c6370" opacity=".85"/>
+            <!-- the phone simulator in front -->
+            <rect x="304" y="26" width="132" height="232" rx="24" fill="#0d0d0f" stroke="#3a3a3f" stroke-width="1.5"/>
+            <rect x="310" y="32" width="120" height="220" rx="19" fill="#fbfbfd"/>
+            <rect x="351" y="38" width="38" height="10" rx="5" fill="#0d0d0f"/>
+            <text x="322" y="76" font-size="13" font-weight="700" font-family="system-ui,sans-serif" fill="#1d1d1f">Create account</text>
+            <text x="322" y="96" font-size="7.5" font-family="system-ui,sans-serif" fill="#6b6b70">Email</text>
+            <rect x="322" y="100" width="96" height="20" rx="5" fill="#fff" stroke="#c9c9cf"/>
+            <text x="327" y="113" font-size="6.8" font-family="system-ui,sans-serif" fill="#1d1d1f" class="cu-email">sam+test@example.com</text>
+            <text x="322" y="136" font-size="7.5" font-family="system-ui,sans-serif" fill="#6b6b70">Name</text>
+            <rect x="322" y="140" width="96" height="20" rx="5" fill="#fff" stroke="#c9c9cf"/>
+            <text x="327" y="153" font-size="6.8" font-family="system-ui,sans-serif" fill="#1d1d1f" class="cu-name">Sam Rivera</text>
+            <rect x="322" y="178" width="96" height="24" rx="12" fill="#0a64d8"/><text x="370" y="193.5" text-anchor="middle" font-size="9.5" font-weight="600" font-family="system-ui,sans-serif" fill="#fff">Continue</text>
+            <rect x="350" y="242" width="40" height="3" rx="1.5" fill="#1d1d1f"/>
+            <!-- the Dock -->
+            <rect x="160" y="262" width="160" height="24" rx="8" style="fill:light-dark(rgba(255,255,255,.4),rgba(40,40,44,.55))" stroke="rgba(255,255,255,.25)"/>
+            <rect x="168" y="266" width="16" height="16" rx="4.5" fill="#3b82f6"/><rect x="189" y="266" width="16" height="16" rx="4.5" fill="#f59e0b"/><rect x="210" y="266" width="16" height="16" rx="4.5" fill="#10b981"/><rect x="231" y="266" width="16" height="16" rx="4.5" fill="#ef4444"/><rect x="252" y="266" width="16" height="16" rx="4.5" fill="#8b5cf6"/><rect x="273" y="266" width="16" height="16" rx="4.5" fill="#e8896a"/><rect x="294" y="266" width="16" height="16" rx="4.5" fill="#64748b"/>
+            <g class="cu-welcome" style="display:none"><rect x="312" y="56" width="116" height="180" fill="#fbfbfd"/><circle cx="370" cy="118" r="17" fill="#1f9d55"/><path d="M362 118 L368 124 L379 112" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><text x="370" y="162" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui,sans-serif" fill="#1d1d1f">Welcome, Sam</text><text x="370" y="178" text-anchor="middle" font-size="7.5" font-family="system-ui,sans-serif" fill="#6b6b70">Your account is ready.</text></g>
+            <g class="cu-arrow">
+            <!-- computer use shows its arrow on the target for a second before it acts (ArrowOverlay.swift): white edge under crimson ring, shaft and head, then the sign -->
+            <rect x="315" y="171" width="110" height="38" rx="10" fill="none" stroke="#fff" stroke-width="6"/>
+            <path d="M268 160 C282 160 294 168 304 180" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
+            <path d="M314 190 L299.2 185 L309 175.2 Z" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+            <rect x="315" y="171" width="110" height="38" rx="10" fill="none" stroke="#ec2a4d" stroke-width="3"/>
+            <path d="M268 160 C282 160 294 168 304 180" fill="none" stroke="#ec2a4d" stroke-width="3" stroke-linecap="round"/>
+            <path d="M314 190 L299.2 185 L309 175.2 Z" fill="#ec2a4d" stroke="#ec2a4d" stroke-width="2.5" stroke-linejoin="round"/>
+            <rect x="172" y="144" width="98" height="30" rx="8" fill="#ec2a4d" stroke="#fff" stroke-width="2"/>
+            <text x="221" y="164" text-anchor="middle" font-size="13" font-weight="700" font-family="system-ui,sans-serif" fill="#fff">Continue</text>
+            </g>
+          </svg>
+      </div>
+    </figure>
+  </div>
+</section>
+
+<section class="slide" id="04-voice">
+  <p class="eyebrow">Voice and transcripts</p>
+  <h1 style="font-size:50px">Say “Hey Varnick”.<br /><em>It answers aloud, and keeps the transcript.</em></h1>
+  <div class="body l">
+    <p class="lede">What you say, what it says and what your Mac plays is written down as you go.</p>
+    <figure class="mock pic" style="width:460px; zoom:1.65">
+      <div class="app">
+        <div class="sh">Transcript <small>Today</small></div>
+        <div class="tr tr-day"><span>13:40:52</span> <em class="s">system</em>&nbsp;&nbsp; so can we say the 12th for the launch?<br><span>13:41:03</span> <em>mic</em>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; The 12th works if signup is fixed.<br><span>13:41:09</span> <em class="s">system</em>&nbsp;&nbsp; Good. I'll tell the others.<br><span>14:02:11</span> <em>mic</em>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Hey Varnick, try it without the plus sign<br><span>14:02:24</span> <em class="v">varnick</em>&nbsp; That works. The plus sign was the problem.</div>
+      </div>
+    </figure>
+  </div>
+</section>
+
+<section class="slide" id="05-together">
+  <p class="eyebrow">More in Varnick</p>
+  <h1>Sessions that work together,<br /><em>wherever you are.</em></h1>
+  <div class="four">
+    <div class="feat">
+      <p class="eyebrow">Messages</p>
+      <h3>Let sessions hand work to each other</h3>
+      <p>One session asks another, and gets an answer back.</p>
+      <figure class="mock"><div class="app"><div class="live" style="margin:0;border-radius:0;font-size:12.5px;padding:12px 14px"><span style="color:#8a8a8a">planner</span><br>· sent to the reviewer:<br>"check billing/migrate.ts<br>before I rename"<br><br>from reviewer · #shop-api:<br>"safe to run twice.<br>Go ahead."</div></div></figure>
+    </div>
+    <div class="feat">
+      <p class="eyebrow">Automations</p>
+      <h3>Run a prompt on a schedule</h3>
+      <p>From every 15 minutes to weekly.</p>
+      <figure class="mock"><div class="app">
+        <div class="prr"><i class="st"></i><div class="stack"><div class="t1">Morning review</div><div class="t2">Weekdays at 08:00</div></div></div>
+        <div class="prr"><i class="st" style="background:var(--orange)"></i><div class="stack"><div class="t1">Dependency check</div><div class="t2">Mondays 09:00<span class="mk">Needs you</span></div></div></div>
+        <div class="prr"><i class="st"></i><div class="stack"><div class="t1">Release notes draft</div><div class="t2">Every 6 hours</div></div></div>
+      </div></figure>
+    </div>
+    <div class="feat">
+      <p class="eyebrow">Peers</p>
+      <h3>Reach a session that runs on another machine</h3>
+      <p>A session on another Mac or a Linux machine.</p>
+      <figure class="mock"><div class="app">
+        <div class="sh">Peers <small>over SSH</small></div>
+        <div class="prr"><i class="st"></i><div class="stack"><div class="t1">Desk Mac</div><div class="t2">This Mac</div></div></div>
+        <div class="prr"><i class="st"></i><div class="stack"><div class="t1">Laptop</div><div class="t2">Mac · paired</div></div></div>
+        <div class="prr"><i class="st"></i><div class="stack"><div class="t1">Linux box</div><div class="t2">Headless host</div></div></div>
+      </div></figure>
+    </div>
+    <div class="feat">
+      <p class="eyebrow">Phone</p>
+      <h3>Check on a session from your phone</h3>
+      <p>Your sessions on your phone.</p>
+      <figure class="mock"><div class="phone">
+        <div class="hd"><div><h4>Desk Mac</h4></div></div>
+        <span class="np">New session</span>
+        <div class="li" style="margin-top:10px"><b>Fix flaky upload test</b><div class="meta"><code>shop-api</code><span class="ag">reviewer</span></div></div>
+      </div></figure>
+    </div>
+  </div>
+</section>
+
+<section class="slide end" id="06-download">
+  <div class="mid6">
+    <p class="eyebrow">Free · source available</p>
+    <h1>Download it for your Mac.</h1>
+    <div class="addr6">varnick.com</div>
+    <p class="req">Apple silicon Mac · macOS 14 or later · the Claude Code CLI</p>
+    <p class="fine">Not affiliated with or endorsed by Anthropic.</p>
+  </div>
+</section>
+
+<script>
+  const bar = document.getElementById('top')
+  for (const s of document.querySelectorAll('.slide')) s.prepend(bar.content.cloneNode(true))
+</script>

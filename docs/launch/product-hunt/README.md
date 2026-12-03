@@ -85,3 +85,16 @@ Everything shown is made up, as on the site.
 ## Maker's first comment
 
 Written by the maker, in his own words, the moment the launch goes live. Not kept here.
+
+## Regenerating the images
+
+`source/gallery.html` holds the six slides (one `.slide` each, 1270x760 CSS pixels); its tokens and mock pictures are
+copied from `site/src/page.html`, so change the site's wording or pictures there first and copy them across.
+`source/render.mjs` screenshots each slide at 2x into `gallery/<id>.png`, reduces each to 256 colours with ImageMagick
+(that keeps every file under 250 KB), and makes `thumbnail.png` from `source/thumbnail.svg` with `rsvg-convert`.
+
+```
+PLAYWRIGHT=/path/to/node_modules/playwright/index.mjs node docs/launch/product-hunt/source/render.mjs
+```
+
+Needs Playwright with its Chromium, `magick` and `rsvg-convert` on the path.
