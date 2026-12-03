@@ -64,7 +64,7 @@ The slides' words (headline in two lines, the second in the accent colour, as on
 
 ## Video
 
-`video/varnick-launch.mp4` (about 60 s, 1920×1080, narrated, captioned). Product Hunt takes a YouTube link only:
+`video/varnick-launch.mp4` (60.8 s, 1920×1080, 30 fps, narrated, captioned). Product Hunt takes a YouTube link only:
 upload it to YouTube (public or unlisted, not private) and paste the URL. Suggested YouTube title: `Varnick: your
 Claude Code sessions, one keystroke away`. YouTube thumbnail: `video/youtube-thumbnail.png` (1280×720).
 
@@ -80,7 +80,7 @@ The narration, one line per scene (the captions show the same words):
 | together | one session messages another; a scheduled run; the phone | Sessions message each other, run on a schedule, and reach you on your other Macs and your phone. |
 | end | the mark, varnick.com | Varnick. Free to download for the Mac, at varnick dot com. |
 
-Everything shown is made up, as on the site.
+Everything shown is made up, as on the site. The video is the `Launch` composition of the Remotion project in `video/` at the repository root; its README says how to re-render it and its narration (ElevenLabs, the voice Brian).
 
 ## Maker's first comment
 
