@@ -1,0 +1,61 @@
+{
+  "total": 60.79,
+  "scenes": [
+    {
+      "id": "hook",
+      "start": 0,
+      "dur": 10.2,
+      "voStart": 0.5,
+      "voDur": 7.755,
+      "vo": "If you run Claude Code all day, you know the feeling: ten sessions, and no idea where anything is. Varnick puts them one keystroke away."
+    },
+    {
+      "id": "find",
+      "start": 10.2,
+      "dur": 7.5,
+      "voStart": 10.7,
+      "voDur": 4.505,
+      "vo": "Describe what you were doing, and return reopens the session, right where you left it."
+    },
+    {
+      "id": "workspace",
+      "start": 17.7,
+      "dur": 8.5,
+      "voStart": 18.2,
+      "voDur": 4.737,
+      "vo": "Split a tab, and put a session beside a terminal, a file, or a live web page."
+    },
+    {
+      "id": "computer",
+      "start": 26.2,
+      "dur": 9,
+      "voStart": 26.7,
+      "voDur": 5.666,
+      "vo": "A session can use your whole Mac, not only a browser. It looks at a window, then clicks and types."
+    },
+    {
+      "id": "voice",
+      "start": 35.2,
+      "dur": 8.5,
+      "voStart": 35.7,
+      "voDur": 4.69,
+      "vo": "Say \"Hey Varnick\", and ask out loud. It answers aloud, and keeps the transcript."
+    },
+    {
+      "id": "together",
+      "start": 43.7,
+      "dur": 11,
+      "voStart": 44.7,
+      "voDur": 5.294,
+      "vo": "Sessions message each other, run on a schedule, and reach you on your other Macs and your phone."
+    },
+    {
+      "id": "end",
+      "start": 54.7,
+      "dur": 6.09,
+      "voStart": 55.2,
+      "voDur": 3.39,
+      "vo": "Varnick. Free to download for the Mac, at varnick dot com."
+    }
+  ]
+}

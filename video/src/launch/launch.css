@@ -1,0 +1,73 @@
+/* The launch video's own styles: the page's Workspace, story and phone mockups (site/src/page.html), drawn as functions of time. */
+.lv-stage { position: absolute; inset: 0; background: var(--panel); overflow: hidden; }
+.lv-anchor { position: absolute; transform-origin: top left; }
+
+/* The narration, as captions. */
+.lv-band { position: absolute; left: 0; right: 0; top: 890px; bottom: 0; background: var(--bg); border-top: 1px solid var(--edge); }
+.lv-cap { position: absolute; left: 0; right: 0; top: 890px; height: 190px; display: flex; justify-content: center; align-items: center; padding: 0 140px; text-align: center;
+  font: 600 56px/1.18 var(--body); letter-spacing: -.01em; color: var(--ink); text-wrap: balance; white-space: pre-line; }
+
+/* A Mac desktop for the opening scene. */
+.lv-desk { position: absolute; inset: 0; background: linear-gradient(135deg, #31507f 0%, #5a5aa0 55%, #9a5b8f 100%); }
+.lv-mb { position: absolute; left: 0; right: 0; top: 0; height: 64px; display: flex; align-items: center; justify-content: flex-end; gap: 40px; padding: 0 44px;
+  background: rgba(255,255,255,.78); font: 500 30px/1 var(--body); color: #1d1d1f; }
+.lv-mb b { font-weight: 700; margin-right: auto; }
+.lv-mb-icon { position: relative; display: block; }
+.lv-mb-icon i { position: absolute; right: -6px; top: -7px; width: 19px; height: 19px; border-radius: 50%; background: #ff9f0a; box-shadow: 0 0 0 3px rgba(255,255,255,.9); }
+
+/* Workspace (the page's wsa-* rules, with the pane layout set from the pane count in code). */
+.lv-ws .wsa-body { position: relative; display: flex; height: 272px; background: #1a1a1a; }
+.lv-ws .wsa-col { flex: none; overflow: hidden; background: var(--m-bg); color: var(--m-fg); font-size: 11px; white-space: nowrap; }
+.lv-ws .wsa-col > div { width: 122px; padding: 8px 6px; display: grid; gap: 2px; }
+.lv-ws .wsa-frow { padding: 3px 8px; border-radius: 5px; color: var(--m-sec); font: 10.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.lv-ws .wsa-frow.in { padding-left: 20px; }
+.lv-ws .wsa-frow.dir { color: var(--m-fg); font-weight: 600; }
+.lv-ws .wsa-frow.hit { background: var(--m-sel); color: var(--m-fg); }
+.lv-ws .wsa-panes { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 2px 0 0 2px; }
+.lv-ws .pane { background: #1a1a1a; color: #e8e8e8; padding: 10px 12px; overflow: hidden; white-space: nowrap; font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; position: relative; border: 1px solid #2c2c2c; min-width: 0; }
+.lv-ws .pane .pk { display: inline-flex; align-items: center; gap: 5px; font: 600 9.5px/1 -apple-system, system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase; color: #9a9a9a; margin-bottom: 8px; }
+.lv-ws .pane .pk .ic { color: var(--k); font-size: 11px; }
+.lv-ws .pane .you { color: #fff; }
+.lv-ws .c1 { color: #c678dd; } .lv-ws .c2 { color: #61afef; } .lv-ws .c3 { color: #98c379; }
+.lv-ws .wsa-bars { padding: 2px 12px 0; display: grid; gap: 7px; }
+.lv-ws .wsa-bars div { display: flex; align-items: center; gap: 7px; font: 10px/1 -apple-system, system-ui, sans-serif; color: #55555a; }
+.lv-ws .wsa-bars span { width: 44px; flex: none; }
+.lv-ws .wsa-bars i { display: block; height: 10px; border-radius: 3px; background: #c9c9cf; transform-origin: left; }
+.lv-ws .wsa-bars i.hot { background: #d9603a; }
+.lv-ws .pane.web { background: #fafafa; color: #1d1d1f; font-family: -apple-system, system-ui, sans-serif; }
+.lv-ws .pane.web .pk { color: #6b6b6b; }
+.lv-ws .wsa-pick { position: absolute; left: 50%; top: 26px; width: 220px; padding: 6px 0; border-radius: 10px; background: var(--m-bg); color: var(--m-fg); border: 1px solid var(--m-hair); box-shadow: 0 14px 34px rgba(0,0,0,.4); pointer-events: none; z-index: 3; }
+.lv-ws .wsa-pick .row { height: 36px; font-size: 12px; }
+.lv-ws .wsa-prow { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; color: var(--m-sec); }
+
+/* The story: the Mac scene over the transcript strip. */
+.lv-story .scene { display: block; width: 100%; aspect-ratio: 480 / 290; }
+.lv-story .tr { padding: 10px 16px 12px; font: 11.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; color: var(--m-sec); border-top: 1px solid var(--m-hair); }
+.lv-story .tr span { color: var(--m-ter); }
+.lv-story .tr em { font-style: normal; color: var(--m-fg); }
+.lv-story .tr .s { color: var(--m-sec); }
+.lv-story .tr .v { color: var(--c-transcript); }
+.lv-story .va-strip { height: 122px; overflow: hidden; }
+.lv-story .va-strip > div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lv-story .va-strip .hd { font: 600 10px/1.9 -apple-system, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--m-ter); }
+.lv-story .va-strip .dot { display: inline-block; width: 7px; height: 7px; margin-left: 8px; border-radius: 50%; background: #e5484d; }
+.lv-story .va-strip .wave { display: inline-flex; gap: 2px; margin-left: 8px; align-items: center; height: 10px; vertical-align: middle; }
+.lv-story .va-strip .wave i { width: 2px; height: 100%; border-radius: 1px; background: var(--c-transcript); }
+
+/* The phone (the page's Phone card). */
+.lv-phone .phone { --p-bg: #f5f5f4; --p-panel: #fff; --p-line: #d8d8d4; --p-text: #1d1d1b; --p-muted: #666; --p-accent: #197a3e; --p-btn: #ececea;
+  width: 300px; border-radius: 34px; border: 9px solid #2a2a2a; background: var(--p-bg); color: var(--p-text);
+  padding: 22px 14px 18px; font: 14px/1.4 system-ui, sans-serif; box-shadow: 0 24px 50px -16px rgba(0,0,0,.45); text-align: left; }
+.lv-phone .hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.lv-phone h4 { margin: 0; font: 600 18px/1.2 system-ui, sans-serif; }
+.lv-phone .sub { font-size: 12px; color: var(--p-muted); margin: 2px 0 0; }
+.lv-phone .rb { font-size: 12px; padding: 8px 10px; border-radius: 8px; background: var(--p-btn); border: 1px solid var(--p-line); }
+.lv-phone .np { display: block; text-align: center; font-weight: 600; padding: 11px; border-radius: 8px; background: var(--p-accent); color: #fff; margin: 8px 0 4px; }
+.lv-phone h5 { margin: 16px 0 6px; font: 600 11px/1 system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase; color: var(--p-muted); }
+.lv-phone .li { background: var(--p-panel); border: 1px solid var(--p-line); border-radius: 10px; padding: 10px 11px; margin-bottom: 7px; }
+.lv-phone .li b { font-weight: 600; display: block; }
+.lv-phone .meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 3px; font-size: 12px; color: var(--p-muted); }
+.lv-phone .meta code { font: 11px ui-monospace, Menlo, monospace; }
+.lv-phone .ag { border: 1px solid var(--p-line); border-radius: 99px; padding: 0 7px; font-size: 11px; }
+.lv-phone .ctl { margin-top: 4px; font-size: 12px; color: var(--p-muted); }
+.lv-phone .ctl.me { color: var(--p-accent); }
