@@ -2210,7 +2210,8 @@ final class LauncherModel: ObservableObject {
         case kVK_DownArrow: pickerSelection = PickerItem.move(from: pickerSelection, count: items.count, .down)
         case kVK_RightArrow, kVK_Tab: pickerSelection = PickerItem.move(from: pickerSelection, count: items.count, .right)
         default:
-            let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            // A letter picks a tile only on its own (or with ⇧ or ⌥): ⌘⇧E / ⌘⇧O, which open the picker, must not pick a custom app whose key is e or o.
+            let key = event.modifierFlags.isDisjoint(with: [.command, .control]) ? event.charactersIgnoringModifiers?.lowercased() ?? "" : ""
             if !key.isEmpty, let item = items.first(where: { $0.key == key }) { finishSplit(item.kind) } else { NSSound.beep() }
         }
     }

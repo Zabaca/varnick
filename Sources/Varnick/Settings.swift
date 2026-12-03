@@ -525,10 +525,14 @@ final class Settings: ObservableObject {
         relevanceFilter = storedFilter.flatMap(RelevanceBackend.init) ?? .typesafe
         relevanceFilterOn = defaults.object(forKey: Self.relevanceFilterOnKey) as? Bool
             ?? (storedFilter.map { $0 != "off" } ?? (key != nil))
-        // An entry for an action that no longer exists (`splitSideBySideOther` and `splitStackedOther`, removed 2026-12-03) is skipped here and left out of the
-        // next save; the other entries load as they were. A combo saved for `splitSideBySide` or `splitStacked` now opens the split picker.
-        let stored = defaults.data(forKey: "shortcuts")
+        var stored = defaults.data(forKey: "shortcuts")
             .flatMap { try? JSONDecoder().decode([String: KeyCombo?].self, from: $0) } ?? [:]
+        // The picker keys were `splitSideBySideOther` and `splitStackedOther` until 2026-12-03, when the plain split keys took over opening the picker. Binding an
+        // Other action to a key unbound the plain one (`set`), so a saved Other combo beside an explicit nil for the plain action goes to the plain action;
+        // otherwise no key would open that picker.
+        for (plain, other) in [("splitSideBySide", "splitSideBySideOther"), ("splitStacked", "splitStackedOther")] {
+            if case .some(.none) = stored[plain], case .some(.some(let combo)) = stored[other] { stored[plain] = combo }
+        }
         overrides = Dictionary(uniqueKeysWithValues: stored.compactMap { key, combo in
             ShortcutAction(rawValue: key).map { ($0, combo) }
         })
