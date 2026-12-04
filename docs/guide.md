@@ -555,6 +555,12 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
   app in Settings › Apps (the list there fills when an app first tries to send). Through a share link, or from a
   browser outside Varnick, it is a guest's note: the session reads it and may tell you about it, and never acts on it.
   A session started before this was added needs its pane restarted once.
+- **Scratch's components.** Scratch comes with Varnick's components, which Claude builds a page from rather than styling it
+  from nothing: a page, a dashboard and a deck, cards, badges, callouts, tables, tabs, buttons, number tiles, steps, a
+  copy button, a checklist, a reply form and five charts. They follow your Mac's light or dark setting, use the Mac's own
+  fonts, work offline and reflow on a phone. Pages made before the update keep their own styling, and a page made from
+  the components keeps its look after an update, because an update only adds to them. To keep a page exactly as it is,
+  or to commit it or send it, ask Claude to freeze it: a plain page becomes one file that needs nothing else.
 - **Rights.** An app runs with your rights, and its panes have Varnick's macOS permissions. The catalog is
   reviewed but not sandboxed: see [privacy and security](privacy-and-security.md#custom-apps).
 

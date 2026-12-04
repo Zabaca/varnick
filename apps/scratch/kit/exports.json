@@ -1,0 +1,308 @@
+{
+  "v1": {
+    "exports": {
+      "Alert": [
+        "children",
+        "className",
+        "variant"
+      ],
+      "AlertDescription": [],
+      "AlertTitle": [],
+      "Badge": [
+        "className",
+        "variant"
+      ],
+      "BarChart": [
+        "color",
+        "data",
+        "height"
+      ],
+      "Button": [
+        "className",
+        "size",
+        "type",
+        "variant"
+      ],
+      "Card": [],
+      "CardContent": [],
+      "CardDescription": [],
+      "CardFooter": [],
+      "CardHeader": [],
+      "CardTitle": [],
+      "Checklist": [
+        "items",
+        "name"
+      ],
+      "CopyButton": [
+        "label",
+        "text"
+      ],
+      "Dashboard": [],
+      "DashboardHeader": [
+        "children",
+        "description",
+        "title"
+      ],
+      "Deck": [
+        "children",
+        "className",
+        "title"
+      ],
+      "DeviceFrame": [
+        "children",
+        "kind",
+        "url"
+      ],
+      "Grid": [
+        "className",
+        "cols"
+      ],
+      "Icon": [
+        "className",
+        "name"
+      ],
+      "Legend": [
+        "keys"
+      ],
+      "LineChart": [
+        "height",
+        "labels",
+        "series",
+        "title"
+      ],
+      "Media": [
+        "caption",
+        "children"
+      ],
+      "Meter": [
+        "color",
+        "label",
+        "max",
+        "size",
+        "unit",
+        "value"
+      ],
+      "Page": [],
+      "Progress": [
+        "className",
+        "label",
+        "max",
+        "value"
+      ],
+      "ReplyForm": [
+        "button",
+        "placeholder"
+      ],
+      "Row": [],
+      "Separator": [
+        "className",
+        "orientation"
+      ],
+      "seriesColor": [],
+      "Slide": [
+        "children",
+        "className",
+        "kicker"
+      ],
+      "Sparkline": [
+        "color",
+        "height",
+        "values",
+        "width"
+      ],
+      "Stack": [
+        "className",
+        "gap"
+      ],
+      "StackedBar": [
+        "gap",
+        "keys",
+        "rowHeight",
+        "rows",
+        "title"
+      ],
+      "Stat": [
+        "children",
+        "delta",
+        "hint",
+        "label",
+        "tone",
+        "value"
+      ],
+      "Step": [
+        "children",
+        "title"
+      ],
+      "Steps": [],
+      "Table": [
+        "caption",
+        "children",
+        "className"
+      ],
+      "TableBody": [],
+      "TableCell": [],
+      "TableHead": [],
+      "TableHeader": [],
+      "TableRow": [],
+      "Tabs": [
+        "children",
+        "className",
+        "defaultValue"
+      ],
+      "TabsContent": [
+        "children",
+        "className",
+        "value"
+      ],
+      "TabsList": [
+        "className"
+      ],
+      "TabsTrigger": [
+        "children",
+        "className",
+        "value"
+      ]
+    },
+    "classes": [
+      "k-alert",
+      "k-alert-description",
+      "k-alert-destructive",
+      "k-alert-success",
+      "k-alert-title",
+      "k-alert-warning",
+      "k-axis",
+      "k-badge",
+      "k-badge-default",
+      "k-badge-destructive",
+      "k-badge-outline",
+      "k-badge-secondary",
+      "k-badge-success",
+      "k-badge-warning",
+      "k-bars",
+      "k-bars-track",
+      "k-btn",
+      "k-btn-destructive",
+      "k-btn-ghost",
+      "k-btn-icon",
+      "k-btn-lg",
+      "k-btn-outline",
+      "k-btn-secondary",
+      "k-btn-sm",
+      "k-card",
+      "k-card-content",
+      "k-card-description",
+      "k-card-footer",
+      "k-card-header",
+      "k-card-title",
+      "k-chart",
+      "k-checklist",
+      "k-col-span-2",
+      "k-cols-2",
+      "k-cols-3",
+      "k-cols-4",
+      "k-copy",
+      "k-dash-header",
+      "k-dashboard",
+      "k-deck",
+      "k-deck-bar",
+      "k-delta-down",
+      "k-delta-up",
+      "k-device",
+      "k-device-bar",
+      "k-device-desktop",
+      "k-device-phone",
+      "k-device-screen",
+      "k-field",
+      "k-grid",
+      "k-gridline",
+      "k-icon",
+      "k-kicker",
+      "k-lead",
+      "k-legend",
+      "k-lightbox",
+      "k-media",
+      "k-media-frame",
+      "k-meter-label",
+      "k-meter-value",
+      "k-mono",
+      "k-muted",
+      "k-num",
+      "k-page",
+      "k-progress",
+      "k-reply",
+      "k-reply-status",
+      "k-ring",
+      "k-row",
+      "k-separator",
+      "k-separator-vertical",
+      "k-slide",
+      "k-slide-inner",
+      "k-small",
+      "k-sr",
+      "k-stack",
+      "k-stack-lg",
+      "k-stat",
+      "k-stat-foot",
+      "k-stat-label",
+      "k-stat-value",
+      "k-step",
+      "k-step-body",
+      "k-step-title",
+      "k-steps",
+      "k-table",
+      "k-table-wrap",
+      "k-tabs-content",
+      "k-tabs-list",
+      "k-tabs-trigger",
+      "k-title",
+      "k-value"
+    ],
+    "tokens": [
+      "--accent",
+      "--accent-fg",
+      "--alert",
+      "--bg",
+      "--button",
+      "--danger",
+      "--device",
+      "--fill",
+      "--focus",
+      "--font",
+      "--ground",
+      "--gutter",
+      "--leading",
+      "--line",
+      "--mono",
+      "--muted",
+      "--panel",
+      "--radius",
+      "--radius-control",
+      "--s1",
+      "--s2",
+      "--s3",
+      "--s4",
+      "--s5",
+      "--serif",
+      "--shadow",
+      "--size",
+      "--text",
+      "--text-body",
+      "--text-display",
+      "--text-heading",
+      "--text-small",
+      "--text-stat",
+      "--text-title",
+      "--warn"
+    ],
+    "hooks": [
+      "data-kit-check",
+      "data-kit-copy",
+      "data-kit-counter",
+      "data-kit-label",
+      "data-kit-media",
+      "data-kit-ready",
+      "data-kit-reply",
+      "data-kit-tabs"
+    ]
+  }
+}

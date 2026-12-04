@@ -11,8 +11,18 @@ Scratch is a custom app from Varnick's catalog, which the user turns on in Setti
 
 1. **Find your pane id.** It is `$VARNICK_PANE_ID`; if that is empty, the name of the folder that holds `$VARNICK_SESSION_FILE` (a pane from an older Varnick has only that). If both are empty you aren't in a Varnick pane: tell the user Scratch needs a Varnick Claude pane and that they can ask there. Stop.
 2. **Make the area** `<root>/.varnick/scratch/<pane id>/`, where `<root>` is `$VARNICK_PROJECT`. If `$VARNICK_PROJECT` is empty (this pane started before Varnick set it), `<root>` is the git top level of the folder this session started in, else that folder (`git -C <start folder> rev-parse --show-toplevel`); don't take it from a folder you have `cd`'d into since, a worktree included. If the area is missing, create it, then write `<root>/.varnick/scratch/.gitignore` containing `*` if that file is missing, so nothing here reaches git.
-3. **Write the page** in the area (below), `index.html` last: its appearance is what replaces the placeholder.
+3. **Write the page** in the area (below), built from the kit, `index.html` last: its appearance is what replaces the placeholder.
 4. **Open Scratch beside this pane** when you created the area in step 2, or can't tell it is open: if you have a `pane_open` tool, call it with `kind: app` and `app: scratch`; it opens beside this pane without taking the keyboard, and the pane serves your page within a second of `index.html` existing. Done when it answers. If you have no such tool, or it is refused, **ask the user to open Scratch**: split this pane from the picker (⌘⇧E or ⌘⇧O) and choose Scratch (S, or the key the picker shows it with). If Scratch isn't in the picker, tell them to turn it on in Settings › Apps first. The page doesn't open by itself. Done when you have asked once; the pane then serves your page within a second of `index.html` existing.
+
+## Build from the kit
+
+Scratch comes with Varnick's kit: shells (page, dashboard, deck), pieces named as shadcn names them (Card, Badge, Alert, Table, Tabs, Button) with a few more (Stat, Steps, DeviceFrame, Media, CopyButton, Checklist, ReplyForm), and five SVG charts. They follow the Mac's light or dark setting and use the Mac's own fonts.
+
+1. **Read `kit.md`** beside this file before you write a page (`~/.claude/skills/scratch/kit.md`). It names every piece and prop, and says how a React page and a plain page reach them.
+2. **Build the page from the pieces.** Write styles only for what no piece covers, from the kit's tokens (`var(--accent)`, `var(--line)`) and never a colour of your own. A deck is the Deck shell, never an engine of your own. Load no web font, script or stylesheet from the network: the page works offline.
+3. **Name the newest version** `kit.md` is written for: `varnick-kit/v1` in React, `/__varnick/kit/v1/kit.css` and `kit.js` in plain HTML. A page that names a version looks the same after every update, because an update adds to a version and never takes away.
+4. **A page that must look like another product** (a site preview, a game) keeps its own styling.
+5. **Freeze a page before it leaves Scratch or when it must never change:** `bun ~/.claude/skills/scratch/freeze.ts <page.html | folder>`. A plain page becomes one file, `<name>.frozen.html`, that needs nothing else (commit it or send it). A React page's folder is copied to `<folder>/frozen/` with its own copy of the kit, and shows in Scratch at `frozen/` under the page's own address. Tell the user where it went.
 
 ## The page
 
@@ -24,7 +34,7 @@ Scratch is a custom app from Varnick's catalog, which the user turns on in Setti
 
 ## Let the user write back from the page
 
-Only when the user asks for a way to answer you from the page (a reply box, a form, a button). Put a form on the page that posts the text to Scratch's own Send route and shows the answer, and expect the words back as a message in this conversation. A page never sends by itself: send only when the user presses the button, and only what they typed.
+Only when the user asks for a way to answer you from the page (a reply box, a form, a button). The kit's ReplyForm is that form, already posting to the route below. Without it, put a form on the page that posts the text to Scratch's own Send route and shows the answer, and expect the words back as a message in this conversation. A page never sends by itself: send only when the user presses the button, and only what they typed.
 
 - **Post to the route by its own path**, never an address with a host or port, so it works from the phone and other Macs too:
 

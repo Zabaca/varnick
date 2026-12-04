@@ -132,6 +132,14 @@ _Avoid_: History (the Chrome archive, see **History**), closed sessions
 A folder in the project, belonging to one Claude pane, where Claude builds a page that Scratch, a **Custom app** split from that pane, shows live. It stays with the pane when the pane moves to another session.
 _Avoid_: Sandbox, playground
 
+**Kit**:
+The pieces and tokens a Scratch page is built from: shells (a page, a dashboard, a deck), pieces named as shadcn names them, charts, and the colours, fonts and corners they read. Scratch's server resolves it by one name (`varnick-kit/v1`), and Varnick's layer of it is add-only by version (ADR 0053). Two layers more, the user's own and a project's, in which the nearest piece wins, are planned (option 01 of `scratch-pages-start-from-nothing`).
+_Avoid_: Design system, component library, theme
+
+**Frozen page**:
+A **Scratch area** page copied so that later changes to the **Kit** don't touch it: its kit files copied into its own folder, or, for a plain page, inlined into one file that needs nothing else. Made by `freeze.ts`, beside Scratch's skill.
+_Avoid_: Export, snapshot
+
 **Peer**:
 Another machine that this Mac is paired with over SSH: a Mac running Varnick, or a **Headless host**. Pairing is mutual between Macs, and removal is not.
 _Avoid_: Remote, node
