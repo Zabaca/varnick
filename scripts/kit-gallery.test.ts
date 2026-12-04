@@ -71,7 +71,7 @@ const layer = (name: GalleryLayer["name"], rest: Partial<GalleryLayer>): Gallery
 
 describe("the gallery's model", () => {
   test("Varnick's pieces are there with no layer; kinds come in the order the gallery draws them", () => {
-    const model = galleryModel({ version: "v1", varnick, layers: [] });
+    const model = galleryModel({ version: "v1", varnickTokens: [], varnick, layers: [] });
     expect(model.kinds).toEqual(["Shells", "Pieces"]);
     expect(model.entries.map((e) => `${e.layer}/${e.name}`)).toEqual(["varnick/Deck", "varnick/Badge", "varnick/Card"]);
     expect(model.layers).toEqual({ user: false, project: false });
@@ -81,6 +81,7 @@ describe("the gallery's model", () => {
   test("a layer's piece has its catalog line, kind and example; its heading gives the kind, else the Varnick piece it replaces does", () => {
     const model = galleryModel({
       version: "v1",
+      varnickTokens: [],
       varnick,
       layers: [
         layer("user", {
@@ -104,6 +105,7 @@ describe("the gallery's model", () => {
   test("a replaced piece says who wins; a partly replaced family says which parts; the winner says what it replaces", () => {
     const model = galleryModel({
       version: "v1",
+      varnickTokens: [],
       varnick,
       layers: [
         layer("user", { pieces: [piece("Card.jsx", ["Card", "CardHeader"])], catalog: "- **Card**: dashed" }),
@@ -119,7 +121,7 @@ describe("the gallery's model", () => {
   });
 
   test("a file named for a name wins over another that exports it, and the other says so", () => {
-    const model = galleryModel({ version: "v1", varnick: [], layers: [layer("user", { pieces: [piece("Extras.jsx", ["Pill", "Extra"]), piece("Pill.jsx", ["Pill"])] })] });
+    const model = galleryModel({ version: "v1", varnickTokens: [], varnick: [], layers: [layer("user", { pieces: [piece("Extras.jsx", ["Pill", "Extra"]), piece("Pill.jsx", ["Pill"])] })] });
     expect(model.entries.find((e) => e.id === "user/Extras")?.takenBy).toEqual([{ name: "Pill", layer: "user", file: "Pill.jsx" }]);
     expect(model.entries.find((e) => e.id === "user/Pill")?.takenBy).toEqual([]);
   });
@@ -127,6 +129,7 @@ describe("the gallery's model", () => {
   test("a catalog line with no piece is shown as such, and a layer's broken pieces are listed", () => {
     const model = galleryModel({
       version: "v1",
+      varnickTokens: [],
       varnick,
       layers: [layer("project", { pieces: [piece("Banner.jsx", ["Banner"])], catalog: "- **Banner**: a strip\n- **Gone**: left over\n- **Ghost**: also left over\n", broken: [{ file: "Bad.jsx", problem: "has an error: Parse error" }] })],
     });
@@ -136,7 +139,7 @@ describe("the gallery's model", () => {
   });
 
   test("a default export is the piece named for its file", () => {
-    const model = galleryModel({ version: "v1", varnick: [], layers: [layer("user", { pieces: [piece("Thing.jsx", [], "Thing")] })] });
+    const model = galleryModel({ version: "v1", varnickTokens: [], varnick: [], layers: [layer("user", { pieces: [piece("Thing.jsx", [], "Thing")] })] });
     expect(model.entries[0]).toMatchObject({ name: "Thing", names: ["Thing"] });
   });
 });
@@ -171,11 +174,16 @@ describe("the tokens the gallery shows", () => {
   });
 
   test("no tokens file gives no group; Varnick's come from the version's stylesheet root", () => {
-    expect(galleryModel({ version: "v1", varnick, layers: [layer("user", {})] }).tokens).toEqual([]);
+    expect(galleryModel({ version: "v1", varnickTokens: [], varnick, layers: [layer("user", {})] }).tokens).toEqual([]);
     const kit = join(tempFolder(), "kit");
     put(join(kit, "v1"), { "kit.css": ":root {\n  --bg: #fff; /* x */\n  --s1: var(--accent);\n}\n.k-a { --local: 1; }\n" });
     expect(varnickTokens(kit, "v1")).toEqual([{ name: "--bg", value: "#fff" }, { name: "--s1", value: "var(--accent)" }]);
     expect(varnickTokens(kit, "v9")).toEqual([]);
+    // The block's end is its own closing brace, wherever it sits: on the last declaration's line, or after an indented one.
+    put(join(kit, "v2"), { "kit.css": "/* :root { --no: 1; } */\n:root { --a: 1px; --b: light-dark(#111111, #eeeeee) }\n.k-a { --local: 2; }\n" });
+    expect(varnickTokens(kit, "v2")).toEqual([{ name: "--a", value: "1px" }, { name: "--b", value: "light-dark(#111111, #eeeeee)" }]);
+    put(join(kit, "v3"), { "kit.css": ":root {\n  --a: 1px;\n  }\n.k-a { --local: 2; }\n" });
+    expect(varnickTokens(kit, "v3")).toEqual([{ name: "--a", value: "1px" }]);
   });
 
   test("a layer's tokens.css is read as a file of the layer: a link out of the folder gives none", () => {
@@ -233,7 +241,7 @@ describe("what the gallery reads of a layer's folder", () => {
   });
 
   test("the module that draws it imports the example of each entry the model says can be drawn, and holds none of the folders' paths", () => {
-    const model = galleryModel({ version: "v1", varnick, layers: [layer("user", { pieces: [piece("Timeline.jsx", ["Timeline"])], examples: [{ name: "Timeline" }] })] });
+    const model = galleryModel({ version: "v1", varnickTokens: [], varnick, layers: [layer("user", { pieces: [piece("Timeline.jsx", ["Timeline"])], examples: [{ name: "Timeline" }] })] });
     const source = gallerySource({ galleryDir: "/app/gallery", model, examples: ["user/Timeline"] });
     // The merged kit is imported on its own, after what the gallery needs to draw itself, so one piece that throws can't stop the gallery.
     expect(source).toContain('import "varnick-kit/v1/varnick";');

@@ -202,6 +202,22 @@ const until = async (check: () => Promise<boolean> | boolean, what: string) => {
   throw new Error(`Gave up waiting for ${what}.`);
 };
 
+/**
+ * Waits until the server's one-second poll has gone quiet: two polls' worth of time with no new message. A fixed sleep guesses that the poll has already looked at what was just
+ * written, and under load it hasn't (the poll runs when the event loop gets to it), so a late look landed after the messages were cleared or the "no reload" was asserted.
+ */
+const quiet = async (messages: string[]) => {
+  let seen = messages.length;
+  for (let calm = 0; calm < 2; ) {
+    await Bun.sleep(1100);
+    if (messages.length === seen) calm++;
+    else {
+      seen = messages.length;
+      calm = 0;
+    }
+  }
+};
+
 describe("the layers above Varnick's, made after the server started", () => {
   const messages: string[] = [];
   let socket: WebSocket | undefined;
@@ -320,10 +336,10 @@ describe("the layers above Varnick's, made after the server started", () => {
   test("a piece that came or went tells the page to reload; an edit that changes no export does not", async () => {
     expect(messages.some((m) => m.includes('"full-reload"'))).toBe(true);
     // Let the watcher finish with what the setup wrote before counting.
-    await Bun.sleep(1500);
+    await quiet(messages);
     messages.length = 0;
     writeFileSync(join(projectKit, "Banner.jsx"), 'import { useState } from "react";\nexport function Banner() { const [n] = useState(2); return <header>{n}</header>; }\n');
-    await Bun.sleep(1500);
+    await quiet(messages);
     expect(messages.some((m) => m.includes('"full-reload"'))).toBe(false);
     put(projectKit, { "Footer.jsx": "export function Footer() { return null; }\n" });
     await until(async () => (await merged()).includes("Footer"), "the new piece");
@@ -630,7 +646,7 @@ describe("the gallery: every piece of every layer, drawn by one page the server 
     // The gallery's module is the listener; a page that never loaded it has nothing that answers the event, and no full reload is sent to it either.
     expect(await gallery()).toContain('import.meta.hot?.on("varnick-kit:gallery", () => location.reload());');
     const before = await merged();
-    await Bun.sleep(1500);
+    await quiet(messages);
     messages.length = 0;
     writeFileSync(join(userKit, "catalog.md"), "- **Timeline**: a new line for dated steps\n- **Card**: a dashed card\n");
     await until(async () => (await gallery()).includes("a new line for dated steps"), "the new line");

@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stripComments } from "../apps/scratch/gallery.ts";
 import { kitFile } from "../apps/scratch/kit.ts";
 import { checkKit, recordKit, surfaceOf } from "./check-kit";
 
@@ -78,7 +79,7 @@ describe("the shipped kit", () => {
 
 // What a hand test of the looks found wrong, held in the stylesheet (checked in a browser by hand: Playwright is no dependency of this repo, so this reads the rules).
 describe("the shipped stylesheet's looks", () => {
-  const sheet = readFileSync(join(shippedKit, "v1/kit.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const sheet = stripComments(readFileSync(join(shippedKit, "v1/kit.css"), "utf8"));
   const rule = (selector: string) => sheet.split("}").map((block) => block.split("{")).find(([head]) => head?.trim() === selector)?.[1] ?? "";
   const token = (name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(sheet)?.[1].trim() ?? "";
   const px = (name: string) => parseFloat(token(name));
@@ -91,10 +92,13 @@ describe("the shipped stylesheet's looks", () => {
     for (const level of ["h1", "h2", "h3"]) expect(sheet).toMatch(new RegExp(`:where\\(\\.k-page, \\.k-dashboard\\) ${level} \\{[^}]*font-size: var\\(--text-`));
   });
 
-  test("a plain table with no wrapper scrolls itself instead of widening the page", () => {
-    expect(rule(".k-table")).toMatch(/display:\s*block/);
-    expect(sheet).toMatch(/\.k-table-wrap,\s*\.k-table\s*\{[^}]*overflow-x:\s*auto/);
-    expect(rule(".k-table-wrap > .k-table")).toMatch(/display:\s*table/);
+  test("a plain table with no wrapper spans its card, and on a phone scrolls itself instead of widening the page", () => {
+    expect(rule(".k-table")).toMatch(/display:\s*table;\s*width:\s*100%/);
+    expect(rule(".k-table-wrap")).toMatch(/overflow-x:\s*auto/);
+    // Only under the phone breakpoint does it become a block that scrolls, and the wrapper's own table is put back.
+    const phone = /@media \(max-width: 559px\) \{\s*\.k-table \{([^}]*)\}\s*\.k-table-wrap > \.k-table \{([^}]*)\}/.exec(sheet);
+    expect(phone?.[1]).toMatch(/display:\s*block[^}]*overflow-x:\s*auto/);
+    expect(phone?.[2]).toMatch(/display:\s*table/);
   });
 
   test("a dashboard spaces its children", () => {

@@ -10,9 +10,14 @@ export type Token = { name: string; value: string };
 // A value is a line of a stylesheet, not a document.
 const tokenValueLimit = 200;
 
+/** The text with its comments taken out: the one stripper for the kit's readers of CSS and of source. */
+export const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "");
+
 /** The custom properties a stylesheet declares, in the order they first appear, the last value of a name winning. A reader of it, not a parser: no selector is kept, and a value ends at its `;` outside any bracket. */
-export function tokensOf(css: string): Token[] {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+export const tokensOf = (css: string): Token[] => tokensIn(stripComments(css));
+
+/** `tokensOf` for text whose comments are already out. */
+export function tokensIn(text: string): Token[] {
   const found = new Map<string, string>();
   for (const m of text.matchAll(/(?<=[{;]\s*)(--[A-Za-z0-9_-]+)\s*:/g)) {
     const start = m.index + m[0].length;
@@ -103,9 +108,9 @@ const kindOrder = ["Shells", "Layout", "Pieces", "Charts", "Icons"];
 const nearness: Record<Layer["name"] | "varnick", number> = { project: 0, user: 1, varnick: 2 };
 
 /** `layers` furthest first, as `readLayers` gives them. */
-export function galleryModel(options: { version: string; varnick: VarnickPiece[]; varnickTokens?: Token[]; layers: GalleryLayer[] }): GalleryModel {
+export function galleryModel(options: { version: string; varnick: VarnickPiece[]; varnickTokens: Token[]; layers: GalleryLayer[] }): GalleryModel {
   const { version, varnick, layers } = options;
-  const varnickTokens = options.varnickTokens ?? [];
+  const { varnickTokens } = options;
   const was = new Map(varnickTokens.map((token) => [token.name, token.value]));
   const tokens: TokenGroup[] = [
     ...(varnickTokens.length ? [{ layer: "varnick" as const, tokens: varnickTokens }] : []),

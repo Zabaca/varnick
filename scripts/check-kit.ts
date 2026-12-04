@@ -4,12 +4,12 @@
 // each export once, in the words kit.md has for it, and examples.jsx has an example for each entry), when kit.md leaves out a class a plain page writes, and when a colour can't be read in one of the themes. Offline.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { stripComments } from "../apps/scratch/gallery.ts";
 import { galleryFiles, kitVersions } from "../apps/scratch/kit.ts";
 
 type Surface = { exports: Record<string, string[]>; classes: string[]; tokens: string[]; hooks: string[] };
 
 const recordFile = "exports.json";
-const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const unique = (items: Iterable<string>) => [...new Set(items)].sort();
 
 /** The text between the parenthesis that opens at `open` and the one that closes it, brackets and strings inside counted: a default value may call a function. */

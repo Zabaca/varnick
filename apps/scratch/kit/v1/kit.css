@@ -177,9 +177,9 @@ html:has(.k-deck) { scroll-snap-type: y proximity; scroll-behavior: smooth; }
 .k-alert > div { min-width: 0; }
 
 /* Table: on a narrow screen it scrolls sideways inside its card, with a shadow on the edge that has more beyond it, rather than cutting columns off. React's Table wraps it in
-   `k-table-wrap`; a plain table does without, and scrolls itself (it becomes a block, so it can). The wrapper is still the better markup: the table keeps its full width, and a
-   caption can sit under it. */
-.k-table-wrap, .k-table {
+   `k-table-wrap`, which does that at any width and keeps the table as wide as its card. A plain table without the wrapper spans its card on a wide screen, and on a phone becomes a
+   block that scrolls itself (so it never widens the page, though a table narrower than the screen then only reaches as far as its columns). */
+.k-table-wrap {
   max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
   background:
     linear-gradient(to right, var(--ground) 30%, transparent) 0 0 / 28px 100% no-repeat local,
@@ -187,8 +187,19 @@ html:has(.k-deck) { scroll-snap-type: y proximity; scroll-behavior: smooth; }
     linear-gradient(to right, var(--line), transparent) 0 0 / 12px 100% no-repeat scroll,
     linear-gradient(to left, var(--line), transparent) 100% 0 / 12px 100% no-repeat scroll;
 }
-.k-table { display: block; width: 100%; border-collapse: collapse; font-size: var(--text-body); }
-.k-table-wrap > .k-table { display: table; width: max-content; min-width: 100%; overflow: visible; background: none; }
+.k-table { display: table; width: 100%; border-collapse: collapse; font-size: var(--text-body); }
+.k-table-wrap > .k-table { width: max-content; min-width: 100%; }
+@media (max-width: 559px) {
+  .k-table {
+    display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+    background:
+      linear-gradient(to right, var(--ground) 30%, transparent) 0 0 / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--ground) 30%, transparent) 100% 0 / 28px 100% no-repeat local,
+      linear-gradient(to right, var(--line), transparent) 0 0 / 12px 100% no-repeat scroll,
+      linear-gradient(to left, var(--line), transparent) 100% 0 / 12px 100% no-repeat scroll;
+  }
+  .k-table-wrap > .k-table { display: table; overflow: visible; background: none; }
+}
 .k-table th { text-align: left; font-size: var(--text-small); font-weight: 500; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .k-table th.k-num { text-align: right; }
 .k-table td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; max-width: 28rem; }
