@@ -39,6 +39,12 @@ export function Badge({ variant = "default", className, ...p }) { return null; }
 export function Chart({ data, height = 220, color = seriesColor(0), title }) { return null; }
 `;
 const catalog = "- **Card**: a panel.\n- **Badge**: a pill.\n- **Chart**: a chart.\n";
+const gallery = [
+  { name: "Card", names: ["Card"], kind: "Pieces", line: "a panel" },
+  { name: "Badge", names: ["Badge"], kind: "Pieces", line: "a pill" },
+  { name: "Chart", names: ["Chart"], kind: "Charts", line: "a chart" },
+];
+const examples = "export const CardExample = () => null;\nexport function BadgeExample() { return null; }\nexport const ChartExample = () => null;\n";
 
 /** A kit folder with one version, recorded, and a catalog beside it. */
 function madeUpKit(): { kit: string; catalog: string } {
@@ -49,6 +55,8 @@ function madeUpKit(): { kit: string; catalog: string } {
   writeFileSync(join(kit, "v1/kit.js"), "// behaviour\n");
   writeFileSync(join(kit, "v1/kit.css"), css);
   writeFileSync(join(kit, "v1/index.jsx"), jsx);
+  writeFileSync(join(kit, "v1/gallery.json"), JSON.stringify(gallery));
+  writeFileSync(join(kit, "v1/examples.jsx"), examples);
   writeFileSync(join(root, "kit.md"), catalog);
   recordKit(kit);
   return { kit, catalog: join(root, "kit.md") };
@@ -168,6 +176,29 @@ describe("a kit that is not ready to ship", () => {
     const { kit, catalog } = madeUpKit();
     writeFileSync(catalog, "- **Card**: a panel.\n");
     expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("Badge");
+  });
+
+  test("a piece the gallery doesn't list, and an entry for a piece the kit doesn't have", () => {
+    const { kit, catalog } = madeUpKit();
+    writeFileSync(join(kit, "v1/gallery.json"), JSON.stringify(gallery.slice(0, 2).concat({ name: "Gone", names: ["Gone"], kind: "Pieces", line: "x" })));
+    const problems = checkKit({ kitDir: kit, catalog }).join("\n");
+    expect(problems).toContain("the piece Chart is not in gallery.json");
+    expect(problems).toContain("lists Gone, which the kit does not export");
+  });
+
+  test("a gallery entry with no example, a name listed twice, an entry missing its line, and no gallery.json at all", () => {
+    const { kit, catalog } = madeUpKit();
+    writeFileSync(join(kit, "v1/examples.jsx"), "export const CardExample = () => null;\n");
+    let problems = checkKit({ kitDir: kit, catalog }).join("\n");
+    expect(problems).toContain("no BadgeExample");
+    expect(problems).toContain("no ChartExample");
+    writeFileSync(join(kit, "v1/examples.jsx"), examples);
+    writeFileSync(join(kit, "v1/gallery.json"), JSON.stringify([...gallery, { name: "Again", names: ["Card"], kind: "Pieces", line: "x" }, { name: "Bare", names: ["Bare"], kind: "Pieces" }]));
+    problems = checkKit({ kitDir: kit, catalog }).join("\n");
+    expect(problems).toContain("lists Card twice");
+    expect(problems).toContain("without a name, names, kind and line");
+    rmSync(join(kit, "v1/gallery.json"));
+    expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("gallery.json is missing");
   });
 
   test("a colour a reader can't see in one theme", () => {

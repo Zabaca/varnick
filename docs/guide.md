@@ -565,6 +565,10 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
   (a client's colours, fonts and header). A folder can add a piece, replace one of the same name, or only change tokens,
   such as the accent colour or the font, and every piece follows; Claude reads each folder's `catalog.md`, a line per
   piece, before it builds a page. A change there reaches every page that uses it, and freezing a page keeps it as it was.
+  Say "keep that timeline" (or "save that card for this project") and Claude moves the piece from the page into your folder, or the
+  project's, names it, gives it a line in the catalog and an example, changes the page to use it, and says where it went; every later
+  page in any project (or in that project) can use it. Ask to see your components and Claude shows the gallery in Scratch: every piece
+  of every folder by kind, with its line and its example in light and dark side by side, and which one wins where a name is in two.
   Scratch's server serves these folders' files like the pages, so whoever a page is shared with by a link can read them, yours too: keep
   nothing private in either, and know that a project's kit is code from its repository.
   To keep a page exactly as it is, or to commit it or send it, ask Claude to freeze it: a plain page becomes one file

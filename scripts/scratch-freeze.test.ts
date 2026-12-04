@@ -112,6 +112,9 @@ describe("a React page", () => {
     writeFileSync(join(area, "parts/Deep.tsx"), "import { Card } from 'varnick-kit/v1';\n");
     writeFileSync(join(kitDir, "v1/charts.jsx"), "export const Chart = () => null;\n");
     writeFileSync(join(area, ".vite.log"), "noise");
+    // The gallery's files are no part of what a page uses, so a frozen page doesn't carry them.
+    writeFileSync(join(kitDir, "v1/gallery.json"), "[]");
+    writeFileSync(join(kitDir, "v1/examples.jsx"), "export const CardExample = () => null;\n");
 
     const { path: out, warnings } = freeze({ target: area, kitDir });
     expect(out).toBe(join(area, "frozen"));

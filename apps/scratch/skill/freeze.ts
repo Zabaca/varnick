@@ -21,6 +21,7 @@ const byPath = /\/__varnick\/kit\/(v\d+)\/([A-Za-z0-9_.-]+)/g;
 const kitLink = /<link\b[^>]*\bhref=["']\/__varnick\/kit\/(v\d+)\/kit\.css["'][^>]*>/g;
 const kitScript = /<script\b[^>]*\bsrc=["']\/__varnick\/kit\/(v\d+)\/kit\.js["'][^>]*>\s*<\/script>/g;
 
+const galleryFiles = new Set(["gallery.json", "examples.jsx"]);
 const defaultKit = () => join(realpathSync(import.meta.dirname), "..", "kit");
 
 function needVersion(kitDir: string, version: string) {
@@ -157,7 +158,8 @@ function freezeFolder(folder: string, kitDir: string, layers: LayerContents[]): 
   const copyOf = new Map(merged.flatMap(({ layer, files }) => files.map(({ path, file }) => [path, `../${layer.name}/${file}`] as const)));
   for (const version of versions) {
     mkdirSync(join(to, "kit", version), { recursive: true });
-    for (const name of readdirSync(join(kitDir, version))) copyFileSync(join(kitDir, version, name), join(to, "kit", version, name === "index.jsx" && merged.length ? "index.varnick.jsx" : name));
+    // Not the gallery's files: no page imports them, and they would be copied to every frozen page.
+    for (const name of readdirSync(join(kitDir, version))) if (!galleryFiles.has(name)) copyFileSync(join(kitDir, version, name), join(to, "kit", version, name === "index.jsx" && merged.length ? "index.varnick.jsx" : name));
     // With layers over it the version's index is the merged module, importing Varnick's own beside it and the layers' copies.
     if (merged.length) writeFileSync(join(to, "kit", version, "index.jsx"), mergedModule("./index.varnick.jsx", merged, (path) => copyOf.get(path) ?? path));
   }

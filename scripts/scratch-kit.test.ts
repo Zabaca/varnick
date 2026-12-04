@@ -515,3 +515,141 @@ describe("a layer that only changes tokens", () => {
     expect(css.slice(varnicks.length).trim()).toBe("/* user kit: tokens.css */\n:root { --accent: teal; --radius: 2px; }");
   });
 });
+
+describe("the gallery: every piece of every layer, drawn by one page the server makes", () => {
+  const galleryUrl = "/@id/__x00__varnick-kit-gallery";
+  const gallery = async () => (await get(galleryUrl)).text();
+  const messages: string[] = [];
+  let socket: WebSocket | undefined;
+  let secret = "";
+
+  beforeAll(async () => {
+    rmSync(userKit, { recursive: true, force: true });
+    rmSync(projectKit, { recursive: true, force: true });
+    page("gallery/index.html", '<!doctype html><html><body><div id="root"></div><script type="module">import "varnick-kit/gallery";</script></body></html>\n');
+    secret = join(project, "secret-example.txt");
+    writeFileSync(secret, "export default function Example() { return 'the secret'; }\n");
+    put(userKit, {
+      "tokens.css": ":root { --accent: purple; }\n",
+      "Timeline.jsx": 'import { useState } from "react";\nexport function Timeline() { const [n] = useState(1); return <ol className="k-timeline">{n}</ol>; }\n',
+      "Timeline.example.jsx": 'import { useState } from "react";\nimport { Timeline } from "./Timeline.jsx";\nexport default function Example() { const [n] = useState(1); return <div>{n}<Timeline /></div>; }\n',
+      "Card.jsx": 'export function Card(props) { return <section className="user-card" {...props} />; }\n',
+      "Odd.jsx": "export function Odd() { return null; }\n",
+      "Odd.example.jsx": 'import x from "left-pad";\nexport default function Example() { return x; }\n',
+      "Bad.jsx": "export function Bad( {\n",
+      "catalog.md": "- **Timeline**: dated steps down a rule\n- **Card**: a dashed card\n- **Gone**: a piece nobody wrote\n",
+    });
+    symlinkSync(secret, join(userKit, "Linked.example.jsx"));
+    writeFileSync(join(userKit, "Odd.example.jsx.bak"), "x");
+    put(projectKit, {
+      "Banner.jsx": 'export function Banner() { return <header className="banner" />; }\n',
+      "Banner.example.jsx": 'import { Banner } from "./Banner.jsx";\nexport default function Example() { return <Banner />; }\n',
+      "Card.jsx": 'export function Card(props) { return <section className="project-card" {...props} />; }\n',
+      "catalog.md": "## Shells\n\n- **Banner**: Acme's header strip\n",
+    });
+    const token = (await (await get("/@vite/client")).text()).match(/wsToken = "([^"]+)"/)?.[1];
+    socket = new WebSocket(`${base.replace("http", "ws")}/?token=${token}`, "vite-hmr");
+    socket.onmessage = (event) => messages.push(String(event.data));
+    await until(() => socket?.readyState === WebSocket.OPEN, "the channel to open");
+    await until(async () => (await gallery()).includes('"id":"project/Banner"') && (await merged()).includes("Banner"), "the gallery and the merged module to hold the pieces");
+  }, 30_000);
+
+  afterAll(() => socket?.close());
+
+  test("the page that asks for it loads, and the module it gets draws the model and the page's own gallery files", async () => {
+    const html = await (await get("/gallery/index.html")).text();
+    expect(html).toContain("html-proxy");
+    const code = await gallery();
+    expect(code).toContain(`/@fs${join(appDir, "gallery/gallery.jsx")}`);
+    expect(code).toContain(`/@fs${join(appDir, "gallery/gallery.css")}`);
+    expect(code).toContain("__x00__varnick-kit-merged/v1");
+    expect(code).toContain(`/@fs${join(appDir, "kit/v1/examples.jsx")}`);
+    for (const path of ["gallery/gallery.jsx", "gallery/gallery.css", "kit/v1/examples.jsx"]) expect((await get(`/@fs${join(appDir, path)}`)).status).toBe(200);
+  });
+
+  test("it holds Varnick's pieces and each layer's, which wins, and what is wrong with a piece or an example", async () => {
+    const code = await gallery();
+    for (const id of ["varnick/Card", "varnick/Table", "varnick/seriesColor", "user/Timeline", "user/Card", "project/Card", "project/Banner", "user/Gone"]) expect([id, code.includes(`"id":"${id}"`)]).toEqual([id, true]);
+    expect(code).toContain('"takenBy":[{"name":"Card","layer":"project","file":"Card.jsx"}]');
+    expect(code).toContain('"replaces":[{"name":"Card","layer":"varnick"},{"name":"Card","layer":"user"}]');
+    expect(code).toContain('"line":"Acme\'s header strip","example":true');
+    expect(code).toContain('"kind":"Shells"');
+    expect(code).toContain('"noPiece":true');
+    expect(code).toContain("imports left-pad, which isn't installed for pages");
+    expect(code).toContain('"file":"Bad.jsx"');
+    // A broken piece and a broken example are said, and the module loads all the same.
+    expect((await get(galleryUrl)).status).toBe(200);
+  });
+
+  test("an example is served by its layer and name, drawn by the page's own React, and only when it can be drawn", async () => {
+    const response = await get("/@id/varnick-kit-example/user/Timeline.jsx");
+    expect(response.status).toBe(200);
+    const code = await response.text();
+    expect(code).toContain("jsx");
+    expect(code).toContain(`/@fs${join(userKit, "Timeline.jsx")}`);
+    expect(reactOf(code)).toBe(reactOf(await (await get("/kit-react/main.tsx")).text()));
+    expect((await get("/@id/varnick-kit-example/project/Banner.jsx")).status).toBe(200);
+    // The module it imports is a file of its layer a page may have; the page's React is the one the layer's piece has.
+    expect(reactOf(await (await get(`/@fs${join(userKit, "Timeline.jsx")}`)).text())).toBe(reactOf(code));
+    // One with a package that isn't installed, one that is a link out of the folder, one that isn't there, and the gallery's own ids with other layers and names.
+    for (const id of ["user/Odd.jsx", "user/Linked.jsx", "user/Nothing.jsx", "other/Timeline.jsx", "user/timeline.jsx", "user/Timeline.example.jsx", "user/../Timeline.jsx", "user/Odd.example.jsx.bak"]) {
+      const answer = await get(`/@id/varnick-kit-example/${id}`);
+      expect([id, answer.status === 200]).toEqual([id, false]);
+      expect(await answer.text()).not.toContain("the secret");
+    }
+  });
+
+  test("what the gallery shows is no way to read the catalog or an example as a file, and no path of the Mac is in what it sends", async () => {
+    for (const path of ["catalog.md", "Timeline.example.jsx", "Linked.example.jsx", "Odd.example.jsx"]) expect([path, (await get(`/@fs${join(userKit, path)}`)).status]).toEqual([path, 403]);
+    expect((await get(`/@fs${secret}`)).status).toBe(403);
+    expect((await get(`/__varnick/kit/user/catalog.md`)).status).toBe(404);
+    const everything = (await gallery()) + (await (await get("/gallery/index.html")).text());
+    expect(everything).not.toContain(home);
+    expect(everything).not.toContain(project);
+    expect(await merged()).not.toContain("Odd.example");
+  });
+
+  test("a catalog line or an example that changes reaches the open gallery, and no page that isn't one", async () => {
+    const before = await merged();
+    await Bun.sleep(1500);
+    messages.length = 0;
+    writeFileSync(join(userKit, "catalog.md"), "- **Timeline**: a new line for dated steps\n- **Card**: a dashed card\n");
+    await until(async () => (await gallery()).includes("a new line for dated steps"), "the new line");
+    await until(() => messages.some((m) => m.includes('"full-reload"')), "the gallery to be told");
+    // The merged module is what a page gets: a catalog and an example are not in it.
+    expect(await merged()).toBe(before);
+
+    messages.length = 0;
+    writeFileSync(join(userKit, "Timeline.example.jsx"), "export default function Example() { return <b>a changed example</b>; }\n");
+    await until(async () => (await (await get("/@id/varnick-kit-example/user/Timeline.jsx")).text()).includes("a changed example"), "the changed example");
+    await until(() => messages.some((m) => m.includes('"full-reload"')), "the reload");
+    expect(await merged()).toBe(before);
+  });
+
+  test("a piece that comes with its example shows at once, and one that goes leaves the gallery", async () => {
+    put(projectKit, {
+      "Footer.jsx": "export function Footer() { return <footer />; }\n",
+      "Footer.example.jsx": 'import { Footer } from "./Footer.jsx";\nexport default () => <Footer />;\n',
+      "catalog.md": "## Shells\n\n- **Banner**: Acme's header strip\n- **Footer**: the page's end\n",
+    });
+    await until(async () => (await gallery()).includes('"id":"project/Footer"'), "the new piece");
+    expect(await gallery()).toContain('"line":"the page\'s end","example":true');
+    expect((await get("/@id/varnick-kit-example/project/Footer.jsx")).status).toBe(200);
+    rmSync(join(projectKit, "Footer.jsx"));
+    rmSync(join(projectKit, "Footer.example.jsx"));
+    // Its catalog line stays, now with no piece to draw.
+    await until(async () => (await gallery()).includes('"line":"the page\'s end","noPiece":true'), "the piece to go");
+    expect((await get("/@id/varnick-kit-example/project/Footer.jsx")).status).not.toBe(200);
+  });
+
+  test("with no layer at all it holds Varnick's pieces alone", async () => {
+    rmSync(userKit, { recursive: true, force: true });
+    rmSync(projectKit, { recursive: true, force: true });
+    await until(async () => !(await gallery()).includes('"id":"user/'), "the layers to go");
+    const code = await gallery();
+    expect(code).toContain('"layers":{"user":false,"project":false}');
+    expect(code).toContain('"id":"varnick/Card"');
+    expect(code).not.toContain('"id":"project/');
+    expect(code).not.toContain('"takenBy":[{');
+  });
+});

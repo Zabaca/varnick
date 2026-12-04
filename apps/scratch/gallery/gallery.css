@@ -1,0 +1,39 @@
+/* The gallery's own chrome. It reads the kit's tokens and nothing else, so a layer's tokens restyle it too; its classes are its own (`g-`), never a piece a layer could replace. */
+
+.g-page { max-width: 76rem; margin: 0 auto; padding: 0 var(--gutter) 64px; color: var(--text); background: var(--bg); }
+.g-head { padding: 24px 0 14px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.g-head h1 { font-size: var(--text-heading); font-weight: 500; }
+.g-head p { color: var(--muted); font-size: var(--text-small); max-width: 60rem; line-height: 1.55; }
+.g-counts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.g-counts span { font-variant-numeric: tabular-nums; }
+
+.g-notice { margin-top: 16px; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 7%, var(--panel)); font-size: var(--text-small); }
+.g-notice ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+.g-notice strong { color: var(--warn); font-weight: 500; }
+
+.g-kind { margin-top: 28px; display: grid; gap: 14px; }
+.g-kind > h2 { font-size: var(--text-title); font-weight: 500; display: flex; gap: 8px; align-items: baseline; }
+.g-kind > h2 span { color: var(--muted); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+
+.g-entry { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px 16px; display: grid; gap: 12px; min-width: 0; scroll-margin-top: 12px; }
+.g-entry[data-replaced] > header .g-title h3 { color: var(--muted); }
+.g-entry:target { outline: var(--focus); outline-offset: 2px; }
+.g-title { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.g-title h3 { font: 500 var(--text-title) var(--mono); }
+.g-line { color: var(--muted); font-size: var(--text-body); margin-top: 2px; }
+.g-layer, .g-flag { font-size: var(--text-small); font-weight: 500; line-height: 1.6; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+.g-layer-varnick { color: var(--muted); }
+.g-layer-user { color: var(--s2); border-color: color-mix(in srgb, var(--s2) 45%, var(--line)); }
+.g-layer-project { color: var(--s4); border-color: color-mix(in srgb, var(--s4) 45%, var(--line)); }
+.g-flag-on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.g-flag-off { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.g-notes { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; font-size: var(--text-small); color: var(--muted); }
+.g-notes code { font-size: .95em; color: var(--text); }
+.g-problem { margin: 0; padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius-control); color: var(--muted); font-size: var(--text-small); overflow-wrap: anywhere; }
+
+/* Light and dark side by side; one under the other where there isn't room. The frame pins its theme, so the example's tokens resolve in it whatever the Mac is set to. */
+.g-frames { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 720px) { .g-frames { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.g-frame { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-control); display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
+.g-frame > figcaption { padding: 4px 10px; font-size: var(--text-small); color: var(--muted); border-bottom: 1px solid var(--line); text-transform: capitalize; }
+.g-stage { padding: 16px; min-width: 0; overflow: auto; }
