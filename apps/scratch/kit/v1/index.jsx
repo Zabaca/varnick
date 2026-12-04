@@ -1,7 +1,7 @@
 // Varnick kit v1, the React side: `import { Card } from "varnick-kit/v1"` (Scratch's server resolves the name, kit.ts). Each component renders the same markup and class
-// names a plain HTML page writes by hand; the behaving ones (Tabs, CopyButton, Media, Checklist, ReplyForm, the deck's keys) work from kit.js. Importing this file brings
+// names a plain HTML page writes by hand; the behaving ones (CopyButton, Media, Checklist, ReplyForm, the deck's keys) work from kit.js, and Tabs switch in React. Importing this file brings
 // the stylesheet and the script, so a React page needs no link or script tag.
-import React, { createContext, useContext, useId } from "react";
+import React, { createContext, useContext, useId, useState } from "react";
 import "./kit.css";
 import "./kit.js";
 
@@ -98,30 +98,50 @@ export const TableRow = part("tr", "");
 export const TableHead = part("th", "");
 export const TableCell = part("td", "");
 
-/* Tabs: the composition shadcn has; kit.js does the switching. */
-const TabsCtx = createContext({ id: "", value: "" });
-export function Tabs({ defaultValue, className, children, ...p }) {
+/* Tabs: shadcn's composition. Uncontrolled with `defaultValue`, or controlled with `value` and `onValueChange`; extra props pass through. A plain page's tabs are kit.js's. */
+const TabsCtx = createContext({ id: "", value: "", select: () => {} });
+export function Tabs({ defaultValue, value, onValueChange, className, children, ...p }) {
   const id = useId();
+  const [own, setOwn] = useState(defaultValue);
+  const current = value !== undefined ? value : own;
+  const select = (next) => {
+    if (value === undefined) setOwn(next);
+    if (next !== current) onValueChange?.(next);
+  };
   return (
-    <TabsCtx.Provider value={{ id, value: defaultValue }}>
-      <div data-kit-tabs className={className} {...p}>{children}</div>
+    <TabsCtx.Provider value={{ id, value: current, select }}>
+      <div data-kit-tabs data-kit-managed className={className} {...p}>{children}</div>
     </TabsCtx.Provider>
   );
 }
 export const TabsList = ({ className, ...p }) => <div role="tablist" className={cx("k-tabs-list", className)} {...p} />;
-export function TabsTrigger({ value, children, className }) {
-  const { id, value: current } = useContext(TabsCtx);
+export function TabsTrigger({ value, children, className, onClick, onKeyDown, ...p }) {
+  const { id, value: current, select } = useContext(TabsCtx);
   const on = value === current;
+  const keys = (e) => {
+    onKeyDown?.(e);
+    if (e.defaultPrevented || !["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) return;
+    const all = [...e.currentTarget.closest('[role="tablist"]').querySelectorAll('[role="tab"]')];
+    const at = all.indexOf(e.currentTarget);
+    const next = e.key === "Home" ? all[0] : e.key === "End" ? all.at(-1) : all[(at + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length];
+    e.preventDefault();
+    next.focus();
+    select(next.dataset.value);
+  };
   return (
-    <button type="button" role="tab" id={`${id}-t-${value}`} aria-controls={`${id}-p-${value}`} aria-selected={on} tabIndex={on ? 0 : -1} className={cx("k-tabs-trigger", className)}>
+    <button
+      type="button" role="tab" id={`${id}-t-${value}`} aria-controls={`${id}-p-${value}`} aria-selected={on} tabIndex={on ? 0 : -1}
+      data-value={value} {...p} className={cx("k-tabs-trigger", className)}
+      onClick={(e) => { onClick?.(e); if (!e.defaultPrevented) select(value); }} onKeyDown={keys}
+    >
       {children}
     </button>
   );
 }
-export function TabsContent({ value, children, className }) {
+export function TabsContent({ value, children, className, ...p }) {
   const { id, value: current } = useContext(TabsCtx);
   return (
-    <div role="tabpanel" id={`${id}-p-${value}`} aria-labelledby={`${id}-t-${value}`} hidden={value !== current} className={cx("k-tabs-content", className)}>
+    <div role="tabpanel" id={`${id}-p-${value}`} aria-labelledby={`${id}-t-${value}`} hidden={value !== current} {...p} className={cx("k-tabs-content", className)}>
       {children}
     </div>
   );

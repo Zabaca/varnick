@@ -4,6 +4,7 @@
 // in one of the themes. Offline.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { kitVersions } from "../apps/scratch/kit.ts";
 
 type Surface = { exports: Record<string, string[]>; classes: string[]; tokens: string[]; hooks: string[] };
 
@@ -11,23 +12,40 @@ const recordFile = "exports.json";
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const unique = (items: Iterable<string>) => [...new Set(items)].sort();
 
-/** The identifiers of a destructured first parameter, `({ a, b = 1, ...rest })`, or none when the function takes no such object. */
+/** The text between the parenthesis that opens at `open` and the one that closes it, brackets and strings inside counted: a default value may call a function. */
+function parametersAt(source: string, open: number): string {
+  let depth = 0;
+  let quote = "";
+  for (let i = open; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = "";
+    } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    else if ("({[".includes(ch)) depth++;
+    else if (")}]".includes(ch) && --depth === 0) return source.slice(open + 1, i);
+  }
+  return "";
+}
+
+/** The identifiers of a destructured first parameter, `{ a, b = f(1), ...rest }`, or none when the function takes no such object. */
 function propsOf(parameters: string): string[] {
   const open = parameters.indexOf("{");
   if (open < 0) return [];
-  let depth = 0;
-  let end = open;
-  for (; end < parameters.length; end++) {
-    if ("{[(".includes(parameters[end])) depth++;
-    if ("}])".includes(parameters[end]) && --depth === 0) break;
-  }
+  const inside = parametersAt(parameters, open).trim();
   const parts: string[] = [];
   let part = "";
-  depth = 0;
-  for (const ch of parameters.slice(open + 1, end)) {
-    if ("{[(".includes(ch)) depth++;
-    if ("}])".includes(ch)) depth--;
-    if (ch === "," && depth === 0) {
+  let depth = 0;
+  let quote = "";
+  for (let i = 0; i < inside.length; i++) {
+    const ch = inside[i];
+    if (quote) {
+      if (ch === "\\") part += inside[i++];
+      else if (ch === quote) quote = "";
+    } else if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    else if ("({[".includes(ch)) depth++;
+    else if (")}]".includes(ch)) depth--;
+    if (ch === "," && depth === 0 && !quote) {
       parts.push(part);
       part = "";
     } else part += ch;
@@ -43,8 +61,8 @@ function propsOf(parameters: string): string[] {
 /** What a module exports: functions and constants with their props, and what `export * from "./x"` brings. */
 function exportsOf(file: string, found: Record<string, string[]> = {}): Record<string, string[]> {
   const source = readFileSync(file, "utf8");
-  for (const m of source.matchAll(/^export function (\w+)\s*\(([^)]*(?:\([^)]*\)[^)]*)*)\)/gm)) found[m[1]] = propsOf(m[2]);
-  for (const m of source.matchAll(/^export const (\w+)\s*=\s*(?:\(([^)]*)\)\s*=>)?/gm)) found[m[1]] = m[2] ? propsOf(m[2]) : [];
+  for (const m of source.matchAll(/^export function (\w+)\s*\(/gm)) found[m[1]] = propsOf(parametersAt(source, m.index + m[0].length - 1));
+  for (const m of source.matchAll(/^export const (\w+)\s*=\s*(\()?/gm)) found[m[1]] = m[2] ? propsOf(parametersAt(source, m.index + m[0].length - 1)) : [];
   for (const m of source.matchAll(/^export \* from "(\.[^"]+)"/gm)) exportsOf(join(dirname(file), m[1]), found);
   return found;
 }
@@ -61,14 +79,38 @@ export function surfaceOf(versionDir: string): Surface {
   };
 }
 
-const versionsIn = (kitDir: string) =>
-  readdirSync(kitDir)
-    .filter((name) => /^v\d+$/.test(name) && statSync(join(kitDir, name)).isDirectory())
-    .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+const readRecord = (kitDir: string): Record<string, Surface> =>
+  existsSync(join(kitDir, recordFile)) ? JSON.parse(readFileSync(join(kitDir, recordFile), "utf8")) : {};
 
-/** Writes what every version holds now as the record. Only for a change that adds. */
+/** What the record says a page may use that the kit no longer has: a version folder, a piece, a prop, a class, a token, a hook. */
+function droppedProblems(kitDir: string): string[] {
+  const problems: string[] = [];
+  const versions = kitVersions(kitDir);
+  for (const [version, was] of Object.entries(readRecord(kitDir))) {
+    if (!versions.includes(version)) {
+      problems.push(`${version}: a version ships for good, and its folder is gone`);
+      continue;
+    }
+    const now = surfaceOf(join(kitDir, version));
+    const dropped = (what: string, before: string[], after: string[]) => {
+      for (const item of before) if (!after.includes(item)) problems.push(`${version}: ${what} ${item} is gone or renamed, and a page may use it`);
+    };
+    for (const [name, props] of Object.entries(was.exports)) {
+      if (!(name in now.exports)) problems.push(`${version}: the piece ${name} is gone or renamed, and a page may use it`);
+      else dropped(`the prop of ${name}`, props, now.exports[name]);
+    }
+    dropped("the class", was.classes, now.classes);
+    dropped("the token", was.tokens, now.tokens);
+    dropped("the hook", was.hooks, now.hooks);
+  }
+  return problems;
+}
+
+/** Writes what every version holds now as the record. It only adds: it refuses while anything the record has is gone, so a drop is never recorded away. */
 export function recordKit(kitDir: string) {
-  const record = Object.fromEntries(versionsIn(kitDir).map((v) => [v, surfaceOf(join(kitDir, v))]));
+  const gone = droppedProblems(kitDir);
+  if (gone.length) throw new Error(`Not recorded, since a record that forgets what a page may use hides the loss:\n${gone.join("\n")}`);
+  const record = Object.fromEntries(kitVersions(kitDir).map((v) => [v, surfaceOf(join(kitDir, v))]));
   writeFileSync(join(kitDir, recordFile), JSON.stringify(record, null, 2) + "\n");
 }
 
@@ -107,32 +149,20 @@ function contrastProblems(version: string, css: string): string[] {
 /** One line for each problem; an empty list is a kit ready to ship. `catalog` is the skill's page that names every piece. */
 export function checkKit(options: { kitDir: string; catalog: string }): string[] {
   const { kitDir, catalog } = options;
-  const problems: string[] = [];
-  const recorded: Record<string, Surface> = existsSync(join(kitDir, recordFile)) ? JSON.parse(readFileSync(join(kitDir, recordFile), "utf8")) : {};
-  const versions = versionsIn(kitDir);
+  const problems = droppedProblems(kitDir);
+  const recorded = readRecord(kitDir);
   const catalogText = existsSync(catalog) ? readFileSync(catalog, "utf8") : "";
 
-  for (const version of Object.keys(recorded)) {
-    if (!versions.includes(version)) problems.push(`${version}: a version ships for good, and its folder is gone`);
-  }
-  for (const version of versions) {
+  for (const version of kitVersions(kitDir)) {
     const was = recorded[version];
+    for (const name of readdirSync(join(kitDir, version))) {
+      if (statSync(join(kitDir, version, name)).isDirectory()) problems.push(`${version}: has a folder, ${name}; its files sit directly in it, since nothing serves or freezes a nested one`);
+    }
     if (!was) {
       problems.push(`${version}: has no record of what it exports; record it with \`bun scripts/check-kit.ts --record\``);
       continue;
     }
     const now = surfaceOf(join(kitDir, version));
-    const dropped = (what: string, before: string[], after: string[]) => {
-      for (const item of before) if (!after.includes(item)) problems.push(`${version}: ${what} ${item} is gone or renamed, and a page may use it`);
-    };
-    for (const [name, props] of Object.entries(was.exports)) {
-      if (!(name in now.exports)) problems.push(`${version}: the piece ${name} is gone or renamed, and a page may use it`);
-      else dropped(`the prop of ${name}`, props, now.exports[name]);
-    }
-    dropped("the class", was.classes, now.classes);
-    dropped("the token", was.tokens, now.tokens);
-    dropped("the hook", was.hooks, now.hooks);
-
     const added = [
       ...Object.keys(now.exports).filter((n) => !(n in was.exports)),
       ...Object.entries(now.exports).flatMap(([n, props]) => props.filter((p) => !was.exports[n]?.includes(p)).map((p) => `${n}'s prop ${p}`)),
@@ -160,12 +190,17 @@ export function checkKit(options: { kitDir: string; catalog: string }): string[]
 if (import.meta.main) {
   const kitDir = join(import.meta.dirname, "../apps/scratch/kit");
   if (process.argv.includes("--record")) {
-    recordKit(kitDir);
-    console.log("check-kit: recorded", versionsIn(kitDir).join(", "));
+    try {
+      recordKit(kitDir);
+      console.log("check-kit: recorded", kitVersions(kitDir).join(", "));
+    } catch (error) {
+      console.error(`error: check-kit: ${(error as Error).message}`);
+      process.exit(1);
+    }
   } else {
     const problems = checkKit({ kitDir, catalog: join(import.meta.dirname, "../apps/scratch/skill/kit.md") });
     for (const problem of problems) console.error(`error: check-kit: ${problem}`);
-    if (!problems.length) console.log(`check-kit: ${versionsIn(kitDir).join(", ")} ok`);
+    if (!problems.length) console.log(`check-kit: ${kitVersions(kitDir).join(", ")} ok`);
     process.exit(problems.length ? 1 : 0);
   }
 }

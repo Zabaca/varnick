@@ -4,22 +4,20 @@
   later works with no init call. No dependencies.
 */
 (() => {
+  // A page that loads this both ways (the React side imports it, a plain tag loads it) would otherwise listen twice and move two slides for a key.
+  if (window.__varnickKit) return;
+  window.__varnickKit = true;
   const doc = document;
-  const root = doc.documentElement;
-
-  // A page can pin a theme with ?theme=light or ?theme=dark (the gallery's iframes do).
-  const pinned = new URLSearchParams(location.search).get("theme");
-  if (pinned === "light" || pinned === "dark") root.dataset.theme = pinned;
 
   const store = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode: ticks last for the page */ } },
   };
 
-  // Tabs: click and arrow keys; the markup is role=tablist, role=tab (aria-controls) and role=tabpanel.
+  // Tabs of a plain page: click and arrow keys; the markup is role=tablist, role=tab (aria-controls) and role=tabpanel. The React side (data-kit-managed) switches its own.
   function selectTab(tab) {
     const tabs = tab.closest("[data-kit-tabs]");
-    if (!tabs) return;
+    if (!tabs || tabs.hasAttribute("data-kit-managed")) return;
     for (const t of tabs.querySelectorAll('[role="tab"]')) {
       const on = t === tab;
       t.setAttribute("aria-selected", String(on));
@@ -76,9 +74,10 @@
 
   doc.addEventListener("keydown", (e) => {
     const t = e.target instanceof Element ? e.target : null;
-    if (!t) return;
+    if (!t || e.defaultPrevented) return;
     // Tabs: left and right move between triggers.
     const tab = t.closest('[role="tab"]');
+    if (tab && tab.closest("[data-kit-managed]")) return;
     if (tab && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
       const all = [...tab.closest("[data-kit-tabs]").querySelectorAll('[role="tab"]')];
       const next = all[(all.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length];
@@ -88,6 +87,8 @@
     // Deck: arrows, Page keys, space, Home and End move by slide, unless a field has the keys.
     const slides = [...doc.querySelectorAll(".k-deck .k-slide")];
     if (!slides.length || t.closest("input, textarea, select, [contenteditable], dialog")) return;
+    // Space presses a focused button, link or tab; the arrow keys still move the deck after a click left focus on one.
+    if (e.key === " " && t.closest("button, a, summary, [role=tab]")) return;
     const forward = ["ArrowRight", "ArrowDown", "PageDown"].includes(e.key) || (e.key === " " && !e.shiftKey);
     const back = ["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key) || (e.key === " " && e.shiftKey);
     if (!forward && !back && e.key !== "Home" && e.key !== "End") return;
@@ -117,7 +118,7 @@
   }
 
   // ReplyForm: posts what the user typed to Scratch's Send route (send.ts), only when the form is submitted, and shows the one line it answers with.
-  // The path is relative, so it works from the phone and another Mac too.
+  // The path names no host or port, so it works from the phone and another Mac too.
   doc.addEventListener("submit", async (e) => {
     const form = e.target instanceof Element ? e.target.closest("[data-kit-reply]") : null;
     if (!form) return;

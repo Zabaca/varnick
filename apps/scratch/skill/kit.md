@@ -22,7 +22,7 @@ The pieces a Scratch page is built from. Names and props are shadcn's where shad
 - **Badge** (`variant`: default, secondary, outline, success, warning, destructive): a pill or status tag.
 - **Alert** (`variant`: default, success, warning, destructive) with **AlertTitle**, **AlertDescription**: a callout with an icon.
 - **Table** (`caption`) with **TableHeader**, **TableBody**, **TableRow**, **TableHead**, **TableCell**: hairlines; on a phone it scrolls sideways inside its card with a shadow on the edge that has more, so give number columns `className="k-num"`.
-- **Tabs** (`defaultValue`) with **TabsList**, **TabsTrigger** (`value`), **TabsContent** (`value`): also the A/B/C variant switcher; arrow keys move between tabs.
+- **Tabs** (`defaultValue`, or `value` and `onValueChange` to control it) with **TabsList**, **TabsTrigger** (`value`), **TabsContent** (`value`): also the A/B/C variant switcher; arrow keys move between tabs.
 - **Button** (`variant`: default, secondary, outline, ghost, destructive; `size`: default, sm, lg, icon). A link styled as one: `<a class="k-btn">`.
 - **Separator** (`orientation`), **Progress** (`value`, `max`, `label`).
 - Not in shadcn:
@@ -48,4 +48,4 @@ SVG, no library, refit to their width. Series colours are `--s1` to `--s5`; **se
 
 ## Tokens
 
-Change one on `:root` or on an element and every piece follows: `--bg --panel --line --text --muted --accent --accent-fg --warn --danger --button --fill`, `--s1`..`--s5`, `--font --mono --serif`, `--text-small --text-body --text-title --text-heading --text-stat --text-display`, `--radius --radius-control --gutter --focus --shadow`. A colour is a `light-dark(light, dark)` pair; keep both. Pin a theme with `data-theme="light"` or `"dark"` on `<html>`, or `?theme=dark` in the address.
+Change one on `:root` or on an element and every piece follows: `--bg --panel --line --text --muted --accent --accent-fg --warn --danger --button --fill`, `--s1`..`--s5`, `--font --mono --serif`, `--text-small --text-body --text-title --text-heading --text-stat --text-display`, `--radius --radius-control --gutter --focus --shadow`. A colour is a `light-dark(light, dark)` pair; keep both. Pin a theme with `data-theme="light"` or `"dark"` on `<html>`.

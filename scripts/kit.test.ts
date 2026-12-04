@@ -4,8 +4,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { kitFile } from "../apps/scratch/kit";
-import { checkKit, recordKit } from "./check-kit";
+import { kitFile } from "../apps/scratch/kit.ts";
+import { checkKit, recordKit, surfaceOf } from "./check-kit";
 
 const repo = join(import.meta.dirname, "..");
 const shippedKit = join(repo, "apps/scratch/kit");
@@ -36,8 +36,9 @@ const css = `:root {
 `;
 const jsx = `export const Card = part("div", "k-card");
 export function Badge({ variant = "default", className, ...p }) { return null; }
+export function Chart({ data, height = 220, color = seriesColor(0), title }) { return null; }
 `;
-const catalog = "- **Card**: a panel.\n- **Badge**: a pill.\n";
+const catalog = "- **Card**: a panel.\n- **Badge**: a pill.\n- **Chart**: a chart.\n";
 
 /** A kit folder with one version, recorded, and a catalog beside it. */
 function madeUpKit(): { kit: string; catalog: string } {
@@ -62,6 +63,25 @@ const edit = (file: string, from: string, to: string) => {
 describe("the shipped kit", () => {
   test("holds what it recorded, has every piece in its catalog and keeps its colours readable", () => {
     expect(checkKit({ kitDir: shippedKit, catalog: shippedCatalog })).toEqual([]);
+  });
+});
+
+describe("what a piece's props are", () => {
+  test("every prop of a signature whose defaults call functions or hold brackets", () => {
+    const { kit } = madeUpKit();
+    expect(surfaceOf(join(kit, "v1")).exports.Chart).toEqual(["color", "data", "height", "title"]);
+  });
+
+  test("the shipped charts record the props that follow such a default", () => {
+    const record = JSON.parse(readFileSync(join(shippedKit, "exports.json"), "utf8")).v1.exports;
+    expect(record.BarChart).toContain("title");
+    expect(record.Sparkline).toContain("label");
+  });
+
+  test("a prop that follows such a default can't be dropped unseen", () => {
+    const { kit, catalog } = madeUpKit();
+    edit(join(kit, "v1/index.jsx"), "color = seriesColor(0), title }", "color = seriesColor(0) }");
+    expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("title");
   });
 });
 
@@ -114,7 +134,30 @@ describe("a change that takes something a page may use away", () => {
   });
 });
 
+describe("recording", () => {
+  test("refuses while anything is gone, and leaves the record as it was", () => {
+    const { kit } = madeUpKit();
+    const before = readFileSync(join(kit, "exports.json"), "utf8");
+    edit(join(kit, "v1/kit.css"), ".k-card-title {", ".k-card-heading {");
+    expect(() => recordKit(kit)).toThrow(/k-card-title/);
+    expect(readFileSync(join(kit, "exports.json"), "utf8")).toBe(before);
+  });
+
+  test("refuses a version that is gone", () => {
+    const { kit } = madeUpKit();
+    rmSync(join(kit, "v1"), { recursive: true });
+    expect(() => recordKit(kit)).toThrow(/v1/);
+  });
+});
+
 describe("a kit that is not ready to ship", () => {
+  test("a folder inside a version, which nothing serves or freezes", () => {
+    const { kit, catalog } = madeUpKit();
+    mkdirSync(join(kit, "v1/more"));
+    writeFileSync(join(kit, "v1/more/extra.css"), "");
+    expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("more");
+  });
+
   test("a version nobody recorded", () => {
     const { kit, catalog } = madeUpKit();
     cpSync(join(kit, "v1"), join(kit, "v2"), { recursive: true });
@@ -149,6 +192,10 @@ describe("which kit files a name can reach", () => {
     expect(kitFile(kit, "v1", "missing.css")).toBeUndefined();
     expect(kitFile(kit, "v1", "../secret.json")).toBeUndefined();
     expect(kitFile(kit, "v1", "/etc/hosts")).toBeUndefined();
+    // Files sit directly in a version's folder.
+    mkdirSync(join(kit, "v1/more"));
+    writeFileSync(join(kit, "v1/more/extra.css"), "");
+    expect(kitFile(kit, "v1", "more/extra.css")).toBeUndefined();
     // A "version" that is a path is no version: it would put the kit's parent folder in reach.
     expect(kitFile(kit, "..", "secret.json")).toBeUndefined();
     expect(kitFile(kit, "../kit/v1", "kit.css")).toBeUndefined();

@@ -15,7 +15,8 @@
       "BarChart": [
         "color",
         "data",
-        "height"
+        "height",
+        "title"
       ],
       "Button": [
         "className",
@@ -107,6 +108,7 @@
       "Sparkline": [
         "color",
         "height",
+        "label",
         "values",
         "width"
       ],
@@ -147,7 +149,9 @@
       "Tabs": [
         "children",
         "className",
-        "defaultValue"
+        "defaultValue",
+        "onValueChange",
+        "value"
       ],
       "TabsContent": [
         "children",
@@ -160,6 +164,8 @@
       "TabsTrigger": [
         "children",
         "className",
+        "onClick",
+        "onKeyDown",
         "value"
       ]
     },
@@ -299,6 +305,7 @@
       "data-kit-copy",
       "data-kit-counter",
       "data-kit-label",
+      "data-kit-managed",
       "data-kit-media",
       "data-kit-ready",
       "data-kit-reply",

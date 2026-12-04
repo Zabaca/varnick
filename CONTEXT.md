@@ -137,7 +137,7 @@ The pieces and tokens a Scratch page is built from: shells (a page, a dashboard,
 _Avoid_: Design system, component library, theme
 
 **Frozen page**:
-A **Scratch area** page copied so that later changes to the **Kit** don't touch it: its kit files copied into its own folder, or, for a plain page, inlined into one file that needs nothing else. Made by `freeze.ts`, beside Scratch's skill.
+A **Scratch area** page copied so that later changes to the **Kit** don't touch it: its kit files copied into its own folder, or, for a plain page, inlined into one file together with the page's own local stylesheets, scripts and pictures. What a plain page names that can't be taken in (a module script, a missing file, a link to another page) is listed as a warning and stays beside it. Made by `freeze.ts`, beside Scratch's skill.
 _Avoid_: Export, snapshot
 
 **Peer**:

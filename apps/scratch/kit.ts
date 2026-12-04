@@ -1,15 +1,19 @@
 // Scratch's kit: how a page reaches Varnick's pieces by one name (docs/problems/scratch-pages-start-from-nothing). The kit's files are in `kit/<version>/` beside this file.
 //
 // A React page imports `varnick-kit/v1` (the pieces; the stylesheet and the script come with it) and a plain page links `/__varnick/kit/v1/kit.css` and `kit.js`. Neither
-// names a folder. A version never changes the layout of a piece, a class, a prop or a token it had (`scripts/check-kit.ts` fails a release that drops one), so a page that
-// names `v1` looks the same after every update; a redesign is a new folder beside it.
+// names a folder. A version only grows, so a page that names `v1` looks the same after every update (ADR 0053; `scripts/check-kit.ts` checks it).
 //
-// The lookup is one function, `kitFile`, so the user's and a project's layers (slice 2, nearest wins) change it and nothing around it.
+// Resolution is per file, through `kitFile`. Slice 2's layers (the user's and a project's, nearest wins) are more than a change to it: a piece found in a nearer layer needs the
+// name `varnick-kit/vN` to resolve to a generated module that merges the layers piece by piece, a layer's tokens appended to the stylesheet, and `skill/freeze.ts`, which reads the
+// kit's files itself, to look pieces up the same way.
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, join, sep } from "node:path";
 import type { Plugin } from "vite";
 
-export const kitPath = "/__varnick/kit/";
+const kitPath = "/__varnick/kit/";
+
+/** What a version folder is called. */
+export const versionPattern = /^v\d+$/;
 
 const importName = /^varnick-kit\/(v\d+)(?:\/(.+))?$/;
 const served: Record<string, string> = {
@@ -20,17 +24,17 @@ const served: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-/** The versions the kit ships, oldest first. */
+/** The versions the kit ships, oldest first. A version's files sit directly in its folder. */
 export function kitVersions(kitDir: string): string[] {
   if (!existsSync(kitDir)) return [];
   return readdirSync(kitDir)
-    .filter((name) => /^v\d+$/.test(name) && statSync(join(kitDir, name)).isDirectory())
+    .filter((name) => versionPattern.test(name) && statSync(join(kitDir, name)).isDirectory())
     .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
 }
 
-/** The real path of `file` in `version`, or undefined when there is no such file. A name that leaves the version's folder is not a file of it. */
+/** The real path of `file` in `version`, or undefined when there is no such file. A name with a folder in it, or one that leaves the version's folder, is not a file of it. */
 export function kitFile(kitDir: string, version: string, file: string): string | undefined {
-  if (!/^v\d+$/.test(version)) return undefined;
+  if (!versionPattern.test(version) || file.includes("/")) return undefined;
   const root = join(kitDir, version);
   if (!existsSync(root)) return undefined;
   const path = join(root, file);

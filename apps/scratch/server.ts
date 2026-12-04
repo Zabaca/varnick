@@ -10,7 +10,7 @@ import react from "@vitejs/plugin-react";
 import { appendFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { createLogger, createServer, type Plugin } from "vite";
-import { kitPlugin } from "./kit";
+import { kitPlugin } from "./kit.ts";
 import { sendMiddleware } from "./send";
 
 const port = Number(process.env.PORT);

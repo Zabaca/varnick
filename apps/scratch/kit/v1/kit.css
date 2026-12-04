@@ -1,5 +1,5 @@
 /*
-  Varnick's kit, version 1. A version only grows: nothing a page may use (a class, a token) is removed, renamed or changed in layout here (scripts/check-kit.ts).
+  Varnick's kit, version 1. A version only grows (ADR 0053; scripts/check-kit.ts).
   Plain CSS custom properties, no Tailwind, no web fonts, no CDN.
   Light and dark come from the Mac's setting through color-scheme and light-dark();
   a page or one element can pin a theme with data-theme="light" or "dark".
