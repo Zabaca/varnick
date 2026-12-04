@@ -560,6 +560,13 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
   copy button, a checklist, a reply form and five charts. It follows your Mac's light or dark setting, uses the Mac's own
   fonts, works offline and reflows on a phone. Pages made before the update keep their own styling, and a page made from
   the kit keeps its look after an update ([ADR 0053](adr/0053-scratch-ships-a-kit-that-pages-use-by-name-and-varnicks-layer-of-it-only-grows.md)).
+  Two folders can sit above it, and the nearest piece wins: your own, `~/.varnick/kit/`, for every project (it stays on
+  this Mac), and a project's, `.varnick/kit/` in the project, committed with it so everyone who works there gets it
+  (a client's colours, fonts and header). A folder can add a piece, replace one of the same name, or only change tokens,
+  such as the accent colour or the font, and every piece follows; Claude reads each folder's `catalog.md`, a line per
+  piece, before it builds a page. A change there reaches every page that uses it, and freezing a page keeps it as it was.
+  Scratch's server serves these folders' files like the pages, so whoever a page is shared with can read them: keep
+  nothing private in either, and know that a project's kit is code from its repository.
   To keep a page exactly as it is, or to commit it or send it, ask Claude to freeze it: a plain page becomes one file
   with the kit and its own local stylesheets, scripts and pictures inside, and Claude says what it could not take in.
 - **Rights.** An app runs with your rights, and its panes have Varnick's macOS permissions. The catalog is

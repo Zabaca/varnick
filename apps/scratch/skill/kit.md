@@ -49,3 +49,24 @@ SVG, no library, refit to their width. Series colours are `--s1` to `--s5`; **se
 ## Tokens
 
 Change one on `:root` or on an element and every piece follows: `--bg --panel --line --text --muted --accent --accent-fg --warn --danger --button --fill`, `--s1`..`--s5`, `--font --mono --serif`, `--text-small --text-body --text-title --text-heading --text-stat --text-display`, `--radius --radius-control --gutter --focus --shadow`. A colour is a `light-dark(light, dark)` pair; keep both. Pin a theme with `data-theme="light"` or `"dark"` on `<html>`.
+
+## Layers: the user's own and the project's
+
+Two folders can sit above Varnick's, and for a piece's name the nearest wins: the project's, then the user's, then Varnick's. Tokens cascade the same way, so a layer that sets only a colour changes only that colour, in every piece.
+
+- **The user's:** `~/.varnick/kit/`, used by every project's pages. Private to this Mac; no release writes to it.
+- **The project's:** `<project>/.varnick/kit/`, committed with the project, so everyone who works in it gets it (a client's colours, fonts, header). `<project>` is `$VARNICK_PROJECT`, else found as in SKILL.md.
+
+**Read their catalogs before you build a page,** `catalog.md` in each folder (a line per piece: `- **Name**: what it is for`), and use a piece from there before writing your own. Most users have no folders yet: a missing folder or file is no error. A page uses a layer's pieces by the same import as Varnick's (`import { Timeline } from "varnick-kit/v1"`; Scratch's server merges the layers behind that one name), and its styles are already in the stylesheet a plain page links, so a plain page uses its classes.
+
+A layer is one flat folder (no sub-folders; a file that is a link leading out of it is ignored):
+
+- `Name.jsx`: a piece, exporting what a page imports (`export function Timeline() {…}`; a default export is the piece named for its file). A file named `Card.jsx` exporting `Card` **replaces** Varnick's Card, or the user's if it is the project's, in every page that imports it; any other name **adds** a piece. Write `export function` or `export const` for each name, one per piece or a few that belong together: the server reads the names from those lines. A piece may import Varnick's (`import { Card } from "varnick-kit/v1"`) and use them inside its functions. Import only `react`, `react-dom` and the kit: the page and the kit share one React, and nothing else is installed for a layer.
+- `tokens.css`: tokens only, `:root { --accent: light-dark(#6d28d9, #b794f6); }`. Keep both halves of a colour. It comes before the layer's other styles.
+- `Name.css` (any other `.css`): a piece's styles, reading the tokens (`var(--accent)`). Pieces and tokens both reach plain pages.
+- `catalog.md`: the line per piece. `Name.example.jsx` is the piece's example for the gallery (not built yet); neither is served to a page or frozen.
+- Font files and pictures the styles name with `url(./brand.woff2)`: a layer may ship fonts of its own, and nothing is fetched.
+
+**Changing a layer changes every page that uses it,** which is the point of a restyle: "make my accent purple" is `tokens.css` in the user's folder (the project's for "this project"), and every page follows. Say once that freezing keeps a page as it is; freezing takes the merged result, layers included.
+
+**Hold nothing private in either folder:** Scratch's server serves their files, so whoever a page is shared with can read them, and the project's goes to git.

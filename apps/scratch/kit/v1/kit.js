@@ -75,10 +75,10 @@
   doc.addEventListener("keydown", (e) => {
     const t = e.target instanceof Element ? e.target : null;
     if (!t || e.defaultPrevented) return;
-    // Tabs: left and right move between triggers.
+    // Tabs: left and right move between triggers. A React tab (data-kit-managed) moves itself and has already called preventDefault for the keys it uses (the top of this handler
+    // returns for those); the others, up and down and the Page keys among them, are the deck's, as for any other element in it.
     const tab = t.closest('[role="tab"]');
-    if (tab && tab.closest("[data-kit-managed]")) return;
-    if (tab && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    if (tab && !tab.closest("[data-kit-managed]") && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
       const all = [...tab.closest("[data-kit-tabs]").querySelectorAll('[role="tab"]')];
       const next = all[(all.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length];
       next.focus(); selectTab(next); e.preventDefault();

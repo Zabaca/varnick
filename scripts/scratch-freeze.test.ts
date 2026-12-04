@@ -4,6 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Layer } from "../apps/scratch/kit.ts";
 import { freeze } from "../apps/scratch/skill/freeze";
 
 const folders: string[] = [];
@@ -181,5 +182,159 @@ describe("what can't be frozen", () => {
     writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');
     writeFileSync(join(area, "main.tsx"), 'import { Card } from "varnick-kit/v1";\n');
     expect(() => freeze({ target: area, kitDir })).toThrow(/folder/);
+  });
+});
+
+describe("a reference two tags use", () => {
+  test("a picture taken in leaves its link to the file with a warning of its own", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "picture.png"), pixel);
+    writeFileSync(join(area, "index.html"), plainPage.replace("</body>", '<img src="./picture.png" alt=""><a href="./picture.png">the picture</a></body>'));
+    const { path, warnings } = freeze({ target: join(area, "index.html"), kitDir });
+    expect(readFileSync(path, "utf8")).toContain('<a href="./picture.png">');
+    expect(warnings).toEqual(["./picture.png stays a link to a file beside the page, in <a>"]);
+  });
+
+  test("one warning for each kind of tag that stays, not one for each tag", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "index.html"), plainPage.replace("</body>", '<a href="./x.pdf">x</a><a href="./x.pdf">again</a><link rel="preload" href="./x.pdf"></body>'));
+    const { warnings } = freeze({ target: join(area, "index.html"), kitDir });
+    expect(warnings).toEqual(["./x.pdf stays a link to a file beside the page, in <a>", "./x.pdf stays a link to a file beside the page, in <link>"]);
+  });
+
+  test("what a script or a style says is not a tag of the page", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "own.js"), "document.body.innerHTML = '<img src=\"./made-up.png\">';\n");
+    writeFileSync(join(area, "index.html"), plainPage.replace("</body>", '<script src="./own.js"></script></body>'));
+    expect(freeze({ target: join(area, "index.html"), kitDir }).warnings).toEqual([]);
+  });
+});
+
+/** Two made-up layers beside the made-up kit. */
+function layers(root: string): { user: Layer; project: Layer } {
+  return { user: { name: "user", dir: join(root, "home/.varnick/kit") }, project: { name: "project", dir: join(root, "project/.varnick/kit") } };
+}
+function put(layer: Layer, files: Record<string, string>) {
+  mkdirSync(layer.dir, { recursive: true });
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(layer.dir, name), text);
+}
+
+describe("a plain page with layers over the kit", () => {
+  test("holds the merged stylesheet: Varnick's, then the user's, then the project's", () => {
+    const { area, kitDir } = setup();
+    const { user, project } = layers(join(area, ".."));
+    put(user, { "tokens.css": ":root { --accent: purple; }\n" });
+    put(project, { "tokens.css": ":root { --accent: orange; }\n", "Timeline.css": ".timeline { color: var(--accent); }\n" });
+    writeFileSync(join(area, "index.html"), plainPage);
+    const { path, warnings } = freeze({ target: join(area, "index.html"), kitDir, layers: [user, project] });
+    const frozen = readFileSync(path, "utf8");
+    expect(frozen.indexOf("--accent: green")).toBeLessThan(frozen.indexOf("--accent: purple"));
+    expect(frozen.indexOf("--accent: purple")).toBeLessThan(frozen.indexOf("--accent: orange"));
+    expect(frozen).toContain(".timeline { color: var(--accent); }");
+    expect(frozen).not.toContain("/__varnick/kit");
+    expect(warnings).toEqual([]);
+  });
+
+  test("keeps its look when a layer changes afterwards", () => {
+    const { area, kitDir } = setup();
+    const { user } = layers(join(area, ".."));
+    put(user, { "tokens.css": ":root { --accent: purple; }\n" });
+    writeFileSync(join(area, "index.html"), plainPage);
+    const { path } = freeze({ target: join(area, "index.html"), kitDir, layers: [user] });
+    const before = readFileSync(path, "utf8");
+    put(user, { "tokens.css": ":root { --accent: red; }\n" });
+    rmSync(join(user.dir, "tokens.css"));
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("warns of a file a layer's styles name, which a frozen page doesn't carry", () => {
+    const { area, kitDir } = setup();
+    const { user } = layers(join(area, ".."));
+    put(user, { "tokens.css": "@font-face { font-family: Brand; src: url(./brand.woff2); }\n" });
+    writeFileSync(join(area, "index.html"), plainPage);
+    const { warnings } = freeze({ target: join(area, "index.html"), kitDir, layers: [user] });
+    expect(warnings.join("\n")).toContain("user kit's tokens.css");
+  });
+
+  test("a layer that is not there changes nothing", () => {
+    const { area, kitDir } = setup();
+    const { user, project } = layers(join(area, ".."));
+    writeFileSync(join(area, "index.html"), plainPage);
+    const { path } = freeze({ target: join(area, "index.html"), kitDir, layers: [user, project] });
+    expect(readFileSync(path, "utf8")).toContain(":root { --accent: green; }\n.k-card");
+    expect(readFileSync(path, "utf8")).not.toContain("kit: ");
+  });
+});
+
+describe("a React page with layers over the kit", () => {
+  function reactPage(area: string) {
+    writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');
+    writeFileSync(join(area, "main.tsx"), 'import { Card, Timeline } from "varnick-kit/v1";\n');
+  }
+
+  test("freezes the merged kit: the layers' files beside the version, and the version's index merging them", () => {
+    const { area, kitDir } = setup();
+    const { user, project } = layers(join(area, ".."));
+    put(user, {
+      "Timeline.jsx": 'import { Card } from "varnick-kit/v1";\nexport function Timeline() { return Card; }\n',
+      "Timeline.css": ".timeline {}\n",
+      "catalog.md": "- **Timeline**: x\n",
+      "Timeline.example.jsx": "export default 1;\n",
+    });
+    put(project, { "Card.jsx": "export function Card() {}\n", "tokens.css": ":root { --accent: red; }\n" });
+    reactPage(area);
+    const { path } = freeze({ target: area, kitDir, layers: [user, project] });
+    expect(readdirSync(join(path, "kit")).sort()).toEqual(["project", "user", "v1"]);
+    expect(readdirSync(join(path, "kit/user")).sort()).toEqual(["Timeline.css", "Timeline.jsx"]);
+    // A piece of a layer that imports the kit by name imports its merged copy.
+    expect(readFileSync(join(path, "kit/user/Timeline.jsx"), "utf8")).toContain('from "../v1/index.jsx"');
+    const merged = readFileSync(join(path, "kit/v1/index.jsx"), "utf8");
+    expect(merged).toContain('export * from "./index.varnick.jsx";');
+    expect(merged).toContain('export { Timeline } from "../user/Timeline.jsx"');
+    expect(merged).toContain('export { Card } from "../project/Card.jsx"');
+    expect(merged).toContain('import "../project/tokens.css"');
+    expect(readFileSync(join(path, "kit/v1/index.varnick.jsx"), "utf8")).toContain("export const Card = () => null;");
+    expect(readFileSync(join(path, "main.tsx"), "utf8")).toBe('import { Card, Timeline } from "./kit/v1/index.jsx";\n');
+  });
+
+  test("keeps its look when a layer changes afterwards", () => {
+    const { area, kitDir } = setup();
+    const { user } = layers(join(area, ".."));
+    put(user, { "Timeline.jsx": "export function Timeline() { return 1; }\n" });
+    reactPage(area);
+    const { path } = freeze({ target: area, kitDir, layers: [user] });
+    const before = readFileSync(join(path, "kit/user/Timeline.jsx"), "utf8");
+    writeFileSync(join(user.dir, "Timeline.jsx"), "export function Timeline() { return 2; }\n");
+    rmSync(user.dir, { recursive: true });
+    expect(readFileSync(join(path, "kit/user/Timeline.jsx"), "utf8")).toBe(before);
+  });
+
+  test("with layers that hold nothing a page uses it is the kit as before", () => {
+    const { area, kitDir } = setup();
+    const { user } = layers(join(area, ".."));
+    put(user, { "catalog.md": "- **Timeline**: x\n" });
+    reactPage(area);
+    const { path } = freeze({ target: area, kitDir, layers: [user] });
+    expect(readdirSync(join(path, "kit")).sort()).toEqual(["v1"]);
+    expect(readdirSync(join(path, "kit/v1")).sort()).toEqual(["index.jsx", "kit.css", "kit.js"]);
+  });
+
+  test("a layer that imports a version the page doesn't use brings that version", () => {
+    const { area, kitDir } = setup();
+    mkdirSync(join(kitDir, "v2"));
+    for (const f of ["kit.css", "kit.js", "index.jsx"]) writeFileSync(join(kitDir, "v2", f), readFileSync(join(kitDir, "v1", f)));
+    const { user } = layers(join(area, ".."));
+    put(user, { "Timeline.jsx": 'import { Card } from "varnick-kit/v2";\nexport function Timeline() {}\n' });
+    reactPage(area);
+    const { path } = freeze({ target: area, kitDir, layers: [user] });
+    expect(readdirSync(join(path, "kit")).sort()).toEqual(["user", "v1", "v2"]);
+  });
+
+  test("a folder that uses nothing from the kit is still nothing to freeze, whatever a layer imports", () => {
+    const { area, kitDir } = setup();
+    const { user } = layers(join(area, ".."));
+    put(user, { "Timeline.jsx": 'import { Card } from "varnick-kit/v1";\nexport function Timeline() {}\n' });
+    writeFileSync(join(area, "index.html"), "<p>hi</p>\n");
+    expect(() => freeze({ target: area, kitDir, layers: [user] })).toThrow(/nothing from the kit/);
   });
 });
