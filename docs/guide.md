@@ -565,7 +565,7 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
   (a client's colours, fonts and header). A folder can add a piece, replace one of the same name, or only change tokens,
   such as the accent colour or the font, and every piece follows; Claude reads each folder's `catalog.md`, a line per
   piece, before it builds a page. A change there reaches every page that uses it, and freezing a page keeps it as it was.
-  Scratch's server serves these folders' files like the pages, so whoever a page is shared with can read them: keep
+  Scratch's server serves these folders' files like the pages, so whoever a page is shared with by a link can read them, yours too: keep
   nothing private in either, and know that a project's kit is code from its repository.
   To keep a page exactly as it is, or to commit it or send it, ask Claude to freeze it: a plain page becomes one file
   with the kit and its own local stylesheets, scripts and pictures inside, and Claude says what it could not take in.

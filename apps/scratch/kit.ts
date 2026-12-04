@@ -3,20 +3,16 @@
 // A React page imports `varnick-kit/v1` (the pieces; the stylesheet and the script come with it) and a plain page links `/__varnick/kit/v1/kit.css` and `kit.js`. Neither
 // names a folder. Varnick's layer only grows, so a page that names `v1` looks the same after every update (ADR 0053; `scripts/check-kit.ts` checks it).
 //
-// Two layers sit above Varnick's, the nearest winning: the user's own (`~/.varnick/kit/`, every project) and the project's (`<project>/.varnick/kit/`, committed). A layer is a
-// flat folder of its own, whatever its files hold:
-//   Name.jsx     a piece, or a few that belong together, exporting what a page imports; replaces the piece of that name in a layer further out
-//   *.css        styles; `tokens.css` first, then the rest by name. Tokens and pieces alike, for React pages and plain ones
-//   catalog.md   a line per piece, which sessions read; Name.example.jsx is the piece's example, for the gallery to come; neither is served or frozen
-//   fonts, svg   what the styles name with url()
-// The name `varnick-kit/vN` resolves to a generated module that merges the layers over Varnick's version piece by piece (`mergedModule`), `kit.css` is Varnick's stylesheet
-// with the layers' appended (`mergedCss`), and `skill/freeze.ts` reads the same functions, so a frozen page is the merged result. Varnick's layer is add-only; a user's or
-// a project's is theirs to change, so a change there reaches every page that uses it, and a frozen page is how one stays as it is.
+// Two layers sit above Varnick's, the nearest winning: the user's own (`~/.varnick/kit/`) and the project's (`<project>/.varnick/kit/`). What a layer holds is written once, in
+// `skill/kit.md`. The name `varnick-kit/vN` resolves to a generated module that merges the layers over Varnick's version piece by piece (`mergedModule`); `varnick-kit/vN/varnick`
+// is Varnick's own index, unmerged, for a piece that builds on the piece it replaces. `kit.css` is Varnick's stylesheet with the layers' appended (`mergedCss`), and
+// `skill/freeze.ts` reads the same functions, so a frozen page is the merged result. A layer is theirs to change, so a change there reaches every page that uses it.
 //
-// File names are flat and a path can't leave its layer's folder (a file that is a link out of it is not a file of the layer).
+// A layer's folder is the user's or a project's own, and a project's comes with a clone, so nothing in it is trusted to stay inside it: names are flat, a file's real path must
+// stay inside the folder, a folder that is a link is followed only where it can't lead somewhere broad, and the server lets a page read a layer's files only through `layerFile`.
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
 
 const kitPath = "/__varnick/kit/";
@@ -31,6 +27,12 @@ const served: Record<string, string> = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
   ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
 };
 
 /** The versions the kit ships, oldest first. A version's files sit directly in its folder. */
@@ -52,12 +54,28 @@ export function kitFile(kitDir: string, version: string, file: string): string |
   return realpathSync(path);
 }
 
-// ---- The layers above Varnick's.
+// ---- Where a project's Scratch and its layers are.
 
-/** A layer's folder, which may not exist yet: the user's (`user`) or the project's (`project`). The list a caller passes runs from the furthest layer to the nearest. */
-export type Layer = { name: "user" | "project"; dir: string };
+const varnickFolder = ".varnick";
 
-/** `path` with its nearest existing folder resolved to a real path, so a folder that doesn't exist yet still compares with what Vite reports. */
+/** A project's scratch root: `<project>/.varnick/scratch`. */
+export const scratchRootOf = (project: string) => join(project, varnickFolder, "scratch");
+
+/** The project a Scratch page sits in, found from the page's path: the folder above `.varnick/scratch/`. */
+export function projectOf(path: string): string | undefined {
+  for (let at = dirname(path); dirname(at) !== at; at = dirname(at)) {
+    if (at === scratchRootOf(dirname(dirname(at)))) return dirname(dirname(at));
+  }
+  return undefined;
+}
+
+/**
+ * A layer's folder, which may not exist yet. `dir` is where it would be, its parents resolved and the folder itself not, so a link in its place is seen as one. `root` bounds where
+ * it may lead: the project's folder for the project's layer, and for the user's the home folder, which no link may take in.
+ */
+export type Layer = { name: "user" | "project"; dir: string; root: string };
+
+/** `path` with its nearest existing folder resolved to a real path. */
 function realpathLoose(path: string): string {
   const rest: string[] = [];
   let at = path;
@@ -68,46 +86,66 @@ function realpathLoose(path: string): string {
   return join(realpathSync(at), ...rest);
 }
 
-/** The user's layer and the project's, furthest first. `project` is the folder that holds `.varnick/` (Scratch's root is `.varnick/scratch` in it); none for a page outside one. */
+/** The user's layer and the project's, furthest first. `project` is the folder that holds `.varnick/`; none for a page outside one. */
 export function layersFor(options: { project?: string; home?: string }): Layer[] {
-  const layers: Layer[] = [{ name: "user", dir: realpathLoose(join(options.home ?? homedir(), ".varnick", "kit")) }];
-  if (options.project) layers.push({ name: "project", dir: realpathLoose(join(options.project, ".varnick", "kit")) });
+  const layer = (name: Layer["name"], root: string): Layer => ({ name, root, dir: join(realpathLoose(join(root, varnickFolder)), "kit") });
+  const layers = [layer("user", realpathLoose(options.home ?? homedir()))];
+  if (options.project) layers.push(layer("project", realpathLoose(options.project)));
   return layers;
 }
 
-/** The project a Scratch page sits in: the folder above `.varnick/scratch/`, found from the page's path. */
-export function projectOf(path: string): string | undefined {
-  for (let at = dirname(path); dirname(at) !== at; at = dirname(at)) {
-    if (basename(at) === "scratch" && basename(dirname(at)) === ".varnick") return dirname(dirname(at));
+const inside = (path: string, root: string) => path === root || path.startsWith(root + sep);
+
+/**
+ * The real folder a layer is read from, or undefined: it isn't there, or it is a link that leads somewhere a layer must not. A project's must stay inside the project (a clone can
+ * bring a link up and out of it); the user's must not be, or hold, the home folder, or be the top of a disk. Nothing else is followed, so what is allowed and watched is this folder.
+ */
+export function layerDir(layer: Layer): string | undefined {
+  try {
+    const real = realpathSync(layer.dir);
+    if (!statSync(real).isDirectory()) return undefined;
+    if (layer.name === "project") return inside(real, layer.root) && real !== layer.root ? real : undefined;
+    return inside(layer.root, real) || dirname(real) === dirname(dirname(real)) ? undefined : real;
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
-const layerName = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+// A flat, ordinary file name: no folder, no dot at the front.
+const fileNamePattern = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 const pieceFile = /^[A-Z][A-Za-z0-9]*\.jsx$/;
+// What a layer holds that a page never gets: its catalog and the examples for the gallery.
+const isForPages = (file: string) => file !== "catalog.md" && !/\.example\.[a-z]+$/.test(file);
 
-/** What a layer holds, by real path. Pieces are the `Name.jsx` files with what each exports; the examples and the catalog are not styles or pieces. */
+/** The real path of `file` in `dir`, a flat ordinary name that is a file whose real path is still inside the folder. */
+function fileIn(dir: string, file: string): string | undefined {
+  if (!fileNamePattern.test(file)) return undefined;
+  try {
+    const real = realpathSync(join(dir, file));
+    return real.startsWith(dir + sep) && statSync(real).isFile() ? real : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The real path of a file of a layer that a page may have, or undefined: not the catalog, not an example, nothing outside the folder. */
+export function layerFile(layer: Layer, file: string): string | undefined {
+  const dir = layerDir(layer);
+  return dir && isForPages(file) ? fileIn(dir, file) : undefined;
+}
+
+/** What a layer holds, by real path. Pieces are the `Name.jsx` files with what each exports. */
 export type LayerContents = {
   layer: Layer;
+  dir: string;
   /** Every file a page could need of it: all but the catalog and the examples. */
   files: { file: string; path: string }[];
   pieces: { file: string; path: string; names: string[]; defaultName?: string }[];
   /** The stylesheets in cascade order: tokens first. */
   styles: { file: string; path: string }[];
+  /** Pieces left out, since importing them would fail every page that imports the kit: what is wrong with each. */
+  broken: { file: string; problem: string }[];
 };
-
-/** The real path of `file` in a layer, or undefined: a flat, ordinary name that is a file whose real path is still inside the folder. */
-export function layerFile(layer: Layer, file: string): string | undefined {
-  if (!layerName.test(file) || !existsSync(layer.dir)) return undefined;
-  const root = realpathSync(layer.dir);
-  const path = join(root, file);
-  try {
-    const real = realpathSync(path);
-    return real.startsWith(root + sep) && statSync(real).isFile() ? real : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** The names a piece file exports, found by reading it: `export function X`, `export const X` (let, var, class), `export { a, b as c }` and `export default`. `export *` is not followed. */
 export function exportsOf(source: string): { names: string[]; hasDefault: boolean } {
@@ -128,37 +166,70 @@ export function exportsOf(source: string): { names: string[]; hasDefault: boolea
   return { names: [...names].sort(), hasDefault };
 }
 
-/** The contents of a layer, or undefined when its folder doesn't exist. */
-export function readLayer(layer: Layer): LayerContents | undefined {
-  if (!existsSync(layer.dir) || !statSync(layer.dir).isDirectory()) return undefined;
-  const files: LayerContents["files"] = [];
-  const pieces: LayerContents["pieces"] = [];
-  const styles: LayerContents["styles"] = [];
-  for (const file of readdirSync(layer.dir).sort()) {
-    const path = layerFile(layer, file);
-    if (!path || file === "catalog.md" || /\.example\.[a-z]+$/.test(file)) continue;
-    files.push({ file, path });
-    if (extname(file) === ".css") styles.push({ file, path });
-    if (!pieceFile.test(file)) continue;
-    const { names, hasDefault } = exportsOf(readFileSync(path, "utf8"));
-    const own = basename(file, ".jsx");
-    pieces.push({ file, path, names, defaultName: hasDefault && !names.includes(own) ? own : undefined });
+// What a piece may import without a check: the page's own React, and the kit.
+const alwaysThere = new Set(["react", "react-dom", "varnick-kit"]);
+
+/** What would make a piece fail when the browser imports it, or undefined: a syntax error, a file beside it that isn't there, a package that isn't installed. */
+function problemWith(source: string, dir: string, installed?: (pkg: string) => boolean): string | undefined {
+  if (typeof Bun === "undefined") return undefined;
+  const transpiler = new Bun.Transpiler({ loader: "jsx" });
+  let imports: { path: string }[];
+  try {
+    transpiler.transformSync(source);
+    imports = transpiler.scan(source).imports;
+  } catch (error) {
+    return `has an error: ${((error as { message?: string }).message ?? String(error)).split("\n")[0]}`;
   }
-  styles.sort((a, b) => Number(b.file === "tokens.css") - Number(a.file === "tokens.css") || a.file.localeCompare(b.file));
-  return { layer, files, pieces, styles };
+  for (const { path } of imports) {
+    if (isAbsolute(path)) continue;
+    if (path.startsWith(".")) {
+      const name = /^\.\/([^/?#]+)/.exec(path)?.[1];
+      if (!name || path.slice(2).includes("/")) return `imports ${path}, which is outside its folder`;
+      if (!existsSync(join(dir, name))) return `imports ${path}, which isn't in its folder`;
+      continue;
+    }
+    const pkg = path.startsWith("@") ? path.split("/").slice(0, 2).join("/") : path.split("/")[0];
+    if (!alwaysThere.has(pkg) && installed && !installed(pkg)) return `imports ${pkg}, which isn't installed for pages`;
+  }
+  return undefined;
 }
 
-/** The layers that exist, furthest first. */
-export function readLayers(layers: Layer[]): LayerContents[] {
-  return layers.flatMap((layer) => readLayer(layer) ?? []);
+/** The contents of a layer, or undefined when it has no folder to read. `installed` tells whether a package a piece imports is installed for pages. */
+export function readLayer(layer: Layer, options: { installed?: (pkg: string) => boolean } = {}): LayerContents | undefined {
+  const dir = layerDir(layer);
+  if (!dir) return undefined;
+  const contents: LayerContents = { layer, dir, files: [], pieces: [], styles: [], broken: [] };
+  for (const file of readdirSync(dir).sort()) {
+    const path = isForPages(file) ? fileIn(dir, file) : undefined;
+    if (!path) continue;
+    contents.files.push({ file, path });
+    if (extname(file) === ".css") contents.styles.push({ file, path });
+    if (!pieceFile.test(file)) continue;
+    const source = readFileSync(path, "utf8");
+    const problem = problemWith(source, dir, options.installed);
+    if (problem) {
+      contents.broken.push({ file, problem });
+      continue;
+    }
+    const { names, hasDefault } = exportsOf(source);
+    const own = basename(file, ".jsx");
+    contents.pieces.push({ file, path, names, defaultName: hasDefault && !names.includes(own) ? own : undefined });
+  }
+  contents.styles.sort((a, b) => Number(b.file === "tokens.css") - Number(a.file === "tokens.css") || a.file.localeCompare(b.file));
+  return contents;
+}
+
+/** The layers that have a folder, furthest first. */
+export function readLayers(layers: Layer[], options: { installed?: (pkg: string) => boolean } = {}): LayerContents[] {
+  return layers.flatMap((layer) => readLayer(layer, options) ?? []);
 }
 
 /**
  * The module `varnick-kit/vN` is: Varnick's own index, then each layer's styles in order, then the pieces the layers add or replace. Where two layers have a piece of one name
- * the nearest wins, and what a layer exports beats Varnick's of the same name (an explicit export beats `export *`). A file named for a name wins over another file that also
- * exports it, then the first by name. `specifier` turns a real path into how the module imports it.
+ * the nearest wins, and what a layer exports beats Varnick's of the same name (an explicit export beats `export *`), name by name: a layer's Card leaves Varnick's CardHeader.
+ * A file named for a name wins over another file that also exports it, then the first by name. `specifier` turns a real path into how the module imports it.
  */
-export function mergedModule(base: string, layers: LayerContents[], specifier: (path: string) => string): string {
+export function mergedModule(base: string, layers: LayerContents[], specifier: (path: string) => string = (path) => path): string {
   const lines = ["// Generated by Scratch's kit (kit.ts): Varnick's version merged with the user's and the project's layers, the nearest winning.", `export * from ${JSON.stringify(base)};`];
   for (const { styles } of layers) for (const style of styles) lines.push(`import ${JSON.stringify(specifier(style.path))};`);
   const taken = new Set<string>();
@@ -185,46 +256,80 @@ export function mergedModule(base: string, layers: LayerContents[], specifier: (
   return lines.join("\n") + "\n";
 }
 
+/** What a file a layer's stylesheet names becomes, or undefined to leave the name as written. */
+export type FileNamer = (layer: Layer, file: string, suffix: string) => string | undefined;
+
+/** Where a layer's file is served to a plain page: under its layer's own name, so two layers' files of one name don't meet. */
+const servedAt: FileNamer = (layer, file, suffix) => `${kitPath}${layer.name}/${file}${suffix}`;
+
+/**
+ * The layer's stylesheet with each relative `url(./file)` made to name that file of that layer: a stylesheet appended to Varnick's is served from Varnick's folder, where a
+ * relative name would mean another file, or another layer's. `where` says what a file becomes (a frozen page inlines it).
+ */
+function withFilesNamed(css: string, layer: Layer, where: FileNamer): string {
+  return css.replace(/url\(\s*(["']?)([^"')]*?)\1\s*\)/gi, (whole, quote: string, ref: string) => {
+    if (!ref || /^([a-z][a-z0-9+.-]*:|\/|#)/i.test(ref)) return whole;
+    const [target, ...rest] = ref.split(/(?=[?#])/);
+    const file = target.replace(/^\.\//, "");
+    if (file.includes("/")) return whole;
+    const named = where(layer, file, rest.join(""));
+    return named === undefined ? whole : `url(${quote}${named}${quote})`;
+  });
+}
+
 /** Varnick's stylesheet for a version with the layers' appended, furthest first, so a nearer layer's token or piece wins the cascade. Undefined when the version has none. */
-export function mergedCss(kitDir: string, version: string, layers: LayerContents[]): string | undefined {
+export function mergedCss(kitDir: string, version: string, layers: LayerContents[], where: FileNamer = servedAt): string | undefined {
   const base = kitFile(kitDir, version, "kit.css");
   if (!base) return undefined;
   let css = readFileSync(base, "utf8");
   for (const { layer, styles } of layers) {
-    for (const style of styles) css += `\n/* ${layer.name} kit: ${style.file} */\n${readFileSync(style.path, "utf8")}`;
+    for (const style of styles) css += `\n/* ${layer.name} kit: ${style.file} */\n${withFilesNamed(readFileSync(style.path, "utf8"), layer, where)}`;
   }
   return css;
 }
 
-/** A file a page asks the kit for by path: the nearest layer's, then the version's. */
-function staticFile(kitDir: string, version: string, layers: Layer[], file: string): string | undefined {
-  if (file === "kit.js") return kitFile(kitDir, version, file);
-  for (const layer of [...layers].reverse()) {
-    const found = layerFile(layer, file);
-    if (found) return found;
-  }
-  return kitFile(kitDir, version, file);
-}
-
 const mergedPrefix = "\0varnick-kit-merged/";
 
-export function kitPlugin(options: { kitDir: string; layers: Layer[] }): Plugin {
+export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDir?: string }): Plugin {
   const kitDir = realpathSync(options.kitDir);
   const layers = options.layers;
+  const installed = options.packagesDir ? (pkg: string) => existsSync(join(options.packagesDir!, pkg)) : undefined;
   // What each merged module last said, so a change to a layer that changes it is told from one that doesn't (a piece's edit is the browser's to hot-swap).
   const lastSource = new Map<string, string>();
+  const told = new Set<string>();
   let allow: string[] = [];
+  let warn: (message: string) => void = () => {};
 
-  /** The layers that exist, with their real folders let into what Vite may read: a folder made after the server started, or a link, isn't in the list it began with. */
-  const present = (): LayerContents[] => {
-    const found = readLayers(layers);
-    for (const { layer } of found) {
-      const real = realpathSync(layer.dir);
-      if (!allow.includes(real)) allow.push(real);
+  /** The layers that have a folder, whose real folders are let into what Vite may read (a folder made after the server started isn't in the list it began with), and the pieces left out said once. */
+  const readLayersAndAllow = (): LayerContents[] => {
+    const found = readLayers(layers, { installed });
+    for (const { layer, dir, broken } of found) {
+      if (!allow.includes(dir)) allow.push(dir);
+      for (const { file, problem } of broken) {
+        if (told.has(`${layer.name}/${file}: ${problem}`)) continue;
+        told.add(`${layer.name}/${file}: ${problem}`);
+        warn(`Scratch's kit: the ${layer.name} kit's ${file} ${problem}, so it is left out until it is fixed.`);
+      }
     }
     return found;
   };
-  const generate = (version: string): string => mergedModule(kitFile(kitDir, version, "index.jsx") ?? "", present(), (path) => path);
+  const generate = (version: string): string => mergedModule(kitFile(kitDir, version, "index.jsx") ?? "", readLayersAndAllow(), (path) => path);
+
+  // What changed in the layers' folders since the last look, by file name and size and time: read directly, since a watcher on a folder that is, or later becomes, a link would follow it.
+  let seen = new Map<string, string>();
+  const look = (): Map<string, string> => {
+    const now = new Map<string, string>();
+    for (const layer of layers) {
+      const dir = layerDir(layer);
+      if (!dir) continue;
+      for (const file of readdirSync(dir)) {
+        const path = isForPages(file) ? fileIn(dir, file) : undefined;
+        const stat = path && statSync(path);
+        if (stat) now.set(`${layer.name}/${file}`, `${stat.mtimeMs}:${stat.size}`);
+      }
+    }
+    return now;
+  };
 
   return {
     name: "scratch-kit",
@@ -232,6 +337,7 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[] }): Plugin 
     enforce: "pre",
     configResolved(config) {
       allow = config.server.fs.allow;
+      warn = (message) => config.logger.warn(message);
     },
     resolveId(source, importer) {
       // What the merged module imports are real paths, resolved as they stand.
@@ -239,7 +345,8 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[] }): Plugin 
       const match = importName.exec(source);
       if (!match) return null;
       const [, version, file = "index.jsx"] = match;
-      const found = kitFile(kitDir, version, file);
+      // `/varnick` is Varnick's own index, which a layer's piece imports to build on the piece it replaces.
+      const found = kitFile(kitDir, version, file === "varnick" ? "index.jsx" : file);
       if (found) return file === "index.jsx" ? mergedPrefix + version : found;
       const versions = kitVersions(kitDir);
       throw new Error(`Scratch's kit has no ${source}. Its versions: ${versions.join(", ") || "none"}; the newest is ${versions.at(-1)}.`);
@@ -251,50 +358,82 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[] }): Plugin 
       return source;
     },
     configureServer(server) {
-      // A layer is read where it is, outside the scratch root. Watching its folder tells a piece that comes or goes, and a folder made after the server started.
-      server.watcher.add(layers.map((layer) => layer.dir));
-      const inLayer = (file: string) => layers.some(({ dir }) => file === dir || file.startsWith(dir + sep));
-      const changed = (file: string) => {
-        if (!inLayer(file)) return;
+      readLayersAndAllow();
+      seen = look();
+      const tick = () => {
         try {
-          refresh(file);
+          const now = look();
+          const changed = [...new Set([...seen.keys(), ...now.keys()])].filter((key) => seen.get(key) !== now.get(key));
+          seen = now;
+          if (!changed.length) return;
+          readLayersAndAllow();
+          let reload = false;
+          for (const [version, was] of lastSource) {
+            const text = generate(version);
+            if (text === was) continue;
+            reload = true;
+            const module = server.moduleGraph.getModuleById(mergedPrefix + version);
+            if (module) server.moduleGraph.invalidateModule(module);
+            lastSource.set(version, text);
+          }
+          // A layer's stylesheet reaches a plain page through the kit's stylesheet, which no module imports, so the browser takes it again only by a reload; a React page that imports
+          // it is swapped by Vite as well, and reloaded here with the rest.
+          if (changed.some((key) => key.endsWith(".css"))) reload = true;
+          if (reload) server.ws.send({ type: "full-reload" });
         } catch (error) {
-          // A file half-written, or gone between the event and the read: the next event says what it became. Never the server's end.
-          server.config.logger.warn(`Scratch's kit: ${(error as Error).message}`);
+          // A file half written, or gone between the look and the read: the next look says what it became. Never the server's end.
+          warn(`Scratch's kit: ${(error as Error).message}`);
         }
       };
-      const refresh = (file: string) => {
-        let reload = false;
-        for (const [version, was] of lastSource) {
-          const now = generate(version);
-          if (now === was) continue;
-          reload = true;
-          const module = server.moduleGraph.getModuleById(mergedPrefix + version);
-          if (module) server.moduleGraph.invalidateModule(module);
-          lastSource.set(version, now);
+      const timer = setInterval(tick, 1000);
+      timer.unref();
+      server.httpServer?.once("close", () => clearInterval(timer));
+
+      // A page reads a layer's files through Vite's /@fs, which the layer's folder is let into: ahead of Vite, say what of it a page may read. A flat file of a layer, and
+      // nothing else under a layer's folder: not through a link in it (its real path is looked at, and the name must be flat), not the catalog, an example or a sub-folder.
+      server.middlewares.use((req, res, next) => {
+        const path = (req.url ?? "/").split("?")[0];
+        if (!path.startsWith("/@fs/")) return next();
+        let file: string;
+        try {
+          file = resolve("/", decodeURIComponent(path.slice("/@fs".length)));
+        } catch {
+          return next();
         }
-        // A layer's stylesheet reaches a plain page through the kit's stylesheet, which no module imports, so the browser takes it again only by a reload; a React page that imports
-        // it is swapped by Vite as well, and reloaded here with the rest.
-        if (extname(file) === ".css") reload = true;
-        if (reload) server.ws.send({ type: "full-reload" });
-      };
-      for (const event of ["add", "change", "unlink", "addDir", "unlinkDir"] as const) server.watcher.on(event, changed);
+        let real = file;
+        try {
+          real = realpathSync(file);
+        } catch {
+          // not there: judged by the name alone
+        }
+        const roots = layers.flatMap((layer) => [layer.dir, layerDir(layer) ?? layer.dir]);
+        if (!roots.some((root) => inside(file, root) || inside(real, root))) return next();
+        if (layers.some((layer) => layerDir(layer) === dirname(file) && layerFile(layer, basename(file)) === real)) return next();
+        res.statusCode = 403;
+        res.setHeader("content-type", "text/plain");
+        res.end("Not a file of the kit's layers.");
+      });
 
       server.middlewares.use((req, res, next) => {
         const path = (req.url ?? "/").split("?")[0];
         if (!path.startsWith(kitPath) || (req.method !== "GET" && req.method !== "HEAD")) return next();
-        const [version, ...rest] = path.slice(kitPath.length).split("/");
-        let file: string | undefined;
+        const [first, ...rest] = path.slice(kitPath.length).split("/");
         let body: string | Buffer | undefined;
         let type: string | undefined;
         try {
           const name = decodeURIComponent(rest.join("/"));
-          if (name === "kit.css") {
-            body = mergedCss(kitDir, version, present());
+          const layer = layers.find((l) => l.name === first);
+          if (layer) {
+            // A layer's own file, by the name of its layer: what a stylesheet of the layer names with url().
+            const file = layerFile(layer, name);
+            type = served[extname(name)];
+            if (file && type) body = readFileSync(file);
+          } else if (name === "kit.css") {
+            body = mergedCss(kitDir, first, readLayersAndAllow());
             type = served[".css"];
           } else {
-            file = staticFile(kitDir, version, layers, name);
-            type = file && served[extname(file)];
+            const file = kitFile(kitDir, first, name);
+            type = served[extname(name)];
             if (file && type) body = readFileSync(file);
           }
         } catch {

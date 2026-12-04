@@ -8,12 +8,14 @@
 // The kit is read from the folder beside this skill; `kitDir` and `layers` are for tests (the command finds the layers from the page's path and the home folder).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
-import { kitVersions, layersFor, mergedCss, mergedModule, projectOf, readLayers, type Layer, type LayerContents } from "../kit.ts";
+import { kitVersions, layerFile, layersFor, mergedCss, mergedModule, projectOf, readLayers, type Layer, type LayerContents } from "../kit.ts";
 
 const textFiles = new Set([".html", ".htm", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".css"]);
 const skippedNames = new Set(["node_modules", ".vite.log", ".DS_Store"]);
 const pictures: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".avif": "image/avif" };
-// `varnick-kit/v1` and `varnick-kit/v1/charts.jsx`, as a React page imports them; `/__varnick/kit/v1/kit.css`, as a plain page links them.
+// What a layer's stylesheet may name with url() and a frozen page takes in as data.
+const fonts: Record<string, string> = { ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf" };
+// `varnick-kit/v1`, `varnick-kit/v1/varnick` (Varnick's own index) and `varnick-kit/v1/charts.jsx`, as a React page imports them; `/__varnick/kit/v1/kit.css`, as a plain page links them.
 const byName = /varnick-kit\/(v\d+)(\/[A-Za-z0-9_./-]+)?/g;
 const byPath = /\/__varnick\/kit\/(v\d+)\/([A-Za-z0-9_.-]+)/g;
 const kitLink = /<link\b[^>]*\bhref=["']\/__varnick\/kit\/(v\d+)\/kit\.css["'][^>]*>/g;
@@ -58,26 +60,26 @@ function freezeFile(file: string, kitDir: string, layers: LayerContents[]): { pa
       versions.add(version);
       return wrap(escapeEnd(read(version)));
     });
-  // The stylesheet is Varnick's with the layers' appended, as the server serves it.
-  let frozen = inlineKit(html, kitLink, (css) => `<style>\n${css}</style>`, (version) => mergedCss(kitDir, version, layers) ?? "");
+  // The stylesheet is Varnick's with the layers' appended, as the server serves it, and the fonts and pictures its layers' styles name are taken in as data.
+  const warnings = new Set<string>();
+  const inlineFile = (layer: Layer, name: string) => {
+    const path = layerFile(layer, name);
+    const type = path && { ...pictures, ...fonts }[extname(path).toLowerCase()];
+    if (path && type) return `data:${type};base64,${readFileSync(path).toString("base64")}`;
+    warnings.add(`the ${layer.name} kit's styles name ${name}, which a frozen page doesn't carry`);
+    return undefined;
+  };
+  let frozen = inlineKit(html, kitLink, (css) => `<style>\n${css}</style>`, (version) => mergedCss(kitDir, version, layers, inlineFile) ?? "");
   frozen = inlineKit(frozen, kitScript, (js) => `<script>\n${js}</script>`, (version) => readFileSync(join(kitDir, version, "kit.js"), "utf8"));
   if (!versions.size) throw new Error(`${basename(file)} uses nothing from the kit, so there is nothing to freeze. (A page whose script files import the kit is frozen by its folder.)`);
   if (/\/__varnick\/kit\//.test(frozen)) throw new Error(`${basename(file)} reaches the kit by a path other than its stylesheet and script, so freeze its folder instead.`);
 
-  const warnings: string[] = [];
-  if (frozen !== html) {
-    for (const { layer, styles } of layers) {
-      for (const style of styles) {
-        if (hasUrl(readFileSync(style.path, "utf8"))) warnings.push(`the ${layer.name} kit's ${style.file} names files with url(), which a frozen page doesn't carry`);
-      }
-    }
-  }
   // The page's own stylesheets.
   frozen = frozen.replace(/<link\b(?=[^>]*\brel=["']stylesheet["'])[^>]*\bhref=["']([^"']+)["'][^>]*>/gi, (tag, ref: string) => {
     const path = local(ref);
     if (!path) return tag;
     const css = readFileSync(path, "utf8");
-    if (hasUrl(css)) warnings.push(`${ref} names files with url(), which stay beside the page`);
+    if (hasUrl(css)) warnings.add(`${ref} names files with url(), which stay beside the page`);
     return `<style>\n${escapeEnd(css)}</style>`;
   });
   // Its own classic scripts. A deferred one runs after the page is parsed, so it goes to the end of the body; a module script imports other files and stays.
@@ -101,64 +103,56 @@ function freezeFile(file: string, kitDir: string, layers: LayerContents[]): { pa
 
   // What still names a file beside the page, by tag. One reference two tags use (a picture and a link to it) is taken in by one and stays in the other, and the warning is for the
   // tag that stays. Only the tags are read, not the code between a script's or a style's.
-  const staying = new Set<string>();
   for (const tag of frozen.replace(/(<(script|style)\b[^>]*>)[\s\S]*?(<\/\2>)/gi, "$1$3").matchAll(/<([a-z][a-z0-9]*)\b[^>]*>/gi)) {
-    for (const m of tag[0].matchAll(/\b(?:src|href|poster)=["']([^"']+)["']/gi)) if (isLocal(m[1])) staying.add(`${m[1]} stays a link to a file beside the page, in <${tag[1].toLowerCase()}>`);
+    for (const m of tag[0].matchAll(/\b(?:src|href|poster)=["']([^"']+)["']/gi)) if (isLocal(m[1])) warnings.add(`${m[1]} stays a link to a file beside the page, in <${tag[1].toLowerCase()}>`);
   }
-  warnings.push(...staying);
   const path = join(here, `${basename(file, extname(file))}.frozen${extname(file)}`);
   writeFileSync(path, frozen);
-  return { path, warnings };
+  return { path, warnings: [...warnings] };
 }
 
-/** A file of the frozen folder: its text (rewritten), or a file to copy as it is from `source`. */
-type Planned = { path: string; text: string | null; source?: string };
+/** A file of the frozen folder: its text, rewritten, or a file to copy as it is. */
+type Planned = { path: string; text: string } | { path: string; source: string };
 
 function freezeFolder(folder: string, kitDir: string, layers: LayerContents[]): string {
   const to = join(folder, "frozen");
   const versions = new Set<string>();
   const plan: Planned[] = [];
-  // The copy sits in `kit/<version>/` and `kit/<layer>/` beside the page's files, so a name or a path becomes a path from this file to it.
+  // Layers that hold something a page uses are merged over the version; with none, the version is copied as it is.
+  const merged = layers.filter((l) => l.pieces.length || l.styles.length);
+  // The copy sits in `kit/<version>/` and `kit/<layer>/` beside the page's files, so a name or a path becomes a path from this file to it. Varnick's own index is `index.varnick.jsx`
+  // under a merged one.
   const rewrite = (text: string, rel: string) => {
     const toCopy = (version: string, file: string) => {
       versions.add(version);
-      const from = relative(dirname(rel), join("kit", version, file));
+      const from = relative(dirname(rel), join("kit", version, file === "varnick" ? (merged.length ? "index.varnick.jsx" : "index.jsx") : file));
       return from.startsWith(".") ? from : `./${from}`;
     };
     return text
       .replace(byName, (_whole, version: string, file?: string) => toCopy(version, file ? file.slice(1) : "index.jsx"))
       .replace(byPath, (_whole, version: string, file: string) => toCopy(version, file));
   };
+  const planFile = (rel: string, source: string) => plan.push(textFiles.has(extname(rel)) ? { path: rel, text: rewrite(readFileSync(source, "utf8"), rel) } : { path: rel, source });
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
       if (skippedNames.has(name) || path === to) continue;
-      if (statSync(path).isDirectory()) {
-        walk(path);
-        continue;
-      }
-      const rel = relative(folder, path);
-      plan.push(textFiles.has(extname(name)) ? { path: rel, text: rewrite(readFileSync(path, "utf8"), rel) } : { path: rel, text: null, source: path });
+      if (statSync(path).isDirectory()) walk(path);
+      else planFile(relative(folder, path), path);
     }
   };
   walk(folder);
   if (!versions.size) throw new Error(`${basename(folder)} uses nothing from the kit, so there is nothing to freeze.`);
   // The layers' files, which the page's pieces and styles come from, beside the kit's version. A piece of theirs may import the kit by name too.
-  const merged = layers.filter((l) => l.pieces.length || l.styles.length);
-  for (const { layer, files } of merged) {
-    for (const { file, path } of files) {
-      const rel = join("kit", layer.name, file);
-      plan.push(textFiles.has(extname(file)) ? { path: rel, text: rewrite(readFileSync(path, "utf8"), rel) } : { path: rel, text: null, source: path });
-    }
-  }
+  for (const { layer, files } of merged) for (const { file, path } of files) planFile(join("kit", layer.name, file), path);
   for (const version of versions) needVersion(kitDir, version);
 
   rmSync(to, { recursive: true, force: true });
-  for (const { path, text, source } of plan) {
-    const dest = join(to, path);
+  for (const item of plan) {
+    const dest = join(to, item.path);
     mkdirSync(dirname(dest), { recursive: true });
-    if (text === null) copyFileSync(source!, dest);
-    else writeFileSync(dest, text);
+    if ("text" in item) writeFileSync(dest, item.text);
+    else copyFileSync(item.source, dest);
   }
   const copyOf = new Map(merged.flatMap(({ layer, files }) => files.map(({ path, file }) => [path, `../${layer.name}/${file}`] as const)));
   for (const version of versions) {

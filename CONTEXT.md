@@ -133,7 +133,7 @@ A folder in the project, belonging to one Claude pane, where Claude builds a pag
 _Avoid_: Sandbox, playground
 
 **Kit**:
-The pieces and tokens a Scratch page is built from: shells (a page, a dashboard, a deck), pieces named as shadcn names them, charts, and the colours, fonts and corners they read. Scratch's server resolves it by one name (`varnick-kit/v1`), and Varnick's layer of it is add-only by version (ADR 0053). Two layers sit above Varnick's, the nearest winning piece by piece: the user's own (`~/.varnick/kit/`, every project) and a project's (`.varnick/kit/`, committed with it). A layer adds a piece, replaces one by name, or only changes tokens, so every piece follows; Varnick's layer is add-only and a layer of the user's or a project's is theirs to change (option 01 of `scratch-pages-start-from-nothing`, slice 2).
+The pieces and tokens a Scratch page is built from: shells (a page, a dashboard, a deck), pieces named as shadcn names them, charts, and the colours, fonts and corners they read. Scratch's server resolves it by one name (`varnick-kit/v1`), and Varnick's layer of it is add-only by version (ADR 0053). Two layers sit above Varnick's, the nearest winning piece by piece: the user's own (`~/.varnick/kit/`, every project) and a project's (`.varnick/kit/`, committed with it). A layer adds a piece, replaces one by name, or only changes tokens, so every piece follows; Varnick's layer is add-only and a layer of the user's or a project's is theirs to change (option 01 of `scratch-pages-start-from-nothing`, slice 2); what a layer's folder holds is written in `skill/kit.md`.
 _Avoid_: Design system, component library, theme
 
 **Frozen page**:

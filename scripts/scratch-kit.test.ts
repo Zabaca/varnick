@@ -5,18 +5,18 @@
 // the first run fetches them (apps/scratch's packages by `bun install --frozen-lockfile`, React into the temporary project by Scratch itself): a local check, not part of the
 // offline build. Run it with the bun on PATH: the bundled one's signature refuses Vite's native module.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { layersFor } from "../apps/scratch/kit";
+import { put, removeTempFolders, tempFolder } from "./kit-test-helpers";
 import { freeze } from "../apps/scratch/skill/freeze";
 
 // A test waits for what the watcher tells the server, which takes a moment.
 setDefaultTimeout(30_000);
 
 const appDir = realpathSync(join(import.meta.dirname, "../apps/scratch"));
-const project = realpathSync(mkdtempSync(join(tmpdir(), "scratch-kit-server-")));
-const home = realpathSync(mkdtempSync(join(tmpdir(), "scratch-kit-home-")));
+const project = tempFolder("scratch-kit-server-");
+const home = tempFolder("scratch-kit-home-");
 const userKit = join(home, ".varnick", "kit");
 const projectKit = join(project, ".varnick", "kit");
 const scratchRoot = join(project, ".varnick", "scratch");
@@ -96,8 +96,7 @@ afterAll(async () => {
   // A server that ended by itself says why.
   if (server && server.exitCode !== null) console.error(`Scratch's server exited with ${server.exitCode}:\n${await new Response(server.stderr as ReadableStream).text()}`);
   server?.kill();
-  rmSync(project, { recursive: true, force: true });
-  rmSync(home, { recursive: true, force: true });
+  removeTempFolders();
 });
 
 const get = (path: string) => fetch(base + path);
@@ -192,25 +191,21 @@ describe("a frozen page", () => {
   });
 });
 
+const mergedUrl = "/@id/__x00__varnick-kit-merged/v1";
+const merged = async () => (await get(mergedUrl)).text();
+const until = async (check: () => Promise<boolean> | boolean, what: string) => {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await Bun.sleep(100);
+  }
+  throw new Error(`Gave up waiting for ${what}.`);
+};
+
 describe("the layers above Varnick's, made after the server started", () => {
-  const mergedUrl = "/@id/__x00__varnick-kit-merged/v1";
   const messages: string[] = [];
   let socket: WebSocket | undefined;
   let outside = "";
-
-  const until = async (check: () => Promise<boolean> | boolean, what: string) => {
-    const deadline = Date.now() + 10_000;
-    while (Date.now() < deadline) {
-      if (await check()) return;
-      await Bun.sleep(100);
-    }
-    throw new Error(`Gave up waiting for ${what}.`);
-  };
-  const merged = async () => (await get(mergedUrl)).text();
-  const write = (dir: string, files: Record<string, string>) => {
-    mkdirSync(dir, { recursive: true });
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
-  };
 
   beforeAll(async () => {
     // What the page's own browser would hear: Vite's channel to it.
@@ -228,18 +223,19 @@ describe("the layers above Varnick's, made after the server started", () => {
     writeFileSync(join(project, "node_modules", "react", "package.json"), '{"name":"react","version":"0.0.1","main":"index.js"}');
     writeFileSync(join(project, "node_modules", "react", "index.js"), "module.exports = { useState: () => { throw new Error('the project React'); } };\n");
 
-    write(userKit, {
+    put(userKit, {
       "tokens.css": ":root { --accent: purple; }\n",
-      "Timeline.css": ".k-timeline { color: var(--accent); }\n",
+      "Timeline.css": ".k-timeline { color: var(--accent); }\n@font-face { font-family: Brand; src: url(./brand.woff2) format(\"woff2\"); }\n",
       "Timeline.jsx": 'import { useState } from "react";\nexport function Timeline() { const [n] = useState(1); return <ol className="k-timeline">{n}</ol>; }\n',
       "Card.jsx": 'export function Card(props) { return <section className="user-card" {...props} />; }\n',
       "catalog.md": "- **Timeline**: dated steps.\n",
-      "brand.woff2": "font",
+      "brand.woff2": "the user's font",
       "kit.js": "evil();\n",
     });
     symlinkSync(outside, join(userKit, "leak.css"));
-    write(projectKit, {
-      "tokens.css": ":root { --accent: orange; }\n",
+    put(projectKit, {
+      "tokens.css": ":root { --accent: orange; }\n@font-face { font-family: Brand; src: url(./brand.woff2); }\n",
+      "brand.woff2": "the project's font",
       "Card.jsx": 'export function Card(props) { return <section className="project-card" {...props} />; }\n',
       "Banner.jsx": 'import { useState } from "react";\nexport function Banner() { const [n] = useState(1); return <header>{n}</header>; }\n',
     });
@@ -290,12 +286,13 @@ describe("the layers above Varnick's, made after the server started", () => {
     expect(css).not.toContain("secret");
   });
 
-  test("a layer's file is reached by the kit's path only for what a page needs, and nothing outside the folder", async () => {
-    const font = await get("/__varnick/kit/v1/brand.woff2");
+  test("a layer's file is reached by its layer's path only for what a page needs, and nothing outside the folder", async () => {
+    const font = await get("/__varnick/kit/user/brand.woff2");
     expect(font.status).toBe(200);
     expect(font.headers.get("content-type")).toContain("font/woff2");
-    for (const path of ["Timeline.jsx", "Card.jsx", "catalog.md", "leak.css", "..%2f..%2fsecret", "..%2f.varnick%2fkit%2fbrand.woff2"]) {
-      expect((await get(`/__varnick/kit/v1/${path}`)).status).toBe(404);
+    expect(await font.text()).toBe("the user's font");
+    for (const path of ["user/Timeline.jsx", "user/Card.jsx", "user/catalog.md", "user/leak.css", "user/..%2f..%2fsecret", "user/..%2f.varnick%2fkit%2fbrand.woff2", "user/sub%2fa.css", "v1/brand.woff2", "v1/Timeline.css"]) {
+      expect((await get(`/__varnick/kit/${path}`)).status).toBe(404);
     }
     // A layer can't take the kit's script from Varnick.
     const script = await (await get("/__varnick/kit/v1/kit.js")).text();
@@ -303,10 +300,19 @@ describe("the layers above Varnick's, made after the server started", () => {
     expect(script).not.toContain("evil");
   });
 
+  test("two layers' fonts of one name stay apart: each stylesheet names its own layer's file", async () => {
+    const css = await (await get("/__varnick/kit/v1/kit.css")).text();
+    expect(css).toContain('url(/__varnick/kit/user/brand.woff2) format("woff2")');
+    expect(css).toContain("url(/__varnick/kit/project/brand.woff2)");
+    expect(await (await get("/__varnick/kit/project/brand.woff2")).text()).toBe("the project's font");
+    expect(await (await get("/__varnick/kit/user/brand.woff2")).text()).toBe("the user's font");
+  });
+
   test("Vite reads the layers' folders and not the rest of ~/.varnick", async () => {
     writeFileSync(join(home, ".varnick", "config.json"), "{}");
     expect((await get(`/@fs${join(home, ".varnick", "config.json")}`)).status).toBe(403);
-    expect((await get(`/@fs${join(userKit, "catalog.md")}`)).status).toBe(200);
+    expect((await get(`/@fs${join(userKit, "Timeline.css")}`)).status).toBe(200);
+    expect((await get(`/@fs${join(userKit, "catalog.md")}`)).status).toBe(403);
     // A link out of the folder is not a file of the layer, so no style of it reached the stylesheet.
     expect(await (await get("/__varnick/kit/v1/kit.css")).text()).not.toContain("content: 'secret'");
   });
@@ -319,7 +325,7 @@ describe("the layers above Varnick's, made after the server started", () => {
     writeFileSync(join(projectKit, "Banner.jsx"), 'import { useState } from "react";\nexport function Banner() { const [n] = useState(2); return <header>{n}</header>; }\n');
     await Bun.sleep(1500);
     expect(messages.some((m) => m.includes('"full-reload"'))).toBe(false);
-    write(projectKit, { "Footer.jsx": "export function Footer() { return null; }\n" });
+    put(projectKit, { "Footer.jsx": "export function Footer() { return null; }\n" });
     await until(async () => (await merged()).includes("Footer"), "the new piece");
     await until(() => messages.some((m) => m.includes('"full-reload"')), "the reload");
     rmSync(join(projectKit, "Footer.jsx"));
@@ -333,13 +339,36 @@ describe("the layers above Varnick's, made after the server started", () => {
     expect(await (await get("/__varnick/kit/v1/kit.css")).text()).toContain("--accent: teal");
   });
 
-  test("a file half written is no end of the server", async () => {
-    write(userKit, { "Broken.jsx": "export const = ;\n" });
-    await Bun.sleep(500);
+  test("a piece with an error is left out and said so, and no page that doesn't use it fails", async () => {
+    put(userKit, { "Broken.jsx": "export const Broken = ;\n", "Lost.jsx": 'import "not-installed-anywhere";\nexport const Lost = 1;\n' });
+    await until(async () => (await Bun.file(join(area, ".vite.log")).text()).includes("Lost.jsx"), "the server to say what it left out");
+    const log = await Bun.file(join(area, ".vite.log")).text();
+    expect(log).toContain("the user kit's Broken.jsx");
+    expect(log).toContain("not-installed-anywhere");
+    const code = await merged();
+    expect(code).not.toContain("Broken");
+    expect(code).not.toContain("Lost");
+    expect(code).toContain("export { Timeline }");
+    // The page of slice 1 still loads its kit, and so does the server.
     expect((await get("/")).status).toBe(200);
-    expect((await get("/__varnick/kit/v1/kit.css")).status).toBe(200);
+    expect((await get("/kit-react/main.tsx")).status).toBe(200);
     expect((await get(mergedUrl)).status).toBe(200);
+    expect((await get("/__varnick/kit/v1/kit.css")).status).toBe(200);
+    // Mended, the piece is back.
+    put(userKit, { "Broken.jsx": "export const Broken = () => null;\n" });
+    await until(async () => (await merged()).includes("Broken"), "the mended piece");
     rmSync(join(userKit, "Broken.jsx"));
+    rmSync(join(userKit, "Lost.jsx"));
+    await until(async () => !(await merged()).includes("Broken"), "the piece to go");
+  });
+
+  test("a piece builds on Varnick's own piece through Varnick's unmerged index, not the merged one it is part of", async () => {
+    put(userKit, { "Fancy.jsx": 'import { Card } from "varnick-kit/v1/varnick";\nexport function Fancy() { return <Card />; }\n' });
+    await until(async () => (await merged()).includes("Fancy"), "the piece");
+    const code = await (await get(`/@fs${join(userKit, "Fancy.jsx")}`)).text();
+    expect(code).toContain(`/@fs${join(appDir, "kit/v1/index.jsx")}`);
+    expect(code).not.toContain("varnick-kit-merged");
+    rmSync(join(userKit, "Fancy.jsx"));
   });
 
   test("pages written before the layers load as before", async () => {
@@ -365,5 +394,83 @@ describe("the layers above Varnick's, made after the server started", () => {
     writeFileSync(join(userKit, "Timeline.jsx"), 'import { useState } from "react";\nexport function Timeline() { const [n] = useState(3); return <ol className="k-timeline">{n}</ol>; }\n');
     await until(async () => (await (await get(`/@fs${join(userKit, "Timeline.jsx")}`)).text()).includes("useState(3)"), "the live piece to change");
     expect(await (await get("/kit-react/frozen/kit/user/Timeline.jsx")).text()).toBe(before);
+  });
+});
+
+describe("a layer's folder is no way to read what is outside it", () => {
+  const forbidden = async (path: string) => expect((await get(path)).status).toBe(403);
+  let outsideDir = "";
+
+  beforeAll(() => {
+    outsideDir = join(project, "outside-folder");
+    mkdirSync(outsideDir, { recursive: true });
+    writeFileSync(join(outsideDir, "secret.txt"), "outside secret");
+    writeFileSync(join(project, "secret-in-project.txt"), "project secret");
+    // The user's folder holds a link to a folder elsewhere, and the project's (which a clone brings) a link up to the project's own folder.
+    symlinkSync(outsideDir, join(userKit, "out"));
+    symlinkSync("../..", join(projectKit, "up"));
+    mkdirSync(join(userKit, "sub"), { recursive: true });
+    writeFileSync(join(userKit, "sub", "nested.css"), ".nested {}");
+    writeFileSync(join(userKit, "Timeline.example.jsx"), "export default 1;\n");
+    writeFileSync(join(userKit, "Timeline.example.css"), ".example {}");
+    writeFileSync(join(userKit, "catalog.md"), "- **Timeline**: dated steps.\n");
+  });
+
+  test("a link to a folder elsewhere reads nothing, raw or not", async () => {
+    await forbidden(`/@fs${join(userKit, "out", "secret.txt")}`);
+    await forbidden(`/@fs${join(userKit, "out", "secret.txt")}?raw`);
+    await forbidden(`/@fs${join(userKit, "out", "secret.txt")}?import&raw`);
+    await forbidden(`/@fs${userKit}/out/../out/secret.txt`);
+    await forbidden(`/@fs${userKit}/%6fut/secret.txt`);
+  });
+
+  test("a link up out of the project's folder reads nothing", async () => {
+    await forbidden(`/@fs${join(projectKit, "up", "secret-in-project.txt")}`);
+    await forbidden(`/@fs${join(projectKit, "up", "secret-in-project.txt")}?raw`);
+  });
+
+  test("the catalog, an example and a sub-folder are no files of the layer for a page", async () => {
+    await forbidden(`/@fs${join(userKit, "catalog.md")}`);
+    await forbidden(`/@fs${join(userKit, "Timeline.example.jsx")}`);
+    await forbidden(`/@fs${join(userKit, "sub", "nested.css")}`);
+    await forbidden(`/@fs${join(userKit, "sub")}`);
+    await forbidden(`/@fs${userKit}`);
+    expect((await get(`/__varnick/kit/user/Timeline.example.css`)).status).toBe(404);
+  });
+
+  test("a piece and a style of the layer are still read", async () => {
+    expect((await get(`/@fs${join(userKit, "Timeline.jsx")}`)).status).toBe(200);
+    expect((await get(`/@fs${join(userKit, "Timeline.css")}`)).status).toBe(200);
+    expect((await get(`/@fs${join(userKit, "catalog.md")}`)).status).toBe(403);
+    expect((await get(`/@fs${join(userKit, "tokens.css")}`)).status).toBe(200);
+  });
+
+  test("a project's kit folder that is a link to / adds nothing to what Vite reads, and none of its pieces", async () => {
+    rmSync(projectKit, { recursive: true });
+    symlinkSync("/", projectKit);
+    await until(async () => !(await merged()).includes("Banner"), "the project's pieces to go");
+    await forbidden(`/@fs/etc/hosts`);
+    await forbidden(`/@fs${projectKit}/etc/hosts`);
+    expect(await (await get("/__varnick/kit/v1/kit.css")).text()).not.toContain("--accent: orange");
+    rmSync(projectKit);
+  });
+});
+
+describe("a layer that only changes tokens", () => {
+  test("adds its tokens after Varnick's and nothing else: every piece, class and export is Varnick's", async () => {
+    rmSync(userKit, { recursive: true, force: true });
+    rmSync(projectKit, { recursive: true, force: true });
+    put(userKit, { "tokens.css": ":root { --accent: teal; --radius: 2px; }\n", "catalog.md": "- nothing but tokens\n" });
+    await until(async () => !(await merged()).includes("Timeline") && (await merged()).includes("tokens.css"), "the merged module to hold the tokens alone");
+
+    const code = await merged();
+    expect(code).toContain(`export * from "/@fs${join(appDir, "kit/v1/index.jsx")}"`);
+    expect(code).not.toContain("export {");
+    expect(code.match(/^import "/gm)?.length).toBe(1);
+
+    const varnicks = readFileSync(join(appDir, "kit/v1/kit.css"), "utf8");
+    const css = await (await get("/__varnick/kit/v1/kit.css")).text();
+    expect(css.startsWith(varnicks)).toBe(true);
+    expect(css.slice(varnicks.length).trim()).toBe("/* user kit: tokens.css */\n:root { --accent: teal; --radius: 2px; }");
   });
 });
