@@ -6,7 +6,7 @@
 // offline build. Run it with the bun on PATH: the bundled one's signature refuses Vite's native module.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { layersFor } from "../apps/scratch/kit";
 import { put, removeTempFolders, tempFolder } from "./kit-test-helpers";
 import { freeze } from "../apps/scratch/skill/freeze";
@@ -383,6 +383,8 @@ describe("the layers above Varnick's, made after the server started", () => {
     freeze({ target: join(area, "kit-react"), layers: layersFor({ home, project }) });
     const main = await (await get("/kit-react/frozen/main.tsx")).text();
     expect(main).toContain("/kit-react/frozen/kit/v1/index.jsx");
+    // Vite learns of the rewritten files from its watcher, a moment after.
+    await until(async () => (await (await get("/kit-react/frozen/kit/v1/index.jsx")).text()).includes("kit/project/Card.jsx"), "Vite to see the frozen files");
     const index = await (await get("/kit-react/frozen/kit/v1/index.jsx")).text();
     expect(index).toContain("/kit-react/frozen/kit/project/Card.jsx");
     expect(index).toContain("/kit-react/frozen/kit/user/Timeline.jsx");
@@ -436,6 +438,45 @@ describe("a layer's folder is no way to read what is outside it", () => {
     await forbidden(`/@fs${join(userKit, "sub")}`);
     await forbidden(`/@fs${userKit}`);
     expect((await get(`/__varnick/kit/user/Timeline.example.css`)).status).toBe(404);
+  });
+
+  // The disk of a Mac is case-blind, and so is Vite's own check of what it may read, so a path spelled in other letters reaches the same files.
+  const shout = (path: string, part: string) => path.replace(part, part.toUpperCase());
+  const caseBlind = () => existsSync(join(userKit, "TOKENS.CSS"));
+
+  test("a path spelled with other letters is no way out: through a link, a link up, or to what isn't a file of the layer", async () => {
+    const name = basename(project);
+    const paths = [
+      `/@fs${shout(userKit, ".varnick/kit")}/out/secret.txt`,
+      `/@fs${shout(userKit, "kit")}/out/secret.txt`,
+      `/@fs${shout(userKit, ".varnick")}/out/secret.txt`,
+      `/@fs${shout(userKit, basename(home))}/out/secret.txt`,
+      `/@fs${join(userKit, "OUT", "secret.txt")}`,
+      `/@fs${join(userKit, "out", "SECRET.TXT")}?raw`,
+      `/@fs${shout(projectKit, "kit")}/up/secret-in-project.txt`,
+      `/@fs${shout(projectKit, name)}/up/secret-in-project.txt`,
+      `/@fs${join(projectKit, "UP", "secret-in-project.txt")}`,
+      `/@fs${shout(projectKit, ".varnick/kit")}/up/secret-in-project.txt?raw`,
+      // What isn't a file of a layer, by its name in other letters.
+      `/@fs${join(userKit, "CATALOG.MD")}`,
+      `/@fs${join(userKit, "Catalog.md")}`,
+      `/@fs${join(userKit, "TIMELINE.EXAMPLE.JSX")}`,
+      `/@fs${join(userKit, "SUB", "nested.css")}`,
+      `/__varnick/kit/user/CATALOG.MD`,
+      `/__varnick/kit/user/TIMELINE.EXAMPLE.CSS`,
+    ];
+    for (const path of paths) expect([path, [403, 404].includes((await get(path)).status)]).toEqual([path, true]);
+  });
+
+  test("a piece and a page's own file named in other letters are not turned away by the guard, where the disk reads them alike", async () => {
+    if (!caseBlind()) return;
+    const piece = await get(`/@fs${join(userKit, "TIMELINE.JSX")}`);
+    expect(piece.status).toBe(200);
+    const own = await get(`/@fs${join(area, "OLD-REACT", "main.tsx")}`);
+    expect(await own.text()).not.toContain("Not a file of the kit's layers");
+    // What Vite itself asks for is the real path, in the case the disk keeps.
+    const main = await (await get("/kit-react/main.tsx")).text();
+    for (const url of main.match(/"\/@fs[^"?]+/g) ?? []) expect((await get(url.slice(1))).status).toBe(200);
   });
 
   test("a piece and a style of the layer are still read", async () => {

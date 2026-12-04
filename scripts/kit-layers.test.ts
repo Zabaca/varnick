@@ -70,6 +70,15 @@ describe("a layer's folder", () => {
     expect(layerFile(user, ".hidden")).toBeUndefined();
   });
 
+  test("the catalog and the examples are judged by their real names: other letters or a link to one are the same file", () => {
+    const { user } = setup();
+    put(user.dir, { "catalog.md": "- x\n", "Timeline.example.jsx": "export default 1;\n" });
+    symlinkSync(join(user.dir, "catalog.md"), join(user.dir, "notes.md"));
+    symlinkSync(join(user.dir, "Timeline.example.jsx"), join(user.dir, "Plain.jsx"));
+    for (const name of ["CATALOG.MD", "Catalog.md", "notes.md", "TIMELINE.EXAMPLE.JSX", "Plain.jsx"]) expect([name, layerFile(user, name)]).toEqual([name, undefined]);
+    expect(readLayer(user)!.files).toEqual([]);
+  });
+
   test("a name with a folder in it, or one that leaves the folder, is no file of it", () => {
     const { root, user } = setup();
     put(user.dir, { "a.css": "x" });

@@ -8,7 +8,7 @@ const made: string[] = [];
 
 /** A new temporary folder, by its real path. `removeTempFolders` takes them all away. */
 export function tempFolder(prefix = "kit-test-"): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   made.push(dir);
   return dir;
 }

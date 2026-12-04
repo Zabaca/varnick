@@ -75,7 +75,7 @@ export function projectOf(path: string): string | undefined {
  */
 export type Layer = { name: "user" | "project"; dir: string; root: string };
 
-/** `path` with its nearest existing folder resolved to a real path. */
+/** `path` with its nearest existing folder resolved to a real path, in the case the disk keeps it (a Mac's disk reads names in any case). */
 function realpathLoose(path: string): string {
   const rest: string[] = [];
   let at = path;
@@ -83,7 +83,7 @@ function realpathLoose(path: string): string {
     rest.unshift(basename(at));
     at = dirname(at);
   }
-  return join(realpathSync(at), ...rest);
+  return join(realpathSync.native(at), ...rest);
 }
 
 /** The user's layer and the project's, furthest first. `project` is the folder that holds `.varnick/`; none for a page outside one. */
@@ -95,6 +95,8 @@ export function layersFor(options: { project?: string; home?: string }): Layer[]
 }
 
 const inside = (path: string, root: string) => path === root || path.startsWith(root + sep);
+// The disk of a Mac reads names in any case, and so does Vite's own check of what it may read, so a path is judged by this when it comes from a page.
+const insideAnyCase = (path: string, root: string) => inside(path.toLowerCase(), root.toLowerCase());
 
 /**
  * The real folder a layer is read from, or undefined: it isn't there, or it is a link that leads somewhere a layer must not. A project's must stay inside the project (a clone can
@@ -102,7 +104,7 @@ const inside = (path: string, root: string) => path === root || path.startsWith(
  */
 export function layerDir(layer: Layer): string | undefined {
   try {
-    const real = realpathSync(layer.dir);
+    const real = realpathSync.native(layer.dir);
     if (!statSync(real).isDirectory()) return undefined;
     if (layer.name === "project") return inside(real, layer.root) && real !== layer.root ? real : undefined;
     return inside(layer.root, real) || dirname(real) === dirname(dirname(real)) ? undefined : real;
@@ -117,12 +119,15 @@ const pieceFile = /^[A-Z][A-Za-z0-9]*\.jsx$/;
 // What a layer holds that a page never gets: its catalog and the examples for the gallery.
 const isForPages = (file: string) => file !== "catalog.md" && !/\.example\.[a-z]+$/.test(file);
 
-/** The real path of `file` in `dir`, a flat ordinary name that is a file whose real path is still inside the folder. */
+/**
+ * The real path of `file` in `dir`, a flat ordinary name that is a file whose real path is still inside the folder, or undefined. Neither the name nor the real name may be the
+ * catalog's or an example's: judged by the real name, in the case the disk keeps, since `CATALOG.MD` and a link to the catalog are the catalog too.
+ */
 function fileIn(dir: string, file: string): string | undefined {
-  if (!fileNamePattern.test(file)) return undefined;
+  if (!fileNamePattern.test(file) || !isForPages(file)) return undefined;
   try {
-    const real = realpathSync(join(dir, file));
-    return real.startsWith(dir + sep) && statSync(real).isFile() ? real : undefined;
+    const real = realpathSync.native(join(dir, file));
+    return real.startsWith(dir + sep) && isForPages(basename(real)) && statSync(real).isFile() ? real : undefined;
   } catch {
     return undefined;
   }
@@ -131,7 +136,7 @@ function fileIn(dir: string, file: string): string | undefined {
 /** The real path of a file of a layer that a page may have, or undefined: not the catalog, not an example, nothing outside the folder. */
 export function layerFile(layer: Layer, file: string): string | undefined {
   const dir = layerDir(layer);
-  return dir && isForPages(file) ? fileIn(dir, file) : undefined;
+  return dir ? fileIn(dir, file) : undefined;
 }
 
 /** What a layer holds, by real path. Pieces are the `Name.jsx` files with what each exports. */
@@ -200,7 +205,7 @@ export function readLayer(layer: Layer, options: { installed?: (pkg: string) => 
   if (!dir) return undefined;
   const contents: LayerContents = { layer, dir, files: [], pieces: [], styles: [], broken: [] };
   for (const file of readdirSync(dir).sort()) {
-    const path = isForPages(file) ? fileIn(dir, file) : undefined;
+    const path = fileIn(dir, file);
     if (!path) continue;
     contents.files.push({ file, path });
     if (extname(file) === ".css") contents.styles.push({ file, path });
@@ -300,7 +305,10 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
   let allow: string[] = [];
   let warn: (message: string) => void = () => {};
 
-  /** The layers that have a folder, whose real folders are let into what Vite may read (a folder made after the server started isn't in the list it began with), and the pieces left out said once. */
+  /**
+   * The layers that have a folder, whose real folders are let into what Vite may read (a folder made after the server started isn't in the list it began with), and the pieces left
+   * out said once. A folder stays in the list until the server restarts, even after a link stops leading to it; the guard below judges every request on its own, so it opens nothing.
+   */
   const readLayersAndAllow = (): LayerContents[] => {
     const found = readLayers(layers, { installed });
     for (const { layer, dir, broken } of found) {
@@ -323,7 +331,7 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
       const dir = layerDir(layer);
       if (!dir) continue;
       for (const file of readdirSync(dir)) {
-        const path = isForPages(file) ? fileIn(dir, file) : undefined;
+        const path = fileIn(dir, file);
         const stat = path && statSync(path);
         if (stat) now.set(`${layer.name}/${file}`, `${stat.mtimeMs}:${stat.size}`);
       }
@@ -389,8 +397,16 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
       timer.unref();
       server.httpServer?.once("close", () => clearInterval(timer));
 
-      // A page reads a layer's files through Vite's /@fs, which the layer's folder is let into: ahead of Vite, say what of it a page may read. A flat file of a layer, and
-      // nothing else under a layer's folder: not through a link in it (its real path is looked at, and the name must be flat), not the catalog, an example or a sub-folder.
+      // A page reads files outside the scratch root through Vite's /@fs, which a layer's folder is let into. Ahead of Vite, whatever the spelling (case included, since Vite's own
+      // check of what it may read ignores it on a Mac): (a) a path that goes through a link must lead to a real file inside what Vite may read, so a link anywhere is no way out;
+      // (b) under a layer's folder, only a flat file of the layer: never the catalog, an example, a sub-folder, or anything through a link in it.
+      const canonical = (path: string) => {
+        try {
+          return realpathSync.native(path);
+        } catch {
+          return undefined;
+        }
+      };
       server.middlewares.use((req, res, next) => {
         const path = (req.url ?? "/").split("?")[0];
         if (!path.startsWith("/@fs/")) return next();
@@ -400,18 +416,19 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
         } catch {
           return next();
         }
-        let real = file;
-        try {
-          real = realpathSync(file);
-        } catch {
-          // not there: judged by the name alone
-        }
+        const real = canonical(file) ?? file;
+        const refuse = () => {
+          res.statusCode = 403;
+          res.setHeader("content-type", "text/plain");
+          res.end("Not a file of the kit's layers.");
+        };
+        // A link was crossed when the real path is another path than the one asked for, in any case. Where it leads must be somewhere Vite may read (its own list, as real folders).
+        if (real.toLowerCase() !== file.toLowerCase() && !allow.some((root) => insideAnyCase(real, canonical(root) ?? root))) return refuse();
         const roots = layers.flatMap((layer) => [layer.dir, layerDir(layer) ?? layer.dir]);
-        if (!roots.some((root) => inside(file, root) || inside(real, root))) return next();
-        if (layers.some((layer) => layerDir(layer) === dirname(file) && layerFile(layer, basename(file)) === real)) return next();
-        res.statusCode = 403;
-        res.setHeader("content-type", "text/plain");
-        res.end("Not a file of the kit's layers.");
+        if (!roots.some((root) => insideAnyCase(file, root) || insideAnyCase(real, root))) return next();
+        const parent = canonical(dirname(file));
+        if (parent && layers.some((layer) => layerDir(layer) === parent && layerFile(layer, basename(real)) === real && layerFile(layer, basename(file)) === real)) return next();
+        refuse();
       });
 
       server.middlewares.use((req, res, next) => {
