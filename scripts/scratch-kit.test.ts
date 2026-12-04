@@ -645,8 +645,10 @@ describe("the gallery: every piece of every layer, drawn by one page the server 
   test("a catalog line or an example that changes is told to the gallery by an event only it listens for, and reloads no page", async () => {
     // The gallery's module is the listener; a page that never loaded it has nothing that answers the event, and no full reload is sent to it either.
     expect(await gallery()).toContain('import.meta.hot?.on("varnick-kit:gallery", () => location.reload());');
-    const before = await merged();
+    // What the merged module is once the poll is done with every write so far: a write the poll sees late re-stamps the module's imports, which is a change to the module that is not
+    // this test's, so the module is read after the quiet and not before it.
     await quiet(messages);
+    const before = await merged();
     messages.length = 0;
     writeFileSync(join(userKit, "catalog.md"), "- **Timeline**: a new line for dated steps\n- **Card**: a dashed card\n");
     await until(async () => (await gallery()).includes("a new line for dated steps"), "the new line");
