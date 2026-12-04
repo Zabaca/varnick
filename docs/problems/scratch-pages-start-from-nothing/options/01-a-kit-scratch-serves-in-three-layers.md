@@ -2,7 +2,7 @@
 problem: scratch-pages-start-from-nothing
 title: A kit Scratch serves to every page, in three layers where the nearest wins (Varnick's, the user's own and the project's)
 summary: Scratch ships a kit in Varnick's look, light and dark, with the Mac's own fonts: a page shell, a dashboard shell and a deck shell, about fifteen pieces with shadcn's names written in plain CSS (Card, Badge, Alert, Table, Tabs, a stat tile, steps and more) and five SVG charts, which pages use by one name that Scratch's server resolves. Two more layers sit above it, the nearest winning: the user's own kit, a folder on their Mac used in every project, and a project's kit, a folder committed in the project and shared with its team. A layer adds pieces, replaces one by name, or only changes tokens so every piece follows. "Keep that" makes Claude move a piece from a page into the user's kit with a name and one line in a catalog every session reads; a gallery shows every piece of every layer. Varnick's layer is add-only by version, so a release never changes a page already made. Three slices, about 15 hours of agent time (13 to 17); it reaches users with the next release, which stays the user's call.
-status: in-progress
+status: shipped
 ---
 
 Accepted by the user on 2026-12-03 (relayed by the Home orchestrator, from the deck in Scratch), in his words: "ok recommended". The yes covers building, reviewing and merging the three slices; it makes no release, which stays his call.

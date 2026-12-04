@@ -4,7 +4,7 @@ description: Scratch gives Claude a live page beside its session and nothing to 
 impact: Every page carries a large share of styling written fresh, and Claude spends that work on every page instead of on what the page says. Pages drift: copies of one hand-kept template lose parts of it, and pages that load fonts from the web show the wrong type offline. Every person who installs Varnick at the launch meets the same blank start, and nothing they like can be reused.
 severity: mid
 evidence: The user's words of 2026-12-03 (below). A sweep of the user's own Scratch pages across their projects on 2026-12-03, by a script that counted what each page builds and how it is styled (measured on the user's machine; figures kept locally in the problem's scratch folder). Scratch's code, its skill and the catalog's refresh read on 2026-12-03 at aaa8f9d. Nothing was built or run.
-status: open
+status: closed
 ---
 
 ## What the user wants (2026-12-03)

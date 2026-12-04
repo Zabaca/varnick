@@ -8,12 +8,16 @@
 // is Varnick's own index, unmerged, for a piece that builds on the piece it replaces. `kit.css` is Varnick's stylesheet with the layers' appended (`mergedCss`), and
 // `skill/freeze.ts` reads the same functions, so a frozen page is the merged result. A layer is theirs to change, so a change there reaches every page that uses it.
 //
+// The gallery (`varnick-kit/gallery`, drawn by `gallery/gallery.jsx` from the model `gallery.ts` makes) shows every piece of every layer with its catalog line and its example. A
+// layer's catalog and examples are no files for a page: they reach the browser only as that module and the example modules it imports.
+//
 // A layer's folder is the user's or a project's own, and a project's comes with a clone, so nothing in it is trusted to stay inside it: names are flat, a file's real path must
 // stay inside the folder, a folder that is a link is followed only where it can't lead somewhere broad, and the server lets a page read a layer's files only through `layerFile`.
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
+import { claimsOf, galleryModel, type GalleryLayer, type GalleryModel, type VarnickPiece } from "./gallery.ts";
 
 const kitPath = "/__varnick/kit/";
 
@@ -34,6 +38,12 @@ const served: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".webp": "image/webp",
 };
+
+/** Varnick's own kit folder, beside this file: what the skill's tools read when they are not given one. */
+export const defaultKitDir = () => join(realpathSync(import.meta.dirname), "kit");
+
+/** The two files of a version folder only the gallery reads: the list of its pieces, and the example of each. Nothing else names them (a frozen page leaves them out). */
+export const galleryFiles = { pieces: "gallery.json", examples: "examples.jsx" } as const;
 
 /** The versions the kit ships, oldest first. A version's files sit directly in its folder. */
 export function kitVersions(kitDir: string): string[] {
@@ -98,6 +108,12 @@ const inside = (path: string, root: string) => path === root || path.startsWith(
 // The disk of a Mac reads names in any case, and so does Vite's own check of what it may read, so a path is judged by this when it comes from a page.
 const insideAnyCase = (path: string, root: string) => inside(path.toLowerCase(), root.toLowerCase());
 
+/** Whether a layer's real folder is somewhere it may be: a project's inside the project; the user's not the home folder, a folder that holds it, or the top of a disk. */
+function allowedFolder(layer: Layer, real: string): boolean {
+  if (layer.name === "project") return inside(real, layer.root) && real !== layer.root;
+  return !inside(layer.root, real) && dirname(real) !== dirname(dirname(real));
+}
+
 /**
  * The real folder a layer is read from, or undefined: it isn't there, or it is a link that leads somewhere a layer must not. A project's must stay inside the project (a clone can
  * bring a link up and out of it); the user's must not be, or hold, the home folder, or be the top of a disk. Nothing else is followed, so what is allowed and watched is this folder.
@@ -105,12 +121,27 @@ const insideAnyCase = (path: string, root: string) => inside(path.toLowerCase(),
 export function layerDir(layer: Layer): string | undefined {
   try {
     const real = realpathSync.native(layer.dir);
-    if (!statSync(real).isDirectory()) return undefined;
-    if (layer.name === "project") return inside(real, layer.root) && real !== layer.root ? real : undefined;
-    return inside(layer.root, real) || dirname(real) === dirname(dirname(real)) ? undefined : real;
+    return statSync(real).isDirectory() && allowedFolder(layer, real) ? real : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** The folder a layer is written to, made when it isn't there yet, or why it can't be: a folder that is a link to somewhere a layer must not be is no place to write. */
+export function layerFolderToWrite(layer: Layer): { dir: string } | { problem: string } {
+  const whose = layer.name === "user" ? "The user's" : "The project's";
+  const there = layerDir(layer);
+  if (there) return { dir: there };
+  if (lstatSync(layer.dir, { throwIfNoEntry: false })) return { problem: `${whose} kit folder is not one Scratch reads (a link that leads somewhere it must not, or not a folder), so nothing is written there.` };
+  // Not there yet: the folder it would be, its parents already resolved, must be somewhere the layer may be.
+  if (!allowedFolder(layer, layer.dir)) return { problem: `${whose} kit folder would be somewhere it may not be, so it is not made.` };
+  try {
+    mkdirSync(layer.dir, { recursive: true });
+  } catch (error) {
+    return { problem: `${whose} kit folder could not be made: ${(error as Error).message}` };
+  }
+  const made = layerDir(layer);
+  return made ? { dir: made } : { problem: `${whose} kit folder could not be made where it may be.` };
 }
 
 // A flat, ordinary file name: no folder, no dot at the front.
@@ -119,18 +150,25 @@ const pieceFile = /^[A-Z][A-Za-z0-9]*\.jsx$/;
 // What a layer holds that a page never gets: its catalog and the examples for the gallery.
 const isForPages = (file: string) => file !== "catalog.md" && !/\.example\.[a-z]+$/.test(file);
 
-/**
- * The real path of `file` in `dir`, a flat ordinary name that is a file whose real path is still inside the folder, or undefined. Neither the name nor the real name may be the
- * catalog's or an example's: judged by the real name, in the case the disk keeps, since `CATALOG.MD` and a link to the catalog are the catalog too.
- */
-function fileIn(dir: string, file: string): string | undefined {
-  if (!fileNamePattern.test(file) || !isForPages(file)) return undefined;
+/** The real path of `file` in `dir`, a flat ordinary name that is a file whose real path is still inside the folder, or undefined. */
+function realFileIn(dir: string, file: string): string | undefined {
+  if (!fileNamePattern.test(file)) return undefined;
   try {
     const real = realpathSync.native(join(dir, file));
-    return real.startsWith(dir + sep) && isForPages(basename(real)) && statSync(real).isFile() ? real : undefined;
+    return real.startsWith(dir + sep) && statSync(real).isFile() ? real : undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The real path of a file of `dir` that a page may have, or undefined. Neither the name nor the real name may be the catalog's or an example's: judged by the real name, in the
+ * case the disk keeps, since `CATALOG.MD` and a link to the catalog are the catalog too.
+ */
+function fileIn(dir: string, file: string): string | undefined {
+  if (!isForPages(file)) return undefined;
+  const real = realFileIn(dir, file);
+  return real && isForPages(basename(real)) ? real : undefined;
 }
 
 /** The real path of a file of a layer that a page may have, or undefined: not the catalog, not an example, nothing outside the folder. */
@@ -229,6 +267,76 @@ export function readLayers(layers: Layer[], options: { installed?: (pkg: string)
   return layers.flatMap((layer) => readLayer(layer, options) ?? []);
 }
 
+// ---- The gallery: what a layer's folder holds that no page gets (its catalog and its examples), read for the one page that shows them.
+
+const examplePattern = /^([A-Z][A-Za-z0-9]*)\.example\.jsx$/;
+// A catalog is a few hundred lines at most; anything larger is not read.
+const catalogLimit = 256 * 1024;
+
+/** The real path of a layer's example for `name`, or undefined: a flat file of the folder named `Name.example.jsx` by its real name too, so a link to another file is none. */
+function exampleFileIn(dir: string, name: string): string | undefined {
+  const real = realFileIn(dir, `${name}.example.jsx`);
+  return real && basename(real) === `${name}.example.jsx` ? real : undefined;
+}
+
+/** What the gallery needs of a layer: its piece files, its catalog's text, and which pieces have an example, with what is wrong with an example the browser couldn't import. */
+export function galleryLayer(contents: LayerContents, options: { installed?: (pkg: string) => boolean } = {}): GalleryLayer {
+  const catalogPath = realFileIn(contents.dir, "catalog.md");
+  const catalog = catalogPath && basename(catalogPath).toLowerCase() === "catalog.md" && statSync(catalogPath).size <= catalogLimit ? readFileSync(catalogPath, "utf8") : undefined;
+  const examples: GalleryLayer["examples"] = [];
+  for (const file of readdirSync(contents.dir).sort()) {
+    const name = examplePattern.exec(file)?.[1];
+    const path = name && exampleFileIn(contents.dir, name);
+    if (!name || !path) continue;
+    examples.push({ name, problem: problemWith(readFileSync(path, "utf8"), contents.dir, options.installed) });
+  }
+  return { name: contents.layer.name, pieces: contents.pieces, broken: contents.broken, catalog, examples };
+}
+
+/** Varnick's own pieces for a version, from the version folder's list of them (`galleryFiles.pieces`): none when it has no such file or it can't be read. */
+export function varnickPieces(kitDir: string, version: string): VarnickPiece[] {
+  const file = kitFile(kitDir, version, galleryFiles.pieces);
+  if (!file) return [];
+  try {
+    const list: unknown = JSON.parse(readFileSync(file, "utf8"));
+    return Array.isArray(list) ? list.filter((p): p is VarnickPiece => typeof p?.name === "string" && Array.isArray(p.names) && typeof p.kind === "string" && typeof p.line === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+const galleryId = "\0varnick-kit-gallery";
+/** What the server tells the pages holding the gallery when a layer's catalog or an example changes, which no other page needs to hear. */
+const galleryEvent = "varnick-kit:gallery";
+const examplePrefix = "varnick-kit-example/";
+// The only ids that name an example: a layer and a piece's name, nothing else, so the id is judged whole wherever it is read.
+const exampleIdPattern = /^varnick-kit-example\/(user|project)\/([A-Z][A-Za-z0-9]*)\.jsx$/;
+const exampleId = (layer: string, name: string) => `${examplePrefix}${layer}/${name}.jsx`;
+
+/** The module that draws the gallery: the model, a loader for each example, and the page's own script. `examples` are the ids the model says can be drawn. */
+export function gallerySource(options: { galleryDir: string; model: GalleryModel; examples: string[] }): string {
+  const { galleryDir, model, examples } = options;
+  const loaders = [
+    `  varnick: () => import(${JSON.stringify(`varnick-kit/${model.version}/${galleryFiles.examples}`)}),`,
+    ...examples.map((id) => `  ${JSON.stringify(id)}: () => import(${JSON.stringify(exampleId(...(id.split("/") as [string, string])))}),`),
+  ];
+  return [
+    "// Generated by Scratch's kit (kit.ts): the gallery of every piece of every layer.",
+    // Varnick's styles first and the gallery's after them; the layers' styles come with the merged kit, as they do for a page. The merged kit is imported on its own, so a piece that
+    // throws when it loads (a check of its source can't see that) costs the examples that use it and not the gallery: the styles load before the pieces, and each example is imported by itself.
+    `import ${JSON.stringify(`varnick-kit/${model.version}/varnick`)};`,
+    `import ${JSON.stringify(join(galleryDir, "gallery.css"))};`,
+    `import { mount } from ${JSON.stringify(join(galleryDir, "gallery.jsx"))};`,
+    `await import(${JSON.stringify(`varnick-kit/${model.version}`)}).catch((error) => console.warn("The merged kit failed to load:", error));`,
+    `mount(${JSON.stringify(model)}, {`,
+    ...loaders,
+    "});",
+    // A catalog or an example changed: the page that holds the gallery, and no other, takes it again.
+    `import.meta.hot?.on(${JSON.stringify(galleryEvent)}, () => location.reload());`,
+    "",
+  ].join("\n");
+}
+
 /**
  * The module `varnick-kit/vN` is: Varnick's own index, then each layer's styles in order, then the pieces the layers add or replace. Where two layers have a piece of one name
  * the nearest wins, and what a layer exports beats Varnick's of the same name (an explicit export beats `export *`), name by name: a layer's Card leaves Varnick's CardHeader.
@@ -239,24 +347,15 @@ export function mergedModule(base: string, layers: LayerContents[], specifier: (
   for (const { styles } of layers) for (const style of styles) lines.push(`import ${JSON.stringify(specifier(style.path))};`);
   const taken = new Set<string>();
   for (const { pieces } of [...layers].reverse()) {
-    const exportsOfLayer = new Map<string, string>();
-    for (const piece of pieces) {
-      const own = basename(piece.file, ".jsx");
-      const claim = (name: string, from: string) => {
-        const holder = exportsOfLayer.get(name);
-        if (!holder || (name === own && basename(holder, ".jsx") !== name)) exportsOfLayer.set(name, from);
-      };
-      for (const name of piece.names) claim(name, piece.file);
-      if (piece.defaultName) claim(piece.defaultName, piece.file);
-    }
+    const claims = claimsOf(pieces);
     for (const piece of pieces) {
       const own = basename(piece.file, ".jsx");
       const items: string[] = [];
-      for (const name of piece.names) if (exportsOfLayer.get(name) === piece.file && !taken.has(name)) items.push(name);
-      if (piece.defaultName && exportsOfLayer.get(piece.defaultName) === piece.file && !taken.has(piece.defaultName)) items.push(`default as ${piece.defaultName}`);
+      for (const name of piece.names) if (claims.get(name) === piece.file && !taken.has(name)) items.push(name);
+      if (piece.defaultName && claims.get(piece.defaultName) === piece.file && !taken.has(piece.defaultName)) items.push(`default as ${piece.defaultName}`);
       if (items.length) lines.push(`export { ${items.join(", ")} } from ${JSON.stringify(specifier(piece.path))}; // ${own}`);
     }
-    for (const name of exportsOfLayer.keys()) taken.add(name);
+    for (const name of claims.keys()) taken.add(name);
   }
   return lines.join("\n") + "\n";
 }
@@ -323,6 +422,27 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
   };
   const generate = (version: string): string => mergedModule(kitFile(kitDir, version, "index.jsx") ?? "", readLayersAndAllow(), (path) => path);
 
+  // The gallery (the page that shows every piece of every layer): its own folder beside the kit's, and a module made from what the layers hold now. A layer's example is served only
+  // as that module's import, by its layer and name, and only when the model says it can be drawn: a page can't ask for the catalog or any other file through it.
+  const galleryDir = join(dirname(kitDir), "gallery");
+  let galleryLoaded = false;
+  const galleryNow = () => {
+    const version = kitVersions(kitDir).at(-1) ?? "";
+    const found = readLayersAndAllow();
+    const model = galleryModel({ version, varnick: varnickPieces(kitDir, version), layers: found.map((contents) => galleryLayer(contents, { installed })) });
+    return { model, found, examples: model.entries.filter((entry) => entry.layer !== "varnick" && entry.example).map((entry) => entry.id) };
+  };
+  const exampleSource = (id: string): string => {
+    // Asked for by the browser as it stands, so the id is judged whole, not as the importer wrote it.
+    const [, layerName, name] = exampleIdPattern.exec(id) ?? [];
+    if (!name) throw new Error(`Scratch's kit has no example ${id.slice(examplePrefix.length)} to show.`);
+    const now = galleryNow();
+    const contents = now.found.find((c) => c.layer.name === layerName);
+    const path = contents && now.examples.includes(`${layerName}/${name}`) ? exampleFileIn(contents.dir, name) : undefined;
+    if (!path) throw new Error(`Scratch's kit has no example ${layerName}/${name} to show.`);
+    return readFileSync(path, "utf8");
+  };
+
   // What changed in the layers' folders since the last look, by file name and size and time: read directly, since a watcher on a folder that is, or later becomes, a link would follow it.
   let seen = new Map<string, string>();
   const look = (): Map<string, string> => {
@@ -330,8 +450,9 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
     for (const layer of layers) {
       const dir = layerDir(layer);
       if (!dir) continue;
+      // The catalog and the examples too: no page gets them, but the gallery shows them.
       for (const file of readdirSync(dir)) {
-        const path = fileIn(dir, file);
+        const path = realFileIn(dir, file);
         const stat = path && statSync(path);
         if (stat) now.set(`${layer.name}/${file}`, `${stat.mtimeMs}:${stat.size}`);
       }
@@ -349,7 +470,16 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
     },
     resolveId(source, importer) {
       // What the merged module imports are real paths, resolved as they stand.
-      if (importer?.startsWith(mergedPrefix) && isAbsolute(source)) return source;
+      if ((importer?.startsWith(mergedPrefix) || importer === galleryId) && isAbsolute(source)) return source;
+      if (source === "varnick-kit/gallery") return galleryId;
+      if (source.startsWith(examplePrefix) && importer === galleryId) return exampleIdPattern.test(source) ? source : null;
+      // What an example imports beside it is a file of its own layer a page may have, as for a piece.
+      if (importer?.startsWith(examplePrefix) && source.startsWith("./")) {
+        const layer = layers.find((l) => l.name === importer.split("/")[1]);
+        const file = layer && layerFile(layer, source.slice(2).split(/[?#]/)[0]);
+        if (!file) throw new Error(`The example ${importer.slice(examplePrefix.length)} imports ${source}, which is no file of its layer a page may have.`);
+        return file;
+      }
       const match = importName.exec(source);
       if (!match) return null;
       const [, version, file = "index.jsx"] = match;
@@ -360,6 +490,12 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
       throw new Error(`Scratch's kit has no ${source}. Its versions: ${versions.join(", ") || "none"}; the newest is ${versions.at(-1)}.`);
     },
     load(id) {
+      if (id === galleryId) {
+        galleryLoaded = true;
+        const now = galleryNow();
+        return gallerySource({ galleryDir, model: now.model, examples: now.examples });
+      }
+      if (id.startsWith(examplePrefix)) return exampleSource(id);
       if (!id.startsWith(mergedPrefix)) return null;
       const source = generate(id.slice(mergedPrefix.length));
       lastSource.set(id.slice(mergedPrefix.length), source);
@@ -387,6 +523,12 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
           // A layer's stylesheet reaches a plain page through the kit's stylesheet, which no module imports, so the browser takes it again only by a reload; a React page that imports
           // it is swapped by Vite as well, and reloaded here with the rest.
           if (changed.some((key) => key.endsWith(".css"))) reload = true;
+          // The gallery shows catalogs and examples, which no merged module holds, so anything that changed is shown again once the gallery has been loaded. Only the gallery is told
+          // (its module listens for the event): another page, which a catalog or an example can't change, keeps what it holds, as when a keep from another session lands.
+          if (galleryLoaded) {
+            for (const [id, module] of server.moduleGraph.idToModuleMap) if (id === galleryId || id.startsWith(examplePrefix)) server.moduleGraph.invalidateModule(module);
+            if (!reload) server.ws.send({ type: "custom", event: galleryEvent });
+          }
           if (reload) server.ws.send({ type: "full-reload" });
         } catch (error) {
           // A file half written, or gone between the look and the read: the next look says what it became. Never the server's end.

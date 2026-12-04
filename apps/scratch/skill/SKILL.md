@@ -24,6 +24,24 @@ Scratch comes with Varnick's kit: shells, pieces named as shadcn names them and 
 4. **A page that must look like another product** (a site preview, a game) keeps its own styling.
 5. **Freeze a page before it leaves Scratch or when it must never change:** `bun ~/.claude/skills/scratch/freeze.ts <page.html | folder>`. It freezes the kit as the page sees it, the user's and the project's layers included. A plain page becomes one file, `<name>.frozen.html`, with the kit and the page's own local stylesheets, scripts and pictures inside; the command warns of anything it could not take in (a module script, a missing file, a link to another page), and then the file needs that beside it. A React page's folder is copied to `<folder>/frozen/` with its own copy of the kit and the layers' files, and shows in Scratch at `frozen/` under the page's own address. Tell the user where it went.
 
+## Keep a piece
+
+When the user says keep, save or reuse about something on a page ("keep that timeline", "save that card for this project"), move it into a layer so every later page can use it. Call these **components** when you talk to the user ("your components", "this project's components").
+
+1. **Which layer.** The user's (`user`, every project) unless the user says "for this project" or the piece carries the project's brand (its colours, logo, wording): then the project's (`project`).
+2. **Name it** for what it is, `Timeline`, `StatusPill`. A variant of one of shadcn's pieces the kit has (Card, Badge, Alert…) takes shadcn's name only when the user wants every such piece to look like this one (step 4: `--shadow`); otherwise name it for what it adds (`DashedCard`).
+3. **Make it a piece of its own** in the page's folder: `<Name>.jsx` with `export function <Name>`, importing only react, react-dom, the kit and its own stylesheet; its styles in `<Name>.css`, reading the kit's tokens (`kit.md` says what a layer's folder holds); and an example, a file whose default export draws it with made-up data. A plain page uses the piece's classes through the layer's stylesheet.
+4. **Run** `bun ~/.claude/skills/scratch/keep.ts <user|project> <Name> --piece <Name.jsx> --example <example.jsx> [--css <Name.css>] --line "<what it is for, one line>" [--kind <Shells|Layout|Pieces|Charts|Icons|its own>]`. It writes the files and the catalog line, checks the piece and its example load, and prints what it did; it leaves the folder as it was when anything fails. These are the rules, and the only place they are written:
+   - **A name the layer already has** is replaced only when the user said to (`--replace`); otherwise give the piece another name. A replace with no `--css` takes the old `<Name>.css` away, since those styles were the old piece's.
+   - **A name another layer has** (Varnick's, or the user's when keeping to the project) is taken over only with `--shadow`, and only when the user wants every such piece to look like this one; the piece then replaces that one on every page the layer reaches.
+   - **A name a nearer layer has** (the project's, when keeping to the user's) is not refused, since the user's piece is still wanted in other projects, but pages in that project keep getting the project's: the summary says so. Tell the user, leave the page as it is, and if they want this one there, keep it to the project's under another name or replace the project's.
+5. **Change the page** to import the piece by name from `varnick-kit/v1`, and delete its local copy and its styles (unless step 4's summary said a nearer layer's piece wins).
+6. **Say where it went in one line**: "Kept Timeline in your components, for every project." or "Kept Banner in this project's components; it travels with the project once you commit `.varnick/kit`." If it replaced a piece, or a nearer layer's wins, say which and where. Say once that a change to a kept piece reaches every page that uses it, and that freezing keeps a page as it is.
+
+## Show the gallery
+
+When the user asks to see their components ("show me my components", "what pieces do I have"): run `bun ~/.claude/skills/scratch/show-gallery.ts <area>`, with the area from step 2 of "Show the user something", and don't write a page of your own. The gallery is a page Scratch draws from every layer: each piece by kind with its name, its layer, its line and its example in light and dark side by side, a replaced piece marked with the layer that wins, and what is left out and why. The command makes it the area's page and keeps the page that was there as `page.html`; say so, and that "back to my page" is `show-gallery.ts <area> --back`. A piece it lists without a line or an example is one to fix: write the missing catalog line or `<Name>.example.jsx` in the layer's folder.
+
 ## The page
 
 - `index.html` loads `./main.tsx` with a module script. React 19 and react-dom are installed: import from `"react"` and `"react-dom/client"`. Plain HTML, TS and CSS work too.
