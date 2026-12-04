@@ -1,7 +1,7 @@
 // make check-kit: Varnick's kit (apps/scratch/kit) is add-only by version. A version records what a page may use (the pieces and their props, the classes, the tokens, the
 // hooks kit.js reads) in kit/exports.json, and this check fails when the kit has lost or renamed any of it, when it has something the record lacks (record it:
 // `bun scripts/check-kit.ts --record`), when a version has no record or a record has no version, when a piece is missing from the catalog or from the gallery (gallery.json lists
-// each export once, in the words kit.md has for it, and examples.jsx has an example for each entry), and when a colour can't be read in one of the themes. Offline.
+// each export once, in the words kit.md has for it, and examples.jsx has an example for each entry), when kit.md leaves out a class a plain page writes, and when a colour can't be read in one of the themes. Offline.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { galleryFiles, kitVersions } from "../apps/scratch/kit.ts";
@@ -132,6 +132,8 @@ const readable: [string, string, number][] = [
 function contrastProblems(version: string, css: string): string[] {
   const pairs: Record<string, [string, string]> = {};
   for (const m of css.matchAll(/--([a-z0-9-]+):\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/gi)) pairs[m[1]] = [m[2], m[3]];
+  // A token that is another's (`--s1: var(--accent)`) is that colour; one that points at nothing readable stays unread, and is said below.
+  for (const m of css.matchAll(/--([a-z0-9-]+):\s*var\(--([a-z0-9-]+)\)\s*[;}]/gi)) if (pairs[m[2]]) pairs[m[1]] = pairs[m[2]];
   const problems: string[] = [];
   for (const [fg, bg, min] of readable) {
     for (const [i, theme] of ["light", "dark"].entries()) {
@@ -217,6 +219,10 @@ export function checkKit(options: { kitDir: string; catalog: string }): string[]
 
     for (const name of Object.keys(now.exports)) {
       if (!new RegExp(`\\b${name}\\b`).test(catalogText)) problems.push(`${version}: the piece ${name} is not named in the catalog`);
+    }
+    // A plain page writes the classes by hand, so the catalog says each one, as a whole name (`k-card` is not `k-card-title`).
+    for (const name of now.classes) {
+      if (!new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(catalogText)) problems.push(`${version}: the class ${name} is not in the catalog; a plain page can't know to use it`);
     }
 
     problems.push(...galleryProblems(version, join(kitDir, version), Object.keys(now.exports), catalogText));

@@ -581,6 +581,23 @@ describe("the gallery: every piece of every layer, drawn by one page the server 
     expect((await get(galleryUrl)).status).toBe(200);
   });
 
+  test("it shows Varnick's tokens and the ones each layer's tokens.css sets, saying which of Varnick's they replace, and follows a change to the file", async () => {
+    const code = await gallery();
+    expect(code).toContain('"tokens":[{"layer":"varnick","tokens":[');
+    expect(code).toContain('{"name":"--s1","value":"var(--accent)"}');
+    expect(code).toMatch(/\{"layer":"user","tokens":\[\{"name":"--accent","value":"purple","replaces":"light-dark\([^"]+\)"\}\]\}/);
+    // The project's has no tokens.css, so no group.
+    expect(code).not.toContain('"layer":"project","tokens"');
+    messages.length = 0;
+    writeFileSync(join(userKit, "tokens.css"), ":root { --accent: teal; --brand: #123456; }\n");
+    await until(async () => (await gallery()).includes('"name":"--brand","value":"#123456"}'), "the changed tokens");
+    expect(await gallery()).toContain('"value":"teal"');
+    // The stylesheet changed too, so pages reload, as they did before the gallery.
+    await until(() => messages.some((m) => m.includes('"full-reload"')), "the reload");
+    writeFileSync(join(userKit, "tokens.css"), ":root { --accent: purple; }\n");
+    await until(async () => !(await gallery()).includes('"--brand"'), "the tokens to be as they were");
+  });
+
   test("an example is served by its layer and name, drawn by the page's own React, and only when it can be drawn", async () => {
     const response = await get("/@id/varnick-kit-example/user/Timeline.jsx");
     expect(response.status).toBe(200);

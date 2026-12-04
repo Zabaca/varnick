@@ -4,6 +4,32 @@
 import { catalogEntries, defaultKind, type CatalogEntry } from "./catalog.ts";
 import type { Layer } from "./kit.ts";
 
+/** A custom property of a stylesheet: its name with the dashes, and its value as written. */
+export type Token = { name: string; value: string };
+
+// A value is a line of a stylesheet, not a document.
+const tokenValueLimit = 200;
+
+/** The custom properties a stylesheet declares, in the order they first appear, the last value of a name winning. A reader of it, not a parser: no selector is kept, and a value ends at its `;` outside any bracket. */
+export function tokensOf(css: string): Token[] {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const found = new Map<string, string>();
+  for (const m of text.matchAll(/(?<=[{;]\s*)(--[A-Za-z0-9_-]+)\s*:/g)) {
+    const start = m.index + m[0].length;
+    let depth = 0;
+    let end = start;
+    for (; end < text.length; end++) {
+      const ch = text[end];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth = Math.max(0, depth - 1);
+      else if (depth === 0 && (ch === ";" || ch === "}")) break;
+    }
+    const value = text.slice(start, end).replace(/\s+/g, " ").trim().slice(0, tokenValueLimit);
+    if (value) found.set(m[1], value);
+  }
+  return [...found].map(([name, value]) => ({ name, value }));
+}
+
 /** A layer's piece file, as `readLayer` found it. */
 export type PieceFile = { file: string; names: string[]; defaultName?: string };
 
@@ -14,6 +40,8 @@ export type GalleryLayer = {
   broken: { file: string; problem: string }[];
   catalog?: string;
   examples: { name: string; problem?: string }[];
+  /** What its `tokens.css` declares. */
+  tokens?: Token[];
 };
 
 /** A piece of Varnick's version, from `gallery.json` beside it: `names` are the exports it stands for (Card, CardHeader and the rest). */
@@ -39,8 +67,13 @@ export type GalleryEntry = {
   replaces: { name: string; layer: Layer["name"] | "varnick" }[];
 };
 
+/** The tokens of one source: Varnick's, or a layer's own (`replaces` is Varnick's value for a token the layer sets again). */
+export type TokenGroup = { layer: Layer["name"] | "varnick"; tokens: (Token & { replaces?: string })[] };
+
 export type GalleryModel = {
   version: string;
+  /** Varnick's tokens, then each layer's that has any. */
+  tokens: TokenGroup[];
   /** Which layers have a folder. */
   layers: Record<Layer["name"], boolean>;
   kinds: string[];
@@ -70,8 +103,14 @@ const kindOrder = ["Shells", "Layout", "Pieces", "Charts", "Icons"];
 const nearness: Record<Layer["name"] | "varnick", number> = { project: 0, user: 1, varnick: 2 };
 
 /** `layers` furthest first, as `readLayers` gives them. */
-export function galleryModel(options: { version: string; varnick: VarnickPiece[]; layers: GalleryLayer[] }): GalleryModel {
+export function galleryModel(options: { version: string; varnick: VarnickPiece[]; varnickTokens?: Token[]; layers: GalleryLayer[] }): GalleryModel {
   const { version, varnick, layers } = options;
+  const varnickTokens = options.varnickTokens ?? [];
+  const was = new Map(varnickTokens.map((token) => [token.name, token.value]));
+  const tokens: TokenGroup[] = [
+    ...(varnickTokens.length ? [{ layer: "varnick" as const, tokens: varnickTokens }] : []),
+    ...layers.filter((layer) => layer.tokens?.length).map((layer) => ({ layer: layer.name, tokens: layer.tokens!.map((token) => (was.has(token.name) ? { ...token, replaces: was.get(token.name)! } : token)) })),
+  ];
   const byLayer = new Map(layers.map((layer) => [layer.name, layer]));
   const claims = new Map(layers.map((layer) => [layer.name, claimsOf(layer.pieces)]));
   const varnickKind = new Map(varnick.map((piece) => [piece.name, piece.kind]));
@@ -174,6 +213,7 @@ export function galleryModel(options: { version: string; varnick: VarnickPiece[]
   );
   return {
     version,
+    tokens,
     layers: { user: byLayer.has("user"), project: byLayer.has("project") },
     kinds,
     entries,

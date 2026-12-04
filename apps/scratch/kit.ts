@@ -17,7 +17,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
-import { claimsOf, galleryModel, type GalleryLayer, type GalleryModel, type VarnickPiece } from "./gallery.ts";
+import { claimsOf, galleryModel, tokensOf, type GalleryLayer, type GalleryModel, type Token, type VarnickPiece } from "./gallery.ts";
 
 const kitPath = "/__varnick/kit/";
 
@@ -290,7 +290,18 @@ export function galleryLayer(contents: LayerContents, options: { installed?: (pk
     if (!name || !path) continue;
     examples.push({ name, problem: problemWith(readFileSync(path, "utf8"), contents.dir, options.installed) });
   }
-  return { name: contents.layer.name, pieces: contents.pieces, broken: contents.broken, catalog, examples };
+  // The tokens a layer sets are in its `tokens.css`, which a page gets too (any other stylesheet's custom properties are its piece's own).
+  const tokensPath = realFileIn(contents.dir, "tokens.css");
+  const tokens = tokensPath && basename(tokensPath) === "tokens.css" && statSync(tokensPath).size <= catalogLimit ? tokensOf(readFileSync(tokensPath, "utf8")) : [];
+  return { name: contents.layer.name, pieces: contents.pieces, broken: contents.broken, catalog, examples, tokens };
+}
+
+/** Varnick's tokens for a version: what the `:root` of its stylesheet declares, none when the version has no stylesheet. */
+export function varnickTokens(kitDir: string, version: string): Token[] {
+  const file = kitFile(kitDir, version, "kit.css");
+  const css = file ? readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "") : "";
+  const root = /:root\s*\{([\s\S]*?)\n\}/.exec(css)?.[1];
+  return root ? tokensOf(`{${root}}`) : [];
 }
 
 /** Varnick's own pieces for a version, from the version folder's list of them (`galleryFiles.pieces`): none when it has no such file or it can't be read. */
@@ -429,7 +440,7 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
   const galleryNow = () => {
     const version = kitVersions(kitDir).at(-1) ?? "";
     const found = readLayersAndAllow();
-    const model = galleryModel({ version, varnick: varnickPieces(kitDir, version), layers: found.map((contents) => galleryLayer(contents, { installed })) });
+    const model = galleryModel({ version, varnick: varnickPieces(kitDir, version), varnickTokens: varnickTokens(kitDir, version), layers: found.map((contents) => galleryLayer(contents, { installed })) });
     return { model, found, examples: model.entries.filter((entry) => entry.layer !== "varnick" && entry.example).map((entry) => entry.id) };
   };
   const exampleSource = (id: string): string => {

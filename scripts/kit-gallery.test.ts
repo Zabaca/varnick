@@ -5,8 +5,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { catalogEntries, oneLine, withCatalogLine } from "../apps/scratch/catalog.ts";
-import { galleryModel, type GalleryLayer, type VarnickPiece } from "../apps/scratch/gallery.ts";
-import { galleryLayer, gallerySource, layerFolderToWrite, layersFor, readLayer, varnickPieces } from "../apps/scratch/kit.ts";
+import { galleryModel, tokensOf, type GalleryLayer, type VarnickPiece } from "../apps/scratch/gallery.ts";
+import { galleryLayer, gallerySource, layerFolderToWrite, layersFor, readLayer, varnickPieces, varnickTokens } from "../apps/scratch/kit.ts";
 import { keep } from "../apps/scratch/skill/keep.ts";
 import { hideGallery, showGallery } from "../apps/scratch/skill/show-gallery.ts";
 import { layersIn, put, removeTempFolders, tempFolder } from "./kit-test-helpers";
@@ -138,6 +138,55 @@ describe("the gallery's model", () => {
   test("a default export is the piece named for its file", () => {
     const model = galleryModel({ version: "v1", varnick: [], layers: [layer("user", { pieces: [piece("Thing.jsx", [], "Thing")] })] });
     expect(model.entries[0]).toMatchObject({ name: "Thing", names: ["Thing"] });
+  });
+});
+
+describe("the tokens the gallery shows", () => {
+  test("a stylesheet's custom properties: name and value, comments left out, the last of a name wins, a long value is cut", () => {
+    const css = `/* --fake: 1; */ :root { --accent: light-dark(#6d28d9, #b794f6); --radius:2px;
+      --font: "A B", serif; --accent: orange; }
+    [data-theme="dark"] { --muted: #999; }
+    .not-a-token { color: red; background: url(data:image/png;base64,AAA); --x: ${"y".repeat(400)}; }`;
+    const tokens = tokensOf(css);
+    expect(tokens.map((t) => t.name)).toEqual(["--accent", "--radius", "--font", "--muted", "--x"]);
+    expect(tokens.find((t) => t.name === "--accent")?.value).toBe("orange");
+    expect(tokens.find((t) => t.name === "--font")?.value).toBe('"A B", serif');
+    expect(tokens.find((t) => t.name === "--x")!.value.length).toBeLessThanOrEqual(200);
+    expect(tokensOf("")).toEqual([]);
+  });
+
+  test("a layer's tokens say which of Varnick's they replace, and Varnick's are listed first", () => {
+    const model = galleryModel({
+      version: "v1",
+      varnick,
+      varnickTokens: [{ name: "--accent", value: "light-dark(#197a3e, #5fd08a)" }, { name: "--radius", value: "12px" }],
+      layers: [layer("user", { tokens: [{ name: "--accent", value: "purple" }, { name: "--brand", value: "#123456" }] }), layer("project", {})],
+    });
+    expect(model.tokens.map((group) => group.layer)).toEqual(["varnick", "user"]);
+    expect(model.tokens[0].tokens).toEqual([{ name: "--accent", value: "light-dark(#197a3e, #5fd08a)" }, { name: "--radius", value: "12px" }]);
+    expect(model.tokens[1].tokens).toEqual([
+      { name: "--accent", value: "purple", replaces: "light-dark(#197a3e, #5fd08a)" },
+      { name: "--brand", value: "#123456" },
+    ]);
+  });
+
+  test("no tokens file gives no group; Varnick's come from the version's stylesheet root", () => {
+    expect(galleryModel({ version: "v1", varnick, layers: [layer("user", {})] }).tokens).toEqual([]);
+    const kit = join(tempFolder(), "kit");
+    put(join(kit, "v1"), { "kit.css": ":root {\n  --bg: #fff; /* x */\n  --s1: var(--accent);\n}\n.k-a { --local: 1; }\n" });
+    expect(varnickTokens(kit, "v1")).toEqual([{ name: "--bg", value: "#fff" }, { name: "--s1", value: "var(--accent)" }]);
+    expect(varnickTokens(kit, "v9")).toEqual([]);
+  });
+
+  test("a layer's tokens.css is read as a file of the layer: a link out of the folder gives none", () => {
+    const root = tempFolder();
+    const { user, project } = layersIn(root);
+    put(user.dir, { "tokens.css": ":root { --accent: teal; }\n", "A.jsx": "export const A = 1;\n" });
+    expect(galleryLayer(readLayer(user)!).tokens).toEqual([{ name: "--accent", value: "teal" }]);
+    writeFileSync(join(root, "outside.css"), ":root { --secret: 1; }");
+    put(project.dir, { "A.jsx": "export const A = 1;\n" });
+    symlinkSync(join(root, "outside.css"), join(project.dir, "tokens.css"));
+    expect(galleryLayer(readLayer(project)!).tokens).toEqual([]);
   });
 });
 

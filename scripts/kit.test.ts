@@ -38,7 +38,9 @@ const jsx = `export const Card = part("div", "k-card");
 export function Badge({ variant = "default", className, ...p }) { return null; }
 export function Chart({ data, height = 220, color = seriesColor(0), title }) { return null; }
 `;
-const catalog = "- **Card**: a panel.\n- **Badge**: a pill.\n- **Chart**: a chart.\n";
+// Every class of the stylesheet is in the catalog too: what a plain page writes by hand.
+const plain = "Plain: `k-card`, `k-card-title`, `k-badge-success`.\n";
+const catalog = "- **Card**: a panel.\n- **Badge**: a pill.\n- **Chart**: a chart.\n" + plain;
 const gallery = [
   { name: "Card", names: ["Card"], kind: "Pieces", line: "a panel" },
   { name: "Badge", names: ["Badge"], kind: "Pieces", line: "a pill" },
@@ -74,6 +76,41 @@ describe("the shipped kit", () => {
   });
 });
 
+// What a hand test of the looks found wrong, held in the stylesheet (checked in a browser by hand: Playwright is no dependency of this repo, so this reads the rules).
+describe("the shipped stylesheet's looks", () => {
+  const sheet = readFileSync(join(shippedKit, "v1/kit.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = (selector: string) => sheet.split("}").map((block) => block.split("{")).find(([head]) => head?.trim() === selector)?.[1] ?? "";
+  const token = (name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(sheet)?.[1].trim() ?? "";
+  const px = (name: string) => parseFloat(token(name));
+
+  test("headings step down: the title is larger than a section, which is larger than a subsection and body text", () => {
+    expect(px("--text-heading")).toBeGreaterThan(px("--text-h2"));
+    expect(px("--text-h2")).toBeGreaterThan(px("--text-h3"));
+    expect(px("--text-h3")).toBeGreaterThan(px("--text-body"));
+    // Every heading of a reading shell takes its size from the scale, at no specificity, so a piece's own class still wins.
+    for (const level of ["h1", "h2", "h3"]) expect(sheet).toMatch(new RegExp(`:where\\(\\.k-page, \\.k-dashboard\\) ${level} \\{[^}]*font-size: var\\(--text-`));
+  });
+
+  test("a plain table with no wrapper scrolls itself instead of widening the page", () => {
+    expect(rule(".k-table")).toMatch(/display:\s*block/);
+    expect(sheet).toMatch(/\.k-table-wrap,\s*\.k-table\s*\{[^}]*overflow-x:\s*auto/);
+    expect(rule(".k-table-wrap > .k-table")).toMatch(/display:\s*table/);
+  });
+
+  test("a dashboard spaces its children", () => {
+    expect(rule(".k-dashboard")).toMatch(/display:\s*grid/);
+    expect(rule(".k-dashboard")).toMatch(/gap:\s*\d+px/);
+  });
+
+  test("the first chart series is the accent, so a layer that changes the accent changes it", () => {
+    expect(token("--s1")).toBe("var(--accent)");
+  });
+
+  test("an inline piece keeps its own width in a column that would stretch it", () => {
+    for (const selector of [".k-badge", ".k-btn", ".k-tabs-list"]) expect([selector, rule(selector)]).toEqual([selector, expect.stringMatching(/width:\s*fit-content/)]);
+  });
+});
+
 describe("what a piece's props are", () => {
   test("every prop of a signature whose defaults call functions or hold brackets", () => {
     const { kit } = madeUpKit();
@@ -104,6 +141,9 @@ describe("a kit that only grows", () => {
     writeFileSync(join(kit, "v1/kit.css"), css + ".k-card-extra { color: var(--muted); }\n");
     expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("k-card-extra");
     recordKit(kit);
+    // Recorded, but a plain page still has to be told of it.
+    expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("the class k-card-extra is not in the catalog");
+    writeFileSync(catalog, readFileSync(catalog, "utf8") + "`k-card-extra`\n");
     expect(checkKit({ kitDir: kit, catalog })).toEqual([]);
   });
 });
@@ -174,7 +214,7 @@ describe("a kit that is not ready to ship", () => {
 
   test("a piece the catalog doesn't name", () => {
     const { kit, catalog } = madeUpKit();
-    writeFileSync(catalog, "- **Card**: a panel.\n");
+    writeFileSync(catalog, "- **Card**: a panel.\n" + plain);
     expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("Badge");
   });
 
@@ -189,14 +229,14 @@ describe("a kit that is not ready to ship", () => {
   test("a gallery line that is not the catalog's words for the piece, or a piece the catalog doesn't bold", () => {
     const { kit, catalog } = madeUpKit();
     // Wording and spacing aside, kit.md's line for a piece holds the gallery's.
-    writeFileSync(catalog, "- **Card**: A   panel, with more.\n- **Badge**: a pill.\n- **Chart**: a chart.\n");
+    writeFileSync(catalog, "- **Card**: A   panel, with more.\n- **Badge**: a pill.\n- **Chart**: a chart.\n" + plain);
     expect(checkKit({ kitDir: kit, catalog })).toEqual([]);
-    writeFileSync(catalog, "- **Card**: a bordered box.\n- **Badge**: a pill.\n- **Chart**: a chart.\n");
+    writeFileSync(catalog, "- **Card**: a bordered box.\n- **Badge**: a pill.\n- **Chart**: a chart.\n" + plain);
     const problems = checkKit({ kitDir: kit, catalog }).join("\n");
     expect(problems).toContain('gallery.json\'s line for Card ("a panel") is not in kit.md\'s line for it');
     expect(problems).not.toContain("line for Badge");
     // Named, but not as a catalog line does (in bold): nothing for the gallery's line to agree with.
-    writeFileSync(catalog, "- **Card**: a panel.\n- Badge: a pill.\n- **Chart**: a chart.\n");
+    writeFileSync(catalog, "- **Card**: a panel.\n- Badge: a pill.\n- **Chart**: a chart.\n" + plain);
     expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("kit.md has no line that names Badge in bold");
   });
 
@@ -213,6 +253,28 @@ describe("a kit that is not ready to ship", () => {
     expect(problems).toContain("without a name, names, kind and line");
     rmSync(join(kit, "v1/gallery.json"));
     expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("gallery.json is missing");
+  });
+
+  test("a class the catalog never mentions, as a whole name: k-card in the catalog is not k-card-title", () => {
+    const { kit, catalog } = madeUpKit();
+    writeFileSync(catalog, "- **Card**: a panel.\n- **Badge**: a pill.\n- **Chart**: a chart.\nPlain: `k-card`, `k-badge-success`.\n");
+    const problems = checkKit({ kitDir: kit, catalog }).join("\n");
+    expect(problems).toContain("the class k-card-title is not in the catalog");
+    expect(problems).not.toContain("the class k-card is not");
+    expect(problems).not.toContain("k-badge-success is not");
+  });
+
+  test("a colour that is another token's (series 1 follows the accent) is checked as that colour, and one that is nothing readable is said", () => {
+    const { kit, catalog } = madeUpKit();
+    edit(join(kit, "v1/kit.css"), "--s1: light-dark(#106030, #66dd88);", "--s1: var(--accent);");
+    recordKit(kit);
+    expect(checkKit({ kitDir: kit, catalog })).toEqual([]);
+    // Its colour is now the accent's, so an accent too faint for a chart is the series' problem too.
+    edit(join(kit, "v1/kit.css"), "--accent: light-dark(#106030, #66dd88);", "--accent: light-dark(#106030, #335544);");
+    const faint = checkKit({ kitDir: kit, catalog }).join("\n");
+    expect(faint).toMatch(/--s1 on --panel is [\d.]+ in the dark theme/);
+    edit(join(kit, "v1/kit.css"), "--s1: var(--accent);", "--s1: var(--nowhere);");
+    expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("--s1 or --panel is not a light-dark pair");
   });
 
   test("a colour a reader can't see in one theme", () => {

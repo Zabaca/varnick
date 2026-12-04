@@ -27,6 +27,7 @@ function Gallery({ model, examples }) {
           <span>{count("user")} yours</span>
           <span>{count("project")} this project's</span>
           <span>kit {model.version}</span>
+          {model.tokens.length ? <a href="#tokens">tokens</a> : null}
         </p>
       </header>
 
@@ -46,8 +47,46 @@ function Gallery({ model, examples }) {
           </section>
         );
       })}
+      <Tokens groups={model.tokens} />
     </div>
   );
+}
+
+// Varnick's tokens and what each layer sets again, so a restyle by a layer can be read at a glance: a token with the value, and a swatch of it in light and in dark where it is a colour.
+function Tokens({ groups }) {
+  if (!groups.length) return null;
+  return (
+    <section className="g-kind" id="tokens" aria-labelledby="tokens-title">
+      <h2 id="tokens-title">Tokens <span>{groups.reduce((sum, group) => sum + group.tokens.length, 0)}</span></h2>
+      <div className="g-tokens">
+        {groups.map((group) => (
+          <article key={group.layer} className="g-token-group" aria-label={`${LAYER[group.layer]} tokens`}>
+            <header>
+              <h3>{group.layer === "varnick" ? "Varnick's tokens" : `${LAYER[group.layer]} tokens`}</h3>
+              <span className={`g-layer g-layer-${group.layer}`}>{group.layer === "varnick" ? "defaults" : `${group.tokens.length} set`}</span>
+            </header>
+            <ul className="g-token-list">
+              {group.tokens.map((token) => (
+                <li key={token.name} className="g-token">
+                  <Swatch value={token.value} />
+                  <code>{token.name}{group.layer !== "varnick" && !token.replaces ? " (new)" : ""}</code>
+                  <span className="g-token-value">{token.value}</span>
+                  {token.replaces ? <span className="g-token-was">replaces Varnick's <code>{token.replaces}</code></span> : null}
+                </li>
+              ))}
+            </ul>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Swatch({ value }) {
+  // The browser says yes to any value with a var() in it, so a var() counts only as the whole value (`var(--accent)`); `2px solid var(--accent)` is not a colour.
+  const colour = typeof CSS !== "undefined" && CSS.supports("color", value) && (!value.includes("var(") || /^var\(--[\w-]+\)$/.test(value));
+  if (!colour) return <span className="g-swatch g-swatch-none" aria-hidden="true" />;
+  return <span className="g-swatch" aria-hidden="true">{["light", "dark"].map((theme) => <i key={theme} data-theme={theme} style={{ background: value }} />)}</span>;
 }
 
 function Notes({ entry }) {
