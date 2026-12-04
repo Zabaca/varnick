@@ -122,7 +122,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -281,6 +281,20 @@ check-messages:
 # No Varnick, no Vite and no network; it runs on the Bun `make build` fetches.
 check-scratch:
 	@.build/release/bun test scripts/scratch-send.test.ts
+
+# Varnick's kit (apps/scratch/kit; option 01 of `scratch-pages-start-from-nothing`) is add-only by version: what each version exports is recorded in kit/exports.json and the
+# check fails when anything is gone or renamed, when the record or the catalog (skill/kit.md) lacks something, or when a colour can't be read in a theme (scripts/check-kit.ts);
+# and freezing a page (skill/freeze.ts). Offline, on the Bun `make build` fetches. `app-guard` runs it. After an addition: `bun scripts/check-kit.ts --record`.
+check-kit:
+	@.build/release/bun scripts/check-kit.ts
+	@.build/release/bun test scripts/kit.test.ts scripts/scratch-freeze.test.ts
+
+# Scratch's server over real HTTP against a temporary project: the kit by one name, one React shared by a page and the kit, the kit's stylesheet and script by path, pages written
+# before the kit loading as before, a frozen page (scripts/scratch-kit.test.ts). Fetches Vite (`bun install --frozen-lockfile` in apps/scratch) and React (Scratch's own install in the
+# temporary project), so a local check, not part of the build. It runs on the Bun on the PATH, the one Scratch runs under in a pane: the bundled one's signature refuses Vite's native module.
+check-scratch-kit:
+	@cd apps/scratch && bun install --frozen-lockfile
+	@bun test scripts/scratch-kit.test.ts
 
 # What a page pane says when its page fails to load and when it tries again (`LoadFailure`, Packages/VarnickPeer; option 02 of `two-browser-panes`, step 6):
 # the waiting text and 1.5 s of a local address, the host's reason and 3 s of a proxied page, the cases with no card, and which address the engine reports
@@ -582,6 +596,7 @@ APP_BUILD_VERSION = $(shell date -u -r $(APP_COMMIT_TIME) +%Y%m%d.%H%M)
 # Every refusal is one `error:` line, and none reaches the build. The identity's script says its own reasons.
 app-guard:
 	@$(MAKE) --no-print-directory check-apps
+	@$(MAKE) --no-print-directory check-kit
 	@$(MAKE) --no-print-directory check-licences
 	@if ! git diff --quiet HEAD --; then echo "error: app: the checkout has changes to tracked files; a published build matches a commit" >&2; exit 1; fi
 	@scripts/signing-identity.sh --developer-id >/dev/null || { echo "error: app: no Developer ID Application identity to sign with (an app is never ad hoc); fix SIGN_IDENTITY in Makefile.local" >&2; exit 1; }

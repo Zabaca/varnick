@@ -20,6 +20,7 @@ is, and [`docs/guide.md`](docs/guide.md) what it needs.
   Publishing the files as a release is a separate step by hand: [`docs/releasing.md`](docs/releasing.md).
 - **`bun test`**, run in `PhonePage/`, tests the Phone page's server and its page.
 - **`make check-apps`** checks every entry of the catalog in `apps/`, offline. `make app` runs it first.
+- **`make check-kit`** checks that Scratch's kit only grows (nothing a page may use is removed or renamed) and freezing, offline; `make app` runs it too. **`make check-scratch-kit`** starts Scratch's server against a temporary project and asks it for the kit over HTTP; it fetches Vite and React, so it is a local check.
 - **`make check-mcp`** checks, after `make build`, what `Varnick --mcp` lists for each set of tools and what it refuses,
   with no running Varnick.
 - **There is no Swift test target.** Swift changes are checked by `make build` and then by hand in a running

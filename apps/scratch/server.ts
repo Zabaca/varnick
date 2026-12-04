@@ -5,11 +5,12 @@
 // Layout: the scratch root, <project>/.varnick/scratch/, holds the page packages
 // (package.json, node_modules) and one folder per Claude pane, which is a Vite root. Pages
 // resolve packages from the root above them. The root's .gitignore ignores everything, so
-// the project's own ignore file needs no edit.
+// the project's own ignore file needs no edit. Varnick's kit (kit/, resolved by kit.ts) is what pages are built from; skill/kit.md lists it.
 import react from "@vitejs/plugin-react";
 import { appendFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { createLogger, createServer, type Plugin } from "vite";
+import { kitPlugin } from "./kit.ts";
 import { sendMiddleware } from "./send";
 
 const port = Number(process.env.PORT);
@@ -135,7 +136,10 @@ const server = await createServer({
   // Vite starts before the page exists in a new area, so react-dom/client would be found only
   // at request time and optimized into a second copy of React ("Invalid hook call").
   optimizeDeps: { include: ["react-dom/client"] },
-  plugins: [react(), sendRoute(), placeholderUntilPage()],
+  // The kit lives in Scratch's folder, outside the scratch root, and its React must be the page's or a hook in a kit piece fails with "Invalid hook call". The optimizer above
+  // already hands both the one copy (tried, scripts/scratch-kit.test.ts); this makes a kit file's React and react-dom resolve from the root even where it hasn't seen the import.
+  resolve: { dedupe: ["react", "react-dom"] },
+  plugins: [kitPlugin({ kitDir: join(appDir, "kit") }), react(), sendRoute(), placeholderUntilPage()],
   server: {
     host: "127.0.0.1",
     port,

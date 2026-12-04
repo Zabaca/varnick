@@ -1,0 +1,185 @@
+// make check-kit: freezing a Scratch page (apps/scratch/skill/freeze.ts). The seam is the command's function over a folder on disk: a made-up kit and made-up pages in a
+// temporary folder. A frozen page keeps its look when the kit changes, and a plain page frozen to one file needs nothing else. Offline.
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { freeze } from "../apps/scratch/skill/freeze";
+
+const folders: string[] = [];
+afterAll(() => folders.forEach((f) => rmSync(f, { recursive: true, force: true })));
+
+/** A temporary Scratch area with a made-up kit beside it. */
+function setup(): { area: string; kitDir: string } {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "scratch-freeze-")));
+  folders.push(root);
+  const kitDir = join(root, "kit");
+  mkdirSync(join(kitDir, "v1"), { recursive: true });
+  writeFileSync(join(kitDir, "v1/kit.css"), ":root { --accent: green; }\n.k-card { color: var(--accent); }\n");
+  writeFileSync(join(kitDir, "v1/kit.js"), "(() => { document.title = 'kit'; })();\n");
+  writeFileSync(join(kitDir, "v1/index.jsx"), 'import "./kit.css";\nimport "./kit.js";\nexport const Card = () => null;\n');
+  const area = join(root, "area");
+  mkdirSync(area);
+  return { area, kitDir };
+}
+
+const plainPage = `<!doctype html>
+<html><head>
+  <link rel="stylesheet" href="/__varnick/kit/v1/kit.css">
+</head><body><div class="k-card">hi</div>
+<script src="/__varnick/kit/v1/kit.js" defer></script></body></html>
+`;
+// The page's own files: a stylesheet, a script and a picture (a one-pixel PNG).
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+const ownPage = plainPage.replace("</head>", '  <link rel="stylesheet" href="./own.css">\n</head>').replace("hi</div>", 'hi</div><img src="./picture.png" alt="">').replace("</body>", '<script src="./own.js"></script></body>');
+function writeOwnFiles(area: string) {
+  writeFileSync(join(area, "own.css"), "p { color: tomato; }\n");
+  writeFileSync(join(area, "own.js"), "window.own = 1;\n");
+  writeFileSync(join(area, "picture.png"), pixel);
+}
+
+describe("a plain page", () => {
+  test("freezes into one file that holds the kit's stylesheet and script and needs no server path", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "index.html"), plainPage);
+    const { path, warnings } = freeze({ target: join(area, "index.html"), kitDir });
+    expect(path).toBe(join(area, "index.frozen.html"));
+    const frozen = readFileSync(path, "utf8");
+    expect(frozen).not.toContain("/__varnick/kit");
+    expect(frozen).toContain(".k-card { color: var(--accent); }");
+    expect(frozen).toContain("document.title = 'kit'");
+    expect(warnings).toEqual([]);
+    // The page it was made from is not touched.
+    expect(readFileSync(join(area, "index.html"), "utf8")).toBe(plainPage);
+  });
+
+  test("takes its own local stylesheet, script and pictures into the one file", () => {
+    const { area, kitDir } = setup();
+    writeOwnFiles(area);
+    writeFileSync(join(area, "index.html"), ownPage);
+    const { path, warnings } = freeze({ target: join(area, "index.html"), kitDir });
+    const frozen = readFileSync(path, "utf8");
+    expect(frozen).toContain("p { color: tomato; }");
+    expect(frozen).toContain("window.own = 1;");
+    expect(frozen).toContain(`src="data:image/png;base64,${pixel.toString("base64")}"`);
+    expect(frozen).not.toMatch(/(href|src)="\.\//);
+    expect(warnings).toEqual([]);
+  });
+
+  test("says what it could not take in: a file that is missing, a module script, a link out of the folder", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(
+      join(area, "index.html"),
+      plainPage.replace(
+        "</body>",
+        '<img src="./gone.png"><script type="module" src="./main.tsx"></script><link rel="icon" href="./favicon.ico"><a href="#top">top</a><a href="https://example.test/x">out</a><img src="data:image/gif;base64,R0lGOD"></body>',
+      ),
+    );
+    const { path, warnings } = freeze({ target: join(area, "index.html"), kitDir });
+    expect(warnings.join("\n")).toContain("./gone.png");
+    expect(warnings.join("\n")).toContain("./main.tsx");
+    expect(warnings.join("\n")).toContain("./favicon.ico");
+    expect(warnings.join("\n")).not.toContain("example.test");
+    expect(warnings.join("\n")).not.toContain("#top");
+    expect(warnings.join("\n")).not.toContain("data:image/gif");
+    // What it couldn't take in stays as the page wrote it.
+    expect(readFileSync(path, "utf8")).toContain('src="./gone.png"');
+  });
+
+  test("keeps its look when the kit changes afterwards", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "index.html"), plainPage);
+    const { path } = freeze({ target: join(area, "index.html"), kitDir });
+    const before = readFileSync(path, "utf8");
+    writeFileSync(join(kitDir, "v1/kit.css"), ":root { --accent: purple; }\n");
+    rmSync(join(kitDir, "v1/kit.js"));
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  test("a closing tag inside the kit's script can't end the page's", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(kitDir, "v1/kit.js"), "const s = '</script>';\n");
+    writeFileSync(join(area, "index.html"), plainPage);
+    const frozen = readFileSync(freeze({ target: join(area, "index.html"), kitDir }).path, "utf8");
+    expect(frozen.match(/<\/script>/g)?.length).toBe(1);
+  });
+});
+
+describe("a React page", () => {
+  test("freezes as a folder: its files, with the kit's version beside them and the name resolved to it", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');
+    writeFileSync(join(area, "main.tsx"), 'import { Card } from "varnick-kit/v1";\nimport { Chart } from "varnick-kit/v1/charts.jsx";\nimport "./App";\n');
+    mkdirSync(join(area, "parts"));
+    writeFileSync(join(area, "parts/Deep.tsx"), "import { Card } from 'varnick-kit/v1';\n");
+    writeFileSync(join(kitDir, "v1/charts.jsx"), "export const Chart = () => null;\n");
+    writeFileSync(join(area, ".vite.log"), "noise");
+
+    const { path: out, warnings } = freeze({ target: area, kitDir });
+    expect(out).toBe(join(area, "frozen"));
+    expect(warnings).toEqual([]);
+    expect(readFileSync(join(out, "main.tsx"), "utf8")).toBe('import { Card } from "./kit/v1/index.jsx";\nimport { Chart } from "./kit/v1/charts.jsx";\nimport "./App";\n');
+    expect(readFileSync(join(out, "parts/Deep.tsx"), "utf8")).toBe("import { Card } from '../kit/v1/index.jsx';\n");
+    expect(readdirSync(join(out, "kit/v1")).sort()).toEqual(["charts.jsx", "index.jsx", "kit.css", "kit.js"]);
+    expect(existsSync(join(out, ".vite.log"))).toBe(false);
+    expect(readFileSync(join(area, "main.tsx"), "utf8")).toContain('"varnick-kit/v1"');
+  });
+
+  test("a second freeze doesn't copy the first into itself", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');
+    writeFileSync(join(area, "main.tsx"), 'import { Card } from "varnick-kit/v1";\n');
+    freeze({ target: area, kitDir });
+    const { path } = freeze({ target: area, kitDir });
+    expect(existsSync(join(path, "frozen"))).toBe(false);
+  });
+
+  test("keeps its look when the kit changes afterwards", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');
+    writeFileSync(join(area, "main.tsx"), 'import { Card } from "varnick-kit/v1";\n');
+    const { path } = freeze({ target: area, kitDir });
+    writeFileSync(join(kitDir, "v1/kit.css"), "changed\n");
+    expect(readFileSync(join(path, "kit/v1/kit.css"), "utf8")).toContain("--accent: green");
+  });
+
+  test("its plain pages' kit links point at the copy", () => {
+    const { area, kitDir } = setup();
+    mkdirSync(join(area, "sub"));
+    writeFileSync(join(area, "main.tsx"), 'import { Card } from "varnick-kit/v1";\n');
+    writeFileSync(join(area, "sub/index.html"), plainPage);
+    const { path } = freeze({ target: area, kitDir });
+    const page = readFileSync(join(path, "sub/index.html"), "utf8");
+    expect(page).toContain('href="../kit/v1/kit.css"');
+    expect(page).toContain('src="../kit/v1/kit.js"');
+  });
+
+  test("a React page can't be frozen into one file", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "index.html"), '<script type="module">import { Card } from "varnick-kit/v1";</script>\n');
+    expect(() => freeze({ target: join(area, "index.html"), kitDir })).toThrow(/folder/);
+  });
+});
+
+describe("what can't be frozen", () => {
+  test("a page that uses nothing from the kit", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "index.html"), "<p>hello</p>\n");
+    expect(() => freeze({ target: join(area, "index.html"), kitDir })).toThrow(/nothing from the kit/);
+    expect(() => freeze({ target: area, kitDir })).toThrow(/nothing from the kit/);
+  });
+
+  test("a version the kit doesn't have", () => {
+    const { area, kitDir } = setup();
+    writeFileSync(join(area, "index.html"), plainPage.replaceAll("/v1/", "/v7/"));
+    expect(() => freeze({ target: join(area, "index.html"), kitDir })).toThrow(/v7/);
+  });
+
+  test("a kit version with a folder in it, which the copy would not carry", () => {
+    const { area, kitDir } = setup();
+    mkdirSync(join(kitDir, "v1/more"));
+    writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');
+    writeFileSync(join(area, "main.tsx"), 'import { Card } from "varnick-kit/v1";\n');
+    expect(() => freeze({ target: area, kitDir })).toThrow(/folder/);
+  });
+});

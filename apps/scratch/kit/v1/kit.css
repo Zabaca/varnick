@@ -1,0 +1,297 @@
+/*
+  Varnick's kit, version 1. A version only grows (ADR 0053; scripts/check-kit.ts).
+  Plain CSS custom properties, no Tailwind, no web fonts, no CDN.
+  Light and dark come from the Mac's setting through color-scheme and light-dark();
+  a page or one element can pin a theme with data-theme="light" or "dark".
+  Every piece reads tokens only, so a layer that sets a token restyles every piece.
+  Values: the Phone page's variables (app.css) and the app's Theme enum (LauncherView.swift).
+*/
+
+:root {
+  color-scheme: light dark;
+
+  /* Fonts: the Mac's own, by name, with plain fallbacks. Nothing is fetched. */
+  --font: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --serif: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+
+  /* Colour: Phone page variables (dark first in the file, light under prefers-color-scheme). */
+  --bg: light-dark(#f5f5f4, #111111);
+  --panel: light-dark(#ffffff, #1c1c1c);
+  --line: light-dark(#d8d8d4, #333333);
+  --text: light-dark(#1d1d1b, #e8e8e8);
+  --muted: light-dark(#666666, #9a9a9a);
+  --accent: light-dark(#197a3e, #5fd08a);
+  --accent-fg: light-dark(#ffffff, #0d1a11);
+  --warn: light-dark(#8a5a00, #e0a64a);
+  --danger: light-dark(#b3261e, #ff8a80); /* not in Varnick's tokens today: the kit needs one */
+  --button: light-dark(#ececea, #2a2a2a);
+  --fill: light-dark(rgb(0 0 0 / .05), rgb(255 255 255 / .06)); /* the app's tileFill */
+  --device: light-dark(#1d1d1b, #3a3a3a);
+  --ground: var(--bg); /* what a piece sits on, for the edge cue of a table that scrolls; a card and a stat tile set their own */
+
+  /* Chart series, checked for 3:1 against --panel in both themes (check-contrast.ts). */
+  --s1: light-dark(#197a3e, #5fd08a);
+  --s2: light-dark(#1d62c9, #61adfa);
+  --s3: light-dark(#a15c00, #f2b84d);
+  --s4: light-dark(#7a4bd1, #b38ff2);
+  --s5: light-dark(#b0306c, #e68cbf);
+
+  /* Type scale: titles 13px medium, secondary 11.5px, as Varnick's own panes. */
+  --text-small: 11.5px;
+  --text-body: 13px;
+  --text-title: 13px;
+  --text-heading: 16px;
+  --text-stat: 26px;
+  --text-display: 34px;
+  --leading: 1.5;
+
+  /* Shape: the app's corner and gutter. */
+  --radius: 12px;
+  --radius-control: 8px;
+  --gutter: 16px;
+  --focus: 2px solid var(--accent);
+  --shadow: 0 6px 18px rgb(0 0 0 / .28);
+}
+
+[data-theme="light"] { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
+[data-theme] { background: var(--bg); color: var(--text); }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--text-body)/var(--leading) var(--font); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, p, figure, blockquote { margin: 0; }
+code, kbd, pre { font-family: var(--mono); font-size: .92em; }
+a { color: var(--accent); }
+:focus-visible { outline: var(--focus); outline-offset: 2px; border-radius: 4px; }
+[hidden] { display: none !important; }
+.k-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.k-muted { color: var(--muted); }
+.k-small { font-size: var(--text-small); }
+.k-mono { font-family: var(--mono); }
+.k-num { text-align: right; font-variant-numeric: tabular-nums; }
+.k-title { font-size: var(--text-title); font-weight: 500; }
+.k-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.k-stack { display: grid; gap: 12px; align-content: start; }
+.k-stack-lg { display: grid; gap: 20px; align-content: start; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+
+/* ---------- Shells ---------- */
+
+/* Page: a reading page. */
+.k-page { max-width: 44rem; margin: 0 auto; padding: 28px var(--gutter) 56px; display: grid; gap: 16px; }
+.k-page h1 { font-size: var(--text-heading); font-weight: 500; }
+.k-page p { line-height: 1.6; }
+
+/* Dashboard: a header and a grid of cards. */
+.k-dashboard { max-width: 76rem; margin: 0 auto; padding: 0 var(--gutter) 48px; }
+.k-dash-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; padding: 20px 0 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.k-dash-header h1 { font-size: var(--text-heading); font-weight: 500; }
+.k-dash-header p { color: var(--muted); font-size: var(--text-small); margin-top: 2px; }
+.k-grid { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 560px) { .k-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 720px) {
+  .k-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .k-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .k-col-span-2 { grid-column: span 2; }
+}
+@media (min-width: 1000px) { .k-cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* Deck: slides that scroll and snap, move with the arrow keys, reflow to one column on a phone, print one per page.
+   Bigger text comes from redefining the type tokens, not from scaling a fixed stage. */
+html:has(.k-deck) { scroll-snap-type: y proximity; scroll-behavior: smooth; }
+@media (min-width: 760px) and (min-height: 560px) { html:has(.k-deck) { scroll-snap-type: y mandatory; } }
+.k-deck {
+  font-size: var(--text-body);
+  --text-body: clamp(14px, 1.1vw + 8px, 20px);
+  --text-small: clamp(12px, .8vw + 7px, 16px);
+  --text-title: clamp(14px, 1.1vw + 8px, 20px);
+  --text-heading: clamp(22px, 3vw + 6px, 44px);
+  --text-stat: clamp(26px, 3vw + 8px, 48px);
+  --text-display: clamp(30px, 5vw + 8px, 68px);
+}
+.k-slide { min-height: 100vh; min-height: 100dvh; scroll-snap-align: start; display: flex; align-items: center; padding: clamp(56px, 8vh, 96px) clamp(16px, 5vw, 80px) clamp(56px, 8vh, 96px); border-bottom: 1px solid var(--line); }
+.k-slide-inner { width: 100%; max-width: 70rem; margin: 0 auto; display: grid; gap: clamp(14px, 2.4vh, 28px); align-content: center; }
+.k-kicker { font-size: var(--text-small); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+.k-slide h1 { font-size: var(--text-display); font-weight: 600; line-height: 1.08; letter-spacing: -.02em; max-width: 20ch; text-wrap: balance; }
+.k-slide h2 { font-size: var(--text-heading); font-weight: 600; line-height: 1.15; letter-spacing: -.015em; max-width: 30ch; text-wrap: balance; }
+.k-lead { font-size: calc(var(--text-body) * 1.2); color: var(--muted); max-width: 42em; line-height: 1.5; }
+.k-deck-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: space-between; gap: 12px; padding: 8px 16px; font-size: 11.5px; color: var(--muted); background: color-mix(in srgb, var(--bg) 88%, transparent); border-top: 1px solid var(--line); backdrop-filter: blur(8px); }
+@media (max-width: 759px) {
+  .k-slide { align-items: flex-start; }
+  .k-slide h1 { max-width: none; }
+}
+@media print {
+  :root { color-scheme: light; }
+  html:has(.k-deck) { scroll-snap-type: none; }
+  .k-slide { min-height: 0; height: 100vh; break-after: page; break-inside: avoid; border: 0; }
+  .k-deck-bar { display: none !important; }
+}
+
+/* ---------- Pieces (shadcn's names) ---------- */
+
+/* Card */
+.k-card { --ground: var(--panel); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.k-card-header { padding: 14px 16px 0; display: grid; gap: 2px; }
+.k-card-title { font-size: var(--text-title); font-weight: 500; }
+.k-card-description { font-size: var(--text-small); color: var(--muted); }
+.k-card-content { padding: 12px 16px; }
+.k-card-footer { padding: 0 16px 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.k-card-header:last-child { padding-bottom: 14px; }
+.k-card-content:last-child { padding-bottom: 16px; }
+
+/* Badge */
+.k-badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 9px; border-radius: 999px; border: 1px solid transparent; font-size: var(--text-small); font-weight: 500; line-height: 1.6; white-space: nowrap; }
+.k-badge-default { background: var(--accent); color: var(--accent-fg); }
+.k-badge-secondary { background: var(--fill); color: var(--text); }
+.k-badge-outline { border-color: var(--line); color: var(--text); }
+.k-badge-success { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.k-badge-warning { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.k-badge-destructive { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+
+/* Alert */
+.k-alert { --alert: var(--muted); display: grid; grid-template-columns: 16px 1fr; gap: 2px 10px; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--alert) 40%, var(--line)); border-radius: var(--radius); background: color-mix(in srgb, var(--alert) 7%, var(--panel)); }
+.k-alert > .k-icon { margin-top: 2px; color: var(--alert); }
+.k-alert-success { --alert: var(--accent); }
+.k-alert-warning { --alert: var(--warn); }
+.k-alert-destructive { --alert: var(--danger); }
+.k-alert-title { font-size: var(--text-title); font-weight: 500; }
+.k-alert-description { font-size: var(--text-small); color: var(--muted); }
+.k-alert-title + .k-alert-description { margin-top: 1px; }
+.k-alert > div { min-width: 0; }
+
+/* Table: on a narrow screen it scrolls sideways inside its card, with a shadow on the edge that has more beyond it, rather than cutting columns off. */
+.k-table-wrap {
+  max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+  background:
+    linear-gradient(to right, var(--ground) 30%, transparent) 0 0 / 28px 100% no-repeat local,
+    linear-gradient(to left, var(--ground) 30%, transparent) 100% 0 / 28px 100% no-repeat local,
+    linear-gradient(to right, var(--line), transparent) 0 0 / 12px 100% no-repeat scroll,
+    linear-gradient(to left, var(--line), transparent) 100% 0 / 12px 100% no-repeat scroll;
+}
+.k-table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: var(--text-body); }
+.k-table th { text-align: left; font-size: var(--text-small); font-weight: 500; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.k-table th.k-num { text-align: right; }
+.k-table td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; max-width: 28rem; }
+.k-table tbody tr:last-child td { border-bottom: 0; }
+.k-table tbody tr:hover { background: var(--fill); }
+.k-table caption { text-align: left; padding: 8px 12px; font-size: var(--text-small); color: var(--muted); caption-side: bottom; }
+@media (max-width: 559px) { .k-table th, .k-table td { padding: 8px 10px; } .k-table td { max-width: 13rem; } }
+
+/* Tabs (also the A/B/C variant switcher) */
+.k-tabs-list { display: inline-flex; gap: 2px; padding: 3px; background: var(--fill); border-radius: 10px; max-width: 100%; overflow-x: auto; }
+.k-tabs-trigger { font: inherit; font-weight: 500; color: var(--muted); background: transparent; border: 0; border-radius: 7px; padding: 4px 12px; cursor: pointer; white-space: nowrap; }
+.k-tabs-trigger:hover { color: var(--text); }
+.k-tabs-trigger[aria-selected="true"] { background: var(--panel); color: var(--text); box-shadow: 0 0 0 1px var(--line); }
+.k-tabs-content { margin-top: 12px; }
+
+/* Button */
+.k-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; font: inherit; font-weight: 500; line-height: 1; color: var(--accent-fg); background: var(--accent); border: 1px solid transparent; border-radius: var(--radius-control); cursor: pointer; white-space: nowrap; text-decoration: none; }
+.k-btn:hover { filter: brightness(1.08); }
+.k-btn:active { transform: translateY(1px); }
+.k-btn:disabled { opacity: .5; cursor: not-allowed; }
+.k-btn-secondary { background: var(--button); color: var(--text); border-color: var(--line); }
+.k-btn-outline { background: transparent; color: var(--text); border-color: var(--line); }
+.k-btn-outline:hover, .k-btn-secondary:hover { background: var(--button); filter: none; }
+.k-btn-ghost { background: transparent; color: var(--text); }
+.k-btn-ghost:hover { background: var(--fill); filter: none; }
+.k-btn-destructive { background: var(--danger); color: var(--bg); }
+.k-btn-sm { height: 26px; padding: 0 9px; font-size: var(--text-small); }
+.k-btn-lg { height: 38px; padding: 0 16px; font-size: calc(var(--text-body) * 1.1); }
+.k-btn-icon { width: 32px; padding: 0; }
+
+/* Separator */
+.k-separator { height: 1px; width: 100%; background: var(--line); border: 0; margin: 0; }
+.k-separator-vertical { height: auto; width: 1px; align-self: stretch; }
+
+/* Progress */
+.k-progress { height: 6px; width: 100%; background: var(--fill); border-radius: 999px; overflow: hidden; }
+.k-progress > span { display: block; height: 100%; width: var(--value, 0%); background: var(--accent); border-radius: inherit; }
+
+/* Fields (the form pieces' inputs) */
+.k-field { width: 100%; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-control); padding: 8px 10px; }
+.k-field::placeholder { color: var(--muted); }
+textarea.k-field { resize: vertical; min-height: 4.5em; }
+
+/* Stat: a number with its label and change */
+.k-stat { --ground: var(--panel); display: grid; gap: 2px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); min-width: 0; }
+.k-stat-label { font-size: var(--text-small); color: var(--muted); }
+.k-stat-value { font-size: var(--text-stat); font-weight: 600; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.k-stat-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--text-small); color: var(--muted); margin-top: 4px; min-height: 28px; }
+.k-delta-up { color: var(--accent); }
+.k-delta-down { color: var(--danger); }
+
+/* Steps: a numbered plan */
+.k-steps { list-style: none; margin: 0; padding: 0; counter-reset: step; display: grid; gap: 0; }
+.k-step { counter-increment: step; position: relative; display: grid; grid-template-columns: 26px 1fr; gap: 0 12px; padding-bottom: 14px; }
+.k-step:last-child { padding-bottom: 0; }
+.k-step::before { content: counter(step); display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--accent); color: var(--accent); font-size: var(--text-small); font-weight: 600; background: var(--panel); z-index: 1; }
+.k-step::after { content: ""; position: absolute; left: 12px; top: 26px; bottom: 2px; width: 1px; background: var(--line); }
+.k-step:last-child::after { display: none; }
+.k-step-title { font-weight: 500; font-size: var(--text-title); align-self: center; }
+.k-step-body { grid-column: 2; color: var(--muted); font-size: var(--text-small); margin-top: 2px; }
+
+/* DeviceFrame: a phone or a desktop window around a picture or a page */
+.k-device { margin: 0 auto; }
+.k-device-phone { width: min(100%, 210px); border: 7px solid var(--device); border-radius: 30px; background: var(--bg); overflow: hidden; position: relative; aspect-ratio: 9 / 18; }
+.k-device-phone::before { content: ""; position: absolute; top: 5px; left: 50%; width: 54px; height: 14px; transform: translateX(-50%); background: var(--device); border-radius: 999px; z-index: 2; }
+.k-device-phone > .k-device-screen { padding: 28px 10px 10px; height: 100%; overflow: hidden; display: grid; gap: 8px; align-content: start; }
+.k-device-desktop { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); }
+.k-device-bar { display: flex; align-items: center; gap: 5px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--fill); }
+.k-device-bar i { width: 8px; height: 8px; border-radius: 50%; background: var(--line); display: block; }
+.k-device-bar span { margin-left: 8px; font-size: var(--text-small); color: var(--muted); font-family: var(--mono); }
+.k-device-desktop > .k-device-screen { padding: 12px; }
+
+/* Media: opens large */
+.k-media { display: grid; gap: 6px; }
+.k-media-frame { display: block; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); cursor: zoom-in; color: inherit; font: inherit; }
+.k-media-frame > svg, .k-media-frame > img { display: block; width: 100%; height: auto; }
+.k-media figcaption { font-size: var(--text-small); color: var(--muted); }
+.k-lightbox { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 12px; width: min(92vw, 60rem); box-shadow: var(--shadow); }
+.k-lightbox::backdrop { background: rgb(0 0 0 / .6); }
+.k-lightbox svg, .k-lightbox img { display: block; width: 100%; height: auto; }
+.k-lightbox form { display: flex; justify-content: flex-end; margin-top: 8px; }
+
+/* CopyButton */
+.k-copy { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 12px; background: var(--fill); border: 1px solid var(--line); border-radius: var(--radius-control); min-width: 0; }
+.k-copy code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* Checklist: ticks the page remembers (localStorage, keyed by the list's name) */
+.k-checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.k-checklist label { display: flex; align-items: flex-start; gap: 10px; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
+.k-checklist label:hover { background: var(--fill); }
+.k-checklist input { accent-color: var(--accent); width: 15px; height: 15px; margin: 2px 0 0; flex: none; }
+.k-checklist input:checked + span { color: var(--muted); text-decoration: line-through; }
+
+/* ReplyForm: sends the user's words to the session */
+.k-reply { display: grid; gap: 8px; }
+.k-reply-status { font-size: var(--text-small); color: var(--muted); min-height: 1.5em; }
+
+/* Icons */
+.k-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Charts (SVG, no library) ---------- */
+.k-chart { width: 100%; min-width: 0; }
+.k-chart svg { display: block; }
+.k-axis { fill: var(--muted); font: 11.5px var(--font); }
+.k-value { fill: var(--text); font: 500 11.5px var(--font); font-variant-numeric: tabular-nums; }
+.k-gridline { stroke: var(--line); stroke-width: 1; }
+.k-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--text-small); color: var(--muted); margin-top: 8px; }
+.k-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.k-legend i { width: 9px; height: 9px; border-radius: 2px; display: block; }
+.k-meter-label { fill: var(--muted); font: 11.5px var(--font); }
+.k-meter-value { fill: var(--text); font: 600 22px var(--font); font-variant-numeric: tabular-nums; }
+
+/* The plain-page versions: CSS alone. */
+.k-bars { display: grid; gap: 8px; }
+.k-bars > div { display: grid; grid-template-columns: 7rem 1fr 3rem; align-items: center; gap: 10px; font-size: var(--text-small); }
+.k-bars-track { height: 10px; background: var(--fill); border-radius: 3px; overflow: hidden; }
+.k-bars-track > i { display: block; height: 100%; width: var(--value, 0%); background: var(--s1); border-radius: 3px; }
+/* A ring with one value in it: <div class="k-ring" style="--value: 71%"><span>71%</span></div> */
+.k-ring { --size: 8rem; position: relative; display: grid; place-items: center; width: var(--size); aspect-ratio: 1; border-radius: 50%; background: conic-gradient(var(--s1) var(--value, 0%), var(--fill) 0); }
+.k-ring::before { content: ""; position: absolute; inset: 11%; border-radius: 50%; background: var(--ground); }
+.k-ring > span { position: relative; font-size: var(--text-stat); font-weight: 600; font-variant-numeric: tabular-nums; }
