@@ -284,13 +284,16 @@ check-scratch:
 
 # Varnick's kit (apps/scratch/kit; option 01 of `scratch-pages-start-from-nothing`) is add-only by version: what each version exports is recorded in kit/exports.json and the
 # check fails when anything is gone or renamed, when the record or the catalog (skill/kit.md) lacks something, or when a colour can't be read in a theme (scripts/check-kit.ts);
-# and freezing a page (skill/freeze.ts). Offline, on the Bun `make build` fetches. `app-guard` runs it. After an addition: `bun scripts/check-kit.ts --record`.
+# and freezing a page (skill/freeze.ts), with the layers above Varnick's (the user's folder and the project's: nearest piece wins, tokens cascade; scripts/kit-layers.test.ts) and
+# which keys the kit's script gives a deck and a tab (scripts/kit-keys.test.ts). Offline, on the Bun `make build` fetches. `app-guard` runs it. After an addition:
+# `bun scripts/check-kit.ts --record`.
 check-kit:
 	@.build/release/bun scripts/check-kit.ts
-	@.build/release/bun test scripts/kit.test.ts scripts/scratch-freeze.test.ts
+	@.build/release/bun test scripts/kit.test.ts scripts/kit-layers.test.ts scripts/kit-keys.test.ts scripts/scratch-freeze.test.ts
 
 # Scratch's server over real HTTP against a temporary project: the kit by one name, one React shared by a page and the kit, the kit's stylesheet and script by path, pages written
-# before the kit loading as before, a frozen page (scripts/scratch-kit.test.ts). Fetches Vite (`bun install --frozen-lockfile` in apps/scratch) and React (Scratch's own install in the
+# before the kit loading as before, a frozen page, and the user's and the project's layers made after the server started (the nearest piece, the tokens, one React for pieces outside
+# the scratch root, a reload told when a piece comes or goes, a frozen page keeping the merged kit; under a temporary HOME) (scripts/scratch-kit.test.ts). Fetches Vite (`bun install --frozen-lockfile` in apps/scratch) and React (Scratch's own install in the
 # temporary project), so a local check, not part of the build. It runs on the Bun on the PATH, the one Scratch runs under in a pane: the bundled one's signature refuses Vite's native module.
 check-scratch-kit:
 	@cd apps/scratch && bun install --frozen-lockfile

@@ -49,3 +49,30 @@ SVG, no library, refit to their width. Series colours are `--s1` to `--s5`; **se
 ## Tokens
 
 Change one on `:root` or on an element and every piece follows: `--bg --panel --line --text --muted --accent --accent-fg --warn --danger --button --fill`, `--s1`..`--s5`, `--font --mono --serif`, `--text-small --text-body --text-title --text-heading --text-stat --text-display`, `--radius --radius-control --gutter --focus --shadow`. A colour is a `light-dark(light, dark)` pair; keep both. Pin a theme with `data-theme="light"` or `"dark"` on `<html>`.
+
+## Layers: the user's own and the project's
+
+Two folders can sit above Varnick's, and for a piece's name the nearest wins: the project's, then the user's, then Varnick's. Tokens cascade the same way, so a layer that sets only a colour changes only that colour, in every piece.
+
+- **The user's:** `~/.varnick/kit/`, used by every project's pages. It stays on this Mac: nothing commits or syncs it.
+- **The project's:** `<project>/.varnick/kit/`, committed with the project, so everyone who works in it gets it (a client's colours, fonts, header). `<project>` is `$VARNICK_PROJECT`, else found as in SKILL.md.
+- **Hold nothing private in either.** Scratch serves a layer's files like the page's own, so anyone a page is shared with by a link can read them, the user's included; and the project's goes to git.
+- A folder that is a link is followed only where it stays reasonable: the project's must lead inside the project, and the user's must not lead to the home folder, to a folder that holds it, or to the top of a disk. Otherwise it is ignored.
+
+**Read their catalogs before you build a page,** `catalog.md` in each folder (a line per piece: `- **Name**: what it is for`), and use a piece from there before writing your own. Most users have no folders yet: a missing folder or file is no error. A page uses a layer's pieces by the same import as Varnick's (`import { Timeline } from "varnick-kit/v1"`; Scratch's server merges the layers behind that one name), and its styles are already in the stylesheet a plain page links, so a plain page uses its classes.
+
+**A layer is one flat folder** (no sub-folders). It holds:
+
+- `Name.jsx`: a piece, exporting what a page imports (`export function Timeline() {…}`; a default export is the piece named for its file). Write `export function` or `export const` for each name, since the server reads the names from those lines (`export *` is not followed). Import only `react`, `react-dom`, the kit and files beside it (`./Timeline.css`): no package is installed for a layer, and the page and the kit share one React.
+- `tokens.css`: tokens only, `:root { --accent: light-dark(#6d28d9, #b794f6); }`. Keep both halves of a colour. It comes before the layer's other styles.
+- `Name.css` (any other `.css`): a piece's styles, reading the tokens (`var(--accent)`). Pieces and tokens both reach plain pages.
+- Font files and pictures the styles name with `url(./brand.woff2)`: a layer may ship fonts of its own, and nothing is fetched. A plain name beside the stylesheet; each layer's files stay apart.
+- `catalog.md`: the line per piece. `Name.example.jsx` is the piece's example, for the gallery (not built yet). Neither is served to a page or frozen, and a file that is a link leading out of the folder is ignored.
+
+**Replacing is by exported name, not by file.** A `Card.jsx` that exports only `Card` replaces the Card and leaves Varnick's CardHeader, CardTitle and the rest as they are. To replace a family, export every part from the file (`Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`), or the parts you don't write keep Varnick's styling beside your Card. Any name Varnick doesn't have is a new piece. For a name two files of a layer export, the file named for it wins.
+
+**To build on the piece you replace,** import Varnick's own, which the merged name never gives back: `import { Card as VarnicksCard } from "varnick-kit/v1/varnick"`. Importing `"varnick-kit/v1"` from a piece gives the merged kit, your own piece included, so `Card` there is the one you are writing. Use either only inside functions, never to build a value when the module loads.
+
+**A piece with a syntax error, or one that imports a file beside it that isn't there or a package that isn't installed, is left out** and the server logs it (`.vite.log` in the page's area), so only a page that uses it fails, and the page of a name it replaced gets Varnick's piece meanwhile. Fix it and it returns.
+
+**Changing a layer changes every page that uses it,** which is the point of a restyle: "make my accent purple" is `tokens.css` in the user's folder (the project's for "this project"), and every page follows. Say once that freezing keeps a page as it is; freezing takes the merged result, layers included (a layer's fonts and pictures become data in a plain page).

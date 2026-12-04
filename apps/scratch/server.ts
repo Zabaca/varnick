@@ -5,12 +5,12 @@
 // Layout: the scratch root, <project>/.varnick/scratch/, holds the page packages
 // (package.json, node_modules) and one folder per Claude pane, which is a Vite root. Pages
 // resolve packages from the root above them. The root's .gitignore ignores everything, so
-// the project's own ignore file needs no edit. Varnick's kit (kit/, resolved by kit.ts) is what pages are built from; skill/kit.md lists it.
+// the project's own ignore file needs no edit. Varnick's kit (kit/, resolved by kit.ts) is what pages are built from, with the user's (~/.varnick/kit) and the project's (<project>/.varnick/kit) layers over it; skill/kit.md lists it.
 import react from "@vitejs/plugin-react";
 import { appendFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { createLogger, createServer, type Plugin } from "vite";
-import { kitPlugin } from "./kit.ts";
+import { kitPlugin, layersFor, scratchRootOf } from "./kit.ts";
 import { sendMiddleware } from "./send";
 
 const port = Number(process.env.PORT);
@@ -27,10 +27,12 @@ if (!isAbsolute(project) || basename(paneId) !== paneId || paneId === "." || pan
 
 // Vite resolves module ids to real paths and compares them with fs.allow as given, so every
 // path handed to it must be real: VARNICK_PROJECT can go through a link (/tmp, /var).
-mkdirSync(join(project, ".varnick", "scratch", paneId), { recursive: true });
+mkdirSync(join(scratchRootOf(project), paneId), { recursive: true });
 const appDir = realpathSync(import.meta.dirname);
-const scratchRoot = realpathSync(join(project, ".varnick", "scratch"));
+const scratchRoot = realpathSync(scratchRootOf(project));
 const area = join(scratchRoot, paneId);
+// The kit's layers above Varnick's: the user's folder and the project's, read where they are (kit.ts). They may not exist yet; Claude makes one when the user keeps something.
+const kitLayers = layersFor({ project });
 
 function writeIfMissing(path: string, contents: string) {
   if (!existsSync(path)) writeFileSync(path, contents);
@@ -136,14 +138,16 @@ const server = await createServer({
   // Vite starts before the page exists in a new area, so react-dom/client would be found only
   // at request time and optimized into a second copy of React ("Invalid hook call").
   optimizeDeps: { include: ["react-dom/client"] },
-  // The kit lives in Scratch's folder, outside the scratch root, and its React must be the page's or a hook in a kit piece fails with "Invalid hook call". The optimizer above
-  // already hands both the one copy (tried, scripts/scratch-kit.test.ts); this makes a kit file's React and react-dom resolve from the root even where it hasn't seen the import.
+  // The kit lives in Scratch's folder and the layers' folders, outside the scratch root, and their React must be the page's or a hook in a piece fails with "Invalid hook call".
+  // The optimizer above already hands both the one copy (tried, scripts/scratch-kit.test.ts, a project with a React of its own included); this makes a kit file's React and
+  // react-dom resolve from the root even where it hasn't seen the import.
   resolve: { dedupe: ["react", "react-dom"] },
-  plugins: [kitPlugin({ kitDir: join(appDir, "kit") }), react(), sendRoute(), placeholderUntilPage()],
+  plugins: [kitPlugin({ kitDir: join(appDir, "kit"), layers: kitLayers, packagesDir: join(scratchRoot, "node_modules") }), react(), sendRoute(), placeholderUntilPage()],
   server: {
     host: "127.0.0.1",
     port,
     strictPort: true,
+    // The kit's plugin lets the layers' folders in as it finds them, and says which of their files a page may read (kit.ts).
     fs: { allow: [scratchRoot, appDir] },
     watch: { ignored: ["**/.vite.log"] },
   },
