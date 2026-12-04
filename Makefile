@@ -295,7 +295,7 @@ check-kit:
 # Scratch's server over real HTTP against a temporary project: the kit by one name, one React shared by a page and the kit, the kit's stylesheet and script by path, pages written
 # before the kit loading as before, a frozen page, and the user's and the project's layers made after the server started (the nearest piece, the tokens, one React for pieces outside
 # the scratch root, a reload told when a piece comes or goes, a frozen page keeping the merged kit; under a temporary HOME), and the gallery (its module, an example served only by
-# its layer and name when it can be drawn, the catalog and examples still no files for a page, a reload when one changes) (scripts/scratch-kit.test.ts). Fetches Vite (`bun install --frozen-lockfile` in apps/scratch) and React (Scratch's own install in the
+# its layer and name when it can be drawn, the catalog and examples still no files for a page, the gallery told, and no page reloaded, when one changes) (scripts/scratch-kit.test.ts). Fetches Vite (`bun install --frozen-lockfile` in apps/scratch) and React (Scratch's own install in the
 # temporary project), so a local check, not part of the build. It runs on the Bun on the PATH, the one Scratch runs under in a pane: the bundled one's signature refuses Vite's native module.
 check-scratch-kit:
 	@cd apps/scratch && bun install --frozen-lockfile

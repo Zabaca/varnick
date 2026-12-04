@@ -39,6 +39,12 @@ const served: Record<string, string> = {
   ".webp": "image/webp",
 };
 
+/** Varnick's own kit folder, beside this file: what the skill's tools read when they are not given one. */
+export const defaultKitDir = () => join(realpathSync(import.meta.dirname), "kit");
+
+/** The two files of a version folder only the gallery reads: the list of its pieces, and the example of each. Nothing else names them (a frozen page leaves them out). */
+export const galleryFiles = { pieces: "gallery.json", examples: "examples.jsx" } as const;
+
 /** The versions the kit ships, oldest first. A version's files sit directly in its folder. */
 export function kitVersions(kitDir: string): string[] {
   if (!existsSync(kitDir)) return [];
@@ -287,9 +293,9 @@ export function galleryLayer(contents: LayerContents, options: { installed?: (pk
   return { name: contents.layer.name, pieces: contents.pieces, broken: contents.broken, catalog, examples };
 }
 
-/** Varnick's own pieces for a version, from `gallery.json` beside it: none when it has no such file or it can't be read. */
+/** Varnick's own pieces for a version, from the version folder's list of them (`galleryFiles.pieces`): none when it has no such file or it can't be read. */
 export function varnickPieces(kitDir: string, version: string): VarnickPiece[] {
-  const file = kitFile(kitDir, version, "gallery.json");
+  const file = kitFile(kitDir, version, galleryFiles.pieces);
   if (!file) return [];
   try {
     const list: unknown = JSON.parse(readFileSync(file, "utf8"));
@@ -300,14 +306,18 @@ export function varnickPieces(kitDir: string, version: string): VarnickPiece[] {
 }
 
 const galleryId = "\0varnick-kit-gallery";
+/** What the server tells the pages holding the gallery when a layer's catalog or an example changes, which no other page needs to hear. */
+const galleryEvent = "varnick-kit:gallery";
 const examplePrefix = "varnick-kit-example/";
+// The only ids that name an example: a layer and a piece's name, nothing else, so the id is judged whole wherever it is read.
+const exampleIdPattern = /^varnick-kit-example\/(user|project)\/([A-Z][A-Za-z0-9]*)\.jsx$/;
 const exampleId = (layer: string, name: string) => `${examplePrefix}${layer}/${name}.jsx`;
 
 /** The module that draws the gallery: the model, a loader for each example, and the page's own script. `examples` are the ids the model says can be drawn. */
 export function gallerySource(options: { galleryDir: string; model: GalleryModel; examples: string[] }): string {
   const { galleryDir, model, examples } = options;
   const loaders = [
-    `  varnick: () => import(${JSON.stringify(`varnick-kit/${model.version}/examples.jsx`)}),`,
+    `  varnick: () => import(${JSON.stringify(`varnick-kit/${model.version}/${galleryFiles.examples}`)}),`,
     ...examples.map((id) => `  ${JSON.stringify(id)}: () => import(${JSON.stringify(exampleId(...(id.split("/") as [string, string])))}),`),
   ];
   return [
@@ -321,6 +331,8 @@ export function gallerySource(options: { galleryDir: string; model: GalleryModel
     `mount(${JSON.stringify(model)}, {`,
     ...loaders,
     "});",
+    // A catalog or an example changed: the page that holds the gallery, and no other, takes it again.
+    `import.meta.hot?.on(${JSON.stringify(galleryEvent)}, () => location.reload());`,
     "",
   ].join("\n");
 }
@@ -422,7 +434,7 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
   };
   const exampleSource = (id: string): string => {
     // Asked for by the browser as it stands, so the id is judged whole, not as the importer wrote it.
-    const [, layerName, name] = /^varnick-kit-example\/(user|project)\/([A-Z][A-Za-z0-9]*)\.jsx$/.exec(id) ?? [];
+    const [, layerName, name] = exampleIdPattern.exec(id) ?? [];
     if (!name) throw new Error(`Scratch's kit has no example ${id.slice(examplePrefix.length)} to show.`);
     const now = galleryNow();
     const contents = now.found.find((c) => c.layer.name === layerName);
@@ -460,7 +472,7 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
       // What the merged module imports are real paths, resolved as they stand.
       if ((importer?.startsWith(mergedPrefix) || importer === galleryId) && isAbsolute(source)) return source;
       if (source === "varnick-kit/gallery") return galleryId;
-      if (source.startsWith(examplePrefix) && importer === galleryId) return /^varnick-kit-example\/(user|project)\/[A-Z][A-Za-z0-9]*\.jsx$/.test(source) ? source : null;
+      if (source.startsWith(examplePrefix) && importer === galleryId) return exampleIdPattern.test(source) ? source : null;
       // What an example imports beside it is a file of its own layer a page may have, as for a piece.
       if (importer?.startsWith(examplePrefix) && source.startsWith("./")) {
         const layer = layers.find((l) => l.name === importer.split("/")[1]);
@@ -511,10 +523,11 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
           // A layer's stylesheet reaches a plain page through the kit's stylesheet, which no module imports, so the browser takes it again only by a reload; a React page that imports
           // it is swapped by Vite as well, and reloaded here with the rest.
           if (changed.some((key) => key.endsWith(".css"))) reload = true;
-          // The gallery shows catalogs and examples, which no merged module holds, so anything that changed is shown again once the gallery has been loaded.
+          // The gallery shows catalogs and examples, which no merged module holds, so anything that changed is shown again once the gallery has been loaded. Only the gallery is told
+          // (its module listens for the event): another page, which a catalog or an example can't change, keeps what it holds, as when a keep from another session lands.
           if (galleryLoaded) {
             for (const [id, module] of server.moduleGraph.idToModuleMap) if (id === galleryId || id.startsWith(examplePrefix)) server.moduleGraph.invalidateModule(module);
-            reload = true;
+            if (!reload) server.ws.send({ type: "custom", event: galleryEvent });
           }
           if (reload) server.ws.send({ type: "full-reload" });
         } catch (error) {

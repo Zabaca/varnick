@@ -4,7 +4,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { catalogEntries, withCatalogLine } from "../apps/scratch/catalog.ts";
+import { catalogEntries, oneLine, withCatalogLine } from "../apps/scratch/catalog.ts";
 import { galleryModel, type GalleryLayer, type VarnickPiece } from "../apps/scratch/gallery.ts";
 import { galleryLayer, gallerySource, layerFolderToWrite, layersFor, readLayer, varnickPieces } from "../apps/scratch/kit.ts";
 import { keep } from "../apps/scratch/skill/keep.ts";
@@ -22,6 +22,13 @@ describe("a layer's catalog", () => {
       { name: "Banner", line: "Acme's strip", kind: "Shells", explicitKind: true },
       { name: "Thing", line: "x", kind: "Odd kind", explicitKind: true },
     ]);
+  });
+
+  test("a kind with a line break in it is one line, as a piece's line is, so it can't write a catalog line of its own", () => {
+    const text = withCatalogLine("", { name: "Timeline", line: "dated steps", kind: "Odd\n- **Evil**: injected" });
+    expect(text).toBe("## Odd - **Evil**: injected\n\n- **Timeline**: dated steps\n");
+    expect(catalogEntries(text).map((e) => e.name)).toEqual(["Timeline"]);
+    expect(oneLine("  a\n  b\t c ")).toBe("a b c");
   });
 
   test("a new line goes at the end of its kind, a new kind gets a heading, an old line is replaced where it stands", () => {
@@ -305,12 +312,12 @@ describe("keeping a piece", () => {
       "card-example.jsx": 'import { Card } from "./Card.jsx";\nexport default () => <Card />;\n',
     });
     const card = { ...base, name: "Card", piece: join(project, ".varnick/scratch/pane1/Card.jsx"), example: join(project, ".varnick/scratch/pane1/card-example.jsx"), css: undefined, line: "a dashed card" };
-    expect(() => keep({ ...card, layer: "user" })).toThrow(/Varnick's kit already has.*every project.*--shadow/s);
-    expect(existsSync(userKit)).toBe(true);
-    expect(readdirSync(userKit)).toEqual([]);
+    expect(() => keep({ ...card, layer: "user" })).toThrow(/Varnick's kit already has.*every project's pages.*--shadow/s);
+    // Refused before anything was made: no folder is left behind.
+    expect(existsSync(userKit)).toBe(false);
     const result = keep({ ...card, layer: "user", shadow: true });
     expect(result.replaces).toEqual(["Varnick's kit"]);
-    expect(result.summary.join("\n")).toContain("replaces Varnick's kit's Card on every page in every project");
+    expect(result.summary.join("\n")).toContain("replaces Varnick's kit's Card in every project's pages");
     // The part of a family counts too.
     expect(() => keep({ ...card, layer: "user", name: "CardHeader", piece: card.piece })).toThrow(/must export CardHeader/);
   });
@@ -322,6 +329,52 @@ describe("keeping a piece", () => {
     expect(() => keep({ ...base, layer: "project" })).toThrow(/the user's kit already has.*this project/s);
     const result = keep({ ...base, layer: "project", shadow: true });
     expect(result.replaces).toEqual(["the user's kit"]);
+  });
+
+  test("a nearer layer's piece of the name wins, and the summary says so instead of promising every project's pages", () => {
+    const { base, projectKit, userKit } = keeping();
+    put(projectKit, { "Timeline.jsx": "export function Timeline() { return null; }\n" });
+    const result = keep({ ...base, layer: "user" });
+    expect(result.overruledBy).toEqual(["this project's kit"]);
+    expect(result.replaces).toEqual([]);
+    expect(result.summary.join("\n")).toMatch(/this project's kit has a Timeline of its own, which is nearer/);
+    expect(existsSync(join(userKit, "Timeline.jsx"))).toBe(true);
+    // Keeping to the project itself, or where nothing nearer holds the name, says nothing of the sort.
+    expect(keep({ ...base, layer: "project", replace: true, shadow: true }).overruledBy).toEqual([]);
+    const other = keeping();
+    expect(keep({ ...other.base, layer: "user" }).overruledBy).toEqual([]);
+  });
+
+  test("a replace with no stylesheet takes the old one away, and puts it back when the new piece fails", () => {
+    const { base, userKit, area } = keeping({ "Plain.jsx": "export function Timeline() { return null; }\n", "Needs.jsx": 'import "./Timeline.css";\nexport function Timeline() { return null; }\n' });
+    keep({ ...base, layer: "user" });
+    expect(existsSync(join(userKit, "Timeline.css"))).toBe(true);
+    // The new piece imports the stylesheet that is going away: refused, and the old one stays.
+    expect(() => keep({ ...base, layer: "user", piece: join(area, "Needs.jsx"), css: undefined, replace: true })).toThrow(/Timeline\.css was taken away because --css was not given/);
+    expect(readFileSync(join(userKit, "Timeline.css"), "utf8")).toContain("--accent");
+    expect(readFileSync(join(userKit, "Timeline.jsx"), "utf8")).toContain("k-timeline");
+    const result = keep({ ...base, layer: "user", piece: join(area, "Plain.jsx"), css: undefined, replace: true });
+    expect(existsSync(join(userKit, "Timeline.css"))).toBe(false);
+    expect(result.files).toEqual(["Timeline.jsx", "Timeline.example.jsx", "catalog.md"]);
+    expect(result.summary.join("\n")).toContain("old Timeline.css was taken away");
+  });
+
+  test("a stylesheet of the name with no piece is the layer's, so keeping over it needs --replace too", () => {
+    const { base, userKit } = keeping();
+    put(userKit, { "Timeline.css": ".k-old {}\n" });
+    expect(() => keep({ ...base, layer: "user" })).toThrow(/already has a Timeline/);
+    expect(readFileSync(join(userKit, "Timeline.css"), "utf8")).toBe(".k-old {}\n");
+  });
+
+  test("a first keep that fails leaves no folder behind, and a folder that was already there stays", () => {
+    const { base, userKit, area } = keeping({ "Bad.jsx": "export function Bad( { return <b>; }\n", "NoCss.jsx": 'import "./missing.css";\nexport function NoCss() { return null; }\n' });
+    expect(() => keep({ ...base, layer: "user", name: "NoCss", piece: join(area, "NoCss.jsx"), css: undefined })).toThrow(/missing\.css/);
+    expect(existsSync(userKit)).toBe(false);
+    expect(() => keep({ ...base, layer: "user", name: "Bad", piece: join(area, "Bad.jsx"), css: undefined })).toThrow(/error/);
+    expect(existsSync(userKit)).toBe(false);
+    mkdirSync(userKit, { recursive: true });
+    expect(() => keep({ ...base, layer: "user", name: "NoCss", piece: join(area, "NoCss.jsx"), css: undefined })).toThrow(/missing\.css/);
+    expect(readdirSync(userKit)).toEqual([]);
   });
 
   test("a piece that can't load, or an example that can't, leaves the folder as it was", () => {

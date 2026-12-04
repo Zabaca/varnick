@@ -13,7 +13,9 @@ The pieces a Scratch page is built from. Names and props are shadcn's where shad
 
 ## Layout
 
-- **Stack** (`gap="lg"` for a wider one), **Row** (wraps, aligned centre), **Grid** (`cols` 2, 3 or 4; falls to one column on a phone). Plain: `k-stack`, `k-stack-lg`, `k-row`, `k-grid k-cols-3`, `k-col-span-2`.
+- **Stack** (`gap="lg"` for a wider one): a column with a gap. Plain: `k-stack`, `k-stack-lg`.
+- **Row**: a wrapping row, aligned centre. Plain: `k-row`.
+- **Grid** (`cols` 2, 3 or 4): two, three or four columns that fall to one on a phone. Plain: `k-grid k-cols-3`, `k-col-span-2`.
 - Text classes: `k-muted`, `k-small`, `k-mono`, `k-num` (right-aligned figures), `k-title`.
 
 ## Pieces
@@ -21,10 +23,11 @@ The pieces a Scratch page is built from. Names and props are shadcn's where shad
 - **Card** with **CardHeader**, **CardTitle**, **CardDescription**, **CardContent**, **CardFooter**: a bordered panel.
 - **Badge** (`variant`: default, secondary, outline, success, warning, destructive): a pill or status tag.
 - **Alert** (`variant`: default, success, warning, destructive) with **AlertTitle**, **AlertDescription**: a callout with an icon.
-- **Table** (`caption`) with **TableHeader**, **TableBody**, **TableRow**, **TableHead**, **TableCell**: hairlines; on a phone it scrolls sideways inside its card with a shadow on the edge that has more, so give number columns `className="k-num"`.
-- **Tabs** (`defaultValue`, or `value` and `onValueChange` to control it) with **TabsList**, **TabsTrigger** (`value`), **TabsContent** (`value`): also the A/B/C variant switcher; arrow keys move between tabs.
-- **Button** (`variant`: default, secondary, outline, ghost, destructive; `size`: default, sm, lg, icon). A link styled as one: `<a class="k-btn">`.
-- **Separator** (`orientation`), **Progress** (`value`, `max`, `label`).
+- **Table** (`caption`) with **TableHeader**, **TableBody**, **TableRow**, **TableHead**, **TableCell**: hairline rows that scroll sideways on a phone, inside the card, with a shadow on the edge that has more, so give number columns `className="k-num"`.
+- **Tabs** (`defaultValue`, or `value` and `onValueChange` to control it) with **TabsList**, **TabsTrigger** (`value`), **TabsContent** (`value`): tabs, also the A/B/C variant switcher; arrow keys move between tabs.
+- **Button** (`variant`: default, secondary, outline, ghost, destructive; `size`: default, sm, lg, icon): a button in five variants and four sizes. A link styled as one: `<a class="k-btn">`.
+- **Separator** (`orientation`): a hairline.
+- **Progress** (`value`, `max`, `label`): a bar for how far along.
 - Not in shadcn:
   - **Stat** (`label`, `value`, `delta` or `hint`, `tone` up or down, children for a **Sparkline**): a number tile.
   - **Steps** with **Step** (`title`, children the sentence): a numbered plan down a line.
@@ -33,11 +36,11 @@ The pieces a Scratch page is built from. Names and props are shadcn's where shad
   - **CopyButton** (`text`, `label`): a code line with a button that copies it.
   - **Checklist** (`name`, `items`): ticks the page remembers, by `name`.
   - **ReplyForm** (`placeholder`, `button`): the form that sends the user's words to the session through Send; it shows the line Send answers with. Use it only when the user asked for a way to answer from the page.
-  - **Icon** (`name`: check, x, arrow, copy, info, alert, clock, download).
+  - **Icon** (`name`: check, x, arrow, copy, info, alert, clock, download): a small glyph.
 
 ## Charts
 
-SVG, no library, refit to their width. Series colours are `--s1` to `--s5`; **seriesColor**`(i)` gives the i-th.
+SVG, no library, refit to their width. Series colours are `--s1` to `--s5`; **seriesColor**`(i)` gives the i-th series colour.
 
 - **BarChart** (`data` `[{label, value}]`, `height`, `color`, `title`): one series, values on the bars.
 - **LineChart** (`labels`, `series` `[{name, values}]`, `height`, `title`): lines over a faint area, last value written.
@@ -69,7 +72,7 @@ Two folders can sit above Varnick's, and for a piece's name the nearest wins: th
 - Font files and pictures the styles name with `url(./brand.woff2)`: a layer may ship fonts of its own, and nothing is fetched. A plain name beside the stylesheet; each layer's files stay apart.
 - `catalog.md`: the line per piece, `- **Name**: what it is for`, one line each. A `## Kind` heading groups the lines under it in the gallery (Shells, Layout, Pieces, Charts, Icons, or a kind of the layer's own); a line above every heading is a Piece, and a piece that replaces one of Varnick's with no heading of its own sits with it.
 - `Name.example.jsx`: the piece's example, which the gallery draws once in light and once in dark: `export default function Example() { return <Timeline … />; }` with made-up data. Import the piece from its own file (`./Timeline.jsx`, so the gallery shows this piece even where another layer's replaces it) and anything else from the kit. Reserved for examples: it is never a piece, so don't name a piece `X.example`.
-- Neither the catalog nor an example is served to a page or frozen (the gallery draws them, `skill/SKILL.md` says how it is shown), and a file that is a link leading out of the folder is ignored. A piece with no catalog line, or with no example, shows in the gallery as missing it.
+- Neither the catalog nor an example is served to a page or frozen (the gallery draws them; SKILL.md, beside this file, says how it is shown), and a file that is a link leading out of the folder is ignored. A piece with no catalog line, or with no example, shows in the gallery as missing it.
 
 **Replacing is by exported name, not by file.** A `Card.jsx` that exports only `Card` replaces the Card and leaves Varnick's CardHeader, CardTitle and the rest as they are. To replace a family, export every part from the file (`Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`), or the parts you don't write keep Varnick's styling beside your Card. Any name Varnick doesn't have is a new piece. For a name two files of a layer export, the file named for it wins.
 

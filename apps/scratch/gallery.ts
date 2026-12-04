@@ -2,16 +2,14 @@
 // layers have the name. Pure, over what kit.ts read from the layers' folders: no file, no path, so what a page is sent holds no part of the Mac's folders. The page that draws it is
 // `gallery/gallery.jsx`; kit.ts serves both. A layer is the user's or a project's own and its files are not trusted: a name or a line of text is all this reads from them.
 import { catalogEntries, defaultKind, type CatalogEntry } from "./catalog.ts";
-
-export type LayerName = "user" | "project";
-export type Holder = LayerName | "varnick";
+import type { Layer } from "./kit.ts";
 
 /** A layer's piece file, as `readLayer` found it. */
 export type PieceFile = { file: string; names: string[]; defaultName?: string };
 
 /** What the gallery needs of one layer that has a folder. `catalog` is the text of its catalog; an example is by the piece's name, with what is wrong with it if it can't be drawn. */
 export type GalleryLayer = {
-  name: LayerName;
+  name: Layer["name"];
   pieces: PieceFile[];
   broken: { file: string; problem: string }[];
   catalog?: string;
@@ -24,7 +22,7 @@ export type VarnickPiece = { name: string; names: string[]; kind: string; line: 
 export type GalleryEntry = {
   /** Unique, and a link target: `varnick/Card`, `user/Timeline`. */
   id: string;
-  layer: Holder;
+  layer: Layer["name"] | "varnick";
   name: string;
   names: string[];
   kind: string;
@@ -36,19 +34,19 @@ export type GalleryEntry = {
   example: boolean;
   exampleProblem?: string;
   /** Names of this piece that another piece gives pages instead, and whose. */
-  takenBy: { name: string; layer: Holder; file?: string }[];
+  takenBy: { name: string; layer: Layer["name"] | "varnick"; file?: string }[];
   /** Names this piece gives pages that a lower layer's piece has too: it replaces them. */
-  replaces: { name: string; layer: Holder }[];
+  replaces: { name: string; layer: Layer["name"] | "varnick" }[];
 };
 
 export type GalleryModel = {
   version: string;
   /** Which layers have a folder. */
-  layers: Record<LayerName, boolean>;
+  layers: Record<Layer["name"], boolean>;
   kinds: string[];
   entries: GalleryEntry[];
   /** Pieces left out of the kit, so no page gets them: what is wrong with each. */
-  broken: { layer: LayerName; file: string; problem: string }[];
+  broken: { layer: Layer["name"]; file: string; problem: string }[];
 };
 
 /** For each name a layer's pieces export, the file that gives it: a file named for the name wins over another file that also exports it, then the first by name. */
@@ -69,7 +67,7 @@ export function claimsOf(pieces: { file: string; names: string[]; defaultName?: 
 // What the gallery draws first; a kind of a layer's own follows, by name.
 const kindOrder = ["Shells", "Layout", "Pieces", "Charts", "Icons"];
 // Nearest first, as a page gets them.
-const nearness: Record<Holder, number> = { project: 0, user: 1, varnick: 2 };
+const nearness: Record<Layer["name"] | "varnick", number> = { project: 0, user: 1, varnick: 2 };
 
 /** `layers` furthest first, as `readLayers` gives them. */
 export function galleryModel(options: { version: string; varnick: VarnickPiece[]; layers: GalleryLayer[] }): GalleryModel {
@@ -78,10 +76,12 @@ export function galleryModel(options: { version: string; varnick: VarnickPiece[]
   const claims = new Map(layers.map((layer) => [layer.name, claimsOf(layer.pieces)]));
   const varnickKind = new Map(varnick.map((piece) => [piece.name, piece.kind]));
   const varnickNames = new Set(varnick.flatMap((piece) => piece.names));
+  // A piece the catalog doesn't group takes the kind of the Varnick piece it replaces, so the two sit together.
+  const kindOf = (name: string, item?: CatalogEntry) => (item?.explicitKind ? item.kind : (varnickKind.get(name) ?? item?.kind ?? defaultKind));
 
   // The layer whose piece a page gets for a name: the nearest layer that exports it.
   const nearest = [...layers].reverse();
-  const winner = (name: string): { layer: LayerName; file: string } | undefined => {
+  const winner = (name: string): { layer: Layer["name"]; file: string } | undefined => {
     for (const layer of nearest) {
       const file = claims.get(layer.name)?.get(name);
       if (file) return { layer: layer.name, file };
@@ -90,7 +90,7 @@ export function galleryModel(options: { version: string; varnick: VarnickPiece[]
   };
 
   const entries: GalleryEntry[] = [];
-  const takenBy = (names: string[], here: { layer: Holder; file?: string }): GalleryEntry["takenBy"] =>
+  const takenBy = (names: string[], here: { layer: Layer["name"] | "varnick"; file?: string }): GalleryEntry["takenBy"] =>
     names.flatMap((name) => {
       const won = winner(name);
       return won && !(won.layer === here.layer && won.file === here.file) ? [{ name, layer: won.layer, file: won.file }] : [];
@@ -122,8 +122,8 @@ export function galleryModel(options: { version: string; varnick: VarnickPiece[]
       const names = [...new Set([...piece.names, ...(piece.defaultName ? [piece.defaultName] : [])])];
       const item = lineOf.get(name);
       const example = examples.get(name);
-      const lower = (n: string): Holder[] => [
-        ...(varnickNames.has(n) ? (["varnick"] as Holder[]) : []),
+      const lower = (n: string): (Layer["name"] | "varnick")[] => [
+        ...(varnickNames.has(n) ? (["varnick"] as const) : []),
         ...layers.filter((other) => nearness[other.name] > nearness[layer.name] && claims.get(other.name)?.has(n)).map((other) => other.name),
       ];
       const won = names.filter((n) => winner(n)?.layer === layer.name && winner(n)?.file === piece.file);
@@ -134,8 +134,7 @@ export function galleryModel(options: { version: string; varnick: VarnickPiece[]
         layer: layer.name,
         name,
         names,
-        // A piece the catalog doesn't group takes the kind of the Varnick piece it replaces, so the two sit together.
-        kind: item?.explicitKind ? item.kind : (varnickKind.get(name) ?? item?.kind ?? defaultKind),
+        kind: kindOf(name, item),
         line: item?.line || undefined,
         example: !!example && !example.problem,
         exampleProblem: example?.problem,
@@ -153,7 +152,7 @@ export function galleryModel(options: { version: string; varnick: VarnickPiece[]
         layer: layer.name,
         name: item.name,
         names: [item.name],
-        kind: item.explicitKind ? item.kind : (varnickKind.get(item.name) ?? item.kind),
+        kind: kindOf(item.name, item),
         line: item.line || undefined,
         noPiece: true,
         example: false,

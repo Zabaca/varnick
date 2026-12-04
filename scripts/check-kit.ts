@@ -1,10 +1,10 @@
 // make check-kit: Varnick's kit (apps/scratch/kit) is add-only by version. A version records what a page may use (the pieces and their props, the classes, the tokens, the
 // hooks kit.js reads) in kit/exports.json, and this check fails when the kit has lost or renamed any of it, when it has something the record lacks (record it:
 // `bun scripts/check-kit.ts --record`), when a version has no record or a record has no version, when a piece is missing from the catalog or from the gallery (gallery.json lists
-// each export once, and examples.jsx has an example for each entry), and when a colour can't be read in one of the themes. Offline.
+// each export once, in the words kit.md has for it, and examples.jsx has an example for each entry), and when a colour can't be read in one of the themes. Offline.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { kitVersions } from "../apps/scratch/kit.ts";
+import { galleryFiles, kitVersions } from "../apps/scratch/kit.ts";
 
 type Surface = { exports: Record<string, string[]>; classes: string[]; tokens: string[]; hooks: string[] };
 
@@ -146,36 +146,45 @@ function contrastProblems(version: string, css: string): string[] {
   return problems;
 }
 
-/** What the gallery needs of a version: `gallery.json` names every export once (and nothing else), and `examples.jsx` has an `<Name>Example` for each entry. */
-function galleryProblems(version: string, versionDir: string, exported: string[]): string[] {
+/** What the gallery needs of a version: `gallery.json` names every export once (and nothing else) in the words `kit.md` has for it, and `examples.jsx` has an `<Name>Example` for each entry. */
+function galleryProblems(version: string, versionDir: string, exported: string[], catalogText: string): string[] {
   const problems: string[] = [];
-  const listFile = join(versionDir, "gallery.json");
-  const examplesFile = join(versionDir, "examples.jsx");
+  const listFile = join(versionDir, galleryFiles.pieces);
+  const examplesFile = join(versionDir, galleryFiles.examples);
   let list: { name?: unknown; names?: unknown; kind?: unknown; line?: unknown }[] = [];
   try {
     list = JSON.parse(readFileSync(listFile, "utf8"));
     if (!Array.isArray(list)) throw new Error("not a list");
   } catch (error) {
-    return [`${version}: gallery.json is missing or unreadable (${(error as Error).message}); the gallery draws Varnick's pieces from it`];
+    return [`${version}: ${galleryFiles.pieces} is missing or unreadable (${(error as Error).message}); the gallery draws Varnick's pieces from it`];
   }
   const listed = new Map<string, string>();
   for (const entry of list) {
     const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
     if (!text(entry?.name) || !Array.isArray(entry.names) || !entry.names.length || !entry.names.every(text) || !text(entry.kind) || !text(entry.line)) {
-      problems.push(`${version}: gallery.json has an entry without a name, names, kind and line: ${JSON.stringify(entry)}`);
+      problems.push(`${version}: ${galleryFiles.pieces} has an entry without a name, names, kind and line: ${JSON.stringify(entry)}`);
       continue;
     }
     for (const name of entry.names as string[]) {
-      if (listed.has(name)) problems.push(`${version}: gallery.json lists ${name} twice (${listed.get(name)} and ${entry.name})`);
+      if (listed.has(name)) problems.push(`${version}: ${galleryFiles.pieces} lists ${name} twice (${listed.get(name)} and ${entry.name})`);
       listed.set(name, String(entry.name));
     }
-    if (!(entry.names as string[]).includes(String(entry.name))) problems.push(`${version}: gallery.json's ${entry.name} does not list itself in names`);
+    if (!(entry.names as string[]).includes(String(entry.name))) problems.push(`${version}: ${galleryFiles.pieces}'s ${entry.name} does not list itself in names`);
   }
-  for (const name of exported) if (!listed.has(name)) problems.push(`${version}: the piece ${name} is not in gallery.json, so the gallery does not show it`);
-  for (const name of listed.keys()) if (!exported.includes(name)) problems.push(`${version}: gallery.json lists ${name}, which the kit does not export`);
+  for (const name of exported) if (!listed.has(name)) problems.push(`${version}: the piece ${name} is not in ${galleryFiles.pieces}, so the gallery does not show it`);
+  for (const name of listed.keys()) if (!exported.includes(name)) problems.push(`${version}: ${galleryFiles.pieces} lists ${name}, which the kit does not export`);
+  // The line the gallery shows beside a piece is the catalog's own words: kit.md's bullet that bolds the piece has them, so the two can't say different things.
+  const squash = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  const bullets = catalogText.split(/\r?\n/).map(squash);
+  for (const entry of list) {
+    if (typeof entry?.name !== "string" || typeof entry.line !== "string") continue;
+    const own = bullets.filter((bullet) => bullet.includes(`**${entry.name.toLowerCase()}**`));
+    if (!own.length) problems.push(`${version}: kit.md has no line that names ${entry.name} in bold, so ${galleryFiles.pieces}'s line for it has no counterpart`);
+    else if (!own.some((bullet) => bullet.includes(squash(entry.line as string)))) problems.push(`${version}: ${galleryFiles.pieces}'s line for ${entry.name} ("${entry.line}") is not in kit.md's line for it; write the same words in both`);
+  }
   const examples = existsSync(examplesFile) ? Object.keys(exportsOf(examplesFile)) : [];
   for (const entry of list) {
-    if (typeof entry?.name === "string" && !examples.includes(`${entry.name}Example`)) problems.push(`${version}: examples.jsx has no ${entry.name}Example, so the gallery has no example of ${entry.name}`);
+    if (typeof entry?.name === "string" && !examples.includes(`${entry.name}Example`)) problems.push(`${version}: ${galleryFiles.examples} has no ${entry.name}Example, so the gallery has no example of ${entry.name}`);
   }
   return problems;
 }
@@ -210,7 +219,7 @@ export function checkKit(options: { kitDir: string; catalog: string }): string[]
       if (!new RegExp(`\\b${name}\\b`).test(catalogText)) problems.push(`${version}: the piece ${name} is not named in the catalog`);
     }
 
-    problems.push(...galleryProblems(version, join(kitDir, version), Object.keys(now.exports)));
+    problems.push(...galleryProblems(version, join(kitDir, version), Object.keys(now.exports), catalogText));
 
     const css = readFileSync(join(kitDir, version, "kit.css"), "utf8");
     problems.push(...contrastProblems(version, stripComments(css)));

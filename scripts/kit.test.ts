@@ -186,6 +186,20 @@ describe("a kit that is not ready to ship", () => {
     expect(problems).toContain("lists Gone, which the kit does not export");
   });
 
+  test("a gallery line that is not the catalog's words for the piece, or a piece the catalog doesn't bold", () => {
+    const { kit, catalog } = madeUpKit();
+    // Wording and spacing aside, kit.md's line for a piece holds the gallery's.
+    writeFileSync(catalog, "- **Card**: A   panel, with more.\n- **Badge**: a pill.\n- **Chart**: a chart.\n");
+    expect(checkKit({ kitDir: kit, catalog })).toEqual([]);
+    writeFileSync(catalog, "- **Card**: a bordered box.\n- **Badge**: a pill.\n- **Chart**: a chart.\n");
+    const problems = checkKit({ kitDir: kit, catalog }).join("\n");
+    expect(problems).toContain('gallery.json\'s line for Card ("a panel") is not in kit.md\'s line for it');
+    expect(problems).not.toContain("line for Badge");
+    // Named, but not as a catalog line does (in bold): nothing for the gallery's line to agree with.
+    writeFileSync(catalog, "- **Card**: a panel.\n- Badge: a pill.\n- **Chart**: a chart.\n");
+    expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("kit.md has no line that names Badge in bold");
+  });
+
   test("a gallery entry with no example, a name listed twice, an entry missing its line, and no gallery.json at all", () => {
     const { kit, catalog } = madeUpKit();
     writeFileSync(join(kit, "v1/examples.jsx"), "export const CardExample = () => null;\n");

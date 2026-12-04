@@ -609,30 +609,37 @@ describe("the gallery: every piece of every layer, drawn by one page the server 
     expect(await merged()).not.toContain("Odd.example");
   });
 
-  test("a catalog line or an example that changes reaches the open gallery, and no page that isn't one", async () => {
+  test("a catalog line or an example that changes is told to the gallery by an event only it listens for, and reloads no page", async () => {
+    // The gallery's module is the listener; a page that never loaded it has nothing that answers the event, and no full reload is sent to it either.
+    expect(await gallery()).toContain('import.meta.hot?.on("varnick-kit:gallery", () => location.reload());');
     const before = await merged();
     await Bun.sleep(1500);
     messages.length = 0;
     writeFileSync(join(userKit, "catalog.md"), "- **Timeline**: a new line for dated steps\n- **Card**: a dashed card\n");
     await until(async () => (await gallery()).includes("a new line for dated steps"), "the new line");
-    await until(() => messages.some((m) => m.includes('"full-reload"')), "the gallery to be told");
+    await until(() => messages.some((m) => m.includes('"varnick-kit:gallery"')), "the gallery to be told");
+    expect(messages.some((m) => m.includes('"full-reload"'))).toBe(false);
     // The merged module is what a page gets: a catalog and an example are not in it.
     expect(await merged()).toBe(before);
 
     messages.length = 0;
     writeFileSync(join(userKit, "Timeline.example.jsx"), "export default function Example() { return <b>a changed example</b>; }\n");
     await until(async () => (await (await get("/@id/varnick-kit-example/user/Timeline.jsx")).text()).includes("a changed example"), "the changed example");
-    await until(() => messages.some((m) => m.includes('"full-reload"')), "the reload");
+    await until(() => messages.some((m) => m.includes('"varnick-kit:gallery"')), "the gallery to be told again");
+    expect(messages.some((m) => m.includes('"full-reload"'))).toBe(false);
     expect(await merged()).toBe(before);
   });
 
-  test("a piece that comes with its example shows at once, and one that goes leaves the gallery", async () => {
+  test("a piece that comes with its example shows at once, and one that goes leaves the gallery; a new export still reloads every page", async () => {
+    messages.length = 0;
     put(projectKit, {
       "Footer.jsx": "export function Footer() { return <footer />; }\n",
       "Footer.example.jsx": 'import { Footer } from "./Footer.jsx";\nexport default () => <Footer />;\n',
       "catalog.md": "## Shells\n\n- **Banner**: Acme's header strip\n- **Footer**: the page's end\n",
     });
     await until(async () => (await gallery()).includes('"id":"project/Footer"'), "the new piece");
+    // The merged module changed (a new export), so a page that holds it is reloaded, as before the gallery existed.
+    await until(() => messages.some((m) => m.includes('"full-reload"')), "the reload for the new export");
     expect(await gallery()).toContain('"line":"the page\'s end","example":true');
     expect((await get("/@id/varnick-kit-example/project/Footer.jsx")).status).toBe(200);
     rmSync(join(projectKit, "Footer.jsx"));

@@ -5,6 +5,7 @@
 export type CatalogEntry = { name: string; line: string; kind: string; /** The kind was written as a heading, not left to the default. */ explicitKind: boolean };
 
 export const defaultKind = "Pieces";
+const lineLimit = 200;
 
 // `##` and deeper name a kind; a single `#` is a title.
 const heading = /^#{2,6}\s+(.+?)\s*#*\s*$/;
@@ -28,10 +29,10 @@ export function catalogEntries(text: string): CatalogEntry[] {
   return found;
 }
 
-/** One line of text for a catalog: no line breaks, no leading or trailing space, and short. */
-export function oneLine(text: string, max = 200): string {
+/** One line of text for a catalog (a piece's line, a kind): no line breaks, no leading or trailing space, and short. The one place that does it, `keep.ts` included. */
+export function oneLine(text: string): string {
   const line = text.replace(/\s+/g, " ").trim();
-  return line.length > max ? line.slice(0, max - 1).trimEnd() + "…" : line;
+  return line.length > lineLimit ? line.slice(0, lineLimit - 1).trimEnd() + "…" : line;
 }
 
 /**
@@ -39,7 +40,7 @@ export function oneLine(text: string, max = 200): string {
  * the end of the file. The default kind's lines may sit above every heading, so that is where it goes when the catalog has no `## Pieces`.
  */
 export function withCatalogLine(text: string, item: { name: string; line: string; kind?: string }): string {
-  const kind = item.kind?.trim() || defaultKind;
+  const kind = oneLine(item.kind ?? "") || defaultKind;
   const row = `- **${item.name}**: ${oneLine(item.line)}`;
   const lines = text.length ? text.replace(/\r?\n$/, "").split(/\r?\n/) : [];
 
