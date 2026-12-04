@@ -294,6 +294,8 @@
       "--text",
       "--text-body",
       "--text-display",
+      "--text-h2",
+      "--text-h3",
       "--text-heading",
       "--text-small",
       "--text-stat",

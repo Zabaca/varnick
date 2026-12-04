@@ -17,7 +17,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSy
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import type { Plugin } from "vite";
-import { claimsOf, galleryModel, type GalleryLayer, type GalleryModel, type VarnickPiece } from "./gallery.ts";
+import { claimsOf, galleryModel, stripComments, tokensIn, tokensOf, type GalleryLayer, type GalleryModel, type Token, type VarnickPiece } from "./gallery.ts";
 
 const kitPath = "/__varnick/kit/";
 
@@ -192,7 +192,7 @@ export type LayerContents = {
 
 /** The names a piece file exports, found by reading it: `export function X`, `export const X` (let, var, class), `export { a, b as c }` and `export default`. `export *` is not followed. */
 export function exportsOf(source: string): { names: string[]; hasDefault: boolean } {
-  const text = source.replace(/\/\*[\s\S]*?\*\//g, "");
+  const text = stripComments(source);
   const names = new Set<string>();
   let hasDefault = false;
   for (const m of text.matchAll(/^[ \t]*export\s+(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
@@ -279,10 +279,15 @@ function exampleFileIn(dir: string, name: string): string | undefined {
   return real && basename(real) === `${name}.example.jsx` ? real : undefined;
 }
 
+/** The text of a flat file of a layer's folder by its own name (a link that leads to another name, or out of the folder, is none), or undefined when it isn't there or is too large to be a catalog. */
+function cappedTextIn(dir: string, name: string): string | undefined {
+  const path = realFileIn(dir, name);
+  return path && basename(path).toLowerCase() === name && statSync(path).size <= catalogLimit ? readFileSync(path, "utf8") : undefined;
+}
+
 /** What the gallery needs of a layer: its piece files, its catalog's text, and which pieces have an example, with what is wrong with an example the browser couldn't import. */
 export function galleryLayer(contents: LayerContents, options: { installed?: (pkg: string) => boolean } = {}): GalleryLayer {
-  const catalogPath = realFileIn(contents.dir, "catalog.md");
-  const catalog = catalogPath && basename(catalogPath).toLowerCase() === "catalog.md" && statSync(catalogPath).size <= catalogLimit ? readFileSync(catalogPath, "utf8") : undefined;
+  const catalog = cappedTextIn(contents.dir, "catalog.md");
   const examples: GalleryLayer["examples"] = [];
   for (const file of readdirSync(contents.dir).sort()) {
     const name = examplePattern.exec(file)?.[1];
@@ -290,7 +295,23 @@ export function galleryLayer(contents: LayerContents, options: { installed?: (pk
     if (!name || !path) continue;
     examples.push({ name, problem: problemWith(readFileSync(path, "utf8"), contents.dir, options.installed) });
   }
-  return { name: contents.layer.name, pieces: contents.pieces, broken: contents.broken, catalog, examples };
+  // The tokens a layer sets are in its `tokens.css`, which a page gets too (any other stylesheet's custom properties are its piece's own).
+  const tokens = tokensOf(cappedTextIn(contents.dir, "tokens.css") ?? "");
+  return { name: contents.layer.name, pieces: contents.pieces, broken: contents.broken, catalog, examples, tokens };
+}
+
+/** Varnick's tokens for a version: what the `:root` of its stylesheet declares, none when the version has no stylesheet. */
+export function varnickTokens(kitDir: string, version: string): Token[] {
+  const file = kitFile(kitDir, version, "kit.css");
+  const css = file ? stripComments(readFileSync(file, "utf8")) : "";
+  const open = /:root\s*\{/.exec(css);
+  if (!open) return [];
+  // The block ends at the brace that matches the one it opened with, wherever the closing one sits on its line.
+  const start = open.index + open[0].length;
+  let depth = 1;
+  let end = start;
+  for (; end < css.length && depth > 0; end++) depth += css[end] === "{" ? 1 : css[end] === "}" ? -1 : 0;
+  return tokensIn(`{${css.slice(start, end)}`);
 }
 
 /** Varnick's own pieces for a version, from the version folder's list of them (`galleryFiles.pieces`): none when it has no such file or it can't be read. */
@@ -429,7 +450,7 @@ export function kitPlugin(options: { kitDir: string; layers: Layer[]; packagesDi
   const galleryNow = () => {
     const version = kitVersions(kitDir).at(-1) ?? "";
     const found = readLayersAndAllow();
-    const model = galleryModel({ version, varnick: varnickPieces(kitDir, version), layers: found.map((contents) => galleryLayer(contents, { installed })) });
+    const model = galleryModel({ version, varnick: varnickPieces(kitDir, version), varnickTokens: varnickTokens(kitDir, version), layers: found.map((contents) => galleryLayer(contents, { installed })) });
     return { model, found, examples: model.entries.filter((entry) => entry.layer !== "varnick" && entry.example).map((entry) => entry.id) };
   };
   const exampleSource = (id: string): string => {

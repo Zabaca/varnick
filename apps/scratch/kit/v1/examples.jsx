@@ -16,6 +16,9 @@ export const PageExample = () => (
   <Page style={{ padding: "8px 4px" }}>
     <h1>A reading page</h1>
     <p>One column of text with room to read. Cards, tables and charts sit in it as they do anywhere.</p>
+    <h2>A section</h2>
+    <p>The headings step down: the title, then a section, then a subsection.</p>
+    <h3>A subsection</h3>
   </Page>
 );
 export const DashboardExample = () => (

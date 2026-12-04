@@ -137,7 +137,7 @@ The pieces and tokens a Scratch page is built from: shells (a page, a dashboard,
 _Avoid_: Design system, component library, theme
 
 **Gallery**:
-The page the **Kit** ships that shows every piece of every layer, grouped by kind, each with its name, its layer, its catalog line and its example in light and dark side by side, and which layer's piece wins where two share a name. Scratch's server makes it (`varnick-kit/gallery`, `apps/scratch/gallery/`) and `skill/show-gallery.ts` makes it a Scratch area's page; it is not a piece and not versioned.
+The page the **Kit** ships that shows every piece of every layer, grouped by kind, each with its name, its layer, its catalog line and its example in light and dark side by side, and which layer's piece wins where two share a name, then a Tokens section: Varnick's tokens beside what each layer's `tokens.css` sets, with a swatch in light and dark and a warning when series 1 (the accent) is close to another chart series. Scratch's server makes it (`varnick-kit/gallery`, `apps/scratch/gallery/`) and `skill/show-gallery.ts` makes it a Scratch area's page; it is not a piece and not versioned.
 _Avoid_: Storybook, showcase
 
 **Frozen page**:

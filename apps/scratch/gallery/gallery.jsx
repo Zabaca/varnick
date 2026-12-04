@@ -27,6 +27,7 @@ function Gallery({ model, examples }) {
           <span>{count("user")} yours</span>
           <span>{count("project")} this project's</span>
           <span>kit {model.version}</span>
+          {model.tokens.length ? <a href="#tokens">tokens</a> : null}
         </p>
       </header>
 
@@ -46,8 +47,81 @@ function Gallery({ model, examples }) {
           </section>
         );
       })}
+      <Tokens groups={model.tokens} />
     </div>
   );
+}
+
+// Varnick's tokens and what each layer sets again, so a restyle by a layer can be read at a glance: a token with the value, and a swatch of it in light and in dark where it is a colour.
+// Series 1 is the accent unless a layer says otherwise, so a layer that changes the accent can make it look like another series. Measured as the browser draws the colours, in each theme:
+// closer than this (a distance in RGB, out of 441) and two series read alike.
+const SERIES_CLOSE = 70;
+function seriesClashes() {
+  const found = [];
+  for (const theme of ["light", "dark"]) {
+    const probe = document.body.appendChild(document.createElement("span"));
+    probe.dataset.theme = theme;
+    probe.style.cssText = "position:absolute;visibility:hidden";
+    const rgb = (n) => {
+      probe.style.color = `var(--s${n})`;
+      const drawn = getComputedStyle(probe).color;
+      return drawn.startsWith("rgb") ? drawn.match(/[\d.]+/g).slice(0, 3).map(Number) : undefined;
+    };
+    const first = rgb(1);
+    for (let n = 2; n <= 5; n++) {
+      const other = rgb(n);
+      if (first && other && Math.hypot(...first.map((v, i) => v - other[i])) < SERIES_CLOSE) found.push({ series: n, theme });
+    }
+    probe.remove();
+  }
+  return found;
+}
+
+function Tokens({ groups }) {
+  const [clashes, setClashes] = useState([]);
+  useEffect(() => setClashes(seriesClashes()), [groups]);
+  if (!groups.length) return null;
+  const series = [...new Set(clashes.map((c) => c.series))];
+  return (
+    <section className="g-kind" id="tokens" aria-labelledby="tokens-title">
+      <h2 id="tokens-title">Tokens <span>{groups.reduce((sum, group) => sum + group.tokens.length, 0)}</span></h2>
+      {series.length ? (
+        <div className="g-notice" role="alert">
+          <strong>Series 1 (the accent) is close to another series</strong>
+          <ul>
+            {series.map((n) => <li key={n}>Close to <code>--s{n}</code> in {clashes.filter((c) => c.series === n).map((c) => c.theme).join(" and ")}: two chart series would look alike. Give <code>--s1</code>, or <code>--s{n}</code>, a colour of its own in <code>tokens.css</code>.</li>)}
+          </ul>
+        </div>
+      ) : null}
+      <div className="g-tokens">
+        {groups.map((group) => (
+          <article key={group.layer} className="g-token-group" aria-label={`${LAYER[group.layer]} tokens`}>
+            <header>
+              <h3>{group.layer === "varnick" ? "Varnick's tokens" : `${LAYER[group.layer]} tokens`}</h3>
+              <span className={`g-layer g-layer-${group.layer}`}>{group.layer === "varnick" ? "defaults" : `${group.tokens.length} set`}</span>
+            </header>
+            <ul className="g-token-list">
+              {group.tokens.map((token) => (
+                <li key={token.name} className="g-token">
+                  <Swatch value={token.value} />
+                  <code>{token.name}{group.layer !== "varnick" && !token.replaces ? " (new)" : ""}</code>
+                  <span className="g-token-value">{token.value}</span>
+                  {token.replaces ? <span className="g-token-was">replaces Varnick's <code>{token.replaces}</code></span> : null}
+                </li>
+              ))}
+            </ul>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Swatch({ value }) {
+  // The browser says yes to any value with a var() in it, so a var() counts only as the whole value (`var(--accent)`); `2px solid var(--accent)` is not a colour.
+  const colour = typeof CSS !== "undefined" && CSS.supports("color", value) && (!value.includes("var(") || /^var\(--[\w-]+\)$/.test(value));
+  if (!colour) return <span className="g-swatch g-swatch-none" aria-hidden="true" />;
+  return <span className="g-swatch" aria-hidden="true">{["light", "dark"].map((theme) => <i key={theme} data-theme={theme} style={{ background: value }} />)}</span>;
 }
 
 function Notes({ entry }) {
