@@ -4,7 +4,7 @@ import VarnickPeer
 
 // The watch tools (slice f of `the-inbox-reads-millions-of-rows-an-hour-while-nothing-happens`; ADR 0054), the running Varnick's half: `watch_start`, `watch_list`,
 // `watch_stop` and `watch_take`. The request is Panel access's (`PanelRequest`); `PanelAccess.run` routes it here after its own checks (the calling pane is a Claude pane of
-// this Mac that no other machine controls); the relay half is `WatchMCP`; the rules and the words are `VarnickPeer`'s Watch*.swift; the watches themselves are `WatchManager`'s.
+// this Mac, whether or not another Mac or the phone controls it: it runs here and its channel is up, `WatchCaller`; a view of a session on another machine is refused); the relay half is `WatchMCP`; the rules and the words are `VarnickPeer`'s Watch*.swift; the watches themselves are `WatchManager`'s.
 // Nothing is started for a refusal, and every refusal says so.
 
 extension PanelAccess {

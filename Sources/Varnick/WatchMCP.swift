@@ -7,16 +7,16 @@ import VarnickPeer
 // (`PanelRequest`), so the request version and the peer protocol are unchanged. The server never reads or acts: the running Varnick does, in `WatchAccess`.
 
 enum WatchMCP {
-    static let start = "watch_start"
-    static let list = "watch_list"
-    static let stop = "watch_stop"
-    static let take = "watch_take"
+    static let start = WatchTool.start
+    static let list = WatchTool.list
+    static let stop = WatchTool.stop
+    static let take = WatchTool.take
 
     /// The four tools, as `tools/list` gives them.
     static var tools: [[String: Any]] { [startTool, listTool, stopTool, takeTool] }
 
     /// The names `tools` lists: the only ones a call may use.
-    static let names: Set<String> = [start, list, stop, take]
+    static let names = WatchTool.names
 
     private static func tool(_ name: String, summary: String, properties: [String: Any], required: [String] = []) -> [String: Any] {
         var schema: [String: Any] = ["type": "object", "properties": properties]

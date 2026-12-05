@@ -269,7 +269,10 @@ final class PanelAccess {
     /// In order: Varnick starting, the pane, then the tool.
     private func run(_ request: PanelRequest, arrived: ContinuousClock.Instant) async throws -> Answered {
         guard let model = PeerManager.shared.model else { throw PanelRefusal.starting }
-        let lifted = Self.answersControlled.contains(request.tool)
+        // The watch tools answer a session another Mac or the phone controls: it runs on this Mac, so a watch's events reach it (`WatchCaller`). A view of a session
+        // that runs elsewhere is told so, not that it has no pane.
+        let lifted = Self.answersControlled.contains(request.tool) || WatchCaller.mayCall(tool: request.tool, caller: .thisMacControlled)
+        if WatchTool.names.contains(request.tool), Self.watchCallerKind(request.pane, in: model) == .anotherMachine { throw PanelRefusal.bad(WatchCaller.anotherMachineWords) }
         let caller = try callingPane(request.pane, in: model, allowingControlled: lifted)
         prune(in: model)
         // `project_search` only reads, from any pane that lists the pane tools: nothing of the calling tab matters to it.
@@ -314,6 +317,18 @@ final class PanelAccess {
         guard let model = PeerManager.shared.model else { return false }
         if case .found = CallingPane.find(caller.uuidString, in: model) { return true }
         return false
+    }
+
+    /// What kind of Claude pane `text` names, for the watch tools' rule.
+    private static func watchCallerKind(_ text: String, in model: LauncherModel) -> WatchCaller.Kind {
+        guard let id = UUID(uuidString: text) else { return .unknown }
+        for tab in model.tabs {
+            guard let session = tab.sessions.first(where: { $0.id == id && $0.isClaude }) else { continue }
+            if session.isOnPeer { return .anotherMachine }
+            if case .controlled = session.away { return .thisMacControlled }
+            return .thisMac
+        }
+        return .unknown
     }
 
     /// The calling pane's id, or why it may not call.
