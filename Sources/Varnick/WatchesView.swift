@@ -5,6 +5,7 @@ import VarnickPeer
 /// Mac, each with its session, state and what it holds, and a Stop. A watch is made by a session (`watch_start`), never here; the user can end any of them.
 struct WatchesSettingsSection: View {
     @ObservedObject private var manager = WatchManager.shared
+    @ObservedObject private var settings = Settings.shared
     /// The watch whose Stop was pressed once: the row asks, and a second press does it.
     @State private var confirming: UUID?
 
@@ -20,6 +21,17 @@ struct WatchesSettingsSection: View {
             if let error = manager.writeError {
                 Text(error).font(.system(size: 11.5)).foregroundStyle(.orange).padding(.horizontal, 14).padding(.bottom, 8)
             }
+            // The one place a watch starts something with nobody there (ADR 0054): a run of an automation, for events held while its session is gone.
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Watches may start an automation").font(.system(size: 13, weight: .medium))
+                    Text("Off, a watch whose session is gone only holds its events. On, it starts the automation it names, once a minute at most, with the events in a file the run reads as data; never an automation that skips permission checks. Privacy and security (Watches run commands and bring in text from outside) has the rest.")
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 12)
+                Toggle("", isOn: $settings.watchesStartAutomations).labelsHidden().toggleStyle(.switch).controlSize(.small)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
             if manager.watches.isEmpty {
                 Text("No watches.").font(.system(size: 11.5)).foregroundStyle(.tertiary).padding(.horizontal, 14).padding(.vertical, 8)
             }
