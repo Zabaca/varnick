@@ -338,6 +338,20 @@ export class Utterance {
 
 /** Failed polls of one segment in a row before the page says it lost the host. */
 export const pollFailures = 6;
+/** How often the page asks without a wait, and the least it waits after a failed ask, so six failures in a row still take about six seconds. */
+export const pollMs = 1000;
+
+/**
+ * How long to wait before the next round of asks (option 01 of voice-mode-answers-come-late-after-a-silent-wait). `replies` are the round's page-server
+ * replies (`{ok, waited?}` or `{ok: false}`), `elapsedMs` how long the round took. After a failure, a full `pollMs`, whatever the round took, so a host that
+ * is gone is given up on after about as long as before. After a round that asked to wait and was answered as one that waited, none: the host held the ask
+ * until there was news, so the next goes at once. Otherwise (a host that ignored the ask, or no ask to wait) the next begins `pollMs` after the last did.
+ */
+export function askAgainIn({ asked, replies, elapsedMs }) {
+  if (replies.some((reply) => !reply.ok)) return pollMs;
+  if (asked && replies.length > 0 && replies.every((reply) => reply.waited === true)) return 0;
+  return Math.max(0, pollMs - elapsedMs);
+}
 
 /**
  * The segments the host has been sent whole and the page is still waiting to hear of, oldest first. The page polls them all each round, newest first, and
@@ -356,6 +370,11 @@ export class Segments {
 
   add(id) {
     this.list.push({ id, after: 0, failures: 0 });
+  }
+
+  /** Whether the ask is held on the Mac: one segment is followed and it is the one whose request the Mac took (`asking`, the view's). */
+  waits(asking) {
+    return asking !== null && this.list.length === 1 && this.list[0].id === asking;
   }
 
   /** The ids to poll, newest first. */
@@ -392,6 +411,35 @@ export class Segments {
     return news;
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The chime that says Claude is still working
+
+/** Named, so a hand test can tune them. The first chime comes this long after the page learns the Mac took the request, then one every `chimeEveryMs`. */
+export const chimeFirstMs = 15000;
+export const chimeEveryMs = 15000;
+/** At most this many: the three at 15, 30 and 45 s leave the 60 s deadline without a fourth. */
+export const chimeMost = 3;
+/** Two short rising sine notes, each with a soft start and end; the peak is about ten times the keep-alive tone's and well under the reply's voice. */
+export const chimeNotes = [{ hz: 660, ms: 150 }, { hz: 880, ms: 150 }];
+export const chimeGain = 0.2;
+export const chimeRampMs = 30;
+
+/**
+ * Whether to chime now and when to look again. `takenAt` is when the page learned the Mac took the request, `played` how many chimes have sounded, and `over`
+ * that an answer, a question for the user, a failure, the deadline, a lost host, End or the view closing has come. The rule is "no answer yet" and not "the
+ * request is open", so a reply that keeps the request open after its answer (option 02) never chimes. `wait` is milliseconds to the next look (after this chime if there is one), null for none.
+ */
+export function chimePlan({ takenAt, now, played, over }) {
+  if (over || played >= chimeMost) return { chime: false, wait: null };
+  const due = takenAt + chimeFirstMs + played * chimeEveryMs;
+  if (now < due) return { chime: false, wait: due - now };
+  // After this one, the next is due on the same grid, so a late look doesn't push the rest later.
+  return { chime: true, wait: played + 1 < chimeMost ? due + chimeEveryMs - now : null };
+}
+
+/** The events of the asking segment that mean the answer, a question, a failure or the deadline has come: the chime stops there. */
+export const chimeStops = (events) => events.some((event) => ["needsYou", "answered", "noAnswer", "failed", "deadline"].includes(event.kind));
 
 // ---------------------------------------------------------------------------------------------------------------
 // What the host's events make of the view

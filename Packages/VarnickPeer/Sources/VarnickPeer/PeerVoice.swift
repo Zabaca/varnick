@@ -24,9 +24,12 @@ public struct PeerVoiceAsk: Codable, Equatable, Sendable {
     public var units: String?
     /// `voiceStatus`: the number of events the asker has already, so a reply carries only the rest.
     public var after: Int?
+    /// `voiceStatus` (option 01 of `voice-mode-answers-come-late-after-a-silent-wait`): hold the ask until the request has news or `VoiceLedger.longestWait`
+    /// has passed, and say so in the reply (`PeerVoiceReply.waited`). A host that doesn't know it answers at once and says nothing.
+    public var wait: Bool?
 
     public init(id: String, text: String? = nil, audio: String? = nil, seq: Int? = nil, last: Bool? = nil, rate: Int? = nil, run: String? = nil,
-                moment: Int64? = nil, zone: String? = nil, units: String? = nil, after: Int? = nil) {
+                moment: Int64? = nil, zone: String? = nil, units: String? = nil, after: Int? = nil, wait: Bool? = nil) {
         self.id = id
         self.text = text
         self.audio = audio
@@ -38,6 +41,7 @@ public struct PeerVoiceAsk: Codable, Equatable, Sendable {
         self.zone = zone
         self.units = units
         self.after = after
+        self.wait = wait
     }
 
     /// The moment, zone and units of the ask, each as the host takes it: a moment within two days of `now` (else now), a zone it knows (else its own)
@@ -152,12 +156,15 @@ public struct PeerVoiceReply: Codable, Equatable, Sendable {
     public var events: [PeerVoiceEvent]?
     public var next: Int?
     public var done: Bool?
+    /// `voiceStatus`: the host took the ask to wait (`PeerVoiceAsk.wait`), so the page may ask again at once. Absent from a host that doesn't know it.
+    public var waited: Bool?
 
-    public init(id: String, events: [PeerVoiceEvent]? = nil, next: Int? = nil, done: Bool? = nil) {
+    public init(id: String, events: [PeerVoiceEvent]? = nil, next: Int? = nil, done: Bool? = nil, waited: Bool? = nil) {
         self.id = id
         self.events = events
         self.next = next
         self.done = done
+        self.waited = waited
     }
 }
 
@@ -425,6 +432,9 @@ public struct VoiceLedger {
 
     /// A finished ask is kept this long after its last event.
     public static let keep: TimeInterval = 300
+    /// The longest a status that asked to wait is held (option 01 of `voice-mode-answers-come-late-after-a-silent-wait`). Under the 10 s the relay gives the
+    /// running Varnick for an answer, so no limit on the path moves; `voice-check` pins that.
+    public static let longestWait: TimeInterval = 8
     public let limit: Int
     private var entries: [String: Entry] = [:]
 
@@ -473,6 +483,13 @@ public struct VoiceLedger {
         guard let entry = entries[id] else { return nil }
         let from = max(0, min(after, entry.events.count))
         return PeerVoiceReply(id: id, events: Array(entry.events[from...]), next: entry.events.count, done: entry.done)
+    }
+
+    /// Whether a status for `id` with `after` events already seen has an answer now: the ask has an event past `after`, is over, or is not held (answered as
+    /// "That request is gone"). False is an ask to hold until the next write to it.
+    public func hasNews(_ id: String, after: Int) -> Bool {
+        guard let entry = entries[id] else { return true }
+        return entry.done || entry.events.count > max(0, after)
     }
 
     public mutating func prune(now: Date) {
