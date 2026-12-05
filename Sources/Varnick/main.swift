@@ -330,6 +330,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.notifier.start(model: model)
         // The saved tabs are restored and the notifier reads by now. The first check runs a slot missed while Varnick was quit, once.
         model.startAutomations()
+        // The watches sessions asked Varnick to keep (ADR 0054): after the saved tabs are restored, so a watch's pane is found where it was.
+        WatchManager.shared.start(model: model)
         // Last: the updater's first check, or its question at the second launch, comes with Varnick settled. Only in an installed app (ADR 0052).
         Updates.shared.onReminderChange = { [weak self] in self?.showUpdateLine() }
         Updates.shared.start()
@@ -754,6 +756,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // A session's deletion of an automation opens Settings › Automations, where the list shows what is left.
         if model.notifier.deletions.contains(id) {
             model.notifier.clearDeletion(id)
+            showSettings(.automations)
+            return
+        }
+        // A watch whose session is gone opens Settings › Automations, where its Stop is. Choosing it clears the line; the watch goes on holding its events.
+        if model.notifier.watchNotices.contains(id) {
+            model.notifier.clearWatchNotice(id)
             showSettings(.automations)
             return
         }

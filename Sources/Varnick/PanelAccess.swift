@@ -229,7 +229,7 @@ final class PanelAccess {
             guard let head = PeerJSON.decode(PanelRequestHead.self, from: line) else { throw PanelRefusal.unreadable }
             guard head.panel == PanelRequest.version else { throw PanelRefusal.versionDiffers }
             guard let request = PeerJSON.decode(PanelRequest.self, from: line) else { throw PanelRefusal.unreadable }
-            tool = PanelMCP.names.contains(request.tool) || PaneMCP.names.contains(request.tool) || SendMCP.names.contains(request.tool) ? request.tool : "-"
+            tool = PanelMCP.names.contains(request.tool) || PaneMCP.names.contains(request.tool) || SendMCP.names.contains(request.tool) || WatchMCP.names.contains(request.tool) ? request.tool : "-"
             // The kind of pane asked for, from the fixed list: never the arguments' own words.
             if PaneMCP.names.contains(request.tool), let asked = OpenedPaneKind(rawValue: (request.args["kind"] ?? "").lowercased()) { action = " " + asked.rawValue }
             let done = try await run(request, arrived: arrived)
@@ -276,6 +276,7 @@ final class PanelAccess {
         if request.tool == PaneMCP.projectSearch { return try await projectSearch(request.args, model) }
         if PaneMCP.names.contains(request.tool) { return try await panes(request, model, caller: caller) }
         if SendMCP.names.contains(request.tool) { return try await send(request.args, model, caller: caller) }
+        if WatchMCP.names.contains(request.tool) { return try await watchTool(request, model, caller: caller) }
         if request.tool == "panel" { return Answered(text: panelText(model, caller: caller)) }
         if request.tool == "show" {
             let (text, kind) = try show(request.args, model, caller: caller)

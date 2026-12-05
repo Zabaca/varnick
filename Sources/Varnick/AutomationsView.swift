@@ -95,6 +95,7 @@ struct AutomationsSettingsView: View {
                 Spacer()
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
+            WatchesSettingsSection()
             HostAutomationSections()
         }
     }

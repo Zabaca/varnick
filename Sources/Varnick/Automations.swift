@@ -380,7 +380,8 @@ extension LauncherModel {
     /// Starts a Claude pane exactly as a typed prompt would be, in the automation's folder as its agent, in a tab of its own that is kept out of
     /// sight (`ClaudeTab.isHiddenRun`) and named after the automation. A start that can't happen is a run recorded "couldn't start" with the reason.
     /// zmx must be there, as for a peer's `start`: the run's tab is kept by zmx through a restart.
-    func startRun(of automation: Automation, slot: Date, late: Bool, manual: Bool, now: Date) -> TaskRun {
+    /// `addingToPrompt` is one line a watch adds (ADR 0054: where its events are, as data); the automation's own prompt stays as it was saved.
+    func startRun(of automation: Automation, slot: Date, late: Bool, manual: Bool, now: Date, addingToPrompt: String? = nil) -> TaskRun {
         let trigger = TaskRunTrigger(automation: automation.id, slot: slot, late: late, manual: manual)
         func failed(_ reason: String) -> TaskRun {
             TaskRun(task: automation.task, input: automation.input, trigger: trigger, state: .couldntStart, detail: reason, startedAt: now, endedAt: now)
@@ -397,7 +398,8 @@ extension LauncherModel {
         if let note = ClaudeTrust.note(for: folder) { return failed(note) }
         let permissions = Self.permissions(for: automation)
         let id = UUID()
-        var record = SessionRecord(id: id, prompt: automation.prompt, title: automation.name, directory: folder, startedAt: now, lastUsed: now)
+        let prompt = addingToPrompt.map { automation.prompt + "\n\n" + $0 } ?? automation.prompt
+        var record = SessionRecord(id: id, prompt: prompt, title: automation.name, directory: folder, startedAt: now, lastUsed: now)
         record.agent = automation.agent
         record.skipPermissions = permissions.skip
         record.dontAsk = permissions.dontAsk ? true : nil
