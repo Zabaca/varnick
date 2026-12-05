@@ -4,7 +4,8 @@
 //
 //   POST /api/voice/audio   one chunk of a segment (16 kHz 16-bit mono, base64), in order        -> relay `voiceAudio`
 //   POST /api/voice/ask     the request as text                                                  -> relay `voiceAsk`
-//   GET  /api/voice/status  the ask's events after the ones the page has (`wait=1`: held on the Mac until there is news, up to 8 s)  -> relay `voiceStatus`
+//   GET  /api/voice/status  the ask's events after the ones the page has (`wait=1`: held on the Mac until there is news, up to 8 s; `pieces=1`: the page plays
+//                           the reply's voice in pieces)                                                                                       -> relay `voiceStatus`
 //   GET  /api/voice/exchanges  the Voice session's earlier exchanges, once when the view opens   -> relay `voiceExchanges` (below)
 //
 // A segment is what the page heard between two pauses (where-it-breaks, Voice mode on the phone): its id is the page's own (a uuid), shared by its chunks
@@ -99,17 +100,55 @@ export function parseAskBody(body: unknown): Parsed<TextAsk> {
 }
 
 /**
- * `GET /api/voice/status`'s query: the ask's id, how many events the page already has and, with `wait=1`, that the Mac may hold the ask until there is news
- * (option 01 of voice-mode-answers-come-late-after-a-silent-wait). Any other `wait` is refused, as a bad count is.
+ * `GET /api/voice/status`'s query: the ask's id, how many events the page already has, with `wait=1` that the Mac may hold the ask until there is news
+ * (option 01 of voice-mode-answers-come-late-after-a-silent-wait) and with `pieces=1` that the page plays the reply's voice in pieces (option 02). Any other
+ * `wait` or `pieces` is refused, as a bad count is.
  */
-export function parseStatusQuery(query: URLSearchParams): Parsed<{ id: string; after: number; wait: boolean }> {
+export function parseStatusQuery(query: URLSearchParams): Parsed<{ id: string; after: number; wait: boolean; pieces: boolean }> {
   const id = parseID(query.get("id"));
   if (id === null) return refuse("That isn't a request id");
   const after = query.get("after") ?? "0";
   if (!/^[0-9]{1,4}$/.test(after)) return refuse("That isn't a count");
   const wait = query.get("wait");
   if (wait !== null && wait !== "1") return refuse("That isn't a way to wait");
-  return { ok: true, value: { id, after: Number(after), wait: wait === "1" } };
+  const pieces = query.get("pieces");
+  if (pieces !== null && pieces !== "1") return refuse("That isn't a way to ask for pieces");
+  return { ok: true, value: { id, after: Number(after), wait: wait === "1", pieces: pieces === "1" } };
+}
+
+/**
+ * The status asks of each device that are being held on the Mac (`wait=1`), so a new Voice mode view can drop the ones the last left. Without it, End, Start,
+ * End, Start within the 8 s a held ask lasts leaves two held asks and a chunk, which is all three relays Voice mode's relay gives a device: the chunk would be
+ * told the host is busy.
+ */
+export class HeldAsks {
+  private held = new Map<string, Set<AbortController>>();
+
+  /** A held ask begins for `key`: its `signal` is aborted by `drop`, and `release` says it ended on its own. */
+  hold(key: string): { signal: AbortSignal; release: () => void } {
+    const control = new AbortController();
+    const set = this.held.get(key) ?? new Set();
+    set.add(control);
+    this.held.set(key, set);
+    return {
+      signal: control.signal,
+      release: () => {
+        set.delete(control);
+        if (set.size === 0 && this.held.get(key) === set) this.held.delete(key);
+      },
+    };
+  }
+
+  /** Aborts every ask held for `key` now. */
+  drop(key: string): void {
+    const set = this.held.get(key);
+    this.held.delete(key);
+    for (const control of set ?? []) control.abort();
+  }
+
+  count(key: string): number {
+    return this.held.get(key)?.size ?? 0;
+  }
 }
 
 /** Voice mode's own relay: three relays of a device at a time (a chunk, a poll, and a held poll a closed view left on the Mac) and six in all. */
@@ -126,15 +165,15 @@ export function askFields(ask: TextAsk): { voice: Json } {
   return { voice: { id, text, ...(moment !== undefined && { moment }), ...(zone !== undefined && { zone }), ...(units !== undefined && { units }) } };
 }
 
-export function statusFields(query: { id: string; after: number; wait?: boolean }): { voice: Json } {
-  return { voice: { id: query.id, after: query.after, ...(query.wait === true && { wait: true }) } };
+export function statusFields(query: { id: string; after: number; wait?: boolean; pieces?: boolean }): { voice: Json } {
+  return { voice: { id: query.id, after: query.after, ...(query.wait === true && { wait: true }), ...(query.pieces === true && { pieces: true }) } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // What the host said, cut down to what the page draws
 
-const kinds = new Set(["heard", "collected", "taken", "lookingUp", "needsYou", "answered", "noAnswer", "failed", "deadline"]);
-/** A reply line from the relay is 1,000,000 bytes at most: an answer's audio, as base64, is cut here to what it can carry. */
+const kinds = new Set(["heard", "collected", "taken", "lookingUp", "needsYou", "answered", "piece", "noAnswer", "failed", "deadline"]);
+/** A reply line from the relay is 1,000,000 bytes at most: an answer's audio (or a piece's), as base64, is cut here to what it can carry. */
 const audioLimit = 900_000;
 const textLimit = 9_000;
 const sessionPattern = /^varnick-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -146,6 +185,10 @@ export interface VoiceEvent {
   audio?: string;
   session?: string;
   failure?: string;
+  /** An answer whose voice follows in `piece` events (option 02 of voice-mode-answers-come-late-after-a-silent-wait). */
+  inPieces?: true;
+  /** The last piece: it ends the request. */
+  last?: true;
 }
 
 function shapeEvent(raw: unknown): VoiceEvent | null {
@@ -157,6 +200,8 @@ function shapeEvent(raw: unknown): VoiceEvent | null {
   // A session the page may open: a pane's zmx session name, which is a lowercase uuid after the prefix.
   if (typeof raw.session === "string" && sessionPattern.test(raw.session)) event.session = raw.session;
   if (typeof raw.failure === "string") event.failure = raw.failure.slice(0, 60);
+  if (raw.inPieces === true) event.inPieces = true;
+  if (raw.last === true) event.last = true;
   return event;
 }
 

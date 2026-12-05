@@ -11,8 +11,10 @@ final class VoiceRemote {
     static let shared = VoiceRemote()
 
     private var uploads = VoiceUploads()
-    /// Every write to the ledger wakes the held status asks (`waiters`): this is the one place that does, so no write can leave one asleep.
-    private var ledger = VoiceLedger() { didSet { wakeWaiters() } }
+    /// Every write the phone could read (an event added, an entry closed: `VoiceLedger.revision`) wakes the held status asks (`waiters`): this is the one place
+    /// that does, so no write can leave one asleep. All of them, not only the entry written: a segment whose words land while the page's ask is held on another
+    /// is news to the page (it follows both now), and the ask comes back at once to be asked again, instead of up to `VoiceLedger.longestWait` late.
+    private var ledger = VoiceLedger() { didSet { if ledger.revision != oldValue.revision { wakeWaiters() } } }
     /// The status asks held for news (`PeerVoiceAsk.wait`), by a token of their own. Each is resumed once: by a write that brings it news, or by its timer.
     private var waiters: [UUID: Waiter] = [:]
 
@@ -35,6 +37,8 @@ final class VoiceRemote {
         case .voiceStatus:
             ledger.prune(now: now)
             let after = ask.after ?? 0
+            // The page plays the voice in pieces: remembered for the request, so its answer is sent so (and the whole WAV to a page that never said it).
+            if ask.pieces == true, !ledger.wantsPieces(id) { ledger.markPieces(id) }
             // An ask to wait is held until the request has news or `VoiceLedger.longestWait` has passed, then read as an ask that didn't wait is.
             if ask.wait == true, !ledger.hasNews(id, after: after) { await holdForNews(id, after: after) }
             guard var found = ledger.read(id, after: after) else { return .failure("That request is gone") }
@@ -92,7 +96,7 @@ final class VoiceRemote {
     }
 
     private func wakeWaiters() {
-        for (token, waiter) in waiters where ledger.hasNews(waiter.id, after: waiter.after) { release(token) }
+        for token in Array(waiters.keys) { release(token) }
     }
 
     /// An ask stopped before the voice session: `kind` is for the timing line, `line` for the user.
@@ -264,12 +268,34 @@ final class VoiceRemote {
             case .event(let event):
                 if case .answered(let answer) = event {
                     let renderStarted = Date()
-                    let rendered = await VoiceRender.wav(VoiceReply.speakable(answer) ?? VoiceReply.nothingSpeakable)
-                    let made = Date().timeIntervalSince(renderStarted)
-                    ending = "answered, voice \(rendered?.by ?? "none")"
-                    add(PeerVoiceEvent.answered(text: answer, audio: rendered?.wav))
-                    // Written now: the gap to the page server's access line of the status that carried it is what the held ask cuts.
-                    NSLog("Varnick: voice mode answer timing: written \(Date().timeIntervalSince(began).secondsText) after the request began, audio took \(made.secondsText), voice \(rendered?.by ?? "none")")
+                    let speakable = VoiceReply.speakable(answer) ?? VoiceReply.nothingSpeakable
+                    if ledger.wantsPieces(id) {
+                        // The words go at once and the voice follows in pieces as it is made; the last piece ends the request (option 02 of
+                        // `voice-mode-answers-come-late-after-a-silent-wait`). The gap from this line to the page server's access line of the status that carried the
+                        // first piece is what pieces cut.
+                        add(PeerVoiceEvent.answeredInPieces(text: answer))
+                        NSLog("Varnick: voice mode answer timing: words written \(Date().timeIntervalSince(began).secondsText) after the request began, voice in pieces")
+                        let rendering = VoiceRender.pieces(speakable)
+                        var count = 0
+                        var first: TimeInterval?
+                        var last: TimeInterval = 0
+                        for await piece in rendering.events {
+                            last = Date().timeIntervalSince(renderStarted)
+                            if first == nil { first = last }
+                            count += 1
+                            add(piece)
+                        }
+                        let by = await rendering.by.value
+                        ending = "answered, voice \(by)"
+                        NSLog("Varnick: voice mode answer pieces timing: first \(first?.secondsText ?? "none") after the answer was read, last \(last.secondsText), \(count) pieces, voice \(by)")
+                    } else {
+                        let rendered = await VoiceRender.wav(speakable)
+                        let made = Date().timeIntervalSince(renderStarted)
+                        ending = "answered, voice \(rendered?.by ?? "none")"
+                        add(PeerVoiceEvent.answered(text: answer, audio: rendered?.wav))
+                        // Written now: the gap to the page server's access line of the status that carried it is what the held ask cuts.
+                        NSLog("Varnick: voice mode answer timing: written \(Date().timeIntervalSince(began).secondsText) after the request began, audio took \(made.secondsText), voice \(rendered?.by ?? "none")")
+                    }
                 } else {
                     let session = model.voiceSession.requestPane.map { Zmx.sessionName($0) } ?? ""
                     if let sent = PeerVoiceEvent.of(event, session: session) {

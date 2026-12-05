@@ -27,9 +27,13 @@ public struct PeerVoiceAsk: Codable, Equatable, Sendable {
     /// `voiceStatus` (option 01 of `voice-mode-answers-come-late-after-a-silent-wait`): hold the ask until the request has news or `VoiceLedger.longestWait`
     /// has passed, and say so in the reply (`PeerVoiceReply.waited`). A host that doesn't know it answers at once and says nothing.
     public var wait: Bool?
+    /// `voiceStatus` (option 02 of `voice-mode-answers-come-late-after-a-silent-wait`): the page plays the reply's voice in pieces. The Mac remembers it for the
+    /// request (`VoiceLedger.markPieces`) and, when the answer is read, sends pieces to a request so marked and the whole WAV to any other. A host that doesn't
+    /// know it ignores it, and the page gets the whole WAV.
+    public var pieces: Bool?
 
     public init(id: String, text: String? = nil, audio: String? = nil, seq: Int? = nil, last: Bool? = nil, rate: Int? = nil, run: String? = nil,
-                moment: Int64? = nil, zone: String? = nil, units: String? = nil, after: Int? = nil, wait: Bool? = nil) {
+                moment: Int64? = nil, zone: String? = nil, units: String? = nil, after: Int? = nil, wait: Bool? = nil, pieces: Bool? = nil) {
         self.id = id
         self.text = text
         self.audio = audio
@@ -42,6 +46,7 @@ public struct PeerVoiceAsk: Codable, Equatable, Sendable {
         self.units = units
         self.after = after
         self.wait = wait
+        self.pieces = pieces
     }
 
     /// The moment, zone and units of the ask, each as the host takes it: a moment within two days of `now` (else now), a zone it knows (else its own)
@@ -68,8 +73,12 @@ public struct PeerVoiceEvent: Codable, Equatable, Sendable {
         case lookingUp
         /// A question or plan waits for the user (`session`: the voice session's zmx session, which the page opens with take).
         case needsYou
-        /// The answer (`text`), what is said of it (`spoken`) and its audio as a WAV (`audio`, base64; none when it was too long or couldn't be made).
+        /// The answer (`text`), what is said of it (`spoken`) and its audio as a WAV (`audio`, base64; none when it was too long or couldn't be made). With
+        /// `inPieces` its audio follows as `piece` events and the answer does not end the ask.
         case answered
+        /// One piece of the answer's voice (option 02 of `voice-mode-answers-come-late-after-a-silent-wait`): a small WAV (`audio`, base64), in order. `last` ends
+        /// the ask and, with no audio, says there is no more; `failure` ("cut" at the audio cap, "stopped" by a failure) says the voice stopped short.
+        case piece
         /// The turn ended and no text was found.
         case noAnswer
         /// It failed (`failure`: a kind; `text`: a line for the user).
@@ -84,21 +93,30 @@ public struct PeerVoiceEvent: Codable, Equatable, Sendable {
     public var audio: String?
     public var session: String?
     public var failure: String?
+    /// `answered`: the voice follows in `piece` events.
+    public var inPieces: Bool?
+    /// `piece`: the last of them.
+    public var last: Bool?
 
-    public init(_ kind: Kind, text: String? = nil, spoken: String? = nil, audio: String? = nil, session: String? = nil, failure: String? = nil) {
+    public init(_ kind: Kind, text: String? = nil, spoken: String? = nil, audio: String? = nil, session: String? = nil, failure: String? = nil,
+                inPieces: Bool? = nil, last: Bool? = nil) {
         self.kind = kind
         self.text = text
         self.spoken = spoken
         self.audio = audio
         self.session = session
         self.failure = failure
+        self.inPieces = inPieces
+        self.last = last
     }
 
-    /// Whether the ask is over once this has happened.
+    /// Whether the ask is over once this has happened. An answer whose voice follows in pieces is not the end: the last piece is.
     public var ends: Bool {
         switch kind {
         case .heard, .collected, .taken, .lookingUp: false
-        case .needsYou, .answered, .noAnswer, .failed, .deadline: true
+        case .needsYou, .noAnswer, .failed, .deadline: true
+        case .answered: inPieces != true
+        case .piece: last == true
         }
     }
 
@@ -119,6 +137,16 @@ public struct PeerVoiceEvent: Codable, Equatable, Sendable {
     public static func answered(text: String, audio: Data?) -> PeerVoiceEvent {
         PeerVoiceEvent(.answered, text: String(text.prefix(maxAnswerCharacters)), spoken: VoiceReply.speakable(text) ?? VoiceReply.nothingSpeakable,
                        audio: audio?.base64EncodedString())
+    }
+
+    /// The answer and the words a voice says of it, whose voice follows as `piece` events (`piece(_:last:failure:)`); it does not end the ask.
+    public static func answeredInPieces(text: String) -> PeerVoiceEvent {
+        PeerVoiceEvent(.answered, text: String(text.prefix(maxAnswerCharacters)), spoken: VoiceReply.speakable(text) ?? VoiceReply.nothingSpeakable, inPieces: true)
+    }
+
+    /// One piece of the voice as a WAV (none for the last of a reply with no audio left), and whether it is the last. `failure` says why the voice stopped short.
+    public static func piece(_ wav: Data?, last: Bool, failure: String? = nil) -> PeerVoiceEvent {
+        PeerVoiceEvent(.piece, audio: wav?.base64EncodedString(), failure: failure, last: last ? true : nil)
     }
 
     /// The most of an answer's text a reply carries: a reply line is 1,000,000 bytes at most, and the audio takes most of it.
@@ -286,6 +314,58 @@ public enum VoiceAudio {
     }
 }
 
+/// The reply's audio handed out in pieces as it is made (option 02 of `voice-mode-answers-come-late-after-a-silent-wait`): 16-bit mono PCM at
+/// `VoiceAudio.replyRate` goes in as the voice makes it, and a piece comes out as a WAV once enough has gathered, the first at `firstBytes` (0.5 s) and each
+/// next at `nextBytes` (1 s), a piece being all that has gathered by then. `finish` gives the rest. The audio of all the pieces, with their headers, stays under
+/// one reply's cap (`VoiceAudio.maxReplyBytes`); audio past it is dropped, and `isAccepting` is false from then on.
+public struct VoicePieces {
+    public static let firstBytes = VoiceAudio.replyRate
+    public static let nextBytes = 2 * VoiceAudio.replyRate
+    /// A WAV's header, counted against the cap once a piece.
+    public static let headerBytes = 44
+    /// The most pieces the cap allows for: the first is 0.5 s, the rest at least 1 s, and the last may be tiny. The audio's own cap leaves room for this many headers.
+    public static let mostPieces = 24
+    public static let maxAudioBytes = VoiceAudio.maxReplyBytes - headerBytes * mostPieces
+
+    private var pending = Data()
+    private var taken = 0
+    /// How many pieces have been handed out, the last included.
+    public private(set) var count = 0
+    /// Audio went past the cap and was dropped.
+    public private(set) var cut = false
+
+    public init() {}
+
+    /// False once the cap was reached: the voice has nothing more to give that is wanted.
+    public var isAccepting: Bool { !cut }
+
+    /// Whether any audio has been handed out or is waiting to be.
+    public var isEmpty: Bool { count == 0 && pending.isEmpty }
+
+    /// Audio the voice made: a piece as a WAV once enough has gathered. A buffer that would pass the cap is dropped, and so is all after it.
+    public mutating func add(_ pcm: Data) -> Data? {
+        guard !cut else { return nil }
+        guard taken + pcm.count <= Self.maxAudioBytes else {
+            cut = true
+            return nil
+        }
+        taken += pcm.count
+        pending.append(pcm)
+        guard pending.count >= (count == 0 ? Self.firstBytes : Self.nextBytes) else { return nil }
+        return take()
+    }
+
+    /// The audio that has not gone out, as the last piece; nil when none is left.
+    public mutating func finish() -> Data? { pending.isEmpty ? nil : take() }
+
+    private mutating func take() -> Data {
+        let wav = VoiceAudio.wav(pcm16: pending, rate: VoiceAudio.replyRate)
+        pending = Data()
+        count += 1
+        return wav
+    }
+}
+
 /// The utterances being uploaded, by ask id. A chunk is taken only in order from 0, within the size limits, so a request can't make the host hold more
 /// than `maxUtteranceBytes` for each of `limit` utterances at once.
 public struct VoiceUploads {
@@ -428,6 +508,8 @@ public struct VoiceLedger {
         var done = false
         var asking: Bool
         var touched: Date
+        /// A status ask for it said the page plays the voice in pieces (`PeerVoiceAsk.pieces`).
+        var pieces = false
     }
 
     /// A finished ask is kept this long after its last event.
@@ -437,6 +519,9 @@ public struct VoiceLedger {
     public static let longestWait: TimeInterval = 8
     public let limit: Int
     private var entries: [String: Entry] = [:]
+    /// Counts what the phone could read of any entry change: an event added, an entry closed. A status held for one entry is woken by a change in any, so the page
+    /// can ask for the others it has come to follow meanwhile (`VoiceRemote`).
+    public private(set) var revision = 0
 
     public init(limit: Int = 16) { self.limit = limit }
 
@@ -461,21 +546,32 @@ public struct VoiceLedger {
     /// A segment's request was taken: the entry is an ask now, and the host is busy until it ends.
     public mutating func markAsking(_ id: String) { entries[id]?.asking = true }
 
+    /// A status ask said the page plays the voice in pieces: the answer to this request is sent so.
+    public mutating func markPieces(_ id: String) {
+        guard entries[id]?.pieces == false else { return }
+        entries[id]?.pieces = true
+    }
+
+    /// Whether the page following `id` asked for pieces, so the answer's voice goes as pieces and not as one WAV.
+    public func wantsPieces(_ id: String) -> Bool { entries[id]?.pieces == true }
+
     /// Closes an open entry with no event: the phone reads `done` and stops asking.
     public mutating func finish(_ id: String, now: Date) {
         guard var entry = entries[id], !entry.done else { return }
         entry.done = true
         entry.touched = now
         entries[id] = entry
+        revision += 1
     }
 
-    /// Adds an event to an open ask; an event after the ask's end is dropped.
+    /// Adds an event to an open ask; an event after the ask's end (an answer without pieces, the last piece, a failure) is dropped.
     public mutating func add(_ event: PeerVoiceEvent, to id: String, now: Date) {
         guard var entry = entries[id], !entry.done else { return }
         entry.events.append(event)
         entry.done = event.ends
         entry.touched = now
         entries[id] = entry
+        revision += 1
     }
 
     /// The events from `after` on and the number to ask next; nil for an ask the ledger doesn't hold.

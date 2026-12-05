@@ -428,18 +428,57 @@ export const chimeRampMs = 30;
 /**
  * Whether to chime now and when to look again. `takenAt` is when the page learned the Mac took the request, `played` how many chimes have sounded, and `over`
  * that an answer, a question for the user, a failure, the deadline, a lost host, End or the view closing has come. The rule is "no answer yet" and not "the
- * request is open", so a reply that keeps the request open after its answer (option 02) never chimes. `wait` is milliseconds to the next look (after this chime if there is one), null for none.
+ * request is open", so a reply that keeps the request open after its answer (option 02) never chimes. `wait` is milliseconds to the next look (after this chime if
+ * there is one), null for none. The chimes are on a grid (15, 30, 45 s): a look that is late sounds one chime, for the latest time on the grid that has come, and
+ * the times it missed are skipped, so two never sound together. `played` is how many have sounded or been skipped after this look; the page keeps it.
  */
 export function chimePlan({ takenAt, now, played, over }) {
-  if (over || played >= chimeMost) return { chime: false, wait: null };
+  if (over || played >= chimeMost) return { chime: false, wait: null, played };
   const due = takenAt + chimeFirstMs + played * chimeEveryMs;
-  if (now < due) return { chime: false, wait: due - now };
-  // After this one, the next is due on the same grid, so a late look doesn't push the rest later.
-  return { chime: true, wait: played + 1 < chimeMost ? due + chimeEveryMs - now : null };
+  if (now < due) return { chime: false, wait: due - now, played };
+  // The latest time on the grid that has come, which is this one unless the look is late; the next is on the same grid, so a late look pushes none later.
+  const latest = Math.floor((now - takenAt - chimeFirstMs) / chimeEveryMs);
+  const after = Math.min(chimeMost, latest + 1);
+  return { chime: true, wait: after < chimeMost ? takenAt + chimeFirstMs + after * chimeEveryMs - now : null, played: after };
 }
 
 /** The events of the asking segment that mean the answer, a question, a failure or the deadline has come: the chime stops there. */
 export const chimeStops = (events) => events.some((event) => ["needsYou", "answered", "noAnswer", "failed", "deadline"].includes(event.kind));
+
+// ---------------------------------------------------------------------------------------------------------------
+// The reply's voice in pieces, on the audio context's clock (seconds)
+
+/** The mic is ignored this long after a reply ends, for the room's echo of it. */
+export const echoTailMs = 500;
+
+/**
+ * Where a piece of `duration` seconds starts and ends. `now` is the clock, `endsAt` where the piece before ended (0 before the first). It starts exactly there so
+ * the pieces play as one, or at once if that time has passed (a late piece: the gap is silence over the keep-alive tone).
+ */
+export function scheduleReplyPiece({ now, endsAt, duration }) {
+  const start = Math.max(now, endsAt);
+  return { start, endsAt: start + duration };
+}
+
+/** How long, in milliseconds, the reply has still to play when its last piece ends at `endsAt`. */
+export const replyLeftMs = ({ now, endsAt }) => Math.max(0, Math.round((endsAt - now) * 1000));
+
+/** How long until the microphone is let go: when the last piece has ended and `echoTailMs` more. */
+export const micFreeInMs = ({ now, endsAt }) => replyLeftMs({ now, endsAt }) + echoTailMs;
+
+/** What the page says once that a reply's voice couldn't play (a piece that couldn't be decoded, or a context that couldn't run). `said` is `{value}`, kept per reply. */
+export function couldntPlayNote(said) {
+  if (said.value) return null;
+  said.value = true;
+  return "The reply's voice couldn't play. Its words are above.";
+}
+
+/** What the page says when the last piece says the voice stopped short: `cut` at the longest a reply carries, `stopped` by a failure. Null for a voice that ended. */
+export function cutShortNote(failure) {
+  if (failure === "cut") return "The rest of the reply's voice is in its words above.";
+  if (failure === "stopped") return "The rest of the reply's voice didn't come. Its words are above.";
+  return null;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // What the host's events make of the view
@@ -460,7 +499,7 @@ export const stateLine = {
 };
 
 export function newView() {
-  return { state: "idle", exchange: [], pending: null, asking: null, session: null, play: null, done: false };
+  return { state: "idle", exchange: [], pending: null, asking: null, session: null, play: null, pieces: [], done: false };
 }
 
 /** The state of a page that is waiting for the user to say something: listening, or collecting a request if one has been begun. */
@@ -475,8 +514,10 @@ const waiting = new Set(["listening", "sending", "collecting"]);
  * The view after the host's events for one segment (`voiceStatus`; `id` is the segment's, `undefined` where only one is followed), in order. The
  * exchange is what is shown: the user's request as the Mac made it of the segments up to "over", and Varnick's answer as text. `pending` is the request
  * so far, still being built; each `collected` replaces it. `asking` is the segment whose request the voice session has: `heard` sets it, and its answer
- * (or any end) clears it. `play` is the answer's audio (base64 WAV) to play, once; the page clears it when it starts. `done` says the ask is over; a state
- * that follows (speaking, then listening) is the page's. Never kept past the view.
+ * (or any end) clears it. `play` is the answer's audio (base64 WAV) to play, once; the page clears it when it starts. `pieces` are the pieces of the answer's
+ * voice that came and have not been played (option 02 of voice-mode-answers-come-late-after-a-silent-wait), each `{audio, last, failure}`: an answer that says
+ * its voice follows (`inPieces`) shows its words and goes to speaking with the request still open, and the last piece ends it. `done` says the ask is over; a
+ * state that follows (speaking, then listening) is the page's. Never kept past the view.
  */
 export function applyEvents(view, events, id) {
   let next = { ...view, exchange: [...view.exchange] };
@@ -515,8 +556,19 @@ export function applyEvents(view, events, id) {
         break;
       case "answered":
         next.exchange.push({ who: "varnick", text: event.text ?? event.spoken ?? "" });
+        if (event.inPieces === true) {
+          // The voice follows as pieces, and the last of them ends the request.
+          next.play = null;
+          if (mine()) next.state = "speaking";
+          break;
+        }
         next.play = event.audio ?? null;
         ends(event.audio ? "speaking" : settled(next));
+        break;
+      case "piece":
+        if (!mine()) break;
+        next.pieces = [...next.pieces, { audio: event.audio ?? null, last: event.last === true, failure: event.failure ?? null }];
+        if (event.last === true) ends("speaking");
         break;
       case "noAnswer":
         next.exchange.push({ who: "varnick", text: "I couldn't answer that." });
