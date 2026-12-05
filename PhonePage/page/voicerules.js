@@ -451,12 +451,16 @@ export const chimeStops = (events) => events.some((event) => ["needsYou", "answe
 /** The mic is ignored this long after a reply ends, for the room's echo of it. */
 export const echoTailMs = 500;
 
+/** How far ahead of the clock a first or late piece is set to start: a start already due takes effect at the next render block, a few ms late, and the next
+ * piece, set at the computed end, would overlap it at the join. */
+export const pieceLeadS = 0.05;
+
 /**
  * Where a piece of `duration` seconds starts and ends. `now` is the clock, `endsAt` where the piece before ended (0 before the first). It starts exactly there so
- * the pieces play as one, or at once if that time has passed (a late piece: the gap is silence over the keep-alive tone).
+ * the pieces play as one, or `pieceLeadS` from now if that time has passed or is nearer (a late piece: the gap is silence over the keep-alive tone).
  */
 export function scheduleReplyPiece({ now, endsAt, duration }) {
-  const start = Math.max(now, endsAt);
+  const start = Math.max(now + pieceLeadS, endsAt);
   return { start, endsAt: start + duration };
 }
 

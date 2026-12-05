@@ -597,20 +597,24 @@ describe("the reply's voice in pieces", () => {
 });
 
 describe("where the reply's pieces play", () => {
-  test("the first starts at once and each next where the one before ends", () => {
+  test("the first starts just ahead of the clock and each next where the one before ends", () => {
     let clock = { now: 10, endsAt: 0 };
     const first = scheduleReplyPiece({ ...clock, duration: 0.5 });
-    expect(first).toEqual({ start: 10, endsAt: 10.5 });
+    expect(first.start).toBeCloseTo(10.05, 9);
+    expect(first.endsAt).toBeCloseTo(10.55, 9);
     clock = { now: 10.1, endsAt: first.endsAt };
     const second = scheduleReplyPiece({ ...clock, duration: 1 });
-    expect(second).toEqual({ start: 10.5, endsAt: 11.5 });
+    expect(second.start).toBe(first.endsAt);
+    expect(second.endsAt).toBeCloseTo(11.55, 9);
     const third = scheduleReplyPiece({ now: 10.3, endsAt: second.endsAt, duration: 1.2 });
     expect(third.start).toBe(second.endsAt);
-    expect(third.endsAt).toBeCloseTo(12.7, 9);
+    expect(third.endsAt).toBeCloseTo(12.75, 9);
   });
 
-  test("a piece that comes after the one before has ended starts at once", () => {
-    expect(scheduleReplyPiece({ now: 12, endsAt: 11.5, duration: 1 })).toEqual({ start: 12, endsAt: 13 });
+  test("a piece that comes after the one before has ended starts just ahead of the clock", () => {
+    const late = scheduleReplyPiece({ now: 12, endsAt: 11.5, duration: 1 });
+    expect(late.start).toBeCloseTo(12.05, 9);
+    expect(late.endsAt).toBeCloseTo(13.05, 9);
   });
 
   test("the microphone is let go half a second after the last piece ends, or after the last piece is decoded if that is past", () => {
