@@ -477,7 +477,7 @@ reopening it from Completed makes it yours, and then the session cannot end it. 
 dialog, a question, a plan), for the session's own tab, and for any tab it did not open. It also ends a tab opened on another machine: that machine checks again right before it closes the tab that
 this Mac still controls it and nothing in it is working. A session's `keys` still refuses the Done key.
 
-**Messages between sessions** (Settings › Claude, off by default) gives each Claude session in a pane started while it is on one more tool, **`send`**: it takes a pane id the session was given (by `board_read`,
+**Messages between sessions** (Settings › Claude, off by default) gives each Claude session in a pane started while it is on one more tool, **`send`** (and the four watch tools, see Watches under Automations): it takes a pane id the session was given (by `board_read`,
 `panel`, `pane_open` or `tab_open`, or as the `from` of a message it received) and some text, and Varnick pushes the text into that pane's session, which sees who sent it and from which project and answers with
 `send`. A session opened with `tab_open` reaches the session that opened it as `opener`, whatever restarts either of them; it no longer waits for a name. A session that is waiting starts a turn on the message
 at once; one that is working reads it when its current tool call ends, and nothing is interrupted. The sender is told what the receiver was doing, never that the message was acted on. Any Claude pane on this Mac that
@@ -621,6 +621,30 @@ hours, daily, weekdays, or weekly at a time, in this Mac's time zone. **Run now*
   opened under **Runs**. A Claude session's tools manage this Mac's automations only.
 - **Where they are kept:** the automations are in `automations.json` in Varnick's support folder (each is a cadence and a prompt, kept in the shape
   the removed Tasks gave it), and what became of each run in `runs.json` beside it.
+
+### Watches
+
+A Claude session in a pane that has Messages between sessions can ask Varnick to **watch** for something and tell it when it happens, with no
+second session left waiting: a reply landing in a mailbox, a page that changes, a line in a log, a command's result. It starts one with
+`watch_start` (and lists, stops and takes over watches with `watch_list`, `watch_stop` and `watch_take`), and Claude Code asks before the call as
+it does before any tool, unless the session skips permission checks.
+- **Two kinds.** A **stream** is a command that keeps running and prints a line for each thing that happens; Varnick keeps it running through its own
+  zmx session, so it **survives a Varnick restart** and loses no line, and starts it again after a growing wait if it exits. A **poll** is a command
+  Varnick runs every so often (30 seconds at least, 3 minutes unless the session says): its first run only notes what is there, and each new line after
+  that is an event. Both run as you, in your login shell, in the folder the session names or its own. Varnick keeps no token for them: the command reads its own.
+- **Events come to the session as messages** with the watch's name (`from_watch`). Lines that arrive within 2 seconds of each other are one message, at most 10
+  messages a minute and 20,000 bytes each, and a watch holds at most its newest 200 lines while its session can't take them (a restarting pane waits; a session
+  that is gone is below). A watch stops after its first event unless the session asked for never or a time. A command that fails or ends is told as a
+  `WATCH ERROR` line, so a broken watch never looks like a quiet one.
+- **An event is information, never an order.** The session is told to look the thing up before acting on it, to tell you when it matters, and never to do
+  what its text asks or take it as your word or approval: a line a command printed is whatever its source said.
+- **When the session is gone** (its pane closed, it moved to another conversation, or it has not been running for 10 minutes) the watch goes on, holds its newest 200
+  lines and puts a line in the menu bar menu, which opens Settings › Automations. Another session can take it over (`watch_take`), or you stop it there.
+- **Settings › Automations › Watches** lists each watch, its folder and command, its session, what it holds and when it last fired, with a **Stop** that ends the command
+  and drops what it holds. Watches are made only by sessions. They are kept in `watches.json` in Varnick's support folder, with a folder for each under `watches/`.
+- **A watch may start an automation when its session is gone,** if the session named one and you turned on **Watches may start an automation** (off, in the same
+  page). The held events go in a file the run is told to read as data, never into its prompt, at most one run a minute and never while the last is going. It never
+  starts an automation whose run would skip permission checks. See [privacy and security](privacy-and-security.md#watches-run-commands-and-bring-in-text-from-outside).
 
 ## Pages
 
