@@ -294,6 +294,45 @@ public enum WatchRoute {
     }
 }
 
+// MARK: Who may call
+
+/// The four watch tools' names, one place for the relay's listing (`WatchMCP`) and for the rule below.
+public enum WatchTool {
+    public static let start = "watch_start"
+    public static let list = "watch_list"
+    public static let stop = "watch_stop"
+    public static let take = "watch_take"
+    public static let names: Set<String> = [start, list, stop, take]
+}
+
+/// Which sessions the watch tools answer. A watch's route is a pane of this Mac and its channel, and a session whose tab another Mac or the phone controls still runs
+/// on this Mac (in zmx, with its channel server up): only its card is shown here, so it is as present as any other pane, and a watch may be started, listed, stopped,
+/// taken and delivered to as for one with its own terminal. What cannot work is a session that runs elsewhere (another Mac, or a headless host): this Mac has no
+/// pane of it to deliver to.
+public enum WatchCaller {
+    public enum Kind: Equatable, Sendable {
+        /// A Claude pane of this Mac, with its own terminal here.
+        case thisMac
+        /// A Claude pane of this Mac shown as a card because another Mac or a device controls it.
+        case thisMacControlled
+        /// A view, in this Mac's strip, of a session that runs on another machine or a headless host.
+        case anotherMachine
+        /// No Claude pane of this Mac has the id.
+        case unknown
+    }
+
+    public static func mayCall(tool: String, caller: Kind) -> Bool {
+        guard WatchTool.names.contains(tool) else { return false }
+        switch caller {
+        case .thisMac, .thisMacControlled: return true
+        case .anotherMachine, .unknown: return false
+        }
+    }
+
+    /// What a view of another machine's session is told: its watches are kept by the machine it runs on.
+    public static let anotherMachineWords = "This session runs on another machine (another Mac or a headless host), so this Mac has no pane of it to give a watch's events to. Start the watch from a session that runs on this Mac. Nothing was started."
+}
+
 // MARK: When the session is gone: an automation
 
 public enum WatchAutomation {

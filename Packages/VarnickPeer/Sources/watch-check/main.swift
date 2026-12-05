@@ -188,6 +188,53 @@ expect("the unusable clock starts when the pane stops being usable and resets wh
        && WatchRoute.unusableSince(previous: now, pane: here, now: later(5)) == nil && WatchRoute.unusableSince(previous: nil, pane: nil, now: now) == nil)
 expect("every gone reason has words", [WatchRoute.GoneReason.paneClosed, .conversationChanged, .notRunning].allSatisfy { !$0.words.isEmpty && !$0.words.contains("\u{2014}") })
 
+// MARK: A session another Mac or the phone controls
+
+let watchTools = [WatchTool.start, WatchTool.list, WatchTool.stop, WatchTool.take]
+expect("the four watch tools are named once", watchTools == ["watch_start", "watch_list", "watch_stop", "watch_take"] && WatchTool.names == Set(watchTools))
+for tool in watchTools {
+    expect("\(tool) answers a session with its own terminal", WatchCaller.mayCall(tool: tool, caller: .thisMac))
+    expect("\(tool) answers a session another Mac or the phone controls, as one with its own terminal", WatchCaller.mayCall(tool: tool, caller: .thisMacControlled))
+    expect("\(tool) refuses a view of a session that runs on another machine", !WatchCaller.mayCall(tool: tool, caller: .anotherMachine))
+    expect("\(tool) refuses a pane that is not there", !WatchCaller.mayCall(tool: tool, caller: .unknown))
+}
+expect("a tool that is not a watch's is not answered by this rule", !WatchCaller.mayCall(tool: "send", caller: .thisMacControlled) && !WatchCaller.mayCall(tool: "watch_other", caller: .thisMac))
+expect("the refusal for a session on another machine says so, and what to do", WatchCaller.anotherMachineWords.contains("another machine") && WatchCaller.anotherMachineWords.contains("headless host")
+       && WatchCaller.anotherMachineWords.contains("Nothing was started.") && !WatchCaller.anotherMachineWords.contains("\u{2014}"))
+
+/// A pane as `WatchManager` reads it: `runs` is the session's `runsNow`, which `SendRules.runsNow` decides from the pane's state.
+func paneRoute(controlled: Bool = false, card: Bool = false, started: Bool = true, clientEnded: Bool = false, resuming: Bool = false, restarting: Bool = false,
+               channelLive: Bool = true) -> WatchRoute.Pane {
+    WatchRoute.Pane(conversation: "c1",
+                    runs: SendRules.runsNow(isClaude: true, onPeer: false, finished: false, endedByUser: false, restarting: restarting, controlledElsewhere: controlled, showsCard: card,
+                                            started: started, clientEnded: clientEnded, resuming: resuming, channelLive: channelLive),
+                    channelUp: channelLive, knowsEvents: channelLive)
+}
+func route(_ pane: WatchRoute.Pane?, since: Date? = nil, at when: Date) -> WatchRoute.Decision {
+    WatchRoute.decide(saved: "c1", pane: pane, unusableSince: since, now: when)
+}
+let controlledCard = paneRoute(controlled: true, card: true, clientEnded: true)
+expect("a session shown as a card because the phone controls it takes an event, as one with its own terminal does", route(controlledCard, at: now) == .deliver && route(paneRoute(), at: now) == .deliver)
+expect("a controlled session is present for as long as it is controlled, never gone", route(controlledCard, at: later(86_400)) == .deliver)
+expect("a controlled session whose pane was never shown since Varnick started takes an event too (its channel mark is the proof)",
+       route(paneRoute(controlled: true, started: false, resuming: true), at: now) == .deliver && route(paneRoute(started: false, resuming: true), at: now) == .deliver)
+expect("a controlled session that is restarting holds, and is gone only after 10 minutes unusable, as any pane is",
+       route(paneRoute(controlled: true, card: true, restarting: true, channelLive: false), since: now, at: later(30)) == .hold
+       && route(paneRoute(controlled: true, card: true, restarting: true, channelLive: false), since: now, at: later(600)) == .gone(.notRunning))
+// Control passes from the phone to this Mac and back: the pane is a card, then the client of this Mac attaches (no card, not yet started), then it is a card again.
+let handover: [(String, WatchRoute.Pane)] = [("controlled", controlledCard), ("taking over", paneRoute(card: false, started: true, clientEnded: true)), ("attached", paneRoute()),
+                                              ("controlled again", controlledCard)]
+var since: Date?
+var handoverDecisions: [WatchRoute.Decision] = []
+for (index, step) in handover.enumerated() {
+    let when = later(Double(index) * 20)
+    since = WatchRoute.unusableSince(previous: since, pane: step.1, now: when)
+    handoverDecisions.append(route(step.1, since: since, at: when))
+}
+expect("an event is delivered or held, never gone, while control passes between the phone and this Mac", handoverDecisions == [.deliver, .hold, .deliver, .deliver], "\(handoverDecisions)")
+expect("a pane on another machine is not a pane this Mac routes to", SendRules.runsNow(isClaude: true, onPeer: true, finished: false, endedByUser: false, restarting: false, controlledElsewhere: true, showsCard: true,
+                                                                                      started: true, clientEnded: true, resuming: false, channelLive: true) == false)
+
 // MARK: When the session is gone: the automation
 
 expect("an automation is started only with the switch on", WatchAutomation.refusal(switchOn: false, exists: true, skipsPermissions: false) == .switchOff)

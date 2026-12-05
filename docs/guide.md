@@ -627,7 +627,8 @@ hours, daily, weekdays, or weekly at a time, in this Mac's time zone. **Run now*
 A Claude session in a pane that has Messages between sessions can ask Varnick to **watch** for something and tell it when it happens, with no
 second session left waiting: a reply landing in a mailbox, a page that changes, a line in a log, a command's result. It starts one with
 `watch_start` (and lists, stops and takes over watches with `watch_list`, `watch_stop` and `watch_take`), and Claude Code asks before the call as
-it does before any tool, unless the session skips permission checks.
+it does before any tool, unless the session skips permission checks. It works the same from a session you control from your phone or another Mac, as long as the session runs on this Mac;
+a session that runs on another Mac or a headless host cannot have one from this Mac.
 - **Two kinds.** A **stream** is a command that keeps running and prints a line for each thing that happens; Varnick keeps it running through its own
   zmx session, so it **survives a Varnick restart** and loses no line, and starts it again after a growing wait if it exits. A **poll** is a command
   Varnick runs every so often (30 seconds at least, 3 minutes unless the session says): its first run only notes what is there, and each new line after
