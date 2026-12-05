@@ -10,7 +10,7 @@
 
 import { element, getJSON, postJSON } from "/dom.js";
 import {
-  applyEvents, askAgainIn, atBottom, carModeKey, chimeGain, chimeNotes, chimePlan, chimeRampMs, chimeStops, DeadMic, earlierFailed, earlierHeading, earlierView, Endpointer, fromBase64, hint, minSpeechMs, newView, omittedLine, openMic, parseCarMode, pauseNote, preRollMs, Segments, serial,
+  applyEvents, askAgainIn, atBottom, carModeKey, chimeGain, chimeNotes, chimePlan, chimeRampMs, chimeStops, couldntPlayNote, cutShortNote, DeadMic, earlierFailed, earlierHeading, earlierView, echoTailMs, Endpointer, fromBase64, hint, micFreeInMs, minSpeechMs, newView, omittedLine, openMic, parseCarMode, pauseNote, preRollMs, replyLeftMs, scheduleReplyPiece, Segments, serial,
   pinAfterScroll, settled, shortSpeechMs, singleFlight, stateLine, Utterance,
 } from "/voicerules.js";
 
@@ -20,8 +20,6 @@ const $ = (id) => document.getElementById(id);
 let current = null;
 
 const blockMs = 100;
-/** The mic is ignored this long after a reply ends, for the room's echo of it. */
-const echoTailMs = 500;
 /** The tone: quiet and low, looping for as long as the mode runs. */
 const toneHz = 220;
 const toneGain = 0.02;
@@ -42,6 +40,9 @@ export function openVoice({ host, done, openSession }) {
     endpoint: new Endpointer(), dead: new DeadMic(), ring: [], utt: null, lastBlock: 0, ignoreUntil: 0, frozenAt: 0, noted: 0,
     // One Voice mode run (its id goes with every segment), the segments sent and not yet answered, and the one line their chunks are sent in.
     run: null, segments: new Segments(), send: serial(), polling: false, releaseTimer: null, chime: null,
+    // The reply's voice in pieces: where the last piece scheduled ends on the audio clock (seconds), whether this reply has said its voice couldn't play, and
+    // the timer that leaves Speaking when the last piece has ended.
+    replyEndsAt: 0, said: { value: false }, speakTimer: null,
     // The log follows its newest line while pinned; ownTop is where our own last scroll left it.
     pinned: true, ownTop: 0, onLogScroll: null, logResize: null,
   };
@@ -95,6 +96,7 @@ export function closeVoice() {
   document.removeEventListener("freeze", v.onFreeze);
   document.removeEventListener("resume", v.onResume);
   clearTimeout(v.releaseTimer);
+  clearTimeout(v.speakTimer);
   stopChime(v);
   $("voice-log").removeEventListener("scroll", v.onLogScroll);
   v.logResize?.disconnect();
@@ -436,7 +438,8 @@ async function follow(v) {
       const replies = new Map();
       const wait = v.segments.waits(v.view.asking);
       for (const id of v.segments.order()) {
-        const reply = await getJSON(`/api/voice/status?id=${id}&after=${v.segments.after(id)}${wait ? "&wait=1" : ""}`);
+        // Every ask says this page plays the reply's voice in pieces (option 02 of voice-mode-answers-come-late-after-a-silent-wait): a Mac that doesn't know it sends the whole.
+        const reply = await getJSON(`/api/voice/status?id=${id}&after=${v.segments.after(id)}${wait ? "&wait=1" : ""}&pieces=1`);
         if (v.closed) return;
         replies.set(id, reply);
       }
@@ -451,13 +454,17 @@ async function follow(v) {
   }
 }
 
-/** What the host said of one segment: the request so far, or the request whole and then its answer. */
+/** How long the reply's pieces still have to play, in milliseconds: none when the reply was whole or has ended. */
+const replyLeft = (v) => replyLeftMs({ now: v.ctx ? v.ctx.currentTime : v.replyEndsAt, endsAt: v.replyEndsAt });
+
+/** What the host said of one segment: the request so far, or the request whole and then its answer, and its voice whole or in pieces. */
 async function hear(v, news) {
   const taken = news.events.some((event) => event.kind === "heard");
   const asking = taken || v.view.asking === news.id;
   if (taken) {
     // The request is taken. Whatever is being said now is Varnick's to answer, not the next request: the mic is held until the reply has played.
     clearTimeout(v.releaseTimer);
+    clearTimeout(v.speakTimer);
     v.held = true;
     v.utt = null;
     v.ring = [];
@@ -470,18 +477,35 @@ async function hear(v, news) {
     v.view = { ...v.view, exchange: [...v.view.exchange, { who: "note", text: news.lost }] };
     if (asking) v.view = { ...v.view, asking: null, state: settled(v.view) };
     render(v);
-    if (asking) releaseHold(v, 0);
+    // Pieces already set to play are still heard: the mic is held until they have ended.
+    if (asking) releaseHold(v, replyLeft(v) > 0 ? micFreeInMs({ now: v.ctx ? v.ctx.currentTime : v.replyEndsAt, endsAt: v.replyEndsAt }) : 0);
     return;
+  }
+  // An answer whose voice follows in pieces begins a reply of its own: nothing is scheduled yet, and nothing has been said of it.
+  if (news.events.some((event) => event.kind === "answered" && event.inPieces === true)) {
+    v.replyEndsAt = 0;
+    v.said = { value: false };
   }
   v.view = applyEvents(v.view, news.events, news.id);
   const sound = v.view.play;
-  v.view = { ...v.view, play: null };
+  const pieces = v.view.pieces;
+  v.view = { ...v.view, play: null, pieces: [] };
   render(v);
   if (sound) await play(v, sound);
+  for (const piece of pieces) {
+    await playPiece(v, piece);
+    if (v.closed) return;
+  }
   if (v.closed || !news.done || !asking) return;
-  // A reply that played leaves the page listening; a question for the user, or a request that went past the deadline, keeps its line.
-  if (v.view.state === "speaking") setState(v, settled(v.view));
-  releaseHold(v, echoTailMs);
+  // A reply that played leaves the page listening, once its last piece has ended; a question for the user, or a request that went past the deadline, keeps its line.
+  const clock = { now: v.ctx ? v.ctx.currentTime : v.replyEndsAt, endsAt: v.replyEndsAt };
+  const left = replyLeftMs(clock);
+  v.replyEndsAt = 0;
+  clearTimeout(v.speakTimer);
+  const settle = () => { if (!v.closed && v.view.state === "speaking") setState(v, settled(v.view)); };
+  if (left > 0) v.speakTimer = setTimeout(settle, left);
+  else settle();
+  releaseHold(v, micFreeInMs(clock));
 }
 
 /** The chime starts counting when the page learns the Mac took the request: one at 15 s with no answer, then every 15 s, three at most (`chimePlan`). */
@@ -495,10 +519,9 @@ function startChime(v) {
 function lookAtChime(v, chime) {
   if (v.chime !== chime) return;
   const plan = chimePlan({ takenAt: chime.takenAt, now: Date.now(), played: chime.played, over: v.closed || !v.running });
-  if (plan.chime) {
-    chime.played += 1;
-    void playChime(v, chime);
-  }
+  // A look that is late sounds one chime and skips the ones it missed (`chimePlan`), so two never play together.
+  chime.played = plan.played;
+  if (plan.chime) void playChime(v, chime);
   if (plan.wait !== null) chime.timer = setTimeout(() => lookAtChime(v, chime), plan.wait);
 }
 
@@ -537,6 +560,36 @@ async function playChime(v, chime) {
       at += length;
     }
   } catch { /* no chime, and nothing is said */ }
+}
+
+/**
+ * One piece of the reply's voice (a small WAV, base64), decoded on the page's one audio context and set to start where the piece before ends, or at once if that
+ * time has passed (`scheduleReplyPiece`). It does not wait for the piece to play: the next is decoded and scheduled behind it, and `hear` waits for the last to
+ * end. A piece that can't be decoded is skipped, and the reply says once that its voice couldn't play; the last piece says if the voice stopped short.
+ */
+async function playPiece(v, { audio, last, failure }) {
+  if (audio) {
+    try {
+      if (!v.ctx) return;
+      if (v.ctx.state !== "running") await v.ctx.resume();
+      const bytes = fromBase64(audio);
+      const buffer = await v.ctx.decodeAudioData(bytes.buffer);
+      if (v.closed || !v.ctx) return;
+      const { start, endsAt } = scheduleReplyPiece({ now: v.ctx.currentTime, endsAt: v.replyEndsAt, duration: buffer.duration });
+      const source = v.ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(v.ctx.destination);
+      source.start(start);
+      v.replyEndsAt = endsAt;
+    } catch {
+      const note = couldntPlayNote(v.said);
+      if (note) say(v, note);
+    }
+  }
+  if (last) {
+    const note = cutShortNote(failure);
+    if (note) say(v, note);
+  }
 }
 
 /** Plays the reply's WAV (base64) through the context that already runs, so it needs no new permission and the tone goes on under it. */

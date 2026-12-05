@@ -140,12 +140,17 @@ export class Relay {
     this.slots = new Slots(limits.total, limits.perKey);
   }
 
-  /** Asks the relay one thing as `by`. Never throws: a relay that fails to start, answer or answer in time is a failed result. */
-  async ask(op: string, by: string | null, fields: Record<string, unknown> = {}, limitMs: number = timeoutMs, slotKey?: string): Promise<RelayResult> {
+  /**
+   * Asks the relay one thing as `by`. Never throws: a relay that fails to start, answer or answer in time is a failed result. An ask whose `signal` aborts is
+   * ended at once, its relay process killed and its slot given back (a held Voice mode status that a new view drops).
+   */
+  async ask(op: string, by: string | null, fields: Record<string, unknown> = {}, limitMs: number = timeoutMs, slotKey?: string, signal?: AbortSignal): Promise<RelayResult> {
     // Slots are per device; a caller whose answer isn't the device's own names another key.
     const key = slotKey ?? by ?? "";
+    if (signal?.aborted) return { ok: false, error: "The ask was dropped" };
     if (!this.slots.acquire(key)) return { ok: false, error: "The host is busy: try again" };
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
     try {
       const argv = relayArguments(this.config.relay, buildRequest(this.version, op, by, fields));
       if (argv[2].length > argumentLimit) return { ok: false, error: "The request is too long" };
@@ -163,8 +168,18 @@ export class Relay {
           resolve(null);
         }, limitMs);
       });
-      const output = await Promise.race([new Response(process.stdout).text(), timedOut]);
-      if (output === null) return { ok: false, error: "The relay didn't answer in time" };
+      let dropped = false;
+      const droppedAsk = new Promise<null>((resolve) => {
+        if (!signal) return;
+        onAbort = () => {
+          dropped = true;
+          process.kill();
+          resolve(null);
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      const output = await Promise.race([new Response(process.stdout).text(), timedOut, droppedAsk]);
+      if (output === null) return { ok: false, error: dropped ? "The ask was dropped" : "The relay didn't answer in time" };
       if (output.length > outputLimit) return { ok: false, error: "The relay's answer was too long" };
       const reply = parseReply(output);
       if (!reply) return { ok: false, error: "The relay didn't answer" };
@@ -175,6 +190,7 @@ export class Relay {
       return { ok: false, error: "The relay couldn't be started" };
     } finally {
       clearTimeout(timer);
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
       this.slots.release(key);
     }
   }

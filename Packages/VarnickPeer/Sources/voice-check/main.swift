@@ -603,6 +603,117 @@ expect("wire: a reply's waited mark round-trips, and a host that doesn't know it
        PeerJSON.decode(PeerVoiceReply.self, from: PeerJSON.line(PeerVoiceReply(id: "x", events: [], next: 0, done: false, waited: true)))?.waited == true
        && PeerJSON.decode(PeerVoiceReply.self, from: #"{"id":"x","next":1}"#)?.waited == nil)
 
+// The reply's voice in pieces (option 02 of voice-mode-answers-come-late-after-a-silent-wait).
+let pieceID = "5d1f2a3b-7c8e-4f90-a1b2-c3d4e5f60718"
+func pieceEvents(_ id: String, _ ledger: VoiceLedger) -> [PeerVoiceEvent] { ledger.read(id, after: 0)?.events ?? [] }
+func pieceBytes(_ wav: Data) -> Int { wav.count - VoicePieces.headerBytes }
+
+// The recorder's pieces: the first at half a second, the next at a second, the rest at the end.
+var pieces = VoicePieces()
+expect("pieces: the first piece waits for half a second of audio", VoicePieces.firstBytes == 16_000 && VoicePieces.nextBytes == 32_000
+       && pieces.add(bytes(15_998)) == nil && pieces.isEmpty == false)
+let firstPiece = pieces.add(bytes(2))
+expect("pieces: the first comes at half a second, as a 16 kHz WAV", firstPiece.map { pieceBytes($0) } == 16_000 && firstPiece?.dropFirst(24).prefix(2) == Data([0x80, 0x3E]), "\(firstPiece?.count ?? -1)")
+expect("pieces: the next waits for a second more", pieces.add(bytes(31_998)) == nil && pieces.add(bytes(2)).map { pieceBytes($0) } == 32_000)
+expect("pieces: a piece is what has gathered, so a big buffer is one piece", pieces.add(bytes(50_000)).map { pieceBytes($0) } == 50_000)
+expect("pieces: the rest goes at the end, once", pieces.add(bytes(500)) == nil && pieces.finish().map { pieceBytes($0) } == 500 && pieces.finish() == nil && pieces.count == 4)
+var short = VoicePieces()
+expect("pieces: a reply under half a second is one piece, at the end", short.add(bytes(3_200)) == nil && short.finish().map { pieceBytes($0) } == 3_200 && short.count == 1)
+var silent = VoicePieces()
+expect("pieces: a reply with no audio has no piece", silent.isEmpty && silent.finish() == nil && silent.count == 0)
+
+// The cap: the audio of all the pieces, headers counted, is under one reply's.
+var fullPieces = VoicePieces()
+var cappedWavs = 0
+var cappedBytes = 0
+var stoppedAt = 0
+for step in 0..<1_000 where fullPieces.isAccepting {
+    if let wav = fullPieces.add(bytes(1_600)) {
+        cappedWavs += 1
+        cappedBytes += wav.count
+    }
+    stoppedAt = step
+}
+if let rest = fullPieces.finish() {
+    cappedWavs += 1
+    cappedBytes += rest.count
+}
+expect("pieces: past the cap the audio is cut, and the voice told it wants no more", fullPieces.cut && !fullPieces.isAccepting && fullPieces.add(bytes(2)) == nil, "stopped at \(stoppedAt)")
+expect("pieces: all the pieces, with their headers, are under one reply's audio", cappedBytes <= VoiceAudio.maxReplyBytes && cappedBytes > VoiceAudio.maxReplyBytes - 4_000, "\(cappedBytes)")
+expect("pieces: the largest reply is no more pieces than the cap leaves room for", cappedWavs <= VoicePieces.mostPieces && VoicePieces.maxAudioBytes + VoicePieces.headerBytes * VoicePieces.mostPieces == VoiceAudio.maxReplyBytes, "\(cappedWavs)")
+var pastCap = VoicePieces()
+expect("pieces: a buffer that would pass the cap is dropped whole", pastCap.add(bytes(VoicePieces.maxAudioBytes)) != nil && pastCap.isAccepting && pastCap.add(bytes(2)) == nil && pastCap.cut)
+
+// An answer whose voice follows in pieces is not the end of the ask, and the last piece is.
+var pieceLedger = VoiceLedger(limit: 3)
+_ = pieceLedger.begin(pieceID, now: t0)
+let inPieces = PeerVoiceEvent.answeredInPieces(text: "It is noon in Denver. See [the clock](https://example.com/clock).")
+expect("pieces: an answer in pieces carries its words and no audio", inPieces.inPieces == true && inPieces.audio == nil && inPieces.spoken == "It is noon in Denver. See the clock.", "\(inPieces)")
+expect("pieces: that answer does not end the ask, and the answer without the mark does", !inPieces.ends && PeerVoiceEvent.answered(text: "x", audio: nil).ends)
+pieceLedger.add(PeerVoiceEvent(.taken), to: pieceID, now: after(1))
+pieceLedger.add(inPieces, to: pieceID, now: after(2))
+expect("pieces: the ask stays open and the host busy after the answer", pieceLedger.read(pieceID, after: 0)?.done == false && pieceLedger.busy())
+pieceLedger.add(.piece(Data([1, 2]), last: false), to: pieceID, now: after(3))
+pieceLedger.add(.piece(Data([3]), last: false), to: pieceID, now: after(3))
+expect("pieces: a piece is an event, in order, and does not end the ask", pieceEvents(pieceID, pieceLedger).map(\.kind) == [.taken, .answered, .piece, .piece] && pieceLedger.read(pieceID, after: 0)?.done == false)
+expect("pieces: the page's count counts them", pieceLedger.read(pieceID, after: 2)?.events?.count == 2 && pieceLedger.read(pieceID, after: 4)?.events?.isEmpty == true)
+pieceLedger.add(.piece(nil, last: true), to: pieceID, now: after(4))
+expect("pieces: the last piece ends the ask, with or without audio", pieceLedger.read(pieceID, after: 0)?.done == true && !pieceLedger.busy())
+pieceLedger.add(.piece(Data([9]), last: false), to: pieceID, now: after(5))
+pieceLedger.add(PeerVoiceEvent(.failed, text: "x"), to: pieceID, now: after(5))
+expect("pieces: an event after the last is dropped", pieceEvents(pieceID, pieceLedger).count == 5)
+expect("pieces: a last piece with a failure says why, and a piece that is not last has no mark",
+       PeerVoiceEvent.piece(nil, last: true, failure: "cut").failure == "cut" && PeerVoiceEvent.piece(Data([1]), last: false).last == nil
+       && PeerVoiceEvent.piece(Data([1]), last: true).ends && !PeerVoiceEvent.piece(Data([1]), last: false).ends)
+expect("pieces: a piece is never made of the voice session's events", PeerVoiceEvent.of(.answered("x"), session: "s") == nil)
+
+// What a page that asked for pieces is told, and one that didn't.
+var markLedger = VoiceLedger(limit: 3)
+_ = markLedger.begin(pieceID, now: t0)
+expect("pieces: a request is whole until a status ask says the page plays pieces", !markLedger.wantsPieces(pieceID) && !markLedger.wantsPieces("nothing"))
+markLedger.markPieces("nothing")
+markLedger.markPieces(pieceID)
+markLedger.markPieces(pieceID)
+expect("pieces: the mark is remembered for the request, and only for it", markLedger.wantsPieces(pieceID) && !markLedger.wantsPieces("nothing") && markLedger.count == 1)
+// What counts as a change a held status ask is woken by: an event added or an entry closed, not a prune, a mark, a refused event or a read.
+var revisions = VoiceLedger(limit: 3)
+_ = revisions.begin("a", asking: false, now: t0)
+_ = revisions.begin("b", asking: false, now: t0)
+expect("revision: beginning an entry is no news to read", revisions.revision == 0)
+revisions.add(PeerVoiceEvent(.collected, text: "hi"), to: "a", now: after(1))
+expect("revision: an event is a change", revisions.revision == 1)
+revisions.markPieces("a")
+revisions.markAsking("b")
+revisions.prune(now: after(2))
+_ = revisions.read("a", after: 0)
+expect("revision: a mark, a prune and a read are not", revisions.revision == 1)
+revisions.finish("b", now: after(3))
+expect("revision: closing an entry is", revisions.revision == 2)
+revisions.add(PeerVoiceEvent(.collected, text: "late"), to: "b", now: after(4))
+revisions.finish("b", now: after(4))
+revisions.add(PeerVoiceEvent(.collected, text: "x"), to: "nothing", now: after(4))
+expect("revision: an event dropped, a second close and an entry that isn't there are not", revisions.revision == 2)
+
+var piecesAsk = PeerRequest(.voiceStatus)
+piecesAsk.voice = PeerVoiceAsk(id: pieceID, after: 0, wait: true, pieces: true)
+expect("wire: the mark that the page plays pieces round-trips, and a status without it has none", PeerJSON.decode(PeerRequest.self, from: PeerJSON.line(piecesAsk))?.voice?.pieces == true
+       && PeerJSON.decode(PeerVoiceAsk.self, from: #"{"id":"x","after":1,"wait":true}"#)?.pieces == nil)
+let wirePiece = PeerVoiceEvent.piece(Data([1, 2, 3]), last: true, failure: "stopped")
+expect("wire: a piece round-trips, and an answer's mark with it", PeerJSON.decode(PeerVoiceReply.self, from: PeerJSON.line(PeerVoiceReply(id: "x", events: [inPieces, wirePiece], next: 2, done: true)))?.events == [inPieces, wirePiece])
+expect("wire: an event from a Mac that doesn't know pieces has no mark", PeerJSON.decode(PeerVoiceReply.self, from: #"{"id":"x","events":[{"kind":"answered","text":"hi"}],"next":1}"#)?.events?.first?.inPieces == nil)
+
+// A reply carrying every piece of the largest reply, with the answer's words at their longest, fits a reply line (1,000,000 bytes).
+var largest = VoicePieces()
+var largestEvents: [PeerVoiceEvent] = [PeerVoiceEvent(.taken), .answeredInPieces(text: String(repeating: "中文 word, ", count: 1_000))]
+for _ in 0..<1_000 where largest.isAccepting {
+    if let wav = largest.add(bytes(1_600)) { largestEvents.append(.piece(wav, last: false)) }
+}
+largestEvents.append(.piece(largest.finish(), last: true, failure: "cut"))
+var largestReply = PeerReply.success()
+largestReply.voice = PeerVoiceReply(id: pieceID, events: largestEvents, next: largestEvents.count, done: true, waited: true)
+let largestLine = PeerJSON.line(largestReply)
+expect("pieces: a read carrying every piece of the largest reply fits a reply line", largestLine.utf8.count < 1_000_000 && largestEvents.count > 20, "\(largestLine.utf8.count) bytes, \(largestEvents.count) events")
+
 // MARK: Voice mode on a Mac (option 10 of listening-never-answers)
 
 func ends(_ name: String, _ outcome: VoiceMode.Outcome, endTool: Bool = false, is expected: Bool) {

@@ -28,7 +28,7 @@ import { presenceMarker, pushPaths, pushRoute, pushStatus, setupPush, takeKeyFil
 import { Shared } from "./pushwatch";
 import { editFields, parseEditBody, parseReadBody, readFields, shapeListing, type EditAsk, type ReadAsk } from "./outline";
 import { actFields, listFields, parseActBody, shapeListing as shapeAutomations, type ActBody } from "./automations";
-import { askFields, audioFields, parseAskBody, parseAudioBody, parseStatusQuery, shapeExchanges, shapeStatus, shapeTaken, statusFields, voiceRelayLimits, type AudioChunk, type TextAsk } from "./voice";
+import { askFields, audioFields, HeldAsks, parseAskBody, parseAudioBody, parseStatusQuery, shapeExchanges, shapeStatus, shapeTaken, statusFields, voiceRelayLimits, type AudioChunk, type TextAsk } from "./voice";
 
 /** The relay protocol this server speaks (`PeerProtocol.version` in Packages/VarnickPeer). Every protocol bump changes this too. */
 export const PROTOCOL_VERSION = 35;
@@ -149,6 +149,9 @@ async function main(): Promise<void> {
   // Voice mode's own, so a poll and a chunk never wait on the sessions and Recent, and it never takes more than three relays of a device (a chunk, a poll and
   // the held poll a closed view left on the Mac, which lasts up to 8 s) or six in all.
   const voiceRelay = new Relay(config, PROTOCOL_VERSION, homedir(), voiceRelayLimits);
+  // The status asks held on the Mac per device: a new Voice mode view (it asks for the earlier exchanges once as it opens) drops the ones the last left, so
+  // End, Start, End, Start within 8 s never has two of them and a chunk at once.
+  const heldVoice = new HeldAsks();
   // The Outline's own, for the same reason: a save never waits on the sessions and Recent, and the page sends one at a time.
   const outlineRelay = new Relay(config, PROTOCOL_VERSION, homedir(), { total: 4, perKey: 2 });
   // The anonymous hello Find Macs sends: no from, by or pair, so it pairs nothing.
@@ -558,15 +561,23 @@ async function main(): Promise<void> {
       return json(agents.body, agents.status);
     }
     if (path === "/api/voice/exchanges" && request.method === "GET") {
-      // The Voice session's earlier exchanges, read by the Mac from the session's transcript and shown above the live ones. Nothing is kept here.
+      // The Voice session's earlier exchanges, read by the Mac from the session's transcript and shown above the live ones. Nothing is kept here. Asked once as
+      // a Voice mode view opens, so it is also where the asks the last view left held on the Mac are dropped.
+      heldVoice.drop(device.id);
       const answered = shapeExchanges(await relay.ask("voiceExchanges", device.id));
       return json(answered.body, answered.status);
     }
     if (path === "/api/voice/status" && request.method === "GET") {
       const query = parseStatusQuery(new URL(request.url).searchParams);
       if (!query.ok) return json({ ok: false, error: query.error }, 400);
-      const answered = shapeStatus(await voiceRelay.ask("voiceStatus", device.id, statusFields(query.value)));
-      return json(answered.body, answered.status);
+      // A held ask (wait=1) is one a new view may drop; one that isn't lasts a moment and is left alone.
+      const held = query.value.wait ? heldVoice.hold(device.id) : null;
+      try {
+        const answered = shapeStatus(await voiceRelay.ask("voiceStatus", device.id, statusFields(query.value), undefined, undefined, held?.signal));
+        return json(answered.body, answered.status);
+      } finally {
+        held?.release();
+      }
     }
     if (path === "/api/home" && request.method === "GET") {
       proxy?.touch();

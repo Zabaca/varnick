@@ -2,7 +2,7 @@
 problem: voice-mode-answers-come-late-after-a-silent-wait
 title: The reply's voice comes to the phone in pieces as the Mac makes it, and the first plays at once
 summary: When Claude's answer is read, the phone gets its text at once and its voice in pieces as the Mac makes it, over option 01's held ask, and starts playing the first piece while the rest is made. Both voices already hand the Mac their audio as they make it; today the Mac gathers it all first. Cuts only the making and the download of the audio, probably about a second on ElevenLabs and less on the installed voice, unmeasured. A page that doesn't ask for pieces gets the whole reply as today. Built after option 01.
-status: accepted
+status: shipped
 ---
 
 ## Solution
