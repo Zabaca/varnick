@@ -239,7 +239,7 @@ final class Settings: ObservableObject {
     @Published var messagesBetweenMacs: Bool { didSet { defaults.set(messagesBetweenMacs, forKey: Self.messagesMacsKey) } }
     /// Watches may start an automation's run (ADR 0054): off until the user turns it on, and never for an automation whose run would skip permission checks. A
     /// watch whose session is gone starts the automation it names with its held events in a file, once per batch. Read at every start, so turning it off stops it
-    /// at once; it is the one step by which something outside the user's own screens starts a run (ADR 0049's "Run now stays the user's").
+    /// at once; it is the one step by which something outside the user's own screens starts a run (ADR 0040's "Run now stays the user's").
     @Published var watchesStartAutomations: Bool { didSet { defaults.set(watchesStartAutomations, forKey: Self.watchesStartAutomationsKey) } }
     /// The apps that have sent a message to the session they were opened beside (option 02 of `apps-cant-message-their-session`), for Settings › Apps: the app's folder with
     /// links resolved, its name, where it lives and when it last sent. An entry stays until the user removes it from the list. This Mac's alone, never synced.

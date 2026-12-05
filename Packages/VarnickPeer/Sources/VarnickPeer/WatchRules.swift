@@ -88,6 +88,14 @@ public enum WatchPoll {
         /// The new lines (matching or not), in order: what the seen file gains.
         public var newSeen: [String]
         public var state: PollState
+
+        /// The event this run leaves to be delivered, nil when it has nothing to report: the baseline run, or new lines that all fail the filter, are seen and
+        /// are no event, so no empty message is sent, no last-event time is stamped and no automation's run starts on an empty file. A run that has lines
+        /// carries the lines it made new, which a restart merges back into the seen set.
+        public func eventToKeep(at date: Date) -> WatchEvent? {
+            guard !events.isEmpty else { return nil }
+            return WatchEvent(lines: events, arrived: date, seen: newSeen.isEmpty ? nil : newSeen)
+        }
     }
 
     public static func succeeded(output: String, state: PollState, now: Date, matching: (String) -> Bool, reportInitial: Bool = false) -> Result {
@@ -170,6 +178,8 @@ public enum WatchFold {
     /// waited `longestWait` (a stream that never pauses still sends), and while `perMinute` messages have gone in the last minute (what comes meanwhile is
     /// folded into the next). Everything held goes as one message, oldest first, cut at `longestText` bytes.
     public static func plan(held: [WatchEvent], sentAt: [Date], now: Date) -> Plan {
+        // An event with no lines is nothing to say, however it got here.
+        let held = held.filter { !$0.lines.isEmpty }
         guard let oldest = held.map(\.arrived).min(), let newest = held.map(\.arrived).max() else { return .wait }
         if now.timeIntervalSince(newest) < WatchLimits.foldWindow, now.timeIntervalSince(oldest) < WatchLimits.longestWait { return .wait }
         if sentAt.filter({ now.timeIntervalSince($0) < 60 }).count >= WatchLimits.perMinute { return .wait }
@@ -290,22 +300,27 @@ public enum WatchAutomation {
     public enum Refusal: String, Equatable, Sendable {
         case switchOff
         case gone
+        case off
         case skipsPermissions
 
         public var words: String {
             switch self {
             case .switchOff: "Watches starting an automation's run is off in Settings"
             case .gone: "the automation is gone"
+            case .off: "the automation is switched off"
             case .skipsPermissions: "the automation skips permission checks, and a run started by outside events never does"
             }
         }
     }
 
-    /// Whether a watch may start this automation's run: the switch, the automation, and that its run would not skip permission checks (set to Skip, or
-    /// following Varnick's Skip permissions setting while that is on: whatever the run would start with).
-    public static func refusal(switchOn: Bool, exists: Bool, skipsPermissions: Bool) -> Refusal? {
+    /// Whether a watch may start this automation's run: the switch, the automation, that the user has not switched it off (Run now is a hand action and may
+    /// start one that is off; a watch is not), and that its run would not skip permission checks (set to Skip, or following Varnick's Skip permissions setting
+    /// while that is on: whatever the run would start with). An automation set to Allowed tools only is not refused: its run never asks, and acts within its
+    /// allowed tools on what the file says.
+    public static func refusal(switchOn: Bool, exists: Bool, enabled: Bool = true, skipsPermissions: Bool) -> Refusal? {
         if !switchOn { return .switchOff }
         if !exists { return .gone }
+        if !enabled { return .off }
         if skipsPermissions { return .skipsPermissions }
         return nil
     }
@@ -335,5 +350,28 @@ public enum WatchBackoff {
     /// The count after an exit: a stream that ran for `WatchLimits.healthyAfter` before it exited starts the count again at one.
     public static func failures(previous: Int, ranFor: TimeInterval) -> Int {
         ranFor >= WatchLimits.healthyAfter ? 1 : previous + 1
+    }
+}
+
+// MARK: A command as it is shown
+
+/// A watch's command for a list: every line of it, as one line with a mark where each ended, cut at a limit with a mark that it was cut, so a harmless first line
+/// never stands for a command that goes on, and what is cut can be asked for whole.
+public enum WatchCommandText {
+    public struct Preview: Equatable, Sendable {
+        public var text: String
+        public var isCut: Bool
+
+        public init(text: String, isCut: Bool) {
+            self.text = text
+            self.isCut = isCut
+        }
+    }
+
+    public static func preview(_ command: String, limit: Int) -> Preview {
+        let lines = command.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let joined = lines.joined(separator: " \u{23CE} ")
+        guard joined.count > limit else { return Preview(text: joined, isCut: false) }
+        return Preview(text: String(joined.prefix(limit)) + "\u{2026}", isCut: true)
     }
 }

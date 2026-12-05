@@ -68,7 +68,8 @@ extension PanelAccess {
         var whenGone = Watch.WhenGone.hold
         if let word = parsed.automation {
             let found = try watchAutomation(word, model)
-            if let refusal = WatchAutomation.refusal(switchOn: Settings.shared.watchesStartAutomations, exists: true, skipsPermissions: LauncherModel.permissions(for: found).skip) {
+            if let refusal = WatchAutomation.refusal(switchOn: Settings.shared.watchesStartAutomations, exists: true, enabled: found.enabled,
+                                                     skipsPermissions: LauncherModel.permissions(for: found).skip) {
                 throw PanelRefusal.bad("That automation can't be named: \(refusal.words). Nothing was started.")
             }
             whenGone = .automation(found.id)
@@ -132,7 +133,9 @@ extension PanelAccess {
             line += w.lastEvent.map { ", last event " + Self.ago(now.timeIntervalSince($0)) } ?? ", no event yet"
             if own || gone {
                 // Only a watch the caller may act on shows what it runs: another live session's command is that session's.
-                line += "; runs \(PanelAccess.oneLine(w.command, limit: 160)) in \((w.folder as NSString).abbreviatingWithTildeInPath)"
+                let command = WatchCommandText.preview(w.command, limit: 1000)
+                line += "; runs \(command.text)" + (command.isCut ? " (cut: \(w.command.count) characters in all, the whole is in Settings › Automations › Watches)" : "")
+                line += " in \((w.folder as NSString).abbreviatingWithTildeInPath)"
                 if let error = w.lastError { line += "; last problem: \(PanelAccess.oneLine(error, limit: 160))" }
             }
             return line

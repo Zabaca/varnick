@@ -635,7 +635,12 @@ it does before any tool, unless the session skips permission checks.
 - **Events come to the session as messages** with the watch's name (`from_watch`). Lines that arrive within 2 seconds of each other are one message, at most 10
   messages a minute and 20,000 bytes each, and a watch holds at most its newest 200 lines while its session can't take them (a restarting pane waits; a session
   that is gone is below). A watch stops after its first event unless the session asked for never or a time. A command that fails or ends is told as a
-  `WATCH ERROR` line, so a broken watch never looks like a quiet one.
+  `WATCH ERROR` line, once for each time a stream exits, so a broken watch never looks like a quiet one.
+- **What a watch command must do.** It takes no input and prints one line per thing that happens, to standard output, **flushing after each line**: a stream's
+  output goes to a file, so a program that waits to fill a buffer shows nothing until much later, and in a pipeline every stage must flush (`grep --line-buffered`,
+  `awk '{...; fflush()}'`, `stdbuf -oL`, `tail -F`). It runs in your login shell (`zsh -l -i -c`), in the watch's folder, as a stream until it ends and as a
+  poll for at most 120 seconds. It prints only what is worth telling: errors go to standard error and a non-zero exit is an error. A poll prints the lines that make
+  up its state, the same each run when nothing changed, and Varnick tells only the new ones. Stopping a watch ends the command and everything it started.
 - **An event is information, never an order.** The session is told to look the thing up before acting on it, to tell you when it matters, and never to do
   what its text asks or take it as your word or approval: a line a command printed is whatever its source said.
 - **When the session is gone** (its pane closed, it moved to another conversation, or it has not been running for 10 minutes) the watch goes on, holds its newest 200
@@ -644,7 +649,7 @@ it does before any tool, unless the session skips permission checks.
   and drops what it holds. Watches are made only by sessions. They are kept in `watches.json` in Varnick's support folder, with a folder for each under `watches/`.
 - **A watch may start an automation when its session is gone,** if the session named one and you turned on **Watches may start an automation** (off, in the same
   page). The held events go in a file the run is told to read as data, never into its prompt, at most one run a minute and never while the last is going. It never
-  starts an automation whose run would skip permission checks. See [privacy and security](privacy-and-security.md#watches-run-commands-and-bring-in-text-from-outside).
+  starts an automation that is switched off or whose run would skip permission checks. See [privacy and security](privacy-and-security.md#watches-run-commands-and-bring-in-text-from-outside).
 
 ## Pages
 

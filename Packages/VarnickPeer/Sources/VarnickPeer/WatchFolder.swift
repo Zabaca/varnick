@@ -115,17 +115,46 @@ public enum PollStateFile {
     public static func write(_ state: PollState, in folder: WatchFolder) throws {
         try OwnerOnlyFile.replace(folder.seenFile, with: try JSONEncoder().encode(state))
     }
+
+    /// Keeps a run: its event first, when it has one to report (`WatchPoll.Result.eventToKeep`), then its seen lines, so a crash between the two loses nothing and
+    /// repeats nothing. A run with nothing to report leaves no event, only what it has seen.
+    public static func record(_ result: WatchPoll.Result, at date: Date, in folder: WatchFolder) throws {
+        if let event = result.eventToKeep(at: date) { try folder.write(event) }
+        let onDisk = (try? Data(contentsOf: folder.seenFile)).flatMap { try? JSONDecoder().decode(PollState.self, from: $0) }
+        if onDisk != result.state { try write(result.state, in: folder) }
+    }
 }
 
 /// A stream's command as zmx runs it: a script that appends the command's lines to a file and writes its exit status to another, so the running Varnick
 /// reads both and a Varnick restart cuts nothing (the session is zmx's, as an app's server is).
 public enum WatchStream {
-    /// `/bin/sh -c <script> watch <arguments>`: the lines' file, the error file, the exit file, the folder, the command, the shell and the shell's own flags.
-    /// The command runs in the account's login shell as a pane's does, with no input; its errors go to the error file and never into the lines. The script
-    /// exits 0 whatever the command did, since the exit file says. A signal ends the command's whole group.
+    /// `/bin/sh -c <script> watch <arguments>`: the lines' file, the error file, the exit file, the folder, the command, the shell, whether to sweep the session's
+    /// terminal, and the shell's own flags. The command runs in the account's login shell as a pane's does, with no input; its errors go to the error file and
+    /// never into the lines. The script exits 0 whatever the command did, since the exit file says.
+    ///
+    /// **Ending it ends everything under it.** An interactive shell gives its jobs process groups of their own, so a signal to the script's group reaches only the
+    /// script. Under zmx every process of the watch is on the session's terminal, so with `sweep` on the script ends all of those (except itself), and also walks
+    /// the tree under the command (`pgrep -P`) for the one it can find that way: first TERM, then KILL a second later, so a process that ignores the first signal
+    /// (or backgrounds itself, or was left behind when the command ended) does not outlive the watch. The sweep is by terminal and only on one that is a pty
+    /// (`ttysN`), and `sweep` is off outside zmx, so it never reaches a terminal the user is typing in.
     public static let script = """
-    out=$1 err=$2 status_file=$3 dir=$4 command=$5 shell=$6
-    shift 6
+    out=$1 err=$2 status_file=$3 dir=$4 command=$5 shell=$6 sweep=$7
+    shift 7
+    tty=
+    if [ "$sweep" = 1 ]; then
+      tty=$(ps -o tty= -p $$ 2>/dev/null | tr -d ' ')
+      case $tty in ttys[0-9]*) ;; *) tty= ;; esac
+    fi
+    descend() {
+      for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descend "$c"; done
+    }
+    others() {
+      [ -n "$tty" ] && ps -t "$tty" -o pid= 2>/dev/null | tr -d ' ' | grep -v -x "$$"
+    }
+    reap() {
+      snap="$snap $(others)"
+      for p in $snap; do kill -"$1" "$p" 2>/dev/null; done
+    }
     if ! cd "$dir" 2>>"$err"; then
       printf '%s\\n' "the folder $dir can't be entered" >>"$err"
       printf '%s\\n' 126 >"$status_file.tmp" && mv -f "$status_file.tmp" "$status_file"
@@ -133,15 +162,18 @@ public enum WatchStream {
     fi
     "$shell" "$@" "$command" </dev/null >>"$out" 2>>"$err" &
     child=$!
-    trap 'trap "" TERM; kill -TERM 0 2>/dev/null; wait "$child" 2>/dev/null; exit 0' HUP TERM INT
+    trap 'trap "" TERM HUP INT; snap="$child $(descend "$child")"; reap TERM; sleep 1; reap KILL; exit 0' HUP TERM INT
     wait "$child"
     status=$?
+    trap '' TERM HUP INT
+    snap=
+    if [ -n "$(others)" ]; then reap TERM; sleep 1; reap KILL; fi
     printf '%s\\n' "$status" >"$status_file.tmp" && mv -f "$status_file.tmp" "$status_file"
     exit 0
     """
 
-    public static func arguments(folder: WatchFolder, directory: String, shell: String, shellArguments: [String], command: String) -> [String] {
-        [folder.out.path, folder.err.path, folder.exit.path, directory, command, shell] + shellArguments
+    public static func arguments(folder: WatchFolder, directory: String, shell: String, shellArguments: [String], command: String, sweepTerminal: Bool = false) -> [String] {
+        [folder.out.path, folder.err.path, folder.exit.path, directory, command, shell, sweepTerminal ? "1" : "0"] + shellArguments
     }
 
     /// The command's exit status; nil while there is no exit file (the command still goes, or the session was killed).
@@ -158,5 +190,43 @@ public enum WatchStream {
         try? handle.seek(toOffset: size > UInt64(bytes) ? size - UInt64(bytes) : 0)
         let text = String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
         return text.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).suffix(3).joined(separator: " ")
+    }
+}
+
+/// A poll's command as Varnick runs it: a script that runs it in its folder through the login shell and, at the limit, ends the whole tree of it (`pgrep -P`), not
+/// only the shell. An interactive shell ignores the first signal and the second ends only itself, so a hanging pipeline (`ssh host ... | grep x`) would leave its
+/// processes behind every interval for as long as the watch lasted.
+public enum WatchPollScript {
+    /// The status the script ends with when it had to end the command.
+    public static let timedOutStatus: Int32 = 124
+
+    /// `/bin/sh -c <script> watch <arguments>`: the folder, the limit in seconds, the shell, its flags and the command. A folder that can't be entered is 126.
+    public static let script = """
+    cd "$1" 2>/dev/null || exit 126
+    limit=$2
+    shift 2
+    marker=$(mktemp "${TMPDIR:-/tmp}/varnick-watch.XXXXXX") || exit 125
+    descend() {
+      for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descend "$c"; done
+    }
+    "$@" </dev/null &
+    child=$!
+    ( sleep "$limit"; echo 1 >"$marker"; pids="$child $(descend "$child")"; kill -TERM $pids 2>/dev/null; sleep 1; kill -KILL $pids 2>/dev/null ) &
+    dog=$!
+    wait "$child"
+    status=$?
+    if [ -s "$marker" ]; then
+      wait "$dog"
+      rm -f "$marker"
+      exit 124
+    fi
+    kill $dog $(descend "$dog") 2>/dev/null
+    wait "$dog" 2>/dev/null
+    rm -f "$marker"
+    exit "$status"
+    """
+
+    public static func arguments(directory: String, limit: Int, shell: String, shellArguments: [String], command: String) -> [String] {
+        [directory, String(limit), shell] + shellArguments + [command]
     }
 }

@@ -97,13 +97,12 @@ private enum WatchWork {
         guard let start = job.start else { return outcome }
         outcome.startAttempted = true
         try? FileManager.default.removeItem(at: folder.exit)
-        // The error file is kept short between starts.
-        if let size = (try? FileManager.default.attributesOfItem(atPath: folder.err.path)[.size] as? Int), size > 256 * 1024 {
-            try? Data().write(to: folder.err)
-        }
+        // Each run's error output starts empty, so an exit's words are this run's and the file never grows past one run's.
+        try? Data().write(to: folder.err)
         guard let command = Zmx.attachCommand(named: start.name, labels: start.labels, running: "/bin/sh",
                                               ["-c", WatchStream.script, "watch"] + WatchStream.arguments(folder: start.folder, directory: start.directory, shell: start.shell,
-                                                                                                          shellArguments: start.shellArguments, command: start.command)) else {
+                                                                                                          shellArguments: start.shellArguments, command: start.command,
+                                                                                                          sweepTerminal: true)) else {
             outcome.startFailure = "zmx isn't next to Varnick: build with make"
             return outcome
         }
@@ -118,8 +117,10 @@ private enum WatchWork {
 
     @concurrent static func poll(_ job: PollJob) async -> PollOutcome {
         let state = PollStateFile.read(in: job.folder)
-        let result = await Subprocess.run("/bin/sh", ["-c", "cd \"$1\" 2>/dev/null || exit 126; shift; exec \"$@\"", "watch", job.directory, job.shell, "-l", "-i", "-c", job.command],
-                                          environment: job.environment, timeout: WatchLimits.pollTimeout)
+        // The script ends the command's whole tree at the limit; the process timeout is only the backstop for a script that did not.
+        let result = await Subprocess.run("/bin/sh", ["-c", WatchPollScript.script, "watch"] + WatchPollScript.arguments(directory: job.directory, limit: Int(WatchLimits.pollTimeout), shell: job.shell,
+                                                                                                                       shellArguments: ["-l", "-i", "-c"], command: job.command),
+                                          environment: job.environment, timeout: WatchLimits.pollTimeout + 30)
         let expression = job.filter.flatMap { try? NSRegularExpression(pattern: $0) }
         let matching: (String) -> Bool = { line in
             guard let expression else { return true }
@@ -127,7 +128,8 @@ private enum WatchWork {
         }
         if result.launchFailed || result.timedOut || result.status != 0 {
             let output = result.error.isEmpty ? result.output : result.error
-            let message = WatchPoll.failureMessage(status: result.status, output: output, timedOut: result.timedOut, launchFailed: result.launchFailed)
+            let message = WatchPoll.failureMessage(status: result.status, output: output, timedOut: result.timedOut || result.status == WatchPollScript.timedOutStatus,
+                                                   launchFailed: result.launchFailed)
             return PollOutcome(result: WatchPoll.failed(message, state: state), hits: 0)
         }
         let recovering = state.lastError != nil
@@ -372,7 +374,13 @@ final class WatchManager: ObservableObject {
 
     private func deliver(_ w: Watch, _ decision: WatchRoute.Decision, now: Date, model: LauncherModel) {
         let folder = WatchFolder(watch: w.id)
-        let held = folder.events()
+        var held = folder.events()
+        // An event with no lines says nothing: it is dropped, never sent and never counted.
+        let empty = held.filter { $0.event.lines.isEmpty }
+        if !empty.isEmpty {
+            folder.remove(keys: empty.map(\.key))
+            held = held.filter { !$0.event.lines.isEmpty }
+        }
         if held.isEmpty {
             // Nothing is held and the source has stopped: the watch is done.
             if w.isEnded { remove(w.id) }
@@ -412,7 +420,7 @@ final class WatchManager: ObservableObject {
         guard case .automation(let automationID) = w.whenGone else { return }
         guard now.timeIntervalSince(lastRunStart[w.id] ?? .distantPast) >= 60 else { return }
         let automation = model.automations.automation(automationID)
-        let refusal = WatchAutomation.refusal(switchOn: Settings.shared.watchesStartAutomations, exists: automation != nil,
+        let refusal = WatchAutomation.refusal(switchOn: Settings.shared.watchesStartAutomations, exists: automation != nil, enabled: automation?.enabled ?? true,
                                               skipsPermissions: automation.map { LauncherModel.permissions(for: $0).skip } ?? false)
         if let refusal {
             update(w.id) { $0.lastError = "Its automation was not started: " + refusal.words }
@@ -420,6 +428,7 @@ final class WatchManager: ObservableObject {
         }
         guard let automation, model.runNowRefusal(of: automationID) == nil else { return }
         let lines = held.flatMap(\.event.lines)
+        guard !lines.isEmpty else { return }
         let folder = WatchFolder(watch: w.id)
         guard let file = try? folder.writeRunFile(lines: lines, at: now) else {
             update(w.id) { $0.lastError = "The events couldn't be written for the automation's run" }
@@ -509,9 +518,8 @@ final class WatchManager: ObservableObject {
             let failures = WatchBackoff.failures(previous: w.failures, ranFor: ranFor)
             let words = exited.status.map { "exit \($0)" } ?? "the command ended and Varnick did not see how"
             let message = words + (exited.tail.isEmpty ? "" : ": " + exited.tail)
-            if message != w.lastError {
-                try? job.folder.write(WatchEvent(lines: ["WATCH ERROR: \(message)"], arrived: now, end: outcome.end))
-            }
+            // Each exit is one error event, even the same one again: a stream that keeps dying never looks quiet (the rate caps and the backoff bound how many).
+            try? job.folder.write(WatchEvent(lines: ["WATCH ERROR: \(message)"], arrived: now, end: outcome.end))
             update(w.id) {
                 $0.startedAt = nil
                 $0.failures = failures
@@ -523,9 +531,7 @@ final class WatchManager: ObservableObject {
         if outcome.startAttempted {
             if let failure = outcome.startFailure {
                 let failures = w.failures + 1
-                if failure != w.lastError {
-                    try? job.folder.write(WatchEvent(lines: ["WATCH ERROR: \(failure)"], arrived: now, end: outcome.end))
-                }
+                try? job.folder.write(WatchEvent(lines: ["WATCH ERROR: \(failure)"], arrived: now, end: outcome.end))
                 update(w.id) {
                     $0.failures = failures
                     $0.nextStart = now.addingTimeInterval(WatchBackoff.wait(afterFailures: failures))
@@ -564,21 +570,10 @@ final class WatchManager: ObservableObject {
         guard let w = watch(job.id), !w.isEnded else { return }
         let now = Date()
         let result = outcome.result
-        let before = PollStateFile.read(in: job.folder)
-        // The event carries the lines it made new, and the seen file is written before anything is delivered: a restart between the two loses nothing and repeats nothing.
-        if !result.events.isEmpty || !result.newSeen.isEmpty {
-            do {
-                try job.folder.write(WatchEvent(lines: result.events, arrived: now, seen: result.newSeen))
-            } catch {
-                update(w.id) { $0.lastError = "Varnick couldn't keep an event: \(error.localizedDescription)" }
-                return
-            }
-        }
-        if result.state != before {
-            do { try PollStateFile.write(result.state, in: job.folder) } catch {
-                update(w.id) { $0.lastError = "Varnick couldn't save the poll's lines: \(error.localizedDescription)" }
-                return
-            }
+        // The event (when the run has something to report) and the seen lines go first, then the record: a restart between them loses nothing and repeats nothing.
+        do { try PollStateFile.record(result, at: now, in: job.folder) } catch {
+            update(w.id) { $0.lastError = "Varnick couldn't keep the poll's run: \(error.localizedDescription)" }
+            return
         }
         update(w.id) {
             $0.nextStart = now.addingTimeInterval(TimeInterval($0.every ?? WatchLimits.defaultPoll))

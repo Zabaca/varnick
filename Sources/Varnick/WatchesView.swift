@@ -12,7 +12,7 @@ struct WatchesSettingsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionLabel(text: "Watches")
-            Text("A session can ask Varnick to keep a command running, or to run it every so often, and to bring each line it prints back to that session as an event; it goes on through a Varnick restart. The command runs as you, unattended: Stop ends it and drops what it holds. Privacy and security (Watches run commands and bring in text from outside) has the rest.")
+            Text("A session can ask Varnick to keep a command running, or to run it every so often, and to bring each line it prints back to that session as an event. The command runs as you with nobody watching, and the lines it prints go to Anthropic with that session; Stop ends it and drops what it holds. Privacy and security (Watches run commands and bring in text from outside) has the rest.")
                 .font(.system(size: 11.5)).foregroundStyle(.secondary)
                 .padding(.horizontal, 14).padding(.vertical, 8)
             if let problem = manager.problem {
@@ -25,7 +25,7 @@ struct WatchesSettingsSection: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Watches may start an automation").font(.system(size: 13, weight: .medium))
-                    Text("Off, a watch whose session is gone only holds its events. On, it starts the automation it names, once a minute at most, with the events in a file the run reads as data; never an automation that skips permission checks. Privacy and security (Watches run commands and bring in text from outside) has the rest.")
+                    Text("Off, a watch whose session is gone only holds its events. On, it starts the automation it names (never one that is switched off or skips permission checks), once a minute at most, and the events go to Anthropic as that run's data, which draws on your subscription and can act within the run's allowed tools without asking. Privacy and security (Watches run commands and bring in text from outside) has the rest.")
                         .font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 12)
@@ -47,6 +47,7 @@ struct WatchesSettingsSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(watch.label) \(watch.name)").font(.system(size: 13, weight: .medium))
                     Text(summary(watch)).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    command(watch)
                     Text(status(watch)).font(.system(size: 11.5)).foregroundStyle(watch.goneSince == nil ? Color.secondary.opacity(0.7) : Color.orange)
                     if let error = watch.lastError {
                         Text(error).font(.system(size: 11.5)).foregroundStyle(.orange)
@@ -72,6 +73,20 @@ struct WatchesSettingsSection: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
     }
 
+    /// The command as the session wrote it: its lines joined on one line, cut with a mark when long, and the whole of it one click away (a hidden second line must never go unseen).
+    @ViewBuilder private func command(_ watch: Watch) -> some View {
+        let shown = WatchCommandText.preview(watch.command, limit: 160)
+        let multiline = watch.command.split(whereSeparator: \.isNewline).count > 1
+        Text("$ " + shown.text).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(.secondary).lineLimit(2)
+        if shown.isCut || multiline {
+            DisclosureGroup("The whole command (\(watch.command.count) characters)") {
+                Text(watch.command).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.system(size: 11.5)).foregroundStyle(.secondary)
+        }
+    }
+
     /// "Poll every 180 s · ~/Projects/x · stops after the first event": what it runs, where and until when. The command is a session's, shown here to the user whose Mac it runs on.
     private func summary(_ watch: Watch) -> String {
         var parts = [watch.kind == .stream ? "Stream" : "Poll every \(watch.every ?? WatchLimits.defaultPoll) s", (watch.folder as NSString).abbreviatingWithTildeInPath]
@@ -81,7 +96,7 @@ struct WatchesSettingsSection: View {
         case .at(let date): parts.append("stops " + date.formatted(date: .abbreviated, time: .shortened))
         }
         if case .automation = watch.whenGone { parts.append("starts an automation when its session is gone") }
-        return parts.joined(separator: " · ") + "\n" + watch.command.split(separator: "\n").first.map { String($0.prefix(160)) }.map { "$ " + $0 }.orEmpty
+        return parts.joined(separator: " · ")
     }
 
     private func status(_ watch: Watch) -> String {
@@ -99,8 +114,4 @@ struct WatchesSettingsSection: View {
         if watch.dropped > 0 { parts.append("\(watch.dropped) lost to the limit") }
         return parts.joined(separator: " · ")
     }
-}
-
-private extension Optional where Wrapped == String {
-    var orEmpty: String { self ?? "" }
 }
