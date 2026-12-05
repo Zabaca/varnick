@@ -107,3 +107,5 @@ At the user's word on 2026-11-11: "you can delete automations in varnick. no rea
 - **This Mac's automations only,** as the other four tools: a headless host's are deleted in Settings, and the phone's own Delete is unchanged.
 - **Edit is unchanged,** and is the amendment of 2026-10-15's: it refuses an automation set to Skip, a field that fails its check, an id no automation has, and a call with nothing to change. The field rules are covered by `make check-slots` (`AutomationTools`); the app's half (`AutomationAccess.change`) is not run by any check.
 - **Consequence:** every Claude session started or restarted after this build lists five tools; a session started before keeps its four until its own restart.
+
+- Amended by ADR 0054: one path starts a run with nobody at the keyboard, a watch's, for events held while its session is gone. It is off by default behind its own switch, never starts an automation that is switched off or skips permission checks, and "Run now stays the user's" holds for every other path.

@@ -147,6 +147,7 @@ final class SessionNotifier: ObservableObject {
     func clearAll() {
         clearMacAsks()
         for id in deletions { clearDeletion(id) }
+        for id in watchNotices { clearWatchNotice(id) }
         for notice in notices { clear(notice.id) }
     }
 
@@ -251,6 +252,24 @@ final class SessionNotifier: ObservableObject {
         clear(id)
     }
 
+    // MARK: A watch whose session is gone
+
+    /// The notices of watches whose session is gone (`WatchManager`, ADR 0054), by the watch's own id: the watch goes on and holds its events, and this line stands in the
+    /// menu until it is chosen (which opens Settings › Automations, where the watch can be stopped), the watch is taken over or stopped, or its session returns. Quiet (no
+    /// sound) and not behind the Notifications switches, as a deletion's is: nothing else would say that events are waiting. On this Mac only, and not kept across a restart.
+    private(set) var watchNotices: Set<UUID> = []
+
+    func raiseWatchNotice(_ id: UUID, line: String) {
+        guard !watchNotices.contains(id) else { return }
+        watchNotices.insert(id)
+        notices.insert(Notice(id: id, kind: .message(line), runLine: line), at: 0)
+    }
+
+    func clearWatchNotice(_ id: UUID) {
+        guard watchNotices.remove(id) != nil else { return }
+        clear(id)
+    }
+
     /// One sound per notice; several in the same moment don't stack, but a louder one replaces a softer.
     private func play(_ kind: NoticeKind) {
         if Date().timeIntervalSince(lastSound) <= 0.5 {
@@ -282,7 +301,7 @@ final class SessionNotifier: ObservableObject {
         guard !notices.isEmpty else { return }
         let switches = Settings.shared.noticeSwitches
         let kept = notices.filter { notice in
-            if deletions.contains(notice.id) { return true }
+            if deletions.contains(notice.id) || watchNotices.contains(notice.id) { return true }
             // A notice with no pane stands until it is chosen.
             if notice.runLine != nil { return switches.allows(notice.kind) }
             // The notice of a run nobody opened outlives its ended process: choosing it resumes the conversation.

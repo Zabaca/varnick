@@ -122,7 +122,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -275,6 +275,17 @@ check-open:
 # no network. Built the same way as check-slots; `scripts/check-mcp.sh` runs the channel server's binary.
 check-messages:
 	@swift run --package-path Packages/VarnickPeer message-check
+
+# The pure parts of watches (`Watch`, `WatchRequest`, `WatchLines`, `WatchFilter`, `WatchPoll`, `WatchFold`, `WatchHeld`, `WatchRoute`, `WatchAutomation`, `WatchBackoff`,
+# `WatchFolder`, `PollStateFile`, `WatchStream` and the watches file, Packages/VarnickPeer; slice f of the-inbox-reads-millions-of-rows-an-hour-while-nothing-happens, ADR 0054):
+# the arguments of watch_start, the lines of a stream's file, the filter, a poll's baseline and seen lines, folding, the cap, the held events, the route's decision, the rule
+# for an automation's run, the backoff, the files in a scratch folder, and the stream's script run for real in a scratch folder. No Varnick, no zmx and no network.
+check-watches:
+	@swift run --package-path Packages/VarnickPeer watch-check
+
+# Ends every zmx session of a watch (varnick-watch-*): the first step of going back to a build without watches (ADR 0054, "Going back"). `make stop-watches ZMX=<zmx>` names another zmx.
+stop-watches:
+	@scripts/stop-watches.sh $(ZMX)
 
 # Scratch's Send route (apps/scratch/send.ts, option 02 of `apps-cant-message-their-session`) over real HTTP, with a stand-in for Varnick's command: the host and
 # cross-site guards, the connection's port, a guest's note for a request through Cloudflare, and the command's three exit statuses (scripts/scratch-send.test.ts).

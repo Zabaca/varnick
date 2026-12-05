@@ -18,6 +18,9 @@ public enum AppMessage {
         case request
         /// From anywhere else: information only, never the user's word and never a request.
         case guest
+        /// A line from a watch Varnick keeps for the session (slice f of `the-inbox-reads-millions-of-rows-an-hour-while-nothing-happens`; ADR 0054): information only,
+        /// like a guest's note. No app and no door makes one: only `Watches.swift` queues it, and `AppMessage.kind` never answers it.
+        case event
     }
 
     /// What holds the other end of the connection the text came in on, as the look found it. The look reads only the engine's helpers and the Phone page
@@ -106,6 +109,7 @@ public enum AppMessage {
         case .user: "Sent as your words."
         case .request: "Sent as a request."
         case .guest: "Sent as a guest's note: the session reads it and may tell the user."
+        case .event: "Sent as an event."
         }
     }
 

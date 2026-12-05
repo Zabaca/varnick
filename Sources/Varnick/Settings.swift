@@ -214,6 +214,7 @@ final class Settings: ObservableObject {
     static let screenAccessKey = "screenAccess"
     static let messagesKey = "messagesBetweenSessions"
     static let messagesMacsKey = "messagesBetweenMacs"
+    static let watchesStartAutomationsKey = "watchesStartAutomations"
     /// What the running Varnick last decided of this Mac taking messages from other Macs, for the relay to put in a hello (`PeerIdentity.messagesState`).
     nonisolated static let messagesMacsReadyKey = "messagesMacsReady"
     nonisolated static let messagesMacsReasonKey = "messagesMacsReason"
@@ -236,6 +237,10 @@ final class Settings: ObservableObject {
     /// Also between my Macs and hosts (option 02 and option 07 of `sessions-cant-reach-each-other-reliably`): needs Messages between sessions. On, this Mac sends to and takes messages from the
     /// sessions of paired Macs that are ready too. Read at every `send` and every message from another Mac.
     @Published var messagesBetweenMacs: Bool { didSet { defaults.set(messagesBetweenMacs, forKey: Self.messagesMacsKey) } }
+    /// Watches may start an automation's run (ADR 0054): off until the user turns it on, and never for an automation whose run would skip permission checks. A
+    /// watch whose session is gone starts the automation it names with its held events in a file, once per batch. Read at every start, so turning it off stops it
+    /// at once; it is the one step by which something outside the user's own screens starts a run (ADR 0040's "Run now stays the user's").
+    @Published var watchesStartAutomations: Bool { didSet { defaults.set(watchesStartAutomations, forKey: Self.watchesStartAutomationsKey) } }
     /// The apps that have sent a message to the session they were opened beside (option 02 of `apps-cant-message-their-session`), for Settings › Apps: the app's folder with
     /// links resolved, its name, where it lives and when it last sent. An entry stays until the user removes it from the list. This Mac's alone, never synced.
     @Published var appsThatMessaged: [AppMessenger] { didSet { defaults.set(try? JSONEncoder().encode(appsThatMessaged), forKey: Self.appsThatMessagedKey) } }
@@ -465,6 +470,7 @@ final class Settings: ObservableObject {
         screenAccess = defaults.bool(forKey: Self.screenAccessKey)
         messagesBetweenSessions = defaults.bool(forKey: Self.messagesKey)
         messagesBetweenMacs = defaults.bool(forKey: Self.messagesMacsKey)
+        watchesStartAutomations = defaults.bool(forKey: Self.watchesStartAutomationsKey)
         let messengers = defaults.data(forKey: Self.appsThatMessagedKey).flatMap { try? JSONDecoder().decode([AppMessenger].self, from: $0) } ?? []
         appsThatMessaged = messengers
         // A mark is only ever set on a listed app, so one with no entry (a list that couldn't be read) is a mark the user can't see or take back: it is not kept.

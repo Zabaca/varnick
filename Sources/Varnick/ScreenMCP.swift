@@ -411,7 +411,7 @@ enum ScreenMCP {
         if sets.contains(.voiceSearch) { listed += VoiceSearchMCP.tools }
         if sets.contains(.panes) { listed += PaneMCP.tools }
         if sets.contains(.outlineAppend) { listed.append(OutlineAppendTool.tool) }
-        if sets.contains(.messages) { listed += SendMCP.tools }
+        if sets.contains(.messages) { listed += SendMCP.tools + WatchMCP.tools }
         return listed
     }
 
@@ -432,8 +432,8 @@ enum ScreenMCP {
             } else if (sets.contains(.panel) && PanelMCP.names.contains(name)) || (sets.contains(.panes) && PaneMCP.names.contains(name)) {
                 // The pane tools travel as Panel access's request.
                 reply = ask(PanelMCP.requestLine(pane: pane, tool: name, arguments: PanelMCP.arguments(from: arguments)))
-            } else if sets.contains(.messages), SendMCP.names.contains(name) {
-                // `send` travels as Panel access's request too.
+            } else if sets.contains(.messages), SendMCP.names.contains(name) || WatchMCP.names.contains(name) {
+                // `send` and the watch tools travel as Panel access's request too.
                 reply = ask(PanelMCP.requestLine(pane: pane, tool: name, arguments: PanelMCP.arguments(from: arguments)))
             } else if sets.contains(.automations), AutomationMCP.names.contains(name) {
                 reply = ask(AutomationMCP.requestLine(pane: pane, tool: name, arguments: PanelMCP.arguments(from: arguments)))
