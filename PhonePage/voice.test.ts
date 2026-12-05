@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { argumentLimit, buildRequest, Relay, relayArguments } from "./relay";
 import {
-  askFields, audioFields, maxChunkBytes, maxChunkText, parseAskBody, parseAudioBody, parseStatusQuery, shapeExchanges, shapeStatus, shapeTaken, statusFields,
+  askFields, audioFields, maxChunkBytes, maxChunkText, parseAskBody, parseAudioBody, parseStatusQuery, shapeExchanges, shapeStatus, shapeTaken, statusFields, voiceRelayLimits,
 } from "./voice";
 import {
-  applyEvents, calibrationFrames, carModeKey, chunkSamples, cut, DeadMic, deadMicMs, earlierFailed, earlierHeading, earlierView, Endpointer, floorTimes, fromBase64, hint,
+  applyEvents, askAgainIn, calibrationFrames, carModeKey, chimeEveryMs, chimeFirstMs, chimeMost, chimePlan, chimeStops, chunkSamples, cut, DeadMic, deadMicMs, earlierFailed, earlierHeading, earlierView, Endpointer, floorTimes, fromBase64, hint,
   atBottom, lowestThreshold, pinAfterScroll, maxUtteranceMs, micConstraints, omittedLine, openMic, parseCarMode, singleFlight,
-  minSpeechMs, newView, noiseRunMs, pauseMs, pauseNote, pollFailures, preRollMs, requestCapMs, Segments, serial, settled, shortSpeechMs, silenceMs, stateLine,
+  minSpeechMs, newView, noiseRunMs, pauseMs, pauseNote, pollFailures, pollMs, preRollMs, requestCapMs, Segments, serial, settled, shortSpeechMs, silenceMs, stateLine,
   toBase64, uploadRate, Utterance,
 } from "./page/voicerules.js";
 import { block, Downsampler } from "./page/voice-worklet.js";
@@ -75,12 +75,19 @@ describe("a typed ask and a status poll", () => {
   });
 
   test("a status query is an id and a count", () => {
-    expect(parseStatusQuery(new URLSearchParams({ id, after: "3" }))).toEqual({ ok: true, value: { id, after: 3 } });
-    expect(parseStatusQuery(new URLSearchParams({ id }))).toEqual({ ok: true, value: { id, after: 0 } });
+    expect(parseStatusQuery(new URLSearchParams({ id, after: "3" }))).toEqual({ ok: true, value: { id, after: 3, wait: false } });
+    expect(parseStatusQuery(new URLSearchParams({ id }))).toEqual({ ok: true, value: { id, after: 0, wait: false } });
     expect(statusFields({ id, after: 2 }).voice).toEqual({ id, after: 2 });
     for (const query of [{}, { id: "x" }, { id, after: "-1" }, { id, after: "1.5" }, { id, after: "99999" }, { id, after: "abc" }]) {
       expect(parseStatusQuery(new URLSearchParams(query)).ok).toBe(false);
     }
+  });
+
+  test("a status query may ask the Mac to hold it, and the relay request carries that", () => {
+    expect(parseStatusQuery(new URLSearchParams({ id, after: "3", wait: "1" }))).toEqual({ ok: true, value: { id, after: 3, wait: true } });
+    expect(statusFields({ id, after: 3, wait: true }).voice).toEqual({ id, after: 3, wait: true });
+    expect(statusFields({ id, after: 3, wait: false }).voice).toEqual({ id, after: 3 });
+    for (const wait of ["0", "true", "", "2", "yes"]) expect(parseStatusQuery(new URLSearchParams({ id, wait })).ok).toBe(false);
   });
 });
 
@@ -115,6 +122,14 @@ describe("what the host said", () => {
         ],
       },
     });
+  });
+
+  test("a status reply that says the host waited keeps that, and any other value is no mark", () => {
+    expect(shapeStatus({ ok: true, reply: { voice: { id, next: 0, waited: true } } })).toMatchObject({ status: 200, body: { waited: true } });
+    for (const waited of [false, "true", 1, null]) {
+      expect((shapeStatus({ ok: true, reply: { voice: { id, next: 0, waited } } }).body as Record<string, unknown>).waited).toBeUndefined();
+    }
+    expect((shapeStatus({ ok: true, reply: { voice: { id, next: 0 } } }).body as Record<string, unknown>).waited).toBeUndefined();
   });
 
   test("a reply without a count, or with a wrong one, is unreadable, and a failure is the host's", () => {
@@ -356,20 +371,23 @@ describe("a microphone that reads live and gives nothing", () => {
 });
 
 describe("Voice mode's own relay", () => {
-  test("takes two relays of a device at a time, and a third waits for none", async () => {
+  test("takes three relays of a device at a time (a chunk, a poll and a held poll a closed view left), and a fourth waits for none", async () => {
     const folder = mkdtempSync(join(tmpdir(), "voice-relay-"));
     try {
       const script = join(folder, "relay.sh");
       writeFileSync(script, `#!/bin/sh\nsleep 0.5\nprintf '{"v":${V},"ok":true}\\n'\n`);
       chmodSync(script, 0o755);
       const config = { relay: script } as never;
-      const relay = new Relay(config, V, folder, { total: 4, perKey: 2 });
-      const answers = await Promise.all([1, 2, 3].map(() => relay.ask("voiceStatus", "device")));
-      expect(answers.filter((answer) => answer.ok).length).toBe(2);
+      const relay = new Relay(config, V, folder, voiceRelayLimits);
+      expect(voiceRelayLimits).toEqual({ total: 6, perKey: 3 });
+      const answers = await Promise.all([1, 2, 3, 4].map(() => relay.ask("voiceStatus", "device")));
+      expect(answers.filter((answer) => answer.ok).length).toBe(3);
       expect(answers.find((answer) => !answer.ok)).toEqual({ ok: false, error: "The host is busy: try again" });
-      // Another device is not held back by the first.
+      // Another device is not held back by the first, and six is the most in all.
       const other = await Promise.all([relay.ask("voiceStatus", "a"), relay.ask("voiceStatus", "b"), relay.ask("voiceStatus", "a")]);
       expect(other.every((answer) => answer.ok)).toBe(true);
+      const crowd = await Promise.all(["a", "a", "a", "b", "b", "b", "c"].map((device) => relay.ask("voiceStatus", device)));
+      expect(crowd.filter((answer) => answer.ok).length).toBe(6);
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
@@ -547,6 +565,72 @@ describe("the segments being followed", () => {
     segments.add("a");
     expect(segments.settle(new Map())).toEqual([]);
     expect(segments.size).toBe(1);
+  });
+});
+
+describe("when the page asks again, and whether it asks the Mac to wait", () => {
+  const ok = (extra: Record<string, unknown> = {}) => ({ ok: true, ...extra });
+
+  test("only the one segment whose request the Mac took is asked about with a wait", () => {
+    const segments = new Segments();
+    expect(segments.waits("a")).toBe(false);
+    segments.add("a");
+    expect(segments.waits(null)).toBe(false);
+    expect(segments.waits("a")).toBe(true);
+    expect(segments.waits("b")).toBe(false);
+    segments.add("b");
+    expect(segments.waits("a")).toBe(false);
+    expect(segments.waits("b")).toBe(false);
+  });
+
+  test("a reply that waited is followed by an ask at once", () => {
+    expect(askAgainIn({ asked: true, replies: [ok({ waited: true })], elapsedMs: 7800 })).toBe(0);
+    expect(askAgainIn({ asked: true, replies: [ok({ waited: true })], elapsedMs: 30 })).toBe(0);
+  });
+
+  test("a reply from a host that ignored the wait, or an ask that didn't wait, is followed a second after the last began", () => {
+    expect(askAgainIn({ asked: true, replies: [ok()], elapsedMs: 40 })).toBe(pollMs - 40);
+    expect(askAgainIn({ asked: false, replies: [ok({ waited: true })], elapsedMs: 40 })).toBe(pollMs - 40);
+    expect(askAgainIn({ asked: false, replies: [ok(), ok()], elapsedMs: 1500 })).toBe(0);
+  });
+
+  test("a failed ask is followed by a second, however long it took, so six in a row take five seconds at least", () => {
+    for (const elapsedMs of [0, 400, 15000]) expect(askAgainIn({ asked: true, replies: [{ ok: false }], elapsedMs })).toBe(pollMs);
+    expect(askAgainIn({ asked: false, replies: [ok(), { ok: false }], elapsedMs: 5 })).toBe(pollMs);
+    expect((pollFailures - 1) * pollMs).toBeGreaterThanOrEqual(5000);
+  });
+});
+
+describe("the chime that says Claude is still working", () => {
+  const taken = 1_000_000;
+  const plan = (after: number, played: number, over = false) => chimePlan({ takenAt: taken, now: taken + after, played, over });
+
+  test("is none before 15 s, and says when to look", () => {
+    expect(plan(0, 0)).toEqual({ chime: false, wait: chimeFirstMs });
+    expect(plan(14_999, 0)).toEqual({ chime: false, wait: 1 });
+  });
+
+  test("is one at 15, 30 and 45 s, each followed by the time to the next", () => {
+    expect(plan(15_000, 0)).toEqual({ chime: true, wait: chimeEveryMs });
+    expect(plan(15_200, 0)).toEqual({ chime: true, wait: chimeEveryMs - 200 });
+    expect(plan(30_000, 1)).toEqual({ chime: true, wait: chimeEveryMs });
+    expect(plan(45_000, 2)).toEqual({ chime: true, wait: null });
+  });
+
+  test("is never a fourth, so the 60 s deadline comes without one", () => {
+    expect(chimeMost).toBe(3);
+    expect(plan(60_000, 3)).toEqual({ chime: false, wait: null });
+    expect(plan(75_000, 3)).toEqual({ chime: false, wait: null });
+  });
+
+  test("is none once an answer, a question, a failure, the deadline, a lost host or the end has come", () => {
+    for (const played of [0, 1, 2]) expect(plan(16_000 + played * 15_000, played, true)).toEqual({ chime: false, wait: null });
+  });
+
+  test("stops at the events that end the wait, and at no others", () => {
+    for (const kind of ["answered", "needsYou", "noAnswer", "failed", "deadline"]) expect(chimeStops([{ kind: "taken" }, { kind }])).toBe(true);
+    for (const kind of ["heard", "collected", "taken", "lookingUp"]) expect(chimeStops([{ kind }])).toBe(false);
+    expect(chimeStops([])).toBe(false);
   });
 });
 

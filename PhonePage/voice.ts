@@ -4,7 +4,7 @@
 //
 //   POST /api/voice/audio   one chunk of a segment (16 kHz 16-bit mono, base64), in order        -> relay `voiceAudio`
 //   POST /api/voice/ask     the request as text                                                  -> relay `voiceAsk`
-//   GET  /api/voice/status  the ask's events after the ones the page has                         -> relay `voiceStatus`
+//   GET  /api/voice/status  the ask's events after the ones the page has (`wait=1`: held on the Mac until there is news, up to 8 s)  -> relay `voiceStatus`
 //   GET  /api/voice/exchanges  the Voice session's earlier exchanges, once when the view opens   -> relay `voiceExchanges` (below)
 //
 // A segment is what the page heard between two pauses (where-it-breaks, Voice mode on the phone): its id is the page's own (a uuid), shared by its chunks
@@ -98,14 +98,22 @@ export function parseAskBody(body: unknown): Parsed<TextAsk> {
   return { ok: true, value: { id, text: body.text, ...hint.value } };
 }
 
-/** `GET /api/voice/status`'s query: the ask's id and how many events the page already has. */
-export function parseStatusQuery(query: URLSearchParams): Parsed<{ id: string; after: number }> {
+/**
+ * `GET /api/voice/status`'s query: the ask's id, how many events the page already has and, with `wait=1`, that the Mac may hold the ask until there is news
+ * (option 01 of voice-mode-answers-come-late-after-a-silent-wait). Any other `wait` is refused, as a bad count is.
+ */
+export function parseStatusQuery(query: URLSearchParams): Parsed<{ id: string; after: number; wait: boolean }> {
   const id = parseID(query.get("id"));
   if (id === null) return refuse("That isn't a request id");
   const after = query.get("after") ?? "0";
   if (!/^[0-9]{1,4}$/.test(after)) return refuse("That isn't a count");
-  return { ok: true, value: { id, after: Number(after) } };
+  const wait = query.get("wait");
+  if (wait !== null && wait !== "1") return refuse("That isn't a way to wait");
+  return { ok: true, value: { id, after: Number(after), wait: wait === "1" } };
 }
+
+/** Voice mode's own relay: three relays of a device at a time (a chunk, a poll, and a held poll a closed view left on the Mac) and six in all. */
+export const voiceRelayLimits = { total: 6, perKey: 3 };
 
 /** The `voice` field of a relay request. The rate is the server's: a page can't ask for another. */
 export function audioFields(chunk: AudioChunk): { voice: Json } {
@@ -118,8 +126,8 @@ export function askFields(ask: TextAsk): { voice: Json } {
   return { voice: { id, text, ...(moment !== undefined && { moment }), ...(zone !== undefined && { zone }), ...(units !== undefined && { units }) } };
 }
 
-export function statusFields(query: { id: string; after: number }): { voice: Json } {
-  return { voice: { id: query.id, after: query.after } };
+export function statusFields(query: { id: string; after: number; wait?: boolean }): { voice: Json } {
+  return { voice: { id: query.id, after: query.after, ...(query.wait === true && { wait: true }) } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -153,7 +161,7 @@ function shapeEvent(raw: unknown): VoiceEvent | null {
 }
 
 export type VoiceAnswer =
-  | { status: 200; body: { ok: true; id: string; events: VoiceEvent[]; next: number; done: boolean } }
+  | { status: 200; body: { ok: true; id: string; events: VoiceEvent[]; next: number; done: boolean; waited?: true } }
   | { status: number; body: { ok: false; error: string } };
 
 /** An upload's or an ask's reply: taken, or why not. A host before protocol 30 says it doesn't know the request. */
@@ -165,7 +173,7 @@ export function shapeTaken(result: RelayResult): { status: 200; body: { ok: true
   return { status: 200, body: { ok: true, id } };
 }
 
-/** A status reply: the events the host lists, ones this page doesn't know left out, and where to ask next. */
+/** A status reply: the events the host lists, ones this page doesn't know left out, where to ask next and, from a host that took the ask to wait, `waited`. */
 export function shapeStatus(result: RelayResult): VoiceAnswer {
   if (!result.ok) return { status: 502, body: { ok: false, error: result.error } };
   const voice = result.reply.voice;
@@ -174,7 +182,7 @@ export function shapeStatus(result: RelayResult): VoiceAnswer {
     return { status: 502, body: { ok: false, error: "The host's answer wasn't readable" } };
   }
   const events = (Array.isArray(voice.events) ? voice.events : []).map(shapeEvent).filter((event): event is VoiceEvent => event !== null);
-  return { status: 200, body: { ok: true, id, events, next: voice.next, done: voice.done === true } };
+  return { status: 200, body: { ok: true, id, events, next: voice.next, done: voice.done === true, ...(voice.waited === true && { waited: true as const }) } };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

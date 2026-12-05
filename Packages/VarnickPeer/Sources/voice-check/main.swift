@@ -577,6 +577,32 @@ expect("wire: a segment's Voice mode run round-trips", PeerJSON.decode(PeerReque
 expect("wire: collected decodes from the page server's JSON",
        PeerJSON.decode(PeerVoiceReply.self, from: #"{"id":"x","events":[{"kind":"collected","text":"hi"}],"next":1,"done":true}"#)?.events?.first == PeerVoiceEvent(.collected, text: "hi"))
 
+// A status that asks to wait (option 01 of voice-mode-answers-come-late-after-a-silent-wait): answered at once with news, held without.
+var heldLedger = VoiceLedger(limit: 3)
+expect("wait: a request that isn't there is answered at once, as gone", heldLedger.hasNews("nothing", after: 0))
+_ = heldLedger.begin(askID, now: t0)
+expect("wait: a request with no event is held on", !heldLedger.hasNews(askID, after: 0))
+heldLedger.add(PeerVoiceEvent(.heard, text: "hi"), to: askID, now: after(1))
+expect("wait: an event past the page's count is news", heldLedger.hasNews(askID, after: 0))
+expect("wait: nothing past it is held on", !heldLedger.hasNews(askID, after: 1))
+expect("wait: a count below zero is read as zero", heldLedger.hasNews(askID, after: -3))
+heldLedger.add(PeerVoiceEvent(.taken), to: askID, now: after(2))
+expect("wait: the next event wakes a page that has the first", heldLedger.hasNews(askID, after: 1) && !heldLedger.hasNews(askID, after: 2))
+heldLedger.finish(askID, now: after(3))
+expect("wait: a request that is over is answered at once", heldLedger.hasNews(askID, after: 2))
+var endedLedger = VoiceLedger(limit: 3)
+_ = endedLedger.begin("c", now: t0)
+endedLedger.add(PeerVoiceEvent(.answered, text: "yes"), to: "c", now: after(1))
+expect("wait: an answer ends the request, so a page that has everything before it is woken", endedLedger.hasNews("c", after: 0) && endedLedger.hasNews("c", after: 1))
+expect("wait: the longest wait is under the 10 s the relay gives the running Varnick for an answer", VoiceLedger.longestWait > 0 && VoiceLedger.longestWait < 10)
+var waitAsk = PeerRequest(.voiceStatus)
+waitAsk.voice = PeerVoiceAsk(id: askID, after: 2, wait: true)
+expect("wire: the ask to wait round-trips, and a status without it has none", PeerJSON.decode(PeerRequest.self, from: PeerJSON.line(waitAsk))?.voice?.wait == true
+       && PeerJSON.decode(PeerVoiceAsk.self, from: #"{"id":"x","after":1}"#)?.wait == nil)
+expect("wire: a reply's waited mark round-trips, and a host that doesn't know it sends none",
+       PeerJSON.decode(PeerVoiceReply.self, from: PeerJSON.line(PeerVoiceReply(id: "x", events: [], next: 0, done: false, waited: true)))?.waited == true
+       && PeerJSON.decode(PeerVoiceReply.self, from: #"{"id":"x","next":1}"#)?.waited == nil)
+
 // MARK: Voice mode on a Mac (option 10 of listening-never-answers)
 
 func ends(_ name: String, _ outcome: VoiceMode.Outcome, endTool: Bool = false, is expected: Bool) {

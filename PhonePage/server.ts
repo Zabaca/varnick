@@ -28,7 +28,7 @@ import { presenceMarker, pushPaths, pushRoute, pushStatus, setupPush, takeKeyFil
 import { Shared } from "./pushwatch";
 import { editFields, parseEditBody, parseReadBody, readFields, shapeListing, type EditAsk, type ReadAsk } from "./outline";
 import { actFields, listFields, parseActBody, shapeListing as shapeAutomations, type ActBody } from "./automations";
-import { askFields, audioFields, parseAskBody, parseAudioBody, parseStatusQuery, shapeExchanges, shapeStatus, shapeTaken, statusFields, type AudioChunk, type TextAsk } from "./voice";
+import { askFields, audioFields, parseAskBody, parseAudioBody, parseStatusQuery, shapeExchanges, shapeStatus, shapeTaken, statusFields, voiceRelayLimits, type AudioChunk, type TextAsk } from "./voice";
 
 /** The relay protocol this server speaks (`PeerProtocol.version` in Packages/VarnickPeer). Every protocol bump changes this too. */
 export const PROTOCOL_VERSION = 35;
@@ -146,9 +146,9 @@ async function main(): Promise<void> {
   if (!self) fail(`tailscale status --json (${config.tailscale}) didn't give this host's MagicDNS name and user`);
 
   const relay = new Relay(config, PROTOCOL_VERSION, homedir());
-  // Voice mode's own, so a poll and a chunk never wait on the sessions and Recent, and it never takes more than two relays of a device (a chunk and a poll)
-  // or four in all.
-  const voiceRelay = new Relay(config, PROTOCOL_VERSION, homedir(), { total: 4, perKey: 2 });
+  // Voice mode's own, so a poll and a chunk never wait on the sessions and Recent, and it never takes more than three relays of a device (a chunk, a poll and
+  // the held poll a closed view left on the Mac, which lasts up to 8 s) or six in all.
+  const voiceRelay = new Relay(config, PROTOCOL_VERSION, homedir(), voiceRelayLimits);
   // The Outline's own, for the same reason: a save never waits on the sessions and Recent, and the page sends one at a time.
   const outlineRelay = new Relay(config, PROTOCOL_VERSION, homedir(), { total: 4, perKey: 2 });
   // The anonymous hello Find Macs sends: no from, by or pair, so it pairs nothing.

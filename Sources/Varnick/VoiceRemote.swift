@@ -11,7 +11,17 @@ final class VoiceRemote {
     static let shared = VoiceRemote()
 
     private var uploads = VoiceUploads()
-    private var ledger = VoiceLedger()
+    /// Every write to the ledger wakes the held status asks (`waiters`): this is the one place that does, so no write can leave one asleep.
+    private var ledger = VoiceLedger() { didSet { wakeWaiters() } }
+    /// The status asks held for news (`PeerVoiceAsk.wait`), by a token of their own. Each is resumed once: by a write that brings it news, or by its timer.
+    private var waiters: [UUID: Waiter] = [:]
+
+    private struct Waiter {
+        let id: String
+        let after: Int
+        let resume: CheckedContinuation<Void, Never>
+        let timer: Task<Void, Never>
+    }
     private var collector = VoiceCollector()
     /// Per device, the turn of its last segment to be added to its request: each waits for the one before it.
     private var applied: [String: Task<Void, Never>] = [:]
@@ -24,7 +34,11 @@ final class VoiceRemote {
         switch request.op {
         case .voiceStatus:
             ledger.prune(now: now)
-            guard let found = ledger.read(id, after: ask.after ?? 0) else { return .failure("That request is gone") }
+            let after = ask.after ?? 0
+            // An ask to wait is held until the request has news or `VoiceLedger.longestWait` has passed, then read as an ask that didn't wait is.
+            if ask.wait == true, !ledger.hasNews(id, after: after) { await holdForNews(id, after: after) }
+            guard var found = ledger.read(id, after: after) else { return .failure("That request is gone") }
+            if ask.wait == true { found.waited = true }
             var reply = PeerReply.success()
             reply.voice = found
             return reply
@@ -57,6 +71,28 @@ final class VoiceRemote {
         default:
             return .failure("Unknown request")
         }
+    }
+
+    /// Holds the caller until a write to the ledger gives `id` news past `after`, or `VoiceLedger.longestWait` has passed. Ends once.
+    private func holdForNews(_ id: String, after: Int) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let token = UUID()
+            let timer = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(VoiceLedger.longestWait))
+                self?.release(token)
+            }
+            waiters[token] = Waiter(id: id, after: after, resume: continuation, timer: timer)
+        }
+    }
+
+    private func release(_ token: UUID) {
+        guard let waiter = waiters.removeValue(forKey: token) else { return }
+        waiter.timer.cancel()
+        waiter.resume.resume()
+    }
+
+    private func wakeWaiters() {
+        for (token, waiter) in waiters where ledger.hasNews(waiter.id, after: waiter.after) { release(token) }
     }
 
     /// An ask stopped before the voice session: `kind` is for the timing line, `line` for the user.
@@ -227,9 +263,13 @@ final class VoiceRemote {
                 add(PeerVoiceEvent(.failed, text: refusal.spoken, failure: refusal.logKind))
             case .event(let event):
                 if case .answered(let answer) = event {
+                    let renderStarted = Date()
                     let rendered = await VoiceRender.wav(VoiceReply.speakable(answer) ?? VoiceReply.nothingSpeakable)
+                    let made = Date().timeIntervalSince(renderStarted)
                     ending = "answered, voice \(rendered?.by ?? "none")"
                     add(PeerVoiceEvent.answered(text: answer, audio: rendered?.wav))
+                    // Written now: the gap to the page server's access line of the status that carried it is what the held ask cuts.
+                    NSLog("Varnick: voice mode answer timing: written \(Date().timeIntervalSince(began).secondsText) after the request began, audio took \(made.secondsText), voice \(rendered?.by ?? "none")")
                 } else {
                     let session = model.voiceSession.requestPane.map { Zmx.sessionName($0) } ?? ""
                     if let sent = PeerVoiceEvent.of(event, session: session) {

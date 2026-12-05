@@ -2,7 +2,7 @@
 problem: voice-mode-answers-come-late-after-a-silent-wait
 title: The Mac holds the phone's ask until there is news, and a soft chime says Claude is still working
 summary: Once the Mac has taken a spoken request, the phone's ask about it waits on the Mac until something happens (the answer above all) or 8 s pass, and the phone asks again at once, so an answer is heard up to a second sooner. Past 15 s with no answer, the phone plays a short soft chime, again every 15 s, three at most. Two optional fields, no protocol bump; a page or host that doesn't know them polls once a second as today.
-status: accepted
+status: shipped
 ---
 
 ## Solution

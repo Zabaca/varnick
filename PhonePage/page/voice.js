@@ -10,7 +10,7 @@
 
 import { element, getJSON, postJSON } from "/dom.js";
 import {
-  applyEvents, atBottom, carModeKey, DeadMic, earlierFailed, earlierHeading, earlierView, Endpointer, fromBase64, hint, minSpeechMs, newView, omittedLine, openMic, parseCarMode, pauseNote, preRollMs, Segments, serial,
+  applyEvents, askAgainIn, atBottom, carModeKey, chimeGain, chimeNotes, chimePlan, chimeRampMs, chimeStops, DeadMic, earlierFailed, earlierHeading, earlierView, Endpointer, fromBase64, hint, minSpeechMs, newView, omittedLine, openMic, parseCarMode, pauseNote, preRollMs, Segments, serial,
   pinAfterScroll, settled, shortSpeechMs, singleFlight, stateLine, Utterance,
 } from "/voicerules.js";
 
@@ -27,7 +27,6 @@ const toneHz = 220;
 const toneGain = 0.02;
 /** The tone has been sounding this long before the microphone is listened to, so the room it is measured in includes the tone. */
 const toneSettleMs = 700;
-const pollMs = 1000;
 
 /** localStorage may be empty, blocked or throw (private windows): the page works without it, and Car mode is off. */
 const storedCarMode = () => { try { return localStorage.getItem(carModeKey); } catch { return null; } };
@@ -42,7 +41,7 @@ export function openVoice({ host, done, openSession }) {
     ctx: null, stream: null, node: null, osc: null, lock: null, held: false,
     endpoint: new Endpointer(), dead: new DeadMic(), ring: [], utt: null, lastBlock: 0, ignoreUntil: 0, frozenAt: 0, noted: 0,
     // One Voice mode run (its id goes with every segment), the segments sent and not yet answered, and the one line their chunks are sent in.
-    run: null, segments: new Segments(), send: serial(), polling: false, releaseTimer: null,
+    run: null, segments: new Segments(), send: serial(), polling: false, releaseTimer: null, chime: null,
     // The log follows its newest line while pinned; ownTop is where our own last scroll left it.
     pinned: true, ownTop: 0, onLogScroll: null, logResize: null,
   };
@@ -96,6 +95,7 @@ export function closeVoice() {
   document.removeEventListener("freeze", v.onFreeze);
   document.removeEventListener("resume", v.onResume);
   clearTimeout(v.releaseTimer);
+  stopChime(v);
   $("voice-log").removeEventListener("scroll", v.onLogScroll);
   v.logResize?.disconnect();
   stopAudio(v);
@@ -422,7 +422,11 @@ function releaseHold(v, after) {
 // ---------------------------------------------------------------------------------------------------------------
 // What the host says, and the reply
 
-/** Polls every segment sent and not yet answered, once a second, until none is left. One poll at a time, so a device's two relays are a chunk and a poll. */
+/**
+ * Asks about every segment sent and not yet answered until none is left, one ask at a time, so a device's relays are a chunk and a poll (and a held poll a
+ * closed view left on the Mac). Once a second, except for the one segment whose request the Mac took: that ask is held on the Mac until there is news or 8 s,
+ * and the next goes at once (`askAgainIn`).
+ */
 async function follow(v) {
   if (v.polling) return;
   v.polling = true;
@@ -430,8 +434,9 @@ async function follow(v) {
     while (!v.closed && v.segments.size > 0) {
       const started = Date.now();
       const replies = new Map();
+      const wait = v.segments.waits(v.view.asking);
       for (const id of v.segments.order()) {
-        const reply = await getJSON(`/api/voice/status?id=${id}&after=${v.segments.after(id)}`);
+        const reply = await getJSON(`/api/voice/status?id=${id}&after=${v.segments.after(id)}${wait ? "&wait=1" : ""}`);
         if (v.closed) return;
         replies.set(id, reply);
       }
@@ -439,7 +444,7 @@ async function follow(v) {
         await hear(v, news);
         if (v.closed) return;
       }
-      if (v.segments.size > 0) await sleep(Math.max(0, pollMs - (Date.now() - started)));
+      if (v.segments.size > 0) await sleep(askAgainIn({ asked: wait, replies: [...replies.values()], elapsedMs: Date.now() - started }));
     }
   } finally {
     v.polling = false;
@@ -457,7 +462,10 @@ async function hear(v, news) {
     v.utt = null;
     v.ring = [];
     v.endpoint.reset();
+    startChime(v);
   }
+  // No answer yet is what the chime says: the answer, a question, a failure, the deadline, a lost host or the end of the request stops it.
+  if (asking && (news.lost !== null || news.done || chimeStops(news.events))) stopChime(v);
   if (news.lost !== null) {
     v.view = { ...v.view, exchange: [...v.view.exchange, { who: "note", text: news.lost }] };
     if (asking) v.view = { ...v.view, asking: null, state: settled(v.view) };
@@ -474,6 +482,61 @@ async function hear(v, news) {
   // A reply that played leaves the page listening; a question for the user, or a request that went past the deadline, keeps its line.
   if (v.view.state === "speaking") setState(v, settled(v.view));
   releaseHold(v, echoTailMs);
+}
+
+/** The chime starts counting when the page learns the Mac took the request: one at 15 s with no answer, then every 15 s, three at most (`chimePlan`). */
+function startChime(v) {
+  stopChime(v);
+  const chime = { takenAt: Date.now(), played: 0, timer: null, notes: [] };
+  v.chime = chime;
+  lookAtChime(v, chime);
+}
+
+function lookAtChime(v, chime) {
+  if (v.chime !== chime) return;
+  const plan = chimePlan({ takenAt: chime.takenAt, now: Date.now(), played: chime.played, over: v.closed || !v.running });
+  if (plan.chime) {
+    chime.played += 1;
+    void playChime(v, chime);
+  }
+  if (plan.wait !== null) chime.timer = setTimeout(() => lookAtChime(v, chime), plan.wait);
+}
+
+function stopChime(v) {
+  if (!v.chime) return;
+  clearTimeout(v.chime.timer);
+  // One that is sounding is cut short: the answer is never played over it.
+  for (const note of v.chime.notes) {
+    try { note.stop(); } catch { /* already over */ }
+  }
+  v.chime = null;
+}
+
+/** Two short rising notes in the page's one audio context (the one the Start tap made), out the way the reply goes. Not a line of the exchange; a context that can't run gives none. */
+async function playChime(v, chime) {
+  try {
+    if (v.closed || !v.running || !v.ctx) return;
+    if (v.ctx.state !== "running") await v.ctx.resume();
+    if (v.closed || v.chime !== chime || !v.ctx || v.ctx.state !== "running") return;
+    const ramp = chimeRampMs / 1000;
+    let at = v.ctx.currentTime + 0.02;
+    for (const note of chimeNotes) {
+      const length = note.ms / 1000;
+      const osc = v.ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = note.hz;
+      const gain = v.ctx.createGain();
+      gain.gain.setValueAtTime(0, at);
+      gain.gain.linearRampToValueAtTime(chimeGain, at + ramp);
+      gain.gain.setValueAtTime(chimeGain, at + length - ramp);
+      gain.gain.linearRampToValueAtTime(0, at + length);
+      osc.connect(gain).connect(v.ctx.destination);
+      osc.start(at);
+      osc.stop(at + length);
+      chime.notes.push(osc);
+      at += length;
+    }
+  } catch { /* no chime, and nothing is said */ }
 }
 
 /** Plays the reply's WAV (base64) through the context that already runs, so it needs no new permission and the tone goes on under it. */
