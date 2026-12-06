@@ -216,8 +216,12 @@ public enum WatchStream {
 }
 
 /// A poll's command as Varnick runs it: a script that runs it in its folder through the login shell, in a process group of its own (`set -m`), and, at the limit, ends the whole tree of it (`pgrep -P`),
-/// not only the shell. **After each run it ends the group too**, so a command that finishes normally but leaves a process behind (`sleep 600 &`, a `nohup`) leaves nothing, and
-/// nothing outlives the run holding the output pipe. An interactive shell ignores the first signal and the second ends only itself, so a hanging pipeline (`ssh host ... | grep x`) would leave its
+/// not only the shell. **After each run it ends what the command left behind**, so a command that finishes normally but leaves a process behind (`sleep 600 &`, a `nohup`) leaves
+/// nothing, and nothing outlives the run holding the output pipe. The group is signalled only while no process has
+/// the command's own number (`kill -0`): a number is not given to a new process while a group of that number has members, so a group that answers then is the command's leftovers,
+/// and a number that was given to a new process since is left alone. The script's own
+/// standard error is `/dev/null` (`set -m` makes `sh` print job notices such as `[1]- Done(3)` to it), and the command gets the original one on a descriptor of its own, so a
+/// failing run's error is the command's words and nothing else. An interactive shell ignores the first signal and the second ends only itself, so a hanging pipeline (`ssh host ... | grep x`) would leave its
 /// processes behind every interval for as long as the watch lasted.
 public enum WatchPollScript {
     /// The status the script ends with when it had to end the command.
@@ -225,6 +229,7 @@ public enum WatchPollScript {
 
     /// `/bin/sh -c <script> watch <arguments>`: the folder, the limit in seconds, the shell, its flags and the command. A folder that can't be entered is 126.
     public static let script = """
+    exec 3>&2 2>/dev/null
     set -m
     cd "$1" 2>/dev/null || exit 126
     limit=$2
@@ -233,9 +238,9 @@ public enum WatchPollScript {
     descend() {
       for c in $(pgrep -P "$1" 2>/dev/null); do echo "$c"; descend "$c"; done
     }
-    "$@" </dev/null &
+    "$@" </dev/null 2>&3 3>&- &
     child=$!
-    ( sleep "$limit"; echo 1 >"$marker"; pids="$child $(descend "$child")"; kill -TERM -- "-$child" $pids 2>/dev/null; sleep 1; kill -KILL -- "-$child" $pids 2>/dev/null ) &
+    ( sleep "$limit"; echo 1 >"$marker"; pids="$child $(descend "$child")"; kill -TERM -- "-$child" $pids 2>/dev/null; sleep 1; kill -KILL -- "-$child" $pids 2>/dev/null ) 3>&- &
     dog=$!
     wait "$child"
     status=$?
@@ -247,7 +252,7 @@ public enum WatchPollScript {
     kill $dog $(descend "$dog") 2>/dev/null
     wait "$dog" 2>/dev/null
     rm -f "$marker"
-    if kill -TERM -- "-$child" 2>/dev/null; then sleep 1; kill -KILL -- "-$child" 2>/dev/null; fi
+    if ! kill -0 "$child" 2>/dev/null && kill -TERM -- "-$child" 2>/dev/null; then sleep 1; kill -KILL -- "-$child" 2>/dev/null; fi
     exit "$status"
     """
 
