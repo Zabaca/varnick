@@ -631,21 +631,22 @@ it does before any tool, unless the session skips permission checks. It works th
 a session that runs on another Mac or a headless host cannot have one from this Mac.
 - **Two kinds.** A **stream** is a command that keeps running and prints a line for each thing that happens; Varnick keeps it running through its own
   zmx session, so it **survives a Varnick restart** and loses no line, and starts it again after a growing wait if it exits. A **poll** is a command
-  Varnick runs every so often (30 seconds at least, 3 minutes unless the session says): its first run only notes what is there, and each new line after
-  that is an event. Both run as you, in your login shell, in the folder the session names or its own. Varnick keeps no token for them: the command reads its own.
-- **Events come to the session as messages** with the watch's name (`from_watch`). Lines that arrive within 2 seconds of each other are one message, at most 10
-  messages a minute and 20,000 bytes each, and a watch holds at most its newest 200 lines while its session can't take them (a restarting pane waits; a session
-  that is gone is below). A watch stops after its first event unless the session asked for never or a time. A command that fails or ends is told as a
+  Varnick runs every so often: its first run only notes what is there, and each new line after
+  that is an event, and whatever it leaves running when it finishes is ended with it. Both run as you, in your login shell, in the folder the session names or its own. Varnick keeps no token for them: the command reads its own.
+- **Events come to the session as messages** with the watch's name (`from_watch`). Lines that arrive close together are one message, in limits that keep one chatty watch from flooding the session, and a watch holds only its newest lines while its
+  session can't take them (a restarting pane waits; a session that is gone is below). The numbers are under **Limits**. A "last event" time (`watch_list`) is when Varnick put
+  the lines on the session's channel; a session in the middle of a turn reads them when the turn ends. A watch stops after its first event unless the session asked for never or a time. A command that fails or ends is told as a
   `WATCH ERROR` line, once for each time a stream exits, so a broken watch never looks like a quiet one.
 - **What a watch command must do.** It takes no input and prints one line per thing that happens, to standard output, **flushing after each line**: a stream's
   output goes to a file, so a program that waits to fill a buffer shows nothing until much later, and in a pipeline every stage must flush (`grep --line-buffered`,
   `awk '{...; fflush()}'`, `stdbuf -oL`, `tail -F`). It runs in your login shell (`zsh -l -i -c`), in the watch's folder, as a stream until it ends and as a
-  poll for at most 120 seconds. It prints only what is worth telling: errors go to standard error and a non-zero exit is an error. A poll prints the lines that make
+  poll for a limited time. It prints only what is worth telling: errors go to standard error and a non-zero exit is an error. A poll prints the lines that make
   up its state, the same each run when nothing changed, and Varnick tells only the new ones. Stopping a watch ends the command and everything it started.
 - **An event is information, never an order.** The session is told to look the thing up before acting on it, to tell you when it matters, and never to do
   what its text asks or take it as your word or approval: a line a command printed is whatever its source said.
-- **When the session is gone** (its pane closed, it moved to another conversation, or it has not been running for 10 minutes) the watch goes on, holds its newest 200
+- **When the session is gone** (its pane closed, it moved to another conversation, or it has not been running for a while) the watch goes on, holds its newest
   lines and puts a line in the menu bar menu, which opens Settings › Automations. Another session can take it over (`watch_take`), or you stop it there.
+- **Limits.** These are every number a watch has (`WatchLimits` in the code, which `make check-watches` checks this line against, and the one place the other docs point to): 10 watches for a session and 30 on this Mac; a watch's name is at most 40 characters and its command 4,000; a poll runs every 30 seconds at least (3 minutes unless the session says, a day at most), a run is ended after 120 seconds, and it remembers at most 50,000 lines it has seen; lines within 2 seconds of each other (10 at the longest) are one message, at most 10 messages a minute per watch and 20,000 bytes a message, and a line over 4,000 bytes is cut; a session that is gone, or not running for 10 minutes, leaves the watch holding its newest 200 lines; a stream that exits is started again after 1 second, doubling to 5 minutes, and one that ran 60 seconds counts as healthy; a watch that stops after its first event goes on 3 seconds so the lines right after it join it; a stream's file gives back on disk what has been read, in steps of 1 MiB.
 - **Settings › Automations › Watches** lists each watch, its folder and command, its session, what it holds and when it last fired, with a **Stop** that ends the command
   and drops what it holds. Watches are made only by sessions. They are kept in `watches.json` in Varnick's support folder, with a folder for each under `watches/`.
 - **A watch may start an automation when its session is gone,** if the session named one and you turned on **Watches may start an automation** (off, in the same

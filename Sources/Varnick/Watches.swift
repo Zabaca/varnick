@@ -29,6 +29,9 @@ private struct StreamJob: Sendable {
     /// The session is known gone (a listing taken after it started lacks it) and left no exit file: report its end as one the watch did not see.
     var declareExit: Bool
     var start: StreamStart?
+    /// The place already read and saved, below which the file's disk is given back, and the place it is given back to so far (`WatchFolder.releaseRead`).
+    var saved: Int
+    var releasedTo: Int
 }
 
 private struct StreamOutcome: Sendable {
@@ -39,6 +42,7 @@ private struct StreamOutcome: Sendable {
     var startAttempted = false
     /// Why a start did not make a running session, nil when it did (or none was tried).
     var startFailure: String?
+    var releasedTo = 0
 }
 
 private struct PollJob: Sendable {
@@ -54,6 +58,47 @@ private struct PollJob: Sendable {
 private struct PollOutcome: Sendable {
     var result: WatchPoll.Result
     var hits: Int
+    /// The lines of the event the run left held, 0 when it had nothing to report.
+    var eventLines = 0
+    /// Why the run could not be kept (its event and seen lines are written in the job, off the main actor), nil when it was.
+    var recordFailure: String?
+}
+
+/// What a watch's held events need done, off the main actor: read them, trim them to the limit and, when the route takes events, send what the fold says.
+private struct DeliverJob: Sendable {
+    var id: UUID
+    var folder: WatchFolder
+    var pane: UUID
+    var name: String
+    var project: String
+    var sendNow: Bool
+    var sentAt: [Date]
+    var now: Date
+}
+
+private struct HeldEvent: Sendable {
+    var key: String
+    var event: WatchEvent
+}
+
+private struct DeliverOutcome: Sendable {
+    /// Nothing was held at all.
+    var empty = false
+    var lost = 0
+    /// Lines still held after the pass.
+    var remaining = 0
+    /// Lines put on the pane's channel, nil when nothing was sent.
+    var sentLines: Int?
+    var queueFailed = false
+    /// What is held, for an automation's run (only when the route says the session is gone).
+    var held: [HeldEvent] = []
+}
+
+/// The two marks of a pane's channel server, read together off the main actor once a tick.
+private struct PaneMarks: Sendable {
+    var channelUp: Bool
+    var knowsEvents: Bool
+    var at: Date
 }
 
 /// The blocking work, run off the main actor.
@@ -82,13 +127,58 @@ private enum WatchWork {
         return (kept, start + read.end)
     }
 
+    @concurrent static func deliver(_ job: DeliverJob) async -> DeliverOutcome {
+        let folder = job.folder
+        var held = folder.events()
+        // An event with no lines says nothing: it is dropped, never sent and never counted.
+        let empty = held.filter { $0.event.lines.isEmpty }
+        if !empty.isEmpty {
+            folder.remove(keys: empty.map(\.key))
+            held = held.filter { !$0.event.lines.isEmpty }
+        }
+        var outcome = DeliverOutcome()
+        guard !held.isEmpty else {
+            outcome.empty = true
+            return outcome
+        }
+        outcome.lost = folder.trimHeld()
+        let kept = outcome.lost > 0 ? folder.events() : held
+        outcome.remaining = kept.reduce(0) { $0 + $1.event.lines.count }
+        guard job.sendNow else {
+            outcome.held = kept.map { HeldEvent(key: $0.key, event: $0.event) }
+            return outcome
+        }
+        guard case .send(let message) = WatchFold.plan(held: kept.map(\.event), sentAt: job.sentAt, now: job.now) else { return outcome }
+        do {
+            try MessageQueue.enqueue(SessionMessage.Queued(fromWatch: job.name, fromProject: job.project, text: message.text), for: job.pane)
+        } catch {
+            outcome.queueFailed = true
+            return outcome
+        }
+        folder.remove(keys: kept.map(\.key))
+        outcome.sentLines = message.lines
+        outcome.remaining = 0
+        return outcome
+    }
+
+    @concurrent static func marks(of panes: [UUID], at now: Date) async -> [UUID: PaneMarks] {
+        var found: [UUID: PaneMarks] = [:]
+        for pane in panes {
+            found[pane] = PaneMarks(channelUp: MessageQueue.receives(pane, now: now), knowsEvents: MessageQueue.receivesWatchEvents(pane, now: now), at: now)
+        }
+        return found
+    }
+
     @concurrent static func stream(_ job: StreamJob) async -> StreamOutcome {
         let folder = job.folder
+        // What was read and saved earlier is given back on disk first, so a watch that runs for months holds only what it has not read.
+        let released = folder.releaseRead(upTo: job.saved, releasedTo: job.releasedTo)
         // The exit file first: a command that ended has written all it will, so the read after it is the last.
         let status = WatchStream.exitStatus(in: folder)
         let exitFilePresent = FileManager.default.fileExists(atPath: folder.exit.path)
         let read = readNew(folder: folder, offset: job.offset, filter: job.filter)
         var outcome = StreamOutcome(lines: read.lines, end: read.end)
+        outcome.releasedTo = released
         if exitFilePresent || job.declareExit {
             outcome.exited = (status, WatchStream.errorTail(in: folder))
             try? FileManager.default.removeItem(at: folder.exit)
@@ -130,11 +220,24 @@ private enum WatchWork {
             let output = result.error.isEmpty ? result.output : result.error
             let message = WatchPoll.failureMessage(status: result.status, output: output, timedOut: result.timedOut || result.status == WatchPollScript.timedOutStatus,
                                                    launchFailed: result.launchFailed)
-            return PollOutcome(result: WatchPoll.failed(message, state: state), hits: 0)
+            return recorded(PollOutcome(result: WatchPoll.failed(message, state: state), hits: 0), job)
         }
         let recovering = state.lastError != nil
         let done = WatchPoll.succeeded(output: result.output, state: state, now: Date(), matching: matching)
-        return PollOutcome(result: done, hits: done.events.count - (recovering ? 1 : 0))
+        return recorded(PollOutcome(result: done, hits: done.events.count - (recovering ? 1 : 0)), job)
+    }
+
+    /// The event (when the run has something to report) and the seen lines go first, then the record: a restart between them loses nothing and repeats nothing. It reads
+    /// the seen file, so it is done here, off the main actor.
+    private static func recorded(_ outcome: PollOutcome, _ job: PollJob) -> PollOutcome {
+        var outcome = outcome
+        let at = Date()
+        do { try PollStateFile.record(outcome.result, at: at, in: job.folder) } catch {
+            outcome.recordFailure = "Varnick couldn't keep the poll's run: \(error.localizedDescription)"
+            return outcome
+        }
+        outcome.eventLines = outcome.result.eventToKeep(at: at)?.lines.count ?? 0
+        return outcome
     }
 }
 
@@ -160,6 +263,18 @@ final class WatchManager: ObservableObject {
     private var sent: [UUID: [Date]] = [:]
     private var goneReasons: [UUID: WatchRoute.GoneReason] = [:]
     private var lastRunStart: [UUID: Date] = [:]
+    /// The held lines each watch has, as last counted (`WatchTally`), and the watches a pass over them is running for.
+    @Published private(set) var held: [UUID: WatchTally] = [:]
+    private var delivering: Set<UUID> = []
+    private var lastPass: [UUID: Date] = [:]
+    /// The panes' channel marks, read off the main actor once a tick.
+    private var marks: [UUID: PaneMarks] = [:]
+    private var marksInFlight = false
+    /// How far each stream's file has been given back on disk, in memory only (a restart gives back from the start again, which costs nothing where it already is).
+    private var released: [UUID: Int] = [:]
+    /// A pass over a quiet watch's held events, which only trims and decides about an automation, is made this seldom.
+    private static let quietPass: TimeInterval = 5
+    private static let marksFresh: TimeInterval = 10
     /// The names zmx lists, and when they were listed.
     private var listing: (names: Set<String>, at: Date)?
     private var listingInFlight = false
@@ -246,9 +361,20 @@ final class WatchManager: ObservableObject {
             save()
             return "The watch's folder couldn't be made: \(error.localizedDescription). Nothing was started."
         }
+        held[watch.id] = WatchTally(known: true)
         // The first look comes at once rather than at the next tick.
         tick()
         return nil
+    }
+
+    /// The lines a watch holds, as last counted: what `watch_list`, `watch_stop` and Settings say, with no read of the folder.
+    func heldLines(of id: UUID) -> Int { held[id]?.lines ?? 0 }
+
+    /// Lines the main actor wrote to a watch's events, which the count and the next pass must know of.
+    private func noteHeld(_ id: UUID, adding lines: Int) {
+        var tally = held[id] ?? WatchTally()
+        tally.added(lines)
+        if held[id] != tally { held[id] = tally }
     }
 
     /// Ends a watch's command, drops what it holds and forgets it: a stop, or an ended watch whose events have all gone.
@@ -259,6 +385,10 @@ final class WatchManager: ObservableObject {
         sent[id] = nil
         goneReasons[id] = nil
         lastRunStart[id] = nil
+        held[id] = nil
+        lastPass[id] = nil
+        released[id] = nil
+        delivering.remove(id)
         busy.remove(id)
         model?.notifier.clearWatchNotice(id)
         let name = found.sessionName, folder = WatchFolder(watch: id)
@@ -324,6 +454,7 @@ final class WatchManager: ObservableObject {
         guard let model, problem == nil else { return }
         let now = Date()
         refreshListing(now)
+        refreshMarks(now)
         for id in watches.map(\.id) { step(id, now: now, model: model) }
         if dirty { save() }
         sweep(now)
@@ -332,8 +463,11 @@ final class WatchManager: ObservableObject {
     private func step(_ id: UUID, now: Date, model: LauncherModel) {
         guard let w = watch(id) else { return }
         let pane = model.claudePane(w.pane).flatMap { $0.record.host == nil ? $0 : nil }
-        let info = pane.map { WatchRoute.Pane(conversation: $0.record.conversationID, runs: $0.runsNow, channelUp: MessageQueue.receives($0.id, now: now),
-                                              knowsEvents: MessageQueue.receivesWatchEvents($0.id, now: now)) }
+        // The channel's marks are files: they are read off the main actor (`refreshMarks`), and one not read lately says the channel is not up, which holds events (the
+        // decision to call a session gone waits 10 minutes of it).
+        let mark = marks[w.pane].flatMap { now.timeIntervalSince($0.at) < Self.marksFresh ? $0 : nil }
+        let info = pane.map { WatchRoute.Pane(conversation: $0.record.conversationID, runs: $0.runs(channelLive: mark?.channelUp ?? false), channelUp: mark?.channelUp ?? false,
+                                              knowsEvents: mark?.knowsEvents ?? false) }
         let unusable = WatchRoute.unusableSince(previous: w.unusableSince, pane: info, now: now)
         let decision = WatchRoute.decide(saved: w.conversation, pane: info, unusableSince: unusable, now: now)
         update(id) { $0.unusableSince = unusable }
@@ -350,6 +484,19 @@ final class WatchManager: ObservableObject {
             }
         }
         if let current = watch(id) { deliver(current, decision, now: now, model: model) }
+    }
+
+    private func refreshMarks(_ now: Date) {
+        guard !marksInFlight else { return }
+        let panes = Array(Set(watches.map(\.pane)))
+        guard !panes.isEmpty else { return }
+        marksInFlight = true
+        Task { [weak self] in
+            let found = await WatchWork.marks(of: panes, at: now)
+            guard let self else { return }
+            self.marksInFlight = false
+            self.marks = found
+        }
     }
 
     // MARK: The route
@@ -372,51 +519,61 @@ final class WatchManager: ObservableObject {
 
     // MARK: Delivery
 
+    /// The pass over a watch's held events: the reads, the trim, the sending and the removing are made off the main actor (`WatchWork.deliver`); this decides whether one is
+    /// needed (a watch with nothing held costs no read at all) and takes in what it did.
     private func deliver(_ w: Watch, _ decision: WatchRoute.Decision, now: Date, model: LauncherModel) {
-        let folder = WatchFolder(watch: w.id)
-        var held = folder.events()
-        // An event with no lines says nothing: it is dropped, never sent and never counted.
-        let empty = held.filter { $0.event.lines.isEmpty }
-        if !empty.isEmpty {
-            folder.remove(keys: empty.map(\.key))
-            held = held.filter { !$0.event.lines.isEmpty }
+        let tally = held[w.id] ?? WatchTally()
+        guard tally.needsPass || w.isEnded, !delivering.contains(w.id) else { return }
+        var sendNow = false
+        if case .deliver = decision { sendNow = true }
+        // A pass that cannot send only trims and may start an automation: no need to read every second.
+        if !sendNow, tally.known, now.timeIntervalSince(lastPass[w.id] ?? .distantPast) < Self.quietPass { return }
+        lastPass[w.id] = now
+        let recent = (sent[w.id] ?? []).filter { now.timeIntervalSince($0) < 60 }
+        sent[w.id] = recent
+        var started = tally
+        started.beginPass()
+        if held[w.id] != started { held[w.id] = started }
+        delivering.insert(w.id)
+        let job = DeliverJob(id: w.id, folder: WatchFolder(watch: w.id), pane: w.pane, name: w.name, project: w.project, sendNow: sendNow, sentAt: recent, now: now)
+        Task { [weak self] in
+            let outcome = await WatchWork.deliver(job)
+            self?.applyDelivery(job, decision, outcome, model: model)
         }
-        if held.isEmpty {
-            // Nothing is held and the source has stopped: the watch is done.
+    }
+
+    private func applyDelivery(_ job: DeliverJob, _ decision: WatchRoute.Decision, _ outcome: DeliverOutcome, model: LauncherModel) {
+        delivering.remove(job.id)
+        guard let w = watch(job.id) else { return }
+        let now = Date()
+        var tally = held[job.id] ?? WatchTally()
+        tally.finishPass(remaining: outcome.remaining)
+        if held[job.id] != tally { held[job.id] = tally }
+        // Nothing is held and the source has stopped: the watch is done.
+        if outcome.empty {
             if w.isEnded { remove(w.id) }
             return
         }
-        let lost = folder.trimHeld()
-        if lost > 0 { update(w.id) { $0.dropped += lost } }
-        let kept = lost > 0 ? folder.events() : held
-        switch decision {
-        case .deliver:
-            let recent = (sent[w.id] ?? []).filter { now.timeIntervalSince($0) < 60 }
-            sent[w.id] = recent
-            guard case .send(let message) = WatchFold.plan(held: kept.map(\.event), sentAt: recent, now: now) else { return }
-            do {
-                try MessageQueue.enqueue(SessionMessage.Queued(fromWatch: w.name, fromProject: w.project, text: message.text), for: w.pane)
-            } catch {
-                update(w.id) { $0.lastError = "Varnick couldn't queue an event for the session" }
-                return
-            }
-            folder.remove(keys: kept.map(\.key))
-            sent[w.id] = recent + [now]
+        if outcome.lost > 0 { update(w.id) { $0.dropped += outcome.lost } }
+        if outcome.queueFailed {
+            update(w.id) { $0.lastError = "Varnick couldn't queue an event for the session" }
+            return
+        }
+        if let lines = outcome.sentLines {
+            sent[w.id] = ((sent[w.id] ?? []).filter { now.timeIntervalSince($0) < 60 }) + [now]
             update(w.id) {
-                $0.delivered += message.lines
+                $0.delivered += lines
                 $0.lastEvent = now
                 if $0.lastError == "Varnick couldn't queue an event for the session" { $0.lastError = nil }
             }
-        case .hold:
-            break
-        case .gone:
-            startAutomation(for: w, held: kept, now: now, model: model)
+            return
         }
+        if case .gone = decision { startAutomation(for: w, held: outcome.held, now: now, model: model) }
     }
 
     /// A watch whose session is gone starts the automation it names, once per batch of held events, which are put in a file the run is told of (never in its prompt).
     /// Refused unless the user turned it on, the automation is there and its run would not skip permission checks; a refusal is said on the watch and its events stay held.
-    private func startAutomation(for w: Watch, held: [(key: String, event: WatchEvent)], now: Date, model: LauncherModel) {
+    private func startAutomation(for w: Watch, held: [HeldEvent], now: Date, model: LauncherModel) {
         guard case .automation(let automationID) = w.whenGone else { return }
         guard now.timeIntervalSince(lastRunStart[w.id] ?? .distantPast) >= 60 else { return }
         let automation = model.automations.automation(automationID)
@@ -443,6 +600,10 @@ final class WatchManager: ObservableObject {
             return
         }
         folder.remove(keys: held.map(\.key))
+        if var tally = self.held[w.id] {
+            tally.removed(lines.count)
+            self.held[w.id] = tally
+        }
         update(w.id) {
             $0.delivered += lines.count
             $0.lastEvent = now
@@ -480,7 +641,9 @@ final class WatchManager: ObservableObject {
             return
         }
         busy.insert(w.id)
-        let job = StreamJob(id: w.id, folder: WatchFolder(watch: w.id), offset: w.offset, filter: w.filter, declareExit: declareExit, start: start)
+        // What was read is given back on disk only once the place is saved: a failed save leaves it all to be read again after a restart.
+        let job = StreamJob(id: w.id, folder: WatchFolder(watch: w.id), offset: w.offset, filter: w.filter, declareExit: declareExit, start: start,
+                            saved: writeError == nil ? w.offset : 0, releasedTo: released[w.id] ?? 0)
         Task { [weak self] in
             let outcome = await WatchWork.stream(job)
             self?.applyStream(job, outcome)
@@ -490,6 +653,7 @@ final class WatchManager: ObservableObject {
     private func applyStream(_ job: StreamJob, _ outcome: StreamOutcome) {
         busy.remove(job.id)
         guard let w = watch(job.id), !w.isEnded else { return }
+        if outcome.releasedTo != (released[w.id] ?? 0) { released[w.id] = outcome.releasedTo }
         let now = Date()
         var changed = false
         var gotLines = false
@@ -503,6 +667,7 @@ final class WatchManager: ObservableObject {
                     return
                 }
                 gotLines = true
+                noteHeld(w.id, adding: outcome.lines.count)
             }
             update(w.id) {
                 $0.offset = outcome.end
@@ -519,7 +684,7 @@ final class WatchManager: ObservableObject {
             let words = exited.status.map { "exit \($0)" } ?? "the command ended and Varnick did not see how"
             let message = words + (exited.tail.isEmpty ? "" : ": " + exited.tail)
             // Each exit is one error event, even the same one again: a stream that keeps dying never looks quiet (the rate caps and the backoff bound how many).
-            try? job.folder.write(WatchEvent(lines: ["WATCH ERROR: \(message)"], arrived: now, end: outcome.end))
+            if (try? job.folder.write(WatchEvent(lines: ["WATCH ERROR: \(message)"], arrived: now, end: outcome.end))) != nil { noteHeld(w.id, adding: 1) }
             update(w.id) {
                 $0.startedAt = nil
                 $0.failures = failures
@@ -531,7 +696,7 @@ final class WatchManager: ObservableObject {
         if outcome.startAttempted {
             if let failure = outcome.startFailure {
                 let failures = w.failures + 1
-                try? job.folder.write(WatchEvent(lines: ["WATCH ERROR: \(failure)"], arrived: now, end: outcome.end))
+                if (try? job.folder.write(WatchEvent(lines: ["WATCH ERROR: \(failure)"], arrived: now, end: outcome.end))) != nil { noteHeld(w.id, adding: 1) }
                 update(w.id) {
                     $0.failures = failures
                     $0.nextStart = now.addingTimeInterval(WatchBackoff.wait(afterFailures: failures))
@@ -570,11 +735,12 @@ final class WatchManager: ObservableObject {
         guard let w = watch(job.id), !w.isEnded else { return }
         let now = Date()
         let result = outcome.result
-        // The event (when the run has something to report) and the seen lines go first, then the record: a restart between them loses nothing and repeats nothing.
-        do { try PollStateFile.record(result, at: now, in: job.folder) } catch {
-            update(w.id) { $0.lastError = "Varnick couldn't keep the poll's run: \(error.localizedDescription)" }
+        // The event (when the run had something to report) and the seen lines were written by the job, before this record: a restart between them loses nothing and repeats nothing.
+        if let failure = outcome.recordFailure {
+            update(w.id) { $0.lastError = failure }
             return
         }
+        if outcome.eventLines > 0 { noteHeld(w.id, adding: outcome.eventLines) }
         update(w.id) {
             $0.nextStart = now.addingTimeInterval(TimeInterval($0.every ?? WatchLimits.defaultPoll))
             $0.lastError = result.state.lastError

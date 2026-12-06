@@ -128,9 +128,9 @@ extension PanelAccess {
             } else {
                 line += ", another session's"
             }
-            let held = WatchFolder(watch: w.id).heldLines()
+            let held = manager.heldLines(of: w.id)
             line += ", \(held) line\(held == 1 ? "" : "s") waiting"
-            line += w.lastEvent.map { ", last event " + Self.ago(now.timeIntervalSince($0)) } ?? ", no event yet"
+            line += w.lastEvent.map { ", last event delivered " + WatchAgo.words(now.timeIntervalSince($0)) } ?? ", no event yet"
             if own || gone {
                 // Only a watch the caller may act on shows what it runs: another live session's command is that session's.
                 let command = WatchCommandText.preview(w.command, limit: 1000)
@@ -140,14 +140,8 @@ extension PanelAccess {
             }
             return line
         }
-        return Answered(text: lines.joined(separator: "\n"), counts: "\(lines.count) watches")
-    }
-
-    private static func ago(_ seconds: TimeInterval) -> String {
-        let value = max(0, Int(seconds))
-        if value < 90 { return "\(value) s ago" }
-        if value < 5400 { return "\(value / 60) min ago" }
-        return "\(value / 3600) h ago"
+        let note = manager.watches.contains { $0.lastEvent != nil } ? "\n" + WatchWords.lastEventNote : ""
+        return Answered(text: lines.joined(separator: "\n") + note, counts: "\(lines.count) watches")
     }
 
     // MARK: watch_stop and watch_take
@@ -168,7 +162,7 @@ extension PanelAccess {
         guard found.pane == callerID || found.goneSince != nil else {
             throw PanelRefusal.bad("\(found.label) belongs to another live session, so this one may not stop it. The user can stop any watch in Settings › Automations.")
         }
-        let held = WatchFolder(watch: found.id).heldLines()
+        let held = manager.heldLines(of: found.id)
         manager.remove(found.id)
         return Answered(text: "Stopped \(found.label) (\(found.name))" + (held > 0 ? " and dropped \(held) held line\(held == 1 ? "" : "s")." : "."), action: "stop")
     }
@@ -184,7 +178,7 @@ extension PanelAccess {
         if let why = watchRefusal(for: session) { throw PanelRefusal.bad(why.replacingOccurrences(of: "Nothing was started.", with: "Nothing was taken.")) }
         let project = SessionMessage.projectWord((Project.root(of: session.record.directory) as NSString).lastPathComponent)
         manager.retarget(found.id, to: callerID, conversation: session.record.conversationID, title: PanelAccess.oneLine(session.label, limit: 60), project: project)
-        let held = WatchFolder(watch: found.id).heldLines()
+        let held = manager.heldLines(of: found.id)
         return Answered(text: "Took \(found.label) (\(found.name)): its events come to this session now, and \(held) held line\(held == 1 ? "" : "s") are on their way. Tell the user what you took.",
                         action: "take")
     }

@@ -321,11 +321,32 @@ public enum WatchCaller {
         case unknown
     }
 
-    public static func mayCall(tool: String, caller: Kind) -> Bool {
-        guard WatchTool.names.contains(tool) else { return false }
+    /// What kind of caller a Claude pane is, from what Varnick knows of it: `found` (a Claude pane has the id), `onPeer` (it is a view of a session on another machine,
+    /// whose host keeps its record) and `controlledElsewhere` (another Mac or a device controls it, so its card is what shows here).
+    public static func kind(found: Bool, onPeer: Bool, controlledElsewhere: Bool) -> Kind {
+        guard found else { return .unknown }
+        if onPeer { return .anotherMachine }
+        return controlledElsewhere ? .thisMacControlled : .thisMac
+    }
+
+    public enum Decision: Equatable, Sendable {
+        /// The tool answers this caller.
+        case allowed
+        /// The call is refused, with the words the session reads.
+        case refused(String)
+        /// No pane of this Mac has the id: the router's own refusal says so.
+        case noPane
+        /// Not one of the four tools: another rule decides.
+        case notAWatchTool
+    }
+
+    /// The one rule `PanelAccess.run` asks for a watch tool, so the running path is the one `make check-watches` tests.
+    public static func decide(tool: String, caller: Kind) -> Decision {
+        guard WatchTool.names.contains(tool) else { return .notAWatchTool }
         switch caller {
-        case .thisMac, .thisMacControlled: return true
-        case .anotherMachine, .unknown: return false
+        case .thisMac, .thisMacControlled: return .allowed
+        case .anotherMachine: return .refused(anotherMachineWords)
+        case .unknown: return .noPane
         }
     }
 
@@ -389,6 +410,55 @@ public enum WatchBackoff {
     /// The count after an exit: a stream that ran for `WatchLimits.healthyAfter` before it exited starts the count again at one.
     public static func failures(previous: Int, ranFor: TimeInterval) -> Int {
         ranFor >= WatchLimits.healthyAfter ? 1 : previous + 1
+    }
+}
+
+// MARK: How many lines a watch holds, without reading its folder
+
+/// What Varnick last counted of a watch's held lines, so the tick, the tools and Settings never read the folder on the main actor. A pass (a read of the folder off the main
+/// actor) sets it right; lines the main actor writes while a pass runs, which the pass may not have counted, are added to what it found. It can be a pass behind, and the
+/// next pass corrects it.
+public struct WatchTally: Equatable, Sendable {
+    public var lines = 0
+    /// Lines added since the running pass started.
+    public var addedDuringPass = 0
+    /// Whether a pass has read the folder since the watch was loaded or made; until then the folder is read once.
+    public var known = false
+
+    public init(lines: Int = 0, known: Bool = false) {
+        self.lines = lines
+        self.known = known
+    }
+
+    /// Whether a pass over the folder is worth making: it is not yet known, or lines are held.
+    public var needsPass: Bool { !known || lines > 0 }
+
+    public mutating func added(_ count: Int) {
+        lines += count
+        addedDuringPass += count
+    }
+
+    public mutating func beginPass() { addedDuringPass = 0 }
+
+    public mutating func finishPass(remaining: Int) {
+        lines = remaining + addedDuringPass
+        addedDuringPass = 0
+        known = true
+    }
+
+    public mutating func removed(_ count: Int) { lines = max(0, lines - count) }
+}
+
+// MARK: How long ago, in words
+
+/// How long ago a watch's last event was queued, for `watch_list`: seconds up to a minute and a half, then minutes, then hours, each **rounded to the nearest** (a count that
+/// floors reads fresher than it is: 119 seconds is "2 min ago", never "1 min ago").
+public enum WatchAgo {
+    public static func words(_ seconds: TimeInterval) -> String {
+        let value = max(0, Int(seconds.rounded()))
+        if value < 90 { return "\(value) s ago" }
+        if value < 5400 { return "\((value + 30) / 60) min ago" }
+        return "\((value + 1800) / 3600) h ago"
     }
 }
 

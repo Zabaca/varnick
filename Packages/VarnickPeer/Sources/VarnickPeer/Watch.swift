@@ -369,5 +369,7 @@ public enum WatchRequest {
 public enum WatchWords {
     public static let restartPane = "This session was started before Varnick could give it a watch's events (its channel does not know them). Restart this pane, then start the watch again. Nothing was started."
     public static let switchOff = "Messages between sessions are off in Settings, and a watch's events travel on that channel. Nothing was started."
+    /// What `watch_list` says of a "last event" time, so it is never read as when the session read the lines.
+    public static let lastEventNote = "A last event time is when Varnick put the lines on the session's channel, rounded to the nearest minute. A session in the middle of a turn reads them when the turn ends, so its own log may show them later."
     public static let noSession = "This session can't take a watch's events: the voice session and an automation's run don't receive messages. Nothing was started."
 }

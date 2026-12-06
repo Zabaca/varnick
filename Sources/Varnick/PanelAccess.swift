@@ -269,10 +269,15 @@ final class PanelAccess {
     /// In order: Varnick starting, the pane, then the tool.
     private func run(_ request: PanelRequest, arrived: ContinuousClock.Instant) async throws -> Answered {
         guard let model = PeerManager.shared.model else { throw PanelRefusal.starting }
-        // The watch tools answer a session another Mac or the phone controls: it runs on this Mac, so a watch's events reach it (`WatchCaller`). A view of a session
-        // that runs elsewhere is told so, not that it has no pane.
-        let lifted = Self.answersControlled.contains(request.tool) || WatchCaller.mayCall(tool: request.tool, caller: .thisMacControlled)
-        if WatchTool.names.contains(request.tool), Self.watchCallerKind(request.pane, in: model) == .anotherMachine { throw PanelRefusal.bad(WatchCaller.anotherMachineWords) }
+        // The watch tools answer a session another Mac or the phone controls: it runs on this Mac, so a watch's events reach it. `WatchCaller` is the rule, which
+        // `make check-watches` tests; a view of a session that runs elsewhere is told so, not that it has no pane.
+        var lifted = Self.answersControlled.contains(request.tool)
+        switch WatchCaller.decide(tool: request.tool, caller: Self.watchCallerKind(request.pane, in: model)) {
+        case .allowed: lifted = true
+        case .refused(let words): throw PanelRefusal.bad(words)
+        case .noPane: throw PanelRefusal.noPane
+        case .notAWatchTool: break
+        }
         let caller = try callingPane(request.pane, in: model, allowingControlled: lifted)
         prune(in: model)
         // `project_search` only reads, from any pane that lists the pane tools: nothing of the calling tab matters to it.
@@ -321,14 +326,10 @@ final class PanelAccess {
 
     /// What kind of Claude pane `text` names, for the watch tools' rule.
     private static func watchCallerKind(_ text: String, in model: LauncherModel) -> WatchCaller.Kind {
-        guard let id = UUID(uuidString: text) else { return .unknown }
-        for tab in model.tabs {
-            guard let session = tab.sessions.first(where: { $0.id == id && $0.isClaude }) else { continue }
-            if session.isOnPeer { return .anotherMachine }
-            if case .controlled = session.away { return .thisMacControlled }
-            return .thisMac
-        }
-        return .unknown
+        let session = UUID(uuidString: text).flatMap { id in model.tabs.lazy.flatMap(\.sessions).first { $0.id == id && $0.isClaude } }
+        var controlled = false
+        if case .controlled? = session?.away { controlled = true }
+        return WatchCaller.kind(found: session != nil, onPeer: session?.isOnPeer ?? false, controlledElsewhere: controlled)
     }
 
     /// The calling pane's id, or why it may not call.
