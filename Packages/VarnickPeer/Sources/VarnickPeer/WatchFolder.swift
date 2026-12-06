@@ -86,6 +86,28 @@ public struct WatchFolder: Sendable {
         max(recorded, events().compactMap(\.event.end).max() ?? 0)
     }
 
+    // MARK: A stream's file does not grow without bound
+
+    /// Gives back the disk of what a stream's file holds below the place Varnick has read to and saved, so a watch that runs for months holds only what it has not read.
+    /// The command appends with `>>` (a write always lands at the end), so nothing is rewritten, renamed or truncated under it: the bytes below `offset` are deallocated
+    /// in place (`F_PUNCHHOLE`, whole filesystem blocks only) and read back as zeros, the file's length and every place in it stay what they were, so the saved place, an event's
+    /// `end` and a restart's exactly-once all mean the same as before. The file's apparent size still counts every byte ever written; its size on disk does not.
+    /// Answers the place the file is now released to (`releasedTo` when there was nothing to do, or it could not be done), which is aligned to the block size.
+    public func releaseRead(upTo offset: Int, releasedTo: Int) -> Int {
+        #if canImport(Darwin)
+        let fd = open(out.path, O_RDWR)
+        guard fd >= 0 else { return releasedTo }
+        defer { close(fd) }
+        var info = statfs()
+        guard fstatfs(fd, &info) == 0 else { return releasedTo }
+        guard let range = WatchRelease.range(offset: offset, releasedTo: releasedTo, blockSize: Int(info.f_bsize)) else { return releasedTo }
+        var hole = fpunchhole_t(fp_flags: 0, reserved: 0, fp_offset: off_t(range.lowerBound), fp_length: off_t(range.count))
+        return fcntl(fd, F_PUNCHHOLE, &hole) == 0 ? range.upperBound : releasedTo
+        #else
+        return releasedTo
+        #endif
+    }
+
     // MARK: The files of a run
 
     /// A file of events for an automation's run to read, kept with the last few. Answers its path.
@@ -193,8 +215,9 @@ public enum WatchStream {
     }
 }
 
-/// A poll's command as Varnick runs it: a script that runs it in its folder through the login shell and, at the limit, ends the whole tree of it (`pgrep -P`), not
-/// only the shell. An interactive shell ignores the first signal and the second ends only itself, so a hanging pipeline (`ssh host ... | grep x`) would leave its
+/// A poll's command as Varnick runs it: a script that runs it in its folder through the login shell, in a process group of its own (`set -m`), and, at the limit, ends the whole tree of it (`pgrep -P`),
+/// not only the shell. **After each run it ends the group too**, so a command that finishes normally but leaves a process behind (`sleep 600 &`, a `nohup`) leaves nothing, and
+/// nothing outlives the run holding the output pipe. An interactive shell ignores the first signal and the second ends only itself, so a hanging pipeline (`ssh host ... | grep x`) would leave its
 /// processes behind every interval for as long as the watch lasted.
 public enum WatchPollScript {
     /// The status the script ends with when it had to end the command.
@@ -202,6 +225,7 @@ public enum WatchPollScript {
 
     /// `/bin/sh -c <script> watch <arguments>`: the folder, the limit in seconds, the shell, its flags and the command. A folder that can't be entered is 126.
     public static let script = """
+    set -m
     cd "$1" 2>/dev/null || exit 126
     limit=$2
     shift 2
@@ -211,7 +235,7 @@ public enum WatchPollScript {
     }
     "$@" </dev/null &
     child=$!
-    ( sleep "$limit"; echo 1 >"$marker"; pids="$child $(descend "$child")"; kill -TERM $pids 2>/dev/null; sleep 1; kill -KILL $pids 2>/dev/null ) &
+    ( sleep "$limit"; echo 1 >"$marker"; pids="$child $(descend "$child")"; kill -TERM -- "-$child" $pids 2>/dev/null; sleep 1; kill -KILL -- "-$child" $pids 2>/dev/null ) &
     dog=$!
     wait "$child"
     status=$?
@@ -223,10 +247,26 @@ public enum WatchPollScript {
     kill $dog $(descend "$dog") 2>/dev/null
     wait "$dog" 2>/dev/null
     rm -f "$marker"
+    if kill -TERM -- "-$child" 2>/dev/null; then sleep 1; kill -KILL -- "-$child" 2>/dev/null; fi
     exit "$status"
     """
 
     public static func arguments(directory: String, limit: Int, shell: String, shellArguments: [String], command: String) -> [String] {
         [directory, String(limit), shell] + shellArguments + [command]
+    }
+}
+
+/// How much of a stream's file is given back, and when.
+public enum WatchRelease {
+    /// Nothing is given back until at least this many bytes below the saved place are still held: a punch costs a call, so it is made in big steps.
+    public static let atLeast = 1 << 20
+
+    /// The bytes to deallocate: from where the last release ended to the last whole block below `offset`, nil when that is less than `atLeast` (or `offset` is not past it).
+    public static func range(offset: Int, releasedTo: Int, blockSize: Int, atLeast: Int = WatchRelease.atLeast) -> Range<Int>? {
+        guard blockSize > 0, offset > 0, releasedTo >= 0 else { return nil }
+        let end = offset / blockSize * blockSize
+        let start = (releasedTo + blockSize - 1) / blockSize * blockSize
+        guard end - start >= atLeast else { return nil }
+        return start..<end
     }
 }

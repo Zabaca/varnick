@@ -58,7 +58,7 @@ struct WatchesSettingsSection: View {
             }
             if confirming == watch.id {
                 HStack(spacing: 8) {
-                    let held = WatchFolder(watch: watch.id).heldLines()
+                    let held = manager.heldLines(of: watch.id)
                     Text("Stop \"\(watch.name)\"" + (held > 0 ? " and drop its \(held) held line\(held == 1 ? "" : "s")?" : "?"))
                         .font(.system(size: 11.5)).foregroundStyle(.orange)
                     Spacer(minLength: 8)
@@ -108,7 +108,7 @@ struct WatchesSettingsSection: View {
         } else {
             parts.append("For \"\(watch.sessionTitle.isEmpty ? watch.project : watch.sessionTitle)\"")
         }
-        let held = WatchFolder(watch: watch.id).heldLines()
+        let held = manager.heldLines(of: watch.id)
         if held > 0 { parts.append("\(held) held") }
         parts.append(watch.lastEvent.map { "Last event " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "No event yet")
         if watch.dropped > 0 { parts.append("\(watch.dropped) lost to the limit") }

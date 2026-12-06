@@ -193,12 +193,18 @@ expect("every gone reason has words", [WatchRoute.GoneReason.paneClosed, .conver
 let watchTools = [WatchTool.start, WatchTool.list, WatchTool.stop, WatchTool.take]
 expect("the four watch tools are named once", watchTools == ["watch_start", "watch_list", "watch_stop", "watch_take"] && WatchTool.names == Set(watchTools))
 for tool in watchTools {
-    expect("\(tool) answers a session with its own terminal", WatchCaller.mayCall(tool: tool, caller: .thisMac))
-    expect("\(tool) answers a session another Mac or the phone controls, as one with its own terminal", WatchCaller.mayCall(tool: tool, caller: .thisMacControlled))
-    expect("\(tool) refuses a view of a session that runs on another machine", !WatchCaller.mayCall(tool: tool, caller: .anotherMachine))
-    expect("\(tool) refuses a pane that is not there", !WatchCaller.mayCall(tool: tool, caller: .unknown))
+    expect("\(tool) answers a session with its own terminal", WatchCaller.decide(tool: tool, caller: .thisMac) == .allowed)
+    expect("\(tool) answers a session another Mac or the phone controls, as one with its own terminal", WatchCaller.decide(tool: tool, caller: .thisMacControlled) == .allowed)
+    expect("\(tool) refuses a view of a session that runs on another machine, in words that say so", WatchCaller.decide(tool: tool, caller: .anotherMachine) == .refused(WatchCaller.anotherMachineWords))
+    expect("\(tool) leaves a pane that is not there to the router's own refusal", WatchCaller.decide(tool: tool, caller: .unknown) == .noPane)
 }
-expect("a tool that is not a watch's is not answered by this rule", !WatchCaller.mayCall(tool: "send", caller: .thisMacControlled) && !WatchCaller.mayCall(tool: "watch_other", caller: .thisMac))
+expect("a tool that is not a watch's is not decided by this rule", WatchCaller.decide(tool: "send", caller: .thisMacControlled) == .notAWatchTool && WatchCaller.decide(tool: "watch_other", caller: .thisMac) == .notAWatchTool)
+// The kind is read from what Varnick knows of the pane, as `PanelAccess.run` reads it.
+expect("a pane is classified from what is known of it", WatchCaller.kind(found: true, onPeer: false, controlledElsewhere: false) == .thisMac
+       && WatchCaller.kind(found: true, onPeer: false, controlledElsewhere: true) == .thisMacControlled
+       && WatchCaller.kind(found: true, onPeer: true, controlledElsewhere: true) == .anotherMachine
+       && WatchCaller.kind(found: true, onPeer: true, controlledElsewhere: false) == .anotherMachine
+       && WatchCaller.kind(found: false, onPeer: false, controlledElsewhere: true) == .unknown)
 expect("the refusal for a session on another machine says so, and what to do", WatchCaller.anotherMachineWords.contains("another machine") && WatchCaller.anotherMachineWords.contains("headless host")
        && WatchCaller.anotherMachineWords.contains("Nothing was started.") && !WatchCaller.anotherMachineWords.contains("\u{2014}"))
 
@@ -395,10 +401,10 @@ func processes(running marker: String) -> Int {
     ps.waitUntilExit()
     return text.split(separator: "\n").filter { $0 == Substring(marker) }.count
 }
-func runPoll(command: String, limit: Int, directory: String) -> (status: Int32, output: String) {
+func runPoll(command: String, limit: Int, directory: String, shell: String = "/bin/sh", shellArguments: [String] = ["-c"]) -> (status: Int32, output: String) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
-    process.arguments = ["-c", WatchPollScript.script, "watch"] + WatchPollScript.arguments(directory: directory, limit: limit, shell: "/bin/sh", shellArguments: ["-c"], command: command)
+    process.arguments = ["-c", WatchPollScript.script, "watch"] + WatchPollScript.arguments(directory: directory, limit: limit, shell: shell, shellArguments: shellArguments, command: command)
     let out = Pipe()
     process.standardOutput = out
     process.standardInput = FileHandle.nullDevice
@@ -418,6 +424,29 @@ expect("and nothing of its pipeline is left running", processes(running: "sleep 
 let hungShell = runPoll(command: "(trap '' TERM HUP; sleep 4472) & wait", limit: 2, directory: scratch.path)
 Thread.sleep(forTimeInterval: 0.5)
 expect("a poll's command that ignores the first signal is ended too", hungShell.status == WatchPollScript.timedOutStatus && processes(running: "sleep 4472") == 0)
+
+// A poll's command that finishes normally but leaves a process behind leaves nothing: the script ends the command's process group after each run, and a leftover that
+// holds the output pipe cannot keep the run waiting (the read below would not return until it ended on its own).
+let leftover = runPoll(command: "sleep 4475 & echo kept", limit: 20, directory: scratch.path)
+Thread.sleep(forTimeInterval: 0.5)
+expect("a poll's command that leaves a background process behind finishes normally, and the process is ended", leftover.status == 0 && leftover.output == "kept\n" && processes(running: "sleep 4475") == 0, "\(leftover) \(processes(running: "sleep 4475"))")
+let leftoverStubborn = runPoll(command: "(trap '' TERM HUP; sleep 4476) & echo kept", limit: 20, directory: scratch.path)
+Thread.sleep(forTimeInterval: 0.5)
+expect("one that ignores the first signal is ended too", leftoverStubborn.status == 0 && processes(running: "sleep 4476") == 0, "\(leftoverStubborn)")
+let leftoverDetached = runPoll(command: "nohup sleep 4477 >/dev/null 2>&1 & echo kept", limit: 20, directory: scratch.path)
+Thread.sleep(forTimeInterval: 0.5)
+expect("one started with nohup is ended too", leftoverDetached.status == 0 && processes(running: "sleep 4477") == 0, "\(leftoverDetached)")
+if FileManager.default.isExecutableFile(atPath: "/bin/zsh") {
+    // The shell Varnick runs a command through: a login, interactive shell.
+    let leftoverZsh = runPoll(command: "sleep 4478 & echo kept", limit: 20, directory: scratch.path, shell: "/bin/zsh", shellArguments: ["-l", "-i", "-c"])
+    Thread.sleep(forTimeInterval: 0.5)
+    expect("the same through a login, interactive shell", leftoverZsh.status == 0 && leftoverZsh.output.contains("kept") && processes(running: "sleep 4478") == 0, "\(leftoverZsh)")
+}
+expect("a poll that finishes with nothing left is not slowed by the cleanup", {
+    let started = Date()
+    _ = runPoll(command: "printf 'a\\n'", limit: 20, directory: scratch.path)
+    return Date().timeIntervalSince(started) < 0.9
+}())
 
 // A stream that is stopped ends the command and the processes under it, including one that ignores the first signal.
 let stopFolder = WatchFolder(watch: UUID())
@@ -440,6 +469,98 @@ expect("stopping a stream ends a pipeline under its command", pipelineStop.statu
 let stubbornStop = stopped(command: "(trap '' TERM HUP; sleep 4474) & wait", marker: "sleep 4474")
 expect("stopping a stream ends a process that ignores the first signal", stubbornStop.status == 0 && stubbornStop.left == 0, "\(stubbornStop)")
 try? stopFolder.destroy()
+
+// MARK: A stream's file does not grow without bound
+
+expect("a last event's age is rounded to the nearest, never floored (119 s is 2 min, not 1)", WatchAgo.words(119) == "2 min ago" && WatchAgo.words(89) == "89 s ago" && WatchAgo.words(90) == "2 min ago"
+       && WatchAgo.words(0) == "0 s ago" && WatchAgo.words(-5) == "0 s ago" && WatchAgo.words(3_600) == "60 min ago" && WatchAgo.words(5_399) == "90 min ago" && WatchAgo.words(7_200) == "2 h ago"
+       && WatchAgo.words(9_000) == "3 h ago")
+let block = 4096
+expect("nothing is released until a megabyte of whole blocks is read", WatchRelease.range(offset: 500_000, releasedTo: 0, blockSize: block) == nil
+       && WatchRelease.range(offset: 0, releasedTo: 0, blockSize: block) == nil && WatchRelease.range(offset: 1_000_000, releasedTo: 0, blockSize: 0) == nil)
+expect("what is released is whole blocks below the saved place", WatchRelease.range(offset: 3_000_000, releasedTo: 0, blockSize: block) == 0..<2_998_272, "\(String(describing: WatchRelease.range(offset: 3_000_000, releasedTo: 0, blockSize: block)))")
+expect("and starts where the last release ended", WatchRelease.range(offset: 5_000_000, releasedTo: 2_998_272, blockSize: block) == 2_998_272..<4_997_120
+       && WatchRelease.range(offset: 3_500_000, releasedTo: 2_998_272, blockSize: block) == nil)
+let bigFolder = WatchFolder(watch: UUID())
+try bigFolder.make()
+func appendToOut(_ text: String) {
+    let fd = open(bigFolder.out.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+    _ = text.withCString { write(fd, $0, strlen($0)) }
+    close(fd)
+}
+let bigLine = String(repeating: "x", count: 99) + "\n"
+appendToOut(String(repeating: bigLine, count: 30_000))
+let bigSize = (try? FileManager.default.attributesOfItem(atPath: bigFolder.out.path)[.size] as? Int) ?? 0
+func diskBytes(_ url: URL) -> Int {
+    var info = stat()
+    return stat(url.path, &info) == 0 ? Int(info.st_blocks) * 512 : -1
+}
+let readUpTo = 2_000_000
+let diskBefore = diskBytes(bigFolder.out)
+let released = bigFolder.releaseRead(upTo: readUpTo, releasedTo: 0)
+let diskAfter = diskBytes(bigFolder.out)
+if released == 0 {
+    expect("a file system that cannot release leaves the file alone", (try? FileManager.default.attributesOfItem(atPath: bigFolder.out.path)[.size] as? Int) == bigSize)
+} else {
+    expect("what has been read is given back on disk", released > 0 && released <= readUpTo && released % 4096 == 0 && diskAfter <= diskBefore - 1_000_000, "released \(released), disk \(diskBefore) -> \(diskAfter)")
+    expect("the file's length and every place in it are unchanged", (try? FileManager.default.attributesOfItem(atPath: bigFolder.out.path)[.size] as? Int) == bigSize)
+    let rest = (try? Data(contentsOf: bigFolder.out)).map { WatchLines.complete(in: $0, from: readUpTo) }
+    expect("the lines after the saved place read back exactly as written", rest?.lines.count == (bigSize - readUpTo) / 100 && rest?.lines.allSatisfy { $0 == String(repeating: "x", count: 99) } == true, "\(String(describing: rest?.lines.count))")
+    appendToOut("after the release\n")
+    let tail = (try? Data(contentsOf: bigFolder.out)).map { WatchLines.complete(in: $0, from: bigSize) }
+    expect("a line the command appends after the release lands at the end and reads once", tail?.lines == ["after the release"], "\(String(describing: tail?.lines))")
+    expect("releasing again from where it ended does nothing, and a place that moved on releases only the new part", bigFolder.releaseRead(upTo: readUpTo, releasedTo: released) == released)
+}
+try? bigFolder.destroy()
+
+// MARK: The held count, and the limits written once
+
+var tally = WatchTally()
+expect("a watch not yet counted needs one read of its folder, then none while it holds nothing", tally.needsPass && { tally.finishPass(remaining: 0); return !tally.needsPass && tally.known }())
+tally.added(3)
+expect("lines the main actor wrote make a pass worth making", tally.needsPass && tally.lines == 3)
+tally.beginPass()
+tally.added(2)
+tally.finishPass(remaining: 3)
+expect("a pass that ran while 2 more were written keeps them (it may not have counted them)", tally.lines == 5 && tally.addedDuringPass == 0 && tally.known)
+tally.finishPass(remaining: 0)
+expect("the next pass corrects the count", tally.lines == 0 && !tally.needsPass)
+tally.added(4)
+tally.removed(10)
+expect("a count never goes below none", tally.lines == 0)
+expect("a made watch is counted at once", !WatchTally(lines: 0, known: true).needsPass)
+
+// The numbers a watch has are written in one place for a reader, the guide's Limits line, and it must say what `WatchLimits` says.
+func grouped(_ value: Int) -> String {
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .decimal
+    formatter.locale = Locale(identifier: "en_US")
+    return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+}
+let guidePath = FileManager.default.currentDirectoryPath + "/docs/guide.md"
+if let guide = try? String(contentsOfFile: guidePath, encoding: .utf8), let start = guide.range(of: "- **Limits.**") {
+    let line = String(guide[start.lowerBound...].prefix { $0 != "\n" })
+    let wanted: [(String, String)] = [
+        ("watches for a session", "\(WatchLimits.perSession) watches for a session and \(WatchLimits.all) on this Mac"),
+        ("name", "at most \(WatchLimits.longestName) characters and its command \(grouped(WatchLimits.longestCommand))"),
+        ("poll interval", "every \(WatchLimits.minPoll) seconds at least (\(WatchLimits.defaultPoll / 60) minutes unless the session says, a day at most)"),
+        ("poll limit", "ended after \(Int(WatchLimits.pollTimeout)) seconds"),
+        ("seen lines", "at most \(grouped(WatchLimits.seenLimit)) lines it has seen"),
+        ("folding", "lines within \(Int(WatchLimits.foldWindow)) seconds of each other (\(Int(WatchLimits.longestWait)) at the longest)"),
+        ("messages", "at most \(WatchLimits.perMinute) messages a minute per watch and \(grouped(WatchLimits.longestText)) bytes a message"),
+        ("long line", "a line over \(grouped(WatchLimits.longestLine)) bytes is cut"),
+        ("gone", "not running for \(Int(WatchLimits.goneAfter / 60)) minutes"),
+        ("held", "newest \(WatchLimits.heldLines) lines"),
+        ("backoff", "ran \(Int(WatchLimits.healthyAfter)) seconds counts as healthy"),
+        ("after first", "goes on \(Int(WatchLimits.finishAfter)) seconds"),
+        ("release", "steps of 1 MiB"),
+    ]
+    expect("a day is the longest poll interval", WatchLimits.maxPoll == 86_400)
+    expect("a megabyte is the step a stream's file is given back in", WatchRelease.atLeast == 1 << 20)
+    for (name, text) in wanted { expect("the guide's Limits line says the \(name) limit as the code has it", line.contains(text), text) }
+} else {
+    expect("the guide has a Limits line for watches (run from the repository's root)", false, guidePath)
+}
 
 // MARK: The message
 

@@ -204,12 +204,15 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     var onControlled: () -> Void = {}
 
     /// The Claude session of this Mac runs now: `SendRules.runsNow`.
-    var runsNow: Bool {
+    var runsNow: Bool { runs(channelLive: MessageQueue.receives(id)) }
+
+    /// `runsNow` with the channel's mark given, for a caller that has read the marks off the main actor.
+    func runs(channelLive: @autoclosure () -> Bool) -> Bool {
         var controlled = false
         if case .controlled = away { controlled = true }
         return SendRules.runsNow(isClaude: isClaude, onPeer: isOnPeer, finished: finished, endedByUser: endedByUser, restarting: restarting,
                                  controlledElsewhere: controlled, showsCard: away != nil, started: started, clientEnded: clientEnded, resuming: resuming,
-                                 channelLive: MessageQueue.receives(id))
+                                 channelLive: channelLive())
     }
 
     /// The user took this pane, so the session that opened it may no longer close it. True when it was one a session opened.
