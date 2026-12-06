@@ -401,17 +401,28 @@ func processes(running marker: String) -> Int {
     ps.waitUntilExit()
     return text.split(separator: "\n").filter { $0 == Substring(marker) }.count
 }
-func runPoll(command: String, limit: Int, directory: String, shell: String = "/bin/sh", shellArguments: [String] = ["-c"]) -> (status: Int32, output: String) {
+func runPoll(command: String, limit: Int, directory: String, shell: String = "/bin/sh", shellArguments: [String] = ["-c"]) -> (status: Int32, output: String, error: String) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/sh")
     process.arguments = ["-c", WatchPollScript.script, "watch"] + WatchPollScript.arguments(directory: directory, limit: limit, shell: shell, shellArguments: shellArguments, command: command)
     let out = Pipe()
+    let err = Pipe()
     process.standardOutput = out
+    process.standardError = err
     process.standardInput = FileHandle.nullDevice
     try? process.run()
+    // Standard error is read on its own thread, so a command that fills one pipe never waits on the other.
+    var errorData = Data()
+    let errorRead = DispatchGroup()
+    errorRead.enter()
+    DispatchQueue.global().async {
+        errorData = err.fileHandleForReading.readDataToEndOfFile()
+        errorRead.leave()
+    }
     let data = out.fileHandleForReading.readDataToEndOfFile()
+    errorRead.wait()
     process.waitUntilExit()
-    return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    return (process.terminationStatus, String(decoding: data, as: UTF8.self), String(decoding: errorData, as: UTF8.self))
 }
 let okPoll = runPoll(command: "printf 'a\\nb\\n'", limit: 20, directory: scratch.path)
 expect("a poll's command that finishes is run in its folder and its lines and status come back", okPoll.status == 0 && okPoll.output == "a\nb\n", "\(okPoll)")
@@ -447,6 +458,23 @@ expect("a poll that finishes with nothing left is not slowed by the cleanup", {
     _ = runPoll(command: "printf 'a\\n'", limit: 20, directory: scratch.path)
     return Date().timeIntervalSince(started) < 0.9
 }())
+
+// A failing poll's error is the command's own words and nothing else: the script's job notices (`[1]- Done(3)`) go nowhere, and two failures with the same status and
+// different words are told as different errors.
+let failedPlain = runPoll(command: "echo first words >&2; exit 3", limit: 20, directory: scratch.path)
+expect("a failing poll's standard error is the command's, with no job notice", failedPlain.status == 3 && failedPlain.error == "first words\n", "\(failedPlain)")
+let failedSilent = runPoll(command: "exit 3", limit: 20, directory: scratch.path)
+expect("a failing poll that says nothing has no error text", failedSilent.status == 3 && failedSilent.error.isEmpty, "\(failedSilent)")
+let failedOther = runPoll(command: "echo other words >&2; exit 3", limit: 20, directory: scratch.path)
+expect("two failures with one status and different words differ in what is compared",
+       WatchPoll.failureMessage(status: failedPlain.status, output: failedPlain.error, timedOut: false, launchFailed: false)
+       != WatchPoll.failureMessage(status: failedOther.status, output: failedOther.error, timedOut: false, launchFailed: false)
+       && WatchPoll.failed("exit 3: first words", state: PollState()).events.count == 1
+       && WatchPoll.failed("exit 3: other words", state: { var state = PollState(); state.lastError = "exit 3: first words"; return state }()).events.count == 1)
+if FileManager.default.isExecutableFile(atPath: "/bin/zsh") {
+    let failedZsh = runPoll(command: "echo zsh words >&2; exit 3", limit: 20, directory: scratch.path, shell: "/bin/zsh", shellArguments: ["-l", "-i", "-c"])
+    expect("the same through a login, interactive shell", failedZsh.status == 3 && failedZsh.error.contains("zsh words") && !failedZsh.error.contains("Done"), "\(failedZsh)")
+}
 
 // A stream that is stopped ends the command and the processes under it, including one that ignores the first signal.
 let stopFolder = WatchFolder(watch: UUID())
