@@ -508,7 +508,10 @@ final class ClaudeTab: ObservableObject {
         maximized = nil
     }
 
-    func focus(_ session: ClaudeSession) {
+    func focus(_ session: ClaudeSession) { focus(session, clicked: false) }
+
+    /// `clicked` is a mouse-down in the pane, not yet delivered to it: see `ClaudeSession.focusForClick`.
+    func focus(_ session: ClaudeSession, clicked: Bool) {
         guard contains(session) else { return }
         // Focus on a hidden pane would leave it invisible: the split comes back first.
         if maximized !== session { restore() }
@@ -516,6 +519,7 @@ final class ClaudeTab: ObservableObject {
             focused = session
             onFocus(session)
         }
+        if clicked { return session.focusForClick() }
         DispatchQueue.main.async { session.focus() }
     }
 

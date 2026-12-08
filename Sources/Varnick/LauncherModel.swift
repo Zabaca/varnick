@@ -2291,7 +2291,7 @@ final class LauncherModel: ObservableObject {
     /// A click in a pane's terminal focuses that pane.
     func focusPane(showing view: NSView) {
         guard let tab = activeTab, let session = tab.sessions.first(where: { $0.content === view }) else { return }
-        tab.focus(session)
+        tab.focus(session, clicked: true)
         userTook(session)
     }
 

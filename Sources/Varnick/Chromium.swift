@@ -699,7 +699,8 @@ final class ChromiumPage: NSView {
     func hideCard() {
         card.isHidden = true
         // The keyboard was kept from the page while the card was up (`acceptsFirstResponder`): the pane has it still, so the page gets it back.
-        if window?.firstResponder === self { ChromiumPump.shared.afterPump { [weak self] in self?.focusPage() } }
+        // Asked again when it runs: a click in between has focused the page already, and a second focus after its mouse-down blurs it (where-it-breaks, Focus and keys).
+        if window?.firstResponder === self { ChromiumPump.shared.afterPump { [weak self] in if let self, self.window?.firstResponder === self { self.focusPage() } } }
     }
 
     /// While the card is up the pane takes focus itself, so keys don't reach the page under it.
@@ -729,6 +730,13 @@ final class ChromiumPage: NSView {
         // The pane itself has the keyboard while its card is up: nothing goes to the page under it.
         guard view is ChromiumPage, responder !== view else { return false }
         return NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false
+    }
+
+    /// The engine's view, or something inside it, is the window's first responder: the page has the keyboard and a refocus would only blur it.
+    /// False while the card is up (the pane itself holds the keys then).
+    var pageHoldsKeys: Bool {
+        guard let responder = window?.firstResponder as? NSView else { return false }
+        return responder !== self && responder.isDescendant(of: self)
     }
 
     func focusPage() {
