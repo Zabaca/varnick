@@ -731,6 +731,13 @@ final class ChromiumPage: NSView {
         return NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false
     }
 
+    /// The engine's view, or something inside it, is the window's first responder: the page has the keyboard and a refocus would only blur it.
+    /// False while the card is up (the pane itself holds the keys then).
+    var pageHoldsKeys: Bool {
+        guard let responder = window?.firstResponder as? NSView else { return false }
+        return responder !== self && responder.isDescendant(of: self)
+    }
+
     func focusPage() {
         guard let kit, let view, card.isHidden else { window?.makeFirstResponder(self); return }
         kit.focus(view)

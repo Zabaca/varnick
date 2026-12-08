@@ -2033,6 +2033,16 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         content.window?.makeFirstResponder(fileViewer?.focusTarget ?? content)
     }
 
+    /// A mouse-down in this pane has been seen and is not yet delivered. A terminal or file pane is focused on the next turn, as `focus()` does.
+    /// A page is different: its own mouse-down takes the keyboard, and Chromium blurs and refocuses the page for any `focus()` that arrives after it,
+    /// so a page that already holds the keys is left alone and one that doesn't is given them now, before the mouse-down reaches it (where-it-breaks, Focus and keys).
+    func focusForClick() {
+        guard away == nil, let page = chromiumPage, page.cardText == nil else {
+            return DispatchQueue.main.async { [weak self] in self?.focus() }
+        }
+        if !page.pageHoldsKeys { focus() }
+    }
+
     /// ⌘V. SwiftTerm only pastes text, so for a clipboard image send Ctrl+V (0x16):
     /// Claude Code's image-paste key, which makes it read the clipboard itself.
     /// On a peer that clipboard is the host's, so the image goes there instead (`pasteOnHost`).
