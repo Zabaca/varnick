@@ -52,6 +52,13 @@ SVG, no library, refit to their width. Series colours are `--s1` to `--s5`; **se
 - Plain page, CSS alone: a bar chart is `k-bars` > `div` > `span`, `k-bars-track` > `i style="--value:70%"`, `span.k-num`; a meter is `<div class="k-ring" style="--value:71%"><span>71%</span></div>`. Both draw in series 1.
 - Plain classes of the React charts, for an SVG you draw by hand: `k-chart` around the `<svg>`, `k-axis` (an axis label), `k-value` (a value written on a mark), `k-gridline`, `k-meter-label`, `k-meter-value`; `k-legend` of `<span><i style="background:var(--s2)"></i>name</span>` is the legend.
 
+## Markup
+
+Not a piece: one attribute that lets the user draw and write numbered notes on the page. SKILL.md ("Mark up a page") says when to turn it on and how to read what they mark.
+
+- `data-kit-markup="<name>"` on an element, or on the body for the whole page, makes it markable, the same in a React page (write the attribute in JSX; there is no component) and a plain one. On a deck, or a page that holds one, each slide is marked on its own. `<name>` is the page's own word for these marks, which the page keeps under it.
+- `kit.js` does the rest, and loads the layer's stylesheet `/__varnick/kit/v1/markup.css` only for a page with the attribute, so a page that keeps its own styling can link `kit.js` alone and is not restyled. Everything the layer adds is inside one element, `k-mk`, outside the page's own elements; the page needs nothing else, and may hide `k-mk` in a print stylesheet of its own. Take the attribute off and the layer goes.
+
 ## Tokens
 
 Change one on `:root` or on an element and every piece follows, except the chart series, which follow `:root` only (a layer's `tokens.css` is that). Colours: `--bg --panel --line --text --muted --accent --accent-fg --warn --danger --button --fill`, and the series `--s1`..`--s5`. Type: `--font --mono --serif`, `--text-small --text-body --text-title --text-heading --text-h2 --text-h3 --text-stat --text-display`. Shape: `--radius --radius-control --gutter --focus --shadow`. A colour is a `light-dark(light, dark)` pair, and both halves are always written. Pin a theme with `data-theme="light"` or `"dark"` on `<html>`.

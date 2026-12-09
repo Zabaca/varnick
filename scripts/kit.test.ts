@@ -186,6 +186,79 @@ describe("a change that takes something a page may use away", () => {
   });
 });
 
+// The markup layer binds `v1` by three names only: the hook kit.js reads, the one class the layer's container carries (and anything else its stylesheet writes with the k- prefix), and
+// the stylesheet kit.js loads by path. Its look, its other attributes and the page function the reading script calls are free to change.
+describe("the markup layer's part of the contract", () => {
+  const layerKit = () => {
+    const made = madeUpKit();
+    writeFileSync(join(made.kit, "v1/kit.js"), "// behaviour\nconst hook = 'data-kit-markup'; const sheet = '/__varnick/kit/v1/markup.css';\n");
+    writeFileSync(join(made.kit, "v1/markup.css"), ".k-mk { position: absolute; }\n.k-mk [data-mk='bar'] { color: red; }\n");
+    writeFileSync(made.catalog, readFileSync(made.catalog, "utf8") + "`k-mk`\n");
+    recordKit(made.kit);
+    return made;
+  };
+
+  test("the shipped record holds exactly the hook, the class and the file, and none of the layer's other names", () => {
+    const { v1 } = JSON.parse(readFileSync(join(shippedKit, "exports.json"), "utf8"));
+    expect(v1.hooks).toContain("data-kit-markup");
+    expect(v1.classes.filter((c: string) => c.startsWith("k-mk"))).toEqual(["k-mk"]);
+    expect(v1.files).toEqual(["markup.css"]);
+    expect(v1.tokens.filter((t: string) => t.includes("mk"))).toEqual([]);
+    expect(Object.keys(v1.exports).filter((n) => /mark/i.test(n))).toEqual([]);
+  });
+
+  test("a kit that loads its layer's stylesheet records the file and the stylesheet's classes", () => {
+    const { kit, catalog } = layerKit();
+    const surface = surfaceOf(join(kit, "v1"));
+    expect(surface.files).toEqual(["markup.css"]);
+    expect(surface.classes).toContain("k-mk");
+    expect(surface.hooks).toContain("data-kit-markup");
+    expect(checkKit({ kitDir: kit, catalog })).toEqual([]);
+  });
+
+  test("the hook, the class and the stylesheet can't be dropped or renamed", () => {
+    const hook = layerKit();
+    edit(join(hook.kit, "v1/kit.js"), "data-kit-markup", "data-kit-marks");
+    expect(checkKit({ kitDir: hook.kit, catalog: hook.catalog }).join("\n")).toContain("the hook data-kit-markup is gone or renamed");
+    const klass = layerKit();
+    writeFileSync(join(klass.kit, "v1/markup.css"), ".k-marks { position: absolute; }\n");
+    expect(checkKit({ kitDir: klass.kit, catalog: klass.catalog }).join("\n")).toContain("the class k-mk is gone or renamed");
+    const file = layerKit();
+    rmSync(join(file.kit, "v1/markup.css"));
+    const problems = checkKit({ kitDir: file.kit, catalog: file.catalog }).join("\n");
+    expect(problems).toContain("kit.js loads markup.css, which the version does not have");
+    const renamed = layerKit();
+    edit(join(renamed.kit, "v1/kit.js"), "markup.css", "marks.css");
+    expect(checkKit({ kitDir: renamed.kit, catalog: renamed.catalog }).join("\n")).toContain("the file markup.css is gone or renamed");
+    expect(() => recordKit(renamed.kit)).toThrow(/markup\.css/);
+  });
+
+  test("a class the layer's stylesheet adds must be recorded and told to a plain page, like any other", () => {
+    const { kit, catalog } = layerKit();
+    writeFileSync(join(kit, "v1/markup.css"), ".k-mk { position: absolute; }\n.k-mk-extra { color: red; }\n");
+    expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("k-mk-extra");
+    recordKit(kit);
+    expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("the class k-mk-extra is not in the catalog");
+  });
+
+  test("the layer's own attributes and the page function are no part of it: changing them breaks nothing", () => {
+    const { kit, catalog } = layerKit();
+    writeFileSync(join(kit, "v1/kit.js"), "const hook = 'data-kit-markup'; const sheet = '/__varnick/kit/v1/markup.css'; el.setAttribute('data-mk', 'other'); window.__varnickMarkup2 = 1;\n");
+    writeFileSync(join(kit, "v1/markup.css"), ".k-mk [data-mk='other'] { color: blue; }\n");
+    expect(checkKit({ kitDir: kit, catalog })).toEqual([]);
+  });
+
+  test("an old record that predates files is still read, and gains the file when it is recorded", () => {
+    const { kit, catalog } = layerKit();
+    const record = JSON.parse(readFileSync(join(kit, "exports.json"), "utf8"));
+    delete record.v1.files;
+    writeFileSync(join(kit, "exports.json"), JSON.stringify(record));
+    expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("markup.css");
+    recordKit(kit);
+    expect(checkKit({ kitDir: kit, catalog })).toEqual([]);
+  });
+});
+
 describe("recording", () => {
   test("refuses while anything is gone, and leaves the record as it was", () => {
     const { kit } = madeUpKit();

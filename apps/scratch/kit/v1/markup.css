@@ -1,0 +1,73 @@
+/*
+  Varnick kit v1: the markup layer's own stylesheet. kit.js loads it, and only for a page that has a data-kit-markup element, so a page that keeps its own styling is not restyled by
+  kit.css. Everything the layer adds to a page sits inside one element, `.k-mk`, and is styled from here; the only class a page can rely on is `.k-mk` (hide it in a print stylesheet of
+  your own, say). The parts are marked with data-mk attributes, which are the layer's own and free to change. The four inks are fixed hues that read on a light page and a dark one,
+  not the page's tokens: a mark must stand out from whatever it is over.
+*/
+.k-mk {
+  position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2147483000;
+  font: 13px/1.3 system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; color: #f4f4f6;
+  -webkit-text-size-adjust: none; text-size-adjust: none;
+}
+.k-mk, .k-mk * { box-sizing: border-box; letter-spacing: normal; text-transform: none; }
+.k-mk[hidden] { display: none; }
+.k-mk [data-c="red"] { --c: #e5322d; }
+.k-mk [data-c="orange"] { --c: #f08a00; }
+.k-mk [data-c="green"] { --c: #1fa855; }
+.k-mk [data-c="blue"] { --c: #2f7bf0; }
+
+/* One overlay over each marked element, placed by the layer; it takes the pointer only while Mark is on. */
+.k-mk [data-mk="over"] { position: absolute; z-index: 1; pointer-events: none; touch-action: auto; overflow: visible; }
+.k-mk[data-on="true"] [data-mk="over"] { pointer-events: auto; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.k-mk[data-on="true"][data-tool="note"] [data-mk="over"] { cursor: copy; }
+.k-mk[data-on="true"][data-stylus="true"] [data-mk="over"] { touch-action: pan-x pan-y pinch-zoom; }
+.k-mk[data-hide="true"] [data-mk="over"] { display: none; }
+.k-mk [data-mk="over"][data-gone="true"] { display: none; }
+
+.k-mk [data-mk="svg"] { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.k-mk [data-mk="svg"] path, .k-mk [data-mk="svg"] line { fill: none; stroke: var(--c); stroke-width: 4px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.k-mk [data-mk="svg"] line { stroke-width: 2px; stroke-dasharray: 3 3; }
+.k-mk [data-mk="svg"] [data-last="true"] { opacity: .35; }
+.k-mk [data-mk="svg"] path { filter: drop-shadow(0 0 1px rgb(0 0 0 / .55)); }
+
+/* A numbered pin, and the box with the note's words beside it. */
+.k-mk [data-mk="pin"] {
+  position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--c); color: #fff; font-weight: 700; font-size: 12px;
+  border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .5); pointer-events: none;
+}
+.k-mk [data-mk="box"] {
+  position: absolute; width: 190px; padding: 0; border-radius: 8px; overflow: hidden;
+  background: #fffbe6; color: #1b1b1b; border: 2px solid var(--c); box-shadow: 0 2px 8px rgb(0 0 0 / .35); pointer-events: none;
+}
+.k-mk[data-on="true"] [data-mk="box"] { pointer-events: auto; }
+.k-mk[data-notes="false"] [data-mk="box"], .k-mk[data-notes="false"] [data-mk="svg"] line { display: none; }
+.k-mk [data-mk="grip"] { display: block; height: 14px; background: var(--c); cursor: grab; touch-action: none; }
+.k-mk [data-mk="box"] textarea, .k-mk [data-mk="box"] [data-mk="words"] {
+  display: block; width: 100%; min-height: 48px; margin: 0; padding: 6px 8px; border: 0; outline: 0; resize: none; background: transparent;
+  color: inherit; font: 600 13px/1.3 system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.k-mk [data-last="true"][data-mk="pin"], .k-mk [data-last="true"][data-mk="box"] { opacity: .5; }
+.k-mk [data-last="true"][data-mk="box"] { pointer-events: none; }
+
+/* The bar: floats at the bottom centre over the page, never in its layout, and folds down to a handle. */
+.k-mk [data-mk="bar"] {
+  position: fixed; z-index: 2; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  max-width: calc(100vw - 16px); border-radius: 14px; background: rgb(22 24 32 / .95); color: #f4f4f6; box-shadow: 0 6px 24px rgb(0 0 0 / .4);
+}
+.k-mk [data-mk="tools"] { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; padding: 6px; }
+.k-mk[data-open="false"] [data-mk="tools"], .k-mk[data-open="true"] [data-mk="handle"] { display: none; }
+.k-mk [data-mk="bar"] button {
+  min-width: 40px; min-height: 40px; margin: 0; padding: 6px 10px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: inherit;
+  font: 600 13px/1 system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; cursor: pointer; touch-action: manipulation;
+}
+.k-mk [data-mk="bar"] button:hover { background: rgb(255 255 255 / .14); }
+.k-mk [data-mk="bar"] button[aria-pressed="true"] { background: #fff; color: #161820; }
+.k-mk [data-mk="bar"] button:disabled { opacity: .4; cursor: default; }
+.k-mk [data-mk="bar"] button[data-c] { width: 40px; padding: 0; background: var(--c); border: 3px solid rgb(255 255 255 / .35); border-radius: 50%; }
+.k-mk [data-mk="bar"] button[data-c][aria-pressed="true"] { border-color: #fff; box-shadow: 0 0 0 2px rgb(255 255 255 / .55); }
+.k-mk [data-mk="bar"] button[data-mk="send"] { background: #2f7bf0; color: #fff; }
+.k-mk [data-mk="status"] { flex-basis: 100%; text-align: center; font-size: 12px; opacity: .85; padding: 0 4px 2px; }
+.k-mk [data-mk="status"]:empty { display: none; }
+
+@media print { .k-mk { display: none; } }

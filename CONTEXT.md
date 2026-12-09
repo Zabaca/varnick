@@ -156,6 +156,10 @@ _Avoid_: Storybook, showcase
 A **Scratch area** page copied so that later changes to the **Kit**, any layer's included, don't touch it: its kit files copied into its own folder, or, for a plain page, inlined into one file together with the page's own local stylesheets, scripts and pictures. What a plain page names that can't be taken in (a module script, a missing file, a link to another page) is listed as a warning and stays beside it. Made by `freeze.ts`, beside Scratch's skill.
 _Avoid_: Export, snapshot
 
+**Markup**:
+A layer over a **Scratch area** page that the user turns on to draw on it and write numbered notes where things are, so the session sees their feedback as words and as pictures. The session turns it on with one attribute (`data-kit-markup="<name>"`) that `kit.js` of the **Kit** acts on; the user presses Send when a **Round** is ready, and `skill/read-marks.ts` reads it over the pane's CDP. A **Mark** is a pen stroke or a note; a **Round** is the marks made between one Send and the next, which leave the page when it next loads and are kept as the last round. The marks live in the page's browser storage, so closing and reopening the Scratch pane loses them (ADR 0053, amendment of 2026-12-08).
+_Avoid_: Annotation, drawing tool, whiteboard
+
 **Peer**:
 Another machine that this Mac is paired with over SSH: a Mac running Varnick, or a **Headless host**. Pairing is mutual between Macs, and removal is not.
 _Avoid_: Remote, node
