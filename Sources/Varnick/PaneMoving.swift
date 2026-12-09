@@ -41,17 +41,30 @@ extension LauncherModel {
         case .place(let other, let place):
             return moveInto(moved, from: source, into: other, at: place, askedBy: peer)
         case .newTab(let surface):
-            return moveToTabOfItsOwn(moved, from: source) { surface }
+            return moveToTabOfItsOwn(moved, from: source) { [self] quietly in windowFor(surface, quietly: quietly) }
         case .newTabAt(let surface, let gap):
-            return moveToTabOfItsOwn(moved, from: source, atGap: gap) { surface }
+            return moveToTabOfItsOwn(moved, from: source, atGap: gap) { [self] quietly in windowFor(surface, quietly: quietly) }
         case .newWindow(let display):
-            // The window is made once the move is sure to happen.
-            return moveToTabOfItsOwn(moved, from: source) { [self] in openWindow(on: display) }
+            // The window is made once the move is sure to happen, in the Space it was asked in while that is there.
+            let asked = currentSpaceID
+            return moveToTabOfItsOwn(moved, from: source) { [self] quietly in openWindow(on: display, in: askedSpace(asked, quietly: quietly), quietly: quietly) }
         case .newWindowAt(let wanted):
-            return moveToTabOfItsOwn(moved, from: source) { [self] in openWindow(wanted: wanted) }
+            let asked = currentSpaceID
+            return moveToTabOfItsOwn(moved, from: source) { [self] quietly in openWindow(wanted: wanted, in: askedSpace(asked, quietly: quietly), quietly: quietly) }
         case .window:
             return nil
         }
+    }
+
+    /// The window the move was asked for: when the answer came late (`quietly`), nil if it has closed meanwhile (the landing rule then gives the tab one).
+    private func windowFor(_ surface: TabSurface, quietly: Bool) -> TabSurface? {
+        guard quietly, !surface.isStage, !windowSurfaces.contains(where: { $0 === surface }) else { return surface }
+        return nil
+    }
+
+    /// The Space a window made for a late answer (`quietly`) opens in: the one the move was asked in while it exists, else the current one. Nil (the current one) for an answer in time.
+    private func askedSpace(_ asked: UUID, quietly: Bool) -> UUID? {
+        quietly && spaces.contains { $0.id == asked } ? asked : nil
     }
 
     private func moveInto(_ moved: ClaudeSession, from source: ClaudeTab, into other: ClaudeTab, at place: PaneMove.Place, askedBy peer: String?) -> String? {
@@ -86,11 +99,15 @@ extension LauncherModel {
             NSLog("Varnick: no layout holds pane \(movedID) in tab \(target.id.uuidString.lowercased()): the move was refused")
             return "That tab's layout couldn't take the pane. Nothing was moved."
         }
-        // What this Mac's own user has open (a split picker, a strip's list) is theirs to close: a peer's move leaves it.
-        if peer == nil {
+        // What this Mac's own user has open (a split picker, a strip's list) is theirs to close: their own move closes it, and one made for a peer, or an answer that came late
+        // (`quietly`), closes only what is about the two tabs.
+        if peer == nil, !quietly {
             pendingSplit = nil
             surface(of: source).strip.closeList()
             surface(of: target).strip.closeList()
+        } else {
+            closePickers(about: source)
+            closePickers(about: target)
         }
         source.restore()
         target.restore()
@@ -137,11 +154,13 @@ extension LauncherModel {
 
     /// The pane becomes a tab of its own in the window `surface` gives: the tab itself moves when it is the pane's only one. Its origin stays as it was (`PaneMove.origin`). A drop on a strip
     /// puts it at `gap` among all the tabs (`moveTab`).
-    private func moveToTabOfItsOwn(_ moved: ClaudeSession, from source: ClaudeTab, atGap gap: Int? = nil, in surface: @escaping () -> TabSurface) -> String? {
+    /// `surface` gives the window, made now if it is a new one; it is asked `quietly` when the host's answer came late (nil: no window, the landing rule's).
+    private func moveToTabOfItsOwn(_ moved: ClaudeSession, from source: ClaudeTab, atGap gap: Int? = nil, in surface: @escaping (_ quietly: Bool) -> TabSurface?) -> String? {
         if let reason = moveRefusal(of: moved, from: source, into: nil) { return reason }
         guard source.sessions.count > 1 else {
             // Already a tab of its own: only its window changes, which is this Mac's alone, also for another machine's tab.
-            move(source, to: surface())
+            guard let window = surface(false) else { return nil }
+            move(source, to: window)
             if let gap { moveTab(source, toGap: gap) }
             return nil
         }
@@ -149,22 +168,26 @@ extension LauncherModel {
             // Another machine's tab: that machine makes the tab, and this Mac shows it in the window asked for once it has.
             moveOnHost(moved, from: source, into: nil, at: nil) { [self] reply, quietly in
                 guard let id = reply.tab.flatMap(UUID.init(uuidString:)), !tabs.contains(where: { $0.id == id }) else { return false }
-                standAlone(moved, from: source, in: surface(), atGap: gap, id: id, inControl: source.inControl, quietly: quietly)
+                standAlone(moved, from: source, in: surface(quietly), atGap: gap, id: id, inControl: source.inControl, quietly: quietly)
                 return true
             }
             return nil
         }
-        standAlone(moved, from: source, in: surface(), atGap: gap)
+        guard let window = surface(false) else { return nil }
+        standAlone(moved, from: source, in: window, atGap: gap)
         return nil
     }
 
-    /// `moved` leaves `source` and is a tab of its own: in `surface`, or with none (a host answering a peer) by the landing rule. `id` is the id the host gave the tab, for the view of it here.
+    /// `moved` leaves `source` and is a tab of its own: in `surface`, or with none (a host answering a peer, or a window that closed before a late answer) by the landing rule. `id` is the
+    /// id the host gave the tab, for the view of it here. `quietly`: nothing is brought forward, and what this Mac's user has open stays unless it is about `source`.
     @discardableResult
     func standAlone(_ moved: ClaudeSession, from source: ClaudeTab, in surface: TabSurface?, atGap gap: Int? = nil, id: UUID? = nil, inControl: Bool = false, quietly: Bool = false) -> ClaudeTab {
-        if let surface {
+        if let surface, !quietly {
             pendingSplit = nil
             surface.strip.closeList()
             self.surface(of: source).strip.closeList()
+        } else {
+            closePickers(about: source)
         }
         source.restore()
         userTakes(moved, leaving: source, joining: nil)
@@ -179,6 +202,8 @@ extension LauncherModel {
             surface.isNew = false
             tabs.append(tab)
             if let gap { moveTab(tab, toGap: gap) }
+            // A late answer brings nothing forward, so a window with nothing on screen shows the tab as it would one nobody aimed.
+            if quietly { showIfAlone(tab) }
         } else {
             appendUnaimed(tab)
         }
@@ -193,12 +218,23 @@ extension LauncherModel {
         for pane in source.sessions + (target?.sessions ?? []) where pane !== moved { _ = pane.clearOpenedBy(naming: moved.id) }
     }
 
+    /// What this Mac's user has open that is about `tab` closes: the move picker over it, the split picker over it while it is the one shown, its rename. `includingStrip` also closes the
+    /// list under its window's strip, which lists the window's tabs. What is about other tabs stays.
+    func closePickers(about tab: ClaudeTab, includingStrip: Bool = false) {
+        let home = surface(of: tab)
+        if pendingMove?.tab === tab { pendingMove = nil }
+        if pendingSplit != nil, pickerSurface === home, home.shown === tab { pendingSplit = nil }
+        if renamingTab === tab { renamingTab = nil }
+        if includingStrip { home.strip.closeList() }
+    }
+
     /// A tab whose last pane moved to another tab goes: it ended nothing, so it is in no Recent, ended card or Completed. Nothing points at it, and its window shows the neighbour
-    /// the strip gives, else nothing (an empty window; the panel's search). Its history was handed over by the caller. `quietly` leaves open what this Mac's user has open.
+    /// the strip gives, else nothing (an empty window; the panel's search). Its history was handed over by the caller. Whatever this Mac's user has open about it closes, and nothing
+    /// else does (`quietly`, for a move another machine made). Its tree still holds the pane that left, which the tab it joined shows: the tab is in no window from here, and what
+    /// reached it (a picker) is closed above and refused in `move(_:to:)` and `finishMove`, so no view of it is made.
     func dropMovedOutTab(_ tab: ClaudeTab, quietly: Bool = false) {
         let home = surface(of: tab)
-        if !quietly { home.strip.closeList() }
-        if renamingTab === tab { renamingTab = nil }
+        closePickers(about: tab, includingStrip: true)
         // The neighbour in the strip it leaves, worked out before the tab goes (`WindowTabs.shown`), shown the one way, without taking the keyboard.
         let listing = home.strip.tabs
         let next = listing.firstIndex { $0 === tab }.flatMap { WindowTabs.shown(afterRemoving: $0, from: listing) }

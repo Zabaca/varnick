@@ -676,6 +676,8 @@ extension LauncherModel {
         if row?.refusal != nil { return NSSound.beep() }
         pendingMove = nil
         pickerSurface = nil
+        // The tab may have gone while the picker was up (a move another machine made emptied it): nothing is shown or moved for a tab that is no longer one.
+        guard tabs.contains(where: { $0 === picker.tab }) else { return }
         guard let target = row?.target else { return picker.tab.focus(picker.tab.focused) }
         if let pane = picker.pane { return movePane(pane, from: picker.tab, to: target, below: below) }
         switch target {
@@ -688,6 +690,7 @@ extension LauncherModel {
     /// Puts the whole tab in `target`, shows it there with the keyboard in its focused pane, and gives the surface it left a tab to show (the next in its strip,
     /// else none: a window stays open and empty). Nothing ends: the panes' views move with the tab (where-it-breaks, Windows).
     func move(_ tab: ClaudeTab, to target: TabSurface) {
+        guard tabs.contains(where: { $0 === tab }) else { return }
         let from = surface(of: tab)
         guard from !== target else { return activate(tab) }
         pendingSplit = nil
@@ -746,14 +749,14 @@ extension LauncherModel {
 
     /// A new tab window filling `display`, shown.
     @discardableResult
-    func openWindow(on display: TabWindowPlacement.Display, quietly: Bool = false) -> TabSurface {
-        openWindow(wanted: .filling(display, among: Self.currentDisplays()), quietly: quietly)
+    func openWindow(on display: TabWindowPlacement.Display, in space: UUID? = nil, quietly: Bool = false) -> TabSurface {
+        openWindow(wanted: .filling(display, among: Self.currentDisplays()), in: space, quietly: quietly)
     }
 
-    /// A new tab window where `wanted` says, shown, in the current Space.
+    /// A new tab window where `wanted` says, shown, in `space` (the current Space when none is given). A window of another Space is not shown: that Space's switch brings it up.
     @discardableResult
-    func openWindow(wanted: TabWindowPlacement.Wanted, quietly: Bool = false) -> TabSurface {
-        let surface = makeSurface(id: UUID(), wanted: wanted, space: currentSpaceID)
+    func openWindow(wanted: TabWindowPlacement.Wanted, in space: UUID? = nil, quietly: Bool = false) -> TabSurface {
+        let surface = makeSurface(id: UUID(), wanted: wanted, space: space ?? currentSpaceID)
         windowSurfaces.append(surface)
         makeWindow(for: surface, placing: true, quietly: quietly)
         return surface
@@ -789,7 +792,7 @@ extension LauncherModel {
         // A window made by the user comes up with the Space they are in; a restored one is shown by the launch's show. One made while Varnick is hidden (a tab nobody aimed, with no
         // window to land in) waits for the next show. `quietly` is a window made for a tab the person did not ask for (a paired Mac's, a session's): it is ordered in only while
         // Varnick is the active app, or it would come up over the app the person is working in, though the Space is up.
-        if placing, VarnickShown.isUp, !quietly || NSApp.isActive { window.orderFront(nil) }
+        if placing, VarnickShown.isUp, surface.space == currentSpaceID, !quietly || NSApp.isActive { window.orderFront(nil) }
     }
 
     /// The frame the surface's wish comes to now (`TabWindowPlacement.place`), set without taking it for the user's move.
