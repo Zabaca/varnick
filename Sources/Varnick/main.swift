@@ -60,14 +60,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var hotKey: HotKey?
     var listenHotKey: HotKey?
     var voiceHotKey: HotKey?
+    var recordHotKey: HotKey?
     private static let toggleHotKeyID: UInt32 = 1
     private static let listenHotKeyID: UInt32 = 3
     private static let voiceHotKeyID: UInt32 = 4
+    private static let recordHotKeyID: UInt32 = 5
     var statusItem: NSStatusItem!
     private var listenItem: NSMenuItem!
+    private var recordItem: NSMenuItem!
     private var voiceItem: NSMenuItem!
-    /// What the menu bar icon is drawn from (`showIcon`): Listening running, voice mode's look, and the pulse while Varnick works in voice mode.
+    /// What the menu bar icon is drawn from (`showIcon`): Listening running, the screen recorded, voice mode's look, and the pulse while Varnick works in voice mode.
     private var listeningNow = false
+    private var recordingNow = false
     private var voiceLook = SpokenRequests.ModeLook.off
     private var pulse: Timer?
     private var pulseDimmed = false
@@ -329,6 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         showItem = menu.addItem(withTitle: "Show Varnick", action: #selector(showFromMenu), keyEquivalent: "")
         menu.addItem(.separator())
         listenItem = menu.addItem(withTitle: "Start Listening", action: #selector(toggleListening), keyEquivalent: "")
+        recordItem = menu.addItem(withTitle: "Record Call…", action: #selector(toggleRecording), keyEquivalent: "")
         voiceItem = menu.addItem(withTitle: "Start Voice mode", action: #selector(toggleVoiceMode), keyEquivalent: "")
         menu.addItem(withTitle: "Show Transcript", action: #selector(showTranscript), keyEquivalent: "")
         menu.addItem(.separator())
@@ -357,6 +362,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Updates.shared.onReminderChange = { [weak self] in self?.showUpdateLine() }
         Updates.shared.start()
         model.startVoiceSession()
+        ScreenRecorder.shared.onNotice = { [weak self] line in self?.model.notifier.raiseRecordingNotice(line) }
+        // A recording cut off by the last quit may never have been marked as left out of Time Machine.
+        Task.detached(priority: .utility) { ScreenRecordings.markUnexcluded() }
         MessagesSetup.shared.start(model: model, claudeCode: claudeCode)
         PresenceReader.shared.start()
 
@@ -375,6 +383,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 .sink { on in if !on { ScreenAccess.shared.switchedOff() } },
             Listener.shared.$state
                 .sink { [weak self] state in self?.showListening(state) },
+            // Read after the change (a publisher sends before it), since the menu and the icon read the recorder's own state.
+            ScreenRecorder.shared.$state
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.showRecording() },
             // The phone page's server follows its setting; `apply` reads the setting itself, once didSet has run.
             Settings.shared.$servePhonePage.dropFirst().removeDuplicates()
                 .receive(on: RunLoop.main)
@@ -490,6 +502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         hotKey = nil   // unregister first: the new combo may be the same keys
         listenHotKey = nil
         voiceHotKey = nil
+        recordHotKey = nil
         guard settings.recording == nil else { return }
         if let combo = settings.combo(.toggleLauncher) {
             // ⌃Space conflicts with "Select previous input source" if that macOS shortcut is on.
@@ -510,7 +523,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 self?.spoken?.toggleVoiceMode(from: .key)
             }
         }
+        // Left unregistered below macOS 26, as Listening's is. Without Screen Recording it is registered, and the key beeps while the menu item says why.
+        if case .unavailable = Listener.shared.state {} else if let combo = settings.combo(.recordCall) {
+            recordHotKey = HotKey(id: Self.recordHotKeyID, keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { ScreenRecorder.shared.toggle() }
+        }
         showListening(Listener.shared.state)
+        showRecording()
     }
 
     /// Written by the SIGTERM handler, which may call only async-signal-safe functions: `write` to this pipe is one.
@@ -518,8 +536,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The pipe's reader, held for Varnick's life: a dispatch source nothing references is released, and a SIGTERM then only fills the pipe.
     private nonisolated(unsafe) static var terminateSource: DispatchSourceRead?
 
-    /// What a SIGTERM does (`make run`, `scripts/restart.sh` and `make stop` end Varnick with one): saved audio is closed, then
-    /// `_exit(0)`, and nothing else. No `applicationWillTerminate` and nothing that ends a session, so app servers and zmx sessions survive a
+    /// What a SIGTERM does (`make run`, `scripts/restart.sh` and `make stop` end Varnick with one): saved audio is closed and a screen
+    /// recording asked to stop (`SavedAudio.closeAll`), then `_exit(0)`, and nothing else. No `applicationWillTerminate` and nothing that ends a session, so app servers and zmx sessions survive a
     /// restart as `restartImpact` says; anything added here changes that. A handler, not SIG_IGN with a signal source: an ignored
     /// signal stays ignored in every child Varnick execs, a handled one is reset by exec. Set up once, at launch.
     nonisolated private static func onTerminate() {
@@ -697,7 +715,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let left = Zmx.endConfirmed(all: ending)
             if !left.isEmpty { NSLog("Varnick: zmx still listed \(left.count) of \(ending.count) sessions when Varnick quit after End Sessions") }
         }
-        // Saved audio's open files, or the run in progress is unreadable.
+        // Saved audio's open files, or the run in progress is unreadable; a screen recording is asked to stop too.
         SavedAudio.closeAll()
         ChromiumEngine.shutdown()
     }
@@ -705,6 +723,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func showFromMenu() { show() }
 
     @objc func toggleListening() { Listener.shared.toggle() }
+
+    @objc func toggleRecording() { ScreenRecorder.shared.toggle() }
 
     @objc func toggleVoiceMode() { spoken?.toggleVoiceMode(from: .menu) }
 
@@ -714,6 +734,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         restartItem.isHidden = !BuildUpgrade.menuRestartAvailable(database: model.store.path)
         updatesItem.isHidden = !Updates.shared.isRunning
         showNoticeItems(in: menu)
+        // The elapsed time and whether Screen Recording is granted are read as the menu opens.
+        showRecording()
         showVoiceItem()
         callRead?.cancel()
         guard let spoken, !spoken.voiceModeActive, spoken.cannotStartVoiceMode == nil else { return }
@@ -806,6 +828,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             showSettings(.automations)
             return
         }
+        // A screen recording that stopped on its own: nothing to open, the line only goes.
+        if model.notifier.recordingNotices.contains(id) {
+            model.notifier.clearRecordingNotice(id)
+            return
+        }
         guard model.claudePane(id) != nil || model.endedRun(id) != nil else { return }
         if model.showingSettings { model.toggleSettings() }
         // A run whose process ended is resumed, as the Runs tab does.
@@ -848,7 +875,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func showIcon() {
         let look: FoldMark.MenuLook
         switch voiceLook {
-        case .off: look = listeningNow ? .listening : .off
+        case .off: look = recordingNow ? .recording : listeningNow ? .listening : .off
         case .waiting: look = .voiceWaiting
         case .busy: look = .voiceBusy(dimmed: pulseDimmed)
         }
@@ -886,6 +913,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let why = active ? nil : spoken?.cannotStartVoiceMode
         voiceItem.title = (active ? "End Voice mode" : "Start Voice mode") + keySuffix + (why.map { " (\($0))" } ?? "")
         voiceItem.isEnabled = active || why == nil
+    }
+
+    /// The recorder changed: the icon shows it over the listening look (voice mode's red still wins), and the menu item says what a click does, with the
+    /// key's label, or why nothing can start.
+    private func showRecording() {
+        let recorder = ScreenRecorder.shared
+        recordingNow = recorder.isRecording
+        showIcon()
+        let keySuffix = Settings.shared.combo(.recordCall).map { " (\($0.label))" } ?? ""
+        recordItem.title = recorder.menuAction + keySuffix + (recorder.menuNote.map { " (\($0))" } ?? "")
+        recordItem.toolTip = recorder.rowDetail
+        recordItem.isEnabled = recorder.menuEnabled
     }
 
     /// The icon shows at a glance whether Varnick is off, listening or in voice mode; the menu item says what a click

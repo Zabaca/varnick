@@ -218,7 +218,7 @@ struct NoKeys: PanelKeyView {
     @MainActor func refusal(of key: PanelKey) -> String? { reason }
 }
 
-/// The search: text, arrows and ⇥ are the field's. ↩ is refused where it would start a session, turn on the microphone or open a page in the
+/// The search: text, arrows and ⇥ are the field's. ↩ is refused where it would start a session, turn on the microphone or record the screen, or open a page in the
 /// browser, and esc because it hides the panel, which a session may not do.
 struct SearchPanelView: PanelKeyView {
     let model: LauncherModel
@@ -237,8 +237,8 @@ struct SearchPanelView: PanelKeyView {
             return "↩ on a ? result opens a page in the browser or a session's tab, which may start sessions"
         case .command:
             let shown = model.commands
-            return shown.indices.contains(model.commandSelection) && shown[model.commandSelection] == .listen
-                ? "↩ on !listen turns on the microphone" : nil
+            guard shown.indices.contains(model.commandSelection), let why = shown[model.commandSelection].sessionRefusal else { return nil }
+            return "↩ on !\(shown[model.commandSelection].rawValue): \(why)"
         case .sessions:
             // An open tab comes up; Recent reopens a closed tab and a paired Mac's open tab opens its sessions on cards.
             return !model.showsSessionList || model.shownTabs.indices.contains(model.sessionSelection)

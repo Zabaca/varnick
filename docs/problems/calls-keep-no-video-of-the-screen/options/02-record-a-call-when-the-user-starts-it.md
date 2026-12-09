@@ -2,7 +2,7 @@
 problem: calls-keep-no-video-of-the-screen
 title: The user starts a screen recording for a call, picks what to record in macOS's picker, and the file keeps the call's sound with marker lines in the transcript
 summary: Recommended first, if the user wants to watch calls back. The user starts it with Record Call in the menu bar menu, `!record` or a shortcut (⌃⌥R by default). macOS's own picker then asks what to record, a window first, or an app or a display. Listening starts too if it is off, and goes off again with the recording only if the recording turned it on, as voice mode does. macOS writes the file (or an asset writer does, if the spike finds that a killed recording is lost). The file holds the picked content's video and the call's sound (the Mac's audio without Varnick's own voice, plus the microphone). It goes in the day's recordings folder. The transcript gets a line where the recording starts and one where it stops, each naming the file. The recording stops on the same command, when the picked window closes, after 3 hours, when the disk runs low, or when Varnick ends. The Fold in the menu bar shows it the whole time. Only what the user picked is recorded, and only while they asked. The cost is a step at every call, and a call whose start is forgotten isn't recorded.
-status: accepted
+status: shipped
 ---
 
 Working name: **Screen recording** (problem, Left to decide, 9).
@@ -191,3 +191,11 @@ Run by the lead with the user's go-ahead, on macOS 26.5.1: two 2-minute recordin
 - that two captures of the same audio cost little.
 
 **Unverified:** see the problem's list. The spike settles the ones this option leans on: a killed file, the indicator, the microphone's process and the size.
+
+## Built differently from this text
+
+Where the build on branch `record-call` went past or away from what is written above, and why:
+
+- **Notices for the low-disk and failure stops,** not only the 3-hour limit's. A recording the user believes is running that stops on its own, for any of the three, would otherwise show only in the transcript. The notice is a menu line with a sound, cleared by choosing it or Clear all.
+- **A stop from macOS's own control for the stream is its own reason** ("you stopped it in macOS's menu bar"), not a failure, and raises no notice. macOS reports it as `SCStreamErrorUserStopped`, a different thing from the stream failing.
+- **A display pick doesn't stop when its windows close.** The stream's inactive callback is reported for every kind of filter, and a display recording shouldn't end because the windows on it did. It stops this way only for a picked window or app.

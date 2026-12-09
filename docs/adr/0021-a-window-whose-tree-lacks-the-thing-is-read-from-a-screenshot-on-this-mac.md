@@ -56,3 +56,4 @@ Varnick now also needs Screen Recording. Without it the fallback is skipped and 
 - The fallback runs where the tree's step runs: during the hold (ADR 0017), in the speculative run. So a partial request's recognised lines may reach Jev and be discarded, as its element descriptions may. The image is never kept for a later run.
 - macOS may show its capture indicator, or ask again after some weeks whether Varnick may keep recording. This is unverified on macOS 26.
 - Anything added to what this call carries is a privacy change, as for ADR 0019's call.
+- Amended by ADR 0056: "The image is never kept" holds for this step's picture. A screen recording the user starts keeps the screen in a file, on the user's word each time.

@@ -1005,12 +1005,13 @@ struct SuggestionRow: View {
     }
 }
 
-/// A `!` command; `!listen` follows listening as it starts, stops or fails.
+/// A `!` command; `!listen` follows listening as it starts, stops or fails, and `!record` the screen recording.
 struct CommandRow: View {
     let command: LauncherCommand
     let selected: Bool
-    /// Not read directly: redraws the row when listening changes.
+    /// Not read directly: redraws the row when listening or the recording changes.
     @ObservedObject private var listener = Listener.shared
+    @ObservedObject private var recorder = ScreenRecorder.shared
 
     var body: some View {
         HStack(spacing: 12) {
