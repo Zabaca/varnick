@@ -21,7 +21,7 @@ describe("the address", () => {
   });
 
   test("and nothing else is this view", () => {
-    for (const hash of ["", "#", "#new", "#outline", "#automations=", "#automations=x", "#automations=new/edit", "#automations/edit", `#automations=${uuid}/x`, `#automations=${uuid}/edit/x`, `#automationsx`, "#Automations=new?x"]) {
+    for (const hash of ["", "#", "#new", "#automations=", "#automations=x", "#automations=new/edit", "#automations/edit", `#automations=${uuid}/x`, `#automations=${uuid}/edit/x`, `#automationsx`, "#Automations=new?x"]) {
       expect(parseAutomationsHash(hash)).toBeNull();
     }
   });

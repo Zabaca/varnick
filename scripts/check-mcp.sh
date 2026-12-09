@@ -88,27 +88,14 @@ if set(only_panel) & set(screen):
 if both != screen + only_panel:
     fail("both sets list %s, not the screen tools then Panel access's" % both)
 
-# The Outline's act tool: one tool with an `action` that names every edit, and the arguments the actions share.
-actions = ["add", "set_text", "set_note", "complete", "delete", "move", "indent", "outdent", "collapse", "mirror"]
-act = [t for t in listed(["--panel"], full=True) if t["name"] == "outline_act"]
-if not act:
-    fail("--panel lists no outline_act")
-else:
-    schema = act[0]["inputSchema"]
-    if schema.get("properties", {}).get("action", {}).get("enum") != actions or schema.get("required") != ["action"]:
-        fail("outline_act's action is %s, required %s" % (schema.get("properties", {}).get("action"), schema.get("required")))
-    for argument in ("id", "text", "note", "under", "after", "first", "done", "by", "collapsed"):
-        if argument not in schema.get("properties", {}):
-            fail("outline_act takes no %s" % argument)
-
-# The show tool: its `view` names every view a session can bring up, the Outline included (as `command: outline` does).
+# The show tool: its `view` names every view a session can bring up.
 showing = [t for t in listed(["--panel"], full=True) if t["name"] == "show"]
 if not showing:
     fail("--panel lists no show")
 else:
     views = showing[0]["inputSchema"].get("properties", {}).get("view", {}).get("enum")
-    if views != ["search", "board", "outline"]:
-        fail("show's view is %s, not search, board and outline" % views)
+    if views != ["search", "board"]:
+        fail("show's view is %s, not search and board" % views)
 
 # The keys tool: `text` is a string and `keys` a list of strings, and nothing is required (text, keys or both).
 pressing = [t for t in listed(["--panel"], full=True) if t["name"] == "keys"]
@@ -360,33 +347,18 @@ if all(name in pane_described for name in pane_tools):
         if phrase not in done_description:
             fail("tab_done's description doesn't say %r" % phrase)
 
-# outline_append (ADR 0040's amendment of 2026-10-29): the one write an automation's run may make to the Outline, listed only when the app names
-# --outline-append, which it does for a run whose allowed tools name the tool. Named with --notify (a run's set) it lists notify then outline_append;
-# a run without it lists notify alone. NEVER call it here: with Varnick running, the call reaches it and files a real bullet in the user's Outline.
-# Only a call to a server that does not list it is made (below), and that is refused before anything is sent.
-append_tool = ["outline_append"]
-if listed(["--notify", "--outline-append"]) != ["notify"] + append_tool:
-    fail("--notify --outline-append lists %s, not notify then outline_append" % listed(["--notify", "--outline-append"]))
-if listed(["--notify"]) != ["notify"]:
-    fail("a run's set without --outline-append lists %s, not notify alone" % listed(["--notify"]))
-if listed(["--outline-append"]) != append_tool:
-    fail("--outline-append lists %s, not outline_append alone" % listed(["--outline-append"]))
-if listed(["--screen", "--panel", "--automations", "--notify", "--search", "--panes", "--outline-append"]) \
-        != screen + only_panel + automation_tools + ["notify"] + voice_tools + pane_tools + append_tool:
-    fail("every set lists %s, with outline_append last" % listed(["--screen", "--panel", "--automations", "--notify", "--search", "--panes", "--outline-append"]))
-for arguments in ([], ["--screen"], ["--panel"], ["--notify"], ["--automations"], ["--search"], ["--panes"], ["--screen", "--panel", "--automations", "--notify", "--search", "--panes"]):
-    if "outline_append" in listed(arguments):
-        fail("%s lists outline_append" % arguments)
-appended = [t for t in listed(["--outline-append"], full=True) if t["name"] == "outline_append"]
-if appended:
-    schema = appended[0]["inputSchema"]
-    properties = schema.get("properties", {})
-    if schema.get("required") != ["heading", "text"] or set(properties) != {"heading", "text", "note"} or any(properties[name].get("type") != "string" for name in properties):
-        fail("outline_append is %s: string heading and text (required) and an optional string note, nothing else" % schema)
-    description = appended[0]["description"]
-    for phrase in ("without reading it", "at most 20000 bytes", "1 to 80", "1 to 300", "One call adds one bullet"):
-        if phrase not in description:
-            fail("outline_append's description doesn't say %r" % phrase)
+# The Outline's tools (outline_read, outline_act, outline_append) were removed on 2026-12-08. `--outline-append`, which an older build's pane may still name in its MCP
+# configuration, is an argument no set knows: it is ignored, so a run's set (`--notify`) lists notify alone with it, and it alone lists the screen tools, as no argument does.
+# Nothing lists an Outline tool, and one called gets the ordinary Unknown tool (below).
+if listed(["--notify", "--outline-append"]) != ["notify"] or listed(["--notify"]) != ["notify"]:
+    fail("--outline-append changes what a run's set lists: %s, %s" % (listed(["--notify", "--outline-append"]), listed(["--notify"])))
+if listed(["--outline-append"]) != screen:
+    fail("--outline-append alone lists %s, not the screen tools as no argument does" % listed(["--outline-append"]))
+if listed(["--screen", "--panel", "--automations", "--notify", "--search", "--panes", "--send"]) != listed(["--screen", "--panel", "--automations", "--notify", "--search", "--panes", "--outline-append", "--send"]):
+    fail("--outline-append changes what every set lists")
+for arguments in ([], ["--screen"], ["--panel"], ["--notify"], ["--automations"], ["--search"], ["--panes"], ["--outline-append"], ["--screen", "--panel", "--automations", "--notify", "--search", "--panes", "--send"]):
+    if any(name.startswith("outline_") for name in listed(arguments)):
+        fail("%s lists an Outline tool" % arguments)
 
 # The send tool (option 01 of sessions-cant-reach-each-other-reliably): its own set, named by the app only for a pane started while Messages between sessions is
 # on and ready. Named alone it lists send alone; with every other set it comes last; no other set lists it. NEVER call it here: with Varnick running, the
@@ -397,11 +369,11 @@ if appended:
 watching = ["watch_start", "watch_list", "watch_stop", "watch_take"]
 if listed(["--send"]) != ["send"] + watching:
     fail("--send lists %s, not send and the watch tools" % listed(["--send"]))
-everything = ["--screen", "--panel", "--automations", "--notify", "--search", "--panes", "--outline-append", "--send"]
+everything = ["--screen", "--panel", "--automations", "--notify", "--search", "--panes", "--send"]
 if listed(everything)[-5:] != ["send"] + watching or listed(everything)[:-5] != listed(everything[:-1]):
     fail("every set lists %s, with send and the watch tools last" % listed(everything))
-for arguments in ([], ["--screen"], ["--panel"], ["--notify"], ["--automations"], ["--search"], ["--panes"], ["--outline-append"],
-                  ["--screen", "--panel", "--automations", "--notify", "--search", "--panes", "--outline-append"], ["--notify", "--outline-append"]):
+for arguments in ([], ["--screen"], ["--panel"], ["--notify"], ["--automations"], ["--search"], ["--panes"],
+                  ["--screen", "--panel", "--automations", "--notify", "--search", "--panes"]):
     if "send" in listed(arguments) or any(name in listed(arguments) for name in watching):
         fail("%s lists send or a watch tool" % arguments)
 watchers = {t["name"]: t for t in listed(["--send"], full=True) if t["name"] in watching}
@@ -448,12 +420,14 @@ for arguments, name in ((["--screen", "--panel", "--automations", "--notify"], "
                         (["--search"], "look"), (["--search"], "notify"), (["--search"], "tasks_list"),
                         ([], "pane_open"), ([], "pane_close"), ([], "tab_open"), ([], "tab_done"), ([], "project_search"), (["--panel"], "pane_open"), (["--panel"], "tab_open"), (["--panel"], "tab_done"), (["--panel"], "project_search"), (["--screen", "--panel", "--automations", "--notify"], "pane_close"),
                         (["--search"], "pane_open"), (["--search"], "tab_open"), (["--search"], "tab_done"), (["--search"], "project_search"), (["--send"], "project_search"), (["--panes"], "panel"), (["--panes"], "look"), (["--panes"], "notify"),
-                        ([], "outline_append"), (["--notify"], "outline_append"), (["--panel"], "outline_append"), (["--automations"], "outline_append"), (["--outline-append"], "notify"), (["--outline-append"], "outline_act"),
+                        ([], "outline_append"), (["--notify"], "outline_append"), (["--panel"], "outline_append"), (["--automations"], "outline_append"), (["--notify", "--outline-append"], "outline_append"),
+                        ([], "outline_read"), (["--panel"], "outline_read"), (["--screen", "--panel", "--automations", "--notify", "--search", "--panes"], "outline_read"),
+                        ([], "outline_act"), (["--panel"], "outline_act"), (["--screen", "--panel", "--automations", "--notify", "--search", "--panes"], "outline_act"),
                         ([], "find"), (["--screen"], "find"), (["--notify"], "session_read"), (["--panes"], "find_open"), (["--search"], "find"),
-                        ([], "send"), (["--panes"], "send"), (["--panel"], "send"), (["--notify"], "send"), (["--screen", "--panel", "--automations", "--notify", "--search", "--panes", "--outline-append"], "send"),
+                        ([], "send"), (["--panes"], "send"), (["--panel"], "send"), (["--notify"], "send"), (["--screen", "--panel", "--automations", "--notify", "--search", "--panes"], "send"),
                         (["--send"], "panel"), (["--send"], "pane_open"), (["--send"], "tab_open"), (["--send"], "notify"),
                         ([], "watch_start"), (["--panes"], "watch_list"), (["--panel"], "watch_stop"), (["--notify"], "watch_take"),
-                        (["--screen", "--panel", "--automations", "--notify", "--search", "--panes", "--outline-append"], "watch_start")):
+                        (["--screen", "--panel", "--automations", "--notify", "--search", "--panes"], "watch_start")):
     replies = talk(arguments, [{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": name, "arguments": {}}}])
     if replies.get(3, {}).get("error", {}).get("message") != "Unknown tool":
         fail("%s called %s and did not get Unknown tool: %s" % (arguments, name, replies.get(3)))

@@ -2,8 +2,10 @@
 problem: tabs-tied-to-one-window
 title: Spaces, each with its own windows and tabs, and no main window
 summary: Option 01's slice 2, rewritten from the user's prototype of 2026-12-08. A Space is a named set of Varnick windows. Every window is in exactly one Space and holds its own tabs. Switching Space orders one set of windows out and another in, and every session runs on. ⌃⌥1 to ⌃⌥9, the menu bar menu and a new `:` list in the launcher switch Spaces and make new ones. A new Space opens with one blank window. In the end there is no main window. The panel becomes a window like the others, and what only the panel shows today (Settings, the outline, Resources, the cards) comes up as overlays over the window that has the keyboard. Four slices, each shippable. (a) Spaces of tab windows, with the panel still over every Space. (b) The `:` list's keys to rename, delete and move a window. (c) The panel's views become overlays. (d) The panel becomes a window. Only Varnick's windows switch.
-status: proposed
+status: accepted
 ---
+
+Accepted by the user on 2026-12-08, all four slices, to be built in order without a check-in between them ("just do all slices i will review when all done"). The panel staying over every Space until the last slice is therefore taken as acceptable.
 
 **What the user said (2026-12-08).** They looked at the Scratch prototype of slice 2 and said these things. Each Space "has its own tabs, i think the concept around a main window disappears". A new Space should "show a blank window to create new windows in". Spaces hold only Varnick's windows, no other apps. A new `:` prefix in the launcher searches and selects Spaces. Then: "ok i'm good with this. let's start building the space now".
 

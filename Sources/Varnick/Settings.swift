@@ -82,7 +82,7 @@ struct KeyCombo: Codable, Equatable {
 }
 
 enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
-    case toggleLauncher, toggleListening, toggleVoiceMode, recordCall, settings, outline, resources
+    case toggleLauncher, toggleListening, toggleVoiceMode, recordCall, settings, resources
     case backToSearch, newTerminalTab, renameTab, endPane, doneSession, restartSession, paste, previousTab, nextTab, toggleFiles, sessionBoard
     case newWindow, moveTabToWindow, closeTabWindow, nextWindow, previousWindow
     case splitSideBySide, splitStacked, focusLeft, focusDown, focusUp, focusRight
@@ -100,10 +100,6 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     /// A default added after users bound keys: it takes no key a user already gave another action (`Settings.combo`).
     var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .recordCall || self == .maximizePane || self == .movePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow }
 
-    /// Not offered now: the Outline's shortcut while its switch is off. A hidden action keeps its binding but takes no key and counts in no conflict, so
-    /// binding its keys to another action leaves it as it was.
-    @MainActor var isHidden: Bool { self == .outline && !Settings.shared.outlineOn }
-
     var title: String {
         switch self {
         case .toggleLauncher: "Show / hide Varnick (anywhere)"
@@ -111,7 +107,6 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .toggleVoiceMode: "Start / end Voice mode (anywhere)"
         case .recordCall: "Start / stop recording a call (anywhere)"
         case .settings: "Settings"
-        case .outline: "Show / hide outline"
         case .resources: "Show / hide Resources"
         case .backToSearch: "Back to search / new session"
         case .newTerminalTab: "New terminal tab"
@@ -151,7 +146,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
 
     var group: String {
         switch self {
-        case .toggleLauncher, .toggleListening, .toggleVoiceMode, .recordCall, .settings, .outline, .resources: "Varnick"
+        case .toggleLauncher, .toggleListening, .toggleVoiceMode, .recordCall, .settings, .resources: "Varnick"
         case .backToSearch, .newTerminalTab, .renameTab, .endPane, .doneSession, .restartSession, .paste, .previousTab, .nextTab, .toggleFiles, .sessionBoard,
              .newWindow, .moveTabToWindow, .closeTabWindow, .nextWindow, .previousWindow: "Tabs"
         case .splitSideBySide, .splitStacked, .focusLeft, .focusDown, .focusUp, .focusRight,
@@ -169,7 +164,6 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .toggleVoiceMode: KeyCombo(keyCode: kVK_ANSI_V, [.control, .option])
         case .recordCall: KeyCombo(keyCode: kVK_ANSI_R, [.control, .option])
         case .settings: KeyCombo(keyCode: kVK_ANSI_Comma, .command)
-        case .outline: KeyCombo(keyCode: kVK_ANSI_Y, [.command, .shift])
         case .resources: KeyCombo(keyCode: kVK_ANSI_M, [.command, .shift])
         case .backToSearch: KeyCombo(keyCode: kVK_ANSI_N, .command)
         case .newTerminalTab: KeyCombo(keyCode: kVK_ANSI_T, [.command, .shift])
@@ -268,10 +262,6 @@ final class Settings: ObservableObject {
         get { defaults.bool(forKey: Self.hotkeyUsedKey) }
         set { defaults.set(newValue, forKey: Self.hotkeyUsedKey) }
     }
-    /// Experimental (Settings › Experimental): the Outline, its shortcut and `!outline` (`!wf`), and Panel access's Outline tools. Off by
-    /// default, for every install; the file (ADR 0030) is never touched by the switch, so turning it on shows the same Outline.
-    @Published var outlineOn: Bool { didSet { defaults.set(outlineOn, forKey: Self.outlineOnKey) } }
-    static let outlineOnKey = "outlineOn"
     /// Experimental: "Answer with Varnick's own steps (Jev)", off by default and absent reads off. Off, the voice session answers Hey Varnick; on, the
     /// older pipeline does and the voice session is off. It replaced `voiceSessionOn`, never read now: ADR 0042's amendment says why.
     @Published var ownStepsOn: Bool { didSet { defaults.set(ownStepsOn, forKey: Self.ownStepsOnKey) } }
@@ -326,7 +316,7 @@ final class Settings: ObservableObject {
     @Published private(set) var overrides: [ShortcutAction: KeyCombo?] { didSet { saveOverrides() } }
     /// Saved bindings of the actions this build has removed (`removedShortcuts`): not used, and written back as they were, so a build that still has the action finds the key the person set.
     private var retainedShortcuts: [String: KeyCombo?] = [:]
-    private static let removedShortcuts: Set<String> = ["pinLauncher", "bringWindowsForward", "toggleProjects", "previousProject", "nextProject"]
+    private static let removedShortcuts: Set<String> = ["pinLauncher", "bringWindowsForward", "toggleProjects", "previousProject", "nextProject", "outline"]
     /// Action waiting for its new shortcut; the next key press is captured for it.
     @Published var recording: ShortcutAction?
     /// Whether search also finds by meaning, and whether the minute sync embeds (Settings › Search); on for everyone
@@ -486,7 +476,7 @@ final class Settings: ObservableObject {
         // A mark is only ever set on a listed app, so one with no entry (a list that couldn't be read) is a mark the user can't see or take back: it is not kept.
         appsSpeakingForMe = (defaults.stringArray(forKey: Self.appsSpeakingForMeKey) ?? []).filter { folder in messengers.contains { $0.folder == folder } }
         servePhonePage = defaults.bool(forKey: Self.servePhonePageKey)
-        outlineOn = defaults.bool(forKey: Self.outlineOnKey)
+        // The retired Outline switch (`outlineOn`, read by builds up to 2026-12-08, when the Outline went): left in the defaults unread, so an older build still finds it.
         // The retired Pages in Chromium switch (read by builds up to 2026-11-13, when WebKit's page path went): dropped, never carried over. With no fallback there is
         // no switch; the one way to keep the engine from starting is `ChromiumEngine.offKey`, which only the user writes.
         defaults.removeObject(forKey: "pagesInChromium")
@@ -677,7 +667,7 @@ final class Settings: ObservableObject {
     func set(_ action: ShortcutAction, _ combo: KeyCombo?) {
         var next = overrides
         if let combo {
-            for other in ShortcutAction.allCases where other != action && !other.isHidden && self.combo(other) == combo {
+            for other in ShortcutAction.allCases where other != action && self.combo(other) == combo {
                 next[other] = .some(nil)
             }
         }
@@ -697,7 +687,7 @@ final class Settings: ObservableObject {
 
     /// The shortcut a key would run, as the panel's key monitor matches it (`keys` asks this before it presses one).
     func action(for pressed: KeyCombo) -> ShortcutAction? {
-        let local = ShortcutAction.allCases.filter { !$0.isGlobal && !$0.isHidden }
+        let local = ShortcutAction.allCases.filter { !$0.isGlobal }
         if let hit = local.first(where: { combo($0) == pressed }) { return hit }
         if pressed.flags.contains(.shift), Int(pressed.keyCode) == kVK_ANSI_Equal {
             let unshifted = KeyCombo(keyCode: kVK_ANSI_Equal, pressed.flags.subtracting(.shift))
@@ -814,10 +804,10 @@ struct SettingsView: View {
                                 Toggle("", isOn: $settings.screenAccess).labelsHidden().toggleStyle(.switch).controlSize(.small)
                             }
                             MessagesSection()
-                            Text("Every Claude session can read and act in Varnick's panel and panes, with no switch: the board, any terminal's screen, the Outline, the panel's keys, and opening panes. See Anthropic, through Panel access in docs/privacy-and-security.md.")
+                            Text("Every Claude session can read and act in Varnick's panel and panes, with no switch: the board, any terminal's screen, the panel's keys, and opening panes. See Anthropic, through Panel access in docs/privacy-and-security.md.")
                                 .font(.system(size: 11.5)).foregroundStyle(.secondary)
                                 .padding(.horizontal, 14).padding(.vertical, 9)
-                            Text("Every Claude session can make, edit, switch and delete automations, which then run unattended on their cadence, and an automation you allow it can file a bullet in your Outline. See Anthropic, through Automations in docs/privacy-and-security.md.")
+                            Text("Every Claude session can make, edit, switch and delete automations, which then run unattended on their cadence. See Anthropic, through Automations in docs/privacy-and-security.md.")
                                 .font(.system(size: 11.5)).foregroundStyle(.secondary)
                                 .padding(.horizontal, 14).padding(.vertical, 9)
                             if !Zmx.isAvailable {
@@ -1119,7 +1109,7 @@ struct SettingsView: View {
                             case .shortcuts:
                             ForEach(groups, id: \.self) { group in
                                 SectionLabel(text: group)
-                                ForEach(ShortcutAction.allCases.filter { $0.group == group && !$0.isHidden }) { action in
+                                ForEach(ShortcutAction.allCases.filter { $0.group == group }) { action in
                                     ShortcutRow(action: action, settings: settings)
                                 }
                             }
@@ -1147,10 +1137,6 @@ struct SettingsView: View {
                             case .updates:
                             UpdatesRow()
                             case .experimental:
-                            SettingRow(title: "Outline",
-                                       detail: "Your bullets, shown by \(settings.combo(.outline)?.label ?? "its shortcut") or !outline, kept on this Mac; your listed devices see and edit them on its Phone page, and Claude sessions' Outline tools read and edit them without asking (docs/privacy-and-security.md, Your Outline, on the Phone page). Turning it off hides it and makes both refuse; your outline file is left as it is and is there again when you turn it back on. Experimental.") {
-                                Toggle("", isOn: $settings.outlineOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
-                            }
                             SettingRow(title: "Answer with Varnick's own steps (Jev)",
                                        detail: "Hey Varnick answers with Varnick's own steps instead of the Claude Code voice session: it searches your history, bookmarks and sessions, answers out loud and opens nothing. Your words, your projects and the top results go to TypeSafe when the relevance filter is on TypeSafe with a key, to Anthropic to write the answer (and to judge the results without TypeSafe) when Text generation is on Claude Code, and spoken answers to ElevenLabs if you chose its voice. With the filter On this Mac nothing goes to TypeSafe and results are judged here; see docs/privacy-and-security.md.") {
                                 if settings.ownStepsOn, !settings.heyVarnick {

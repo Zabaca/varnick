@@ -263,23 +263,6 @@ expect("a prompt clears it too", word() == "working", word())
 try? FileManager.default.removeItem(at: hookFolder)
 expect("the prompt stays the last operand after --", strict.suffix(2) == ["--", "Say hello"], "\(strict.suffix(2))")
 
-// `outline_append`: an automation's allowed tools name it by its exact rule, and its arguments' limits (the edit is `--outline-check`'s).
-expect("outline_append is named by mcp__varnick__outline_append alone", OutlineAppendTool.qualifiedName == "mcp__varnick__outline_append"
-       && OutlineAppendTool.isNamed(in: ["Bash", "mcp__varnick__outline_append"]) && !OutlineAppendTool.isNamed(in: ["mcp__varnick", "mcp__varnick__*", "mcp__varnick__notify"]))
-expect("outline_append takes 1 to 80, 1 to 300, one line each, and a note of 20,000 bytes",
-       OutlineAppendTool.entry(heading: "Daily recap", text: "Done", note: nil).entry != nil
-       && OutlineAppendTool.entry(heading: String(repeating: "x", count: 81), text: "t", note: nil).entry == nil
-       && OutlineAppendTool.entry(heading: "h", text: String(repeating: "x", count: 301), note: nil).entry == nil
-       && OutlineAppendTool.entry(heading: "h", text: "a\nb", note: nil).entry == nil
-       && OutlineAppendTool.entry(heading: "h", text: "t", note: String(repeating: "x", count: 20_001)).entry == nil)
-expect("outline_append caps bytes as well as characters, and a line break can't hide behind a combining mark",
-       OutlineAppendTool.entry(heading: "a" + String(repeating: "\u{0301}", count: 100_000), text: "t", note: nil).entry == nil
-       && OutlineAppendTool.entry(heading: "h", text: "a" + String(repeating: "\u{0301}", count: 100_000), note: nil).entry == nil
-       && OutlineAppendTool.entry(heading: String(repeating: "\u{1F600}", count: 80), text: String(repeating: "\u{1F600}", count: 300), note: nil).entry != nil
-       && OutlineAppendTool.entry(heading: "h", text: "a\u{2028}\u{0301}b", note: nil).entry == nil
-       && OutlineAppendTool.entry(heading: "a\u{2029}b", text: "t", note: nil).entry == nil
-       && OutlineAppendTool.entry(heading: "h", text: "a\u{85}b", note: nil).entry == nil)
-
 // MARK: The file
 
 // A throwaway folder: nothing here touches the support folder.
@@ -1155,9 +1138,10 @@ expect("the two requests of messages between Macs are a Mac's alone", PeerProtoc
        && PeerProtocol.isMacsOnly(.sendMessage) && PeerProtocol.isMacsOnly(.messageAsk) && !PeerProtocol.isDeviceOnly(.sendMessage) && !PeerProtocol.answersAnyVersion(.sendMessage))
 expect("phoneAutomations is a device's, and no Mac's or page server's", !PeerProtocol.isMacsOnly(.phoneAutomations) && PeerProtocol.isDeviceOnly(.phoneAutomations)
        && PeerProtocol.isPhoneAutomationRequest(.phoneAutomations) && !PeerProtocol.isAutomationRequest(.phoneAutomations))
-expect("only the Outline's two, phoneAutomations and voiceExchanges are device-only", Set(PeerOp.allCases.filter(PeerProtocol.isDeviceOnly)) == [.outlineRead, .outlineEdit, .phoneAutomations, .voiceExchanges])
+expect("only phoneAutomations and voiceExchanges are device-only", Set(PeerOp.allCases.filter(PeerProtocol.isDeviceOnly)) == [.phoneAutomations, .voiceExchanges])
+expect("the Outline's two requests (protocol 34, removed 2026-12-08) are no request here, so an older build's is answered Unknown request", PeerOp(rawValue: "outlineRead") == nil && PeerOp(rawValue: "outlineEdit") == nil)
 expect("voiceExchanges is a device's, and no Mac's or page server's", !PeerProtocol.isMacsOnly(.voiceExchanges) && PeerProtocol.isDeviceOnly(.voiceExchanges)
-       && !PeerProtocol.isAutomationRequest(.voiceExchanges) && !PeerProtocol.isPhoneAutomationRequest(.voiceExchanges) && !PeerProtocol.isOutlineRequest(.voiceExchanges))
+       && !PeerProtocol.isAutomationRequest(.voiceExchanges) && !PeerProtocol.isPhoneAutomationRequest(.voiceExchanges))
 expect("voiceExchanges needs this build's protocol like the rest, and the protocol is 35 (option 02 of sessions-cant-reach-each-other-reliably)", !PeerProtocol.answersAnyVersion(.voiceExchanges) && PeerProtocol.version == 35)
 expect("a voiceExchanges request is a bare op", PeerJSON.decode(PeerRequest.self, from: #"{"v":34,"op":"voiceExchanges","by":"aaaaaaaa-0000-4000-8000-000000000001"}"#)?.op == .voiceExchanges)
 expect("phoneAutomations needs this build's protocol like the rest", !PeerProtocol.answersAnyVersion(.phoneAutomations))

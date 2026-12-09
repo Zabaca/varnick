@@ -699,8 +699,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         // Which sets of MCP tools a pane gets (the one place; ADR 0031's amendment of 2026-10-17 is the docs' home), read at each start, not stored:
         // `notify` always; Panel access's set and the pane tools with no switch; the screen tools while Screen access is on (ADR 0023); the
         // automation tools with no switch. A run of an automation lists `notify` alone (option 01 of
-        // `prompts-cant-run-on-a-schedule`), and `outline_append` too when its allowed tools name it (ADR 0040's amendment of 2026-10-29). The voice
-        // session gets a pane's set but not the pane tools.
+        // `prompts-cant-run-on-a-schedule`). The voice session gets a pane's set but not the pane tools.
         let isRun = record.isRun
         // The voice session (option 09 of `listening-never-answers`) has a pane's full set and the search tool, and two more hooks.
         let isVoice = record.isVoice
@@ -721,8 +720,6 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
                                                                                     automations: !isRun,
                                                                                     voiceSearch: isVoice,
                                                                                     panes: !isRun && !isVoice,
-                                                                                    outlineAppend: record.automation != nil && !isVoice
-                                                                                        && OutlineAppendTool.isNamed(in: record.allowedTools ?? []),
                                                                                     messages: receivesMessages),
                                                  dontAsk: record.dontAsk == true, allowedTools: record.allowedTools ?? [],
                                                  voice: isVoice, appendSystemPrompt: record.opener?.paragraph(messages: receivesMessages),

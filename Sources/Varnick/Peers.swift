@@ -1065,10 +1065,6 @@ final class PeerManager: ObservableObject {
         if head.op == nil, PeerJSON.decode(AutomationRequestHead.self, from: line)?.automation != nil {
             return AutomationAccess.shared.answer(line)
         }
-        // An automation run's outline-append request (ADR 0040's amendment of 2026-10-29) is told apart the same way, by its own key.
-        if head.op == nil, PeerJSON.decode(OutlineAppendRequestHead.self, from: line)?.outlineAppend != nil {
-            return await OutlineAppendAccess.shared.answer(line)
-        }
         // An app's message for the session it was opened beside (option 02 of `apps-cant-message-their-session`) is told apart the same way, by its own key.
         if head.op == nil, PeerJSON.decode(AppMessageRequestHead.self, from: line)?.appMessage != nil {
             return await AppMessageAccess.shared.answer(line)
@@ -1077,6 +1073,11 @@ final class PeerManager: ObservableObject {
         // otherwise reach the version check below and tell the session to rebuild the Macs. Told apart by its `tasks` key, as the other requests are.
         if head.op == nil, PeerJSON.decode(RemovedTaskRequestHead.self, from: line)?.tasks != nil {
             return PeerJSON.line(ScreenReply(text: "Tasks were removed from Varnick, so there is no task tool now. Restart this session to drop the tools from its list.", isError: true))
+        }
+        // An `outline_append` request from a session still on an MCP server of a build that had the Outline (removed 2026-12-08): answered plainly for the same
+        // reason, as a `ScreenReply` that server can read. Told apart by its `outlineAppend` key.
+        if head.op == nil, PeerJSON.decode(RemovedOutlineAppendRequestHead.self, from: line)?.outlineAppend != nil {
+            return PeerJSON.line(ScreenReply(text: "The Outline was removed from Varnick, so there is no outline_append tool now. Restart this session to drop the tool from its list.", isError: true))
         }
         // A voice session's search request (option 09 of `listening-never-answers`) is told apart the same way, by its own key.
         if head.op == nil, PeerJSON.decode(VoiceSearchRequestHead.self, from: line)?.search != nil {
@@ -1156,13 +1157,6 @@ final class PeerManager: ObservableObject {
             }
             guard let model else { return starting }
             return PeerJSON.line(await VoiceRemote.shared.answer(request, by: by, model: model))
-        case .outlineRead, .outlineEdit:
-            // The Outline's text goes to a listed device alone (ADR 0046), read from the file the relay reads: a paired Mac is refused here as in the relay.
-            guard let by = request.by, UUID(uuidString: by) != nil, MacPeerHost().listsDevice(by) else {
-                return PeerJSON.line(PeerReply.failure("\(PeerIdentity.name ?? "That Mac") shows its Outline to a listed device only"))
-            }
-            guard let model else { return starting }
-            return PeerJSON.line(await OutlineRemote.answer(request, by: by, model: model))
         case .voiceExchanges:
             // The Voice session's requests and answers go to a listed device alone, read from the file the relay reads: a paired Mac is refused here as in the relay.
             guard let by = request.by, UUID(uuidString: by) != nil, MacPeerHost().listsDevice(by) else {
@@ -1201,6 +1195,11 @@ final class PeerManager: ObservableObject {
         Task { await refresh(from.id, confirming: true) }
         return true
     }
+}
+
+/// Just the `outlineAppend` key of an outline-append request an older MCP server may still send (`PeerManager.handle`).
+private struct RemovedOutlineAppendRequestHead: Decodable {
+    var outlineAppend: Int?
 }
 
 /// Just the `tasks` key of a task request an older MCP server may still send (`PeerManager.handle`).

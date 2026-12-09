@@ -275,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 settings.record(event)
                 return nil
             }
-            // The cards, Settings, the board, the outline and Resources are the panel's: a tab window has none of them, and its keys reach its own tab.
+            // The cards, Settings, the board and Resources are the panel's: a tab window has none of them, and its keys reach its own tab.
             let inPanel = surface.isPanel
             // The Restart Varnick card takes every key, and so does the Quit card.
             if inPanel, self.model.answerRestartKey(event) { return nil }
@@ -307,8 +307,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if inPanel {
                 // The board takes its keys, and the End session key, before the shortcuts: ⌘W never reaches the tab underneath.
                 if self.model.showingBoard, !self.model.showingSettings, self.model.board.key(event) { return nil }
-                // So does the outline, and it too takes the End session key: ⌘W never reaches the tab underneath.
-                if self.model.showingOutline, !self.model.showingSettings, self.model.outline.key(event) { return nil }
                 // And Resources: it too takes the End session key, so ⌘W closes the selected tab and never reaches the tab underneath.
                 if self.model.showingResources, !self.model.showingSettings, self.model.resources.key(event) { return nil }
                 // Settings › Resources takes the same keys, but only while that tab shows: the tab underneath gets none of them.
@@ -429,7 +427,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// Runs a shortcut in the window the key was pressed in (the panel or a tab window); false lets the key through (e.g. a session action with no session).
-    /// Settings, the outline and Resources are the panel's: from a tab window the key brings the panel up on it with the keyboard, and does not toggle. The board is an overlay over the window.
+    /// Settings and Resources are the panel's: from a tab window the key brings the panel up on it with the keyboard, and does not toggle. The board is an overlay over the window.
     private func perform(_ action: ShortcutAction, in surface: TabSurface) -> Bool {
         if action.isGlobal { return false }   // registered as hotkeys, not local shortcuts
         let inSession = model.showsTerminal
@@ -437,9 +435,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         switch action {
         case .settings where !inPanel:
             if !model.showingSettings { model.toggleSettings() }
-            show(keying: model.panelSurface)
-        case .outline where !inPanel && Settings.shared.outlineOn:
-            model.showOutline()
             show(keying: model.panelSurface)
         case .resources where !inPanel:
             model.showResources()
@@ -468,7 +463,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .toggleFiles where inSession: model.toggleFiles()
         // From a window with tabs the board is an overlay over it (`toggleBoard(from:)`), as the launcher is for ⌘N.
         case .sessionBoard: model.toggleBoard(from: surface)
-        case .outline where Settings.shared.outlineOn: model.toggleOutline()
         case .resources: model.toggleResources()
         case .splitSideBySide where inSession: model.askSplit(.sideBySide)
         case .splitStacked where inSession: model.askSplit(.stacked)
@@ -706,8 +700,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // End Sessions on the Quit card, and no other quit: what must be on record before the save, then the sessions themselves after it.
         let ending = endsSessionsAtQuit ? model.sessionsToEndAtQuit() : []
         model.saveSessions()
-        // The outline's last change, after any write under way (a signal stop saves nothing: at most the last half second is lost).
-        model.outline.saveForQuit()
         model.quitting = true
         if !ending.isEmpty {
             // Waits until zmx lists none of them, or the exit would outrun it. `quitting` is set, so a pane whose session ends here closes no tab:
@@ -983,11 +975,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else if key.isPanel {
             panel.makeKeyAndOrderFront(nil)
             putPanelInFront()
-            // A tab under the board, the outline or Settings isn't on screen, so it doesn't take focus. The outline puts the caret back in its bullet.
+            // A tab under the board or Settings isn't on screen, so it doesn't take focus.
             if model.panelShowsTerminal, let session = model.panelSession {
                 session.focus()
-            } else if model.showingOutline, !model.showingSettings {
-                model.outline.restoreCaret()
             } else {
                 model.focusToken += 1
             }
@@ -1234,7 +1224,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--peer"), i + 1 < CommandLine.a
     exit(PeerRelay.run(CommandLine.arguments[i + 1], host: MacPeerHost()))
 }
 
-// `Varnick --mcp --pane <id> [--screen] [--panel] [--automations] [--panes] [--outline-append] [--notify]` is the MCP server every Claude pane starts, with the sets `ClaudeSession.launchClaude` names
+// `Varnick --mcp --pane <id> [--screen] [--panel] [--automations] [--panes] [--notify]` is the MCP server every Claude pane starts, with the sets `ClaudeSession.launchClaude` names
 // (`ScreenMCP`): JSON-RPC on standard input and output, each tool call one line on the peer socket. The arguments name the sets of tools
 // it lists (the screen tools when none is named). It never reads or acts. Like `--peer`, it runs before anything of the app starts, and
 // it exits when its input ends.
@@ -1468,11 +1458,6 @@ if let i = CommandLine.arguments.firstIndex(of: "--embed-check") {
         Task { @MainActor in exit(await EmbedCommands.check(Array(CommandLine.arguments.dropFirst(i + 1)))) }
         RunLoop.main.run()
     }
-}
-
-// `Varnick --outline-check <file> [<out>]`: see OutlineCheck. It touches only the paths it is given (where-it-breaks, The rename) and exits.
-if let i = CommandLine.arguments.firstIndex(of: "--outline-check") {
-    exit(OutlineCheck.run(Array(CommandLine.arguments.dropFirst(i + 1))))
 }
 
 // `Varnick --rerank-eval <checkpoint> <eval> <reference> [<output>] [--max-diff <bar>]` checks the local relevance model against

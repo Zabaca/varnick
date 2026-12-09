@@ -30,7 +30,7 @@ struct PanelKeyCount: Equatable {
 
 /// One key `keys` presses: a character of `text`, or a combo. A character carries itself and no modifiers, as the screen tool `type`'s do; a
 /// combo is read against the current layout by `ScreenKeys.parse`. The key code is the layout's for both, so a handler that reads it (the board's
-/// D, the Outline's ↩) and one that reads the characters (a text field) both see what the key would give.
+/// D) and one that reads the characters (a text field) both see what the key would give.
 struct PanelKey {
     let keyCode: UInt16
     /// ⌃ ⌥ ⇧ ⌘ as pressed.
@@ -135,11 +135,11 @@ struct PanelKey {
 }
 
 enum PanelKeys {
-    /// How near two timestamps are to be one key's: a re-posted copy (the Outline's queue sends a key again) comes back requantized, by about
+    /// How near two timestamps are to be one key's: a re-posted copy comes back requantized, by about
     /// 5e-10 s in the probe, while the user's own keys are never within this of a stamp, which are at least `stampGap` apart.
     static let stampTolerance: TimeInterval = 1e-6
     static let stampGap: TimeInterval = 0.001
-    /// How long a stamp is kept: the Outline sends a queued key again within a second or so.
+    /// How long a stamp is kept: a copy posted again comes within a second or so.
     static let stampLife: TimeInterval = 60
 
     // MARK: Arguments
@@ -180,7 +180,7 @@ enum PanelKeys {
     /// call before anything is sent. The monitor runs before the shortcuts, so each of these would act: the End session, Mark tab done
     /// and Restart session keys as bound; Varnick's own anywhere-shortcuts (`ScreenKeys.refusal`), which include Listening's; the keys that
     /// start a terminal or open Settings, whose switches govern sessions; ⌘Q; and paste, which would put the user's clipboard where the
-    /// session can read it (the Outline, then `outline_read`). ⌥⌘V is the Outline's Place mirror and is allowed. The shortcuts are matched as the
+    /// session can read it. The shortcuts are matched as the
     /// key monitor does (`Settings.action(for:)`), which also answers ⌘⇧= to a ⌘= binding.
     @MainActor static func neverSent(_ key: PanelKey) -> String? {
         if let why = ScreenKeys.refusal(of: key.combo) { return why }
@@ -197,7 +197,7 @@ enum PanelKeys {
         }
         if key.modifiers.contains(.command) {
             if layoutCodes(of: "q").contains(Int(key.keyCode)) { return "\(key.label) quits Varnick" }
-            if !key.modifiers.contains(.option), layoutCodes(of: "v").contains(Int(key.keyCode)) {
+            if layoutCodes(of: "v").contains(Int(key.keyCode)) {
                 return "\(key.label) pastes the user's clipboard, which a session could then read"
             }
         }
@@ -282,12 +282,8 @@ extension PanelAccess {
             if let why = send(key, model, caller: caller, first: sent == PanelKeyCount()) { throw stop(why) }
             if key.isText { sent.characters += 1 } else { sent.keys += 1 }
             try? await Task.sleep(for: key.isText ? ScreenKeys.characterPace : ScreenKeys.comboPace)
-            // The Outline queues keys while its caret moves to another bullet and sends them again once it has landed: the next key waits for that.
-            if model.showingOutline, !(await model.outline.keysSettled()) {
-                throw stop("the Outline had not finished with the last key (its caret still moving, or keys waiting): try the rest again")
-            }
         }
-        return Answered(text: "Sent \(sent.text). This says what was sent, not what it did: read panel, or board_read or outline_read with as_shown, to see.",
+        return Answered(text: "Sent \(sent.text). This says what was sent, not what it did: read panel or board_read to see.",
                         counts: "sent \(sent.of(asked))")
     }
 

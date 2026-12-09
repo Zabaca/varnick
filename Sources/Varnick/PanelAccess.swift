@@ -20,13 +20,9 @@ enum PanelRefusal: Error {
     case gone
     /// A call from a session started before the Problems board was removed: `show` with `view: problems` or `!problems`, `board_read` with `tab: problems`.
     case problemsRemoved
-    /// The Outline switch (Settings › Experimental) is off.
-    case outlineOff
     /// The arguments are not ones the tool takes.
     case bad(String)
-    /// The Outline can't be read from its file (unreadable, newer, or still loading); the message is the Outline's own reason.
-    case outlineUnavailable(String)
-    /// An edit that changed nothing, with the reason: the tree's own refusal, or the user's caret being in the way.
+    /// A call that changed nothing, with the reason (`find_open` on a result with no tab to open).
     case refused(String)
     /// `keys` sent nothing, with the reason.
     case keysRefused(String)
@@ -49,12 +45,10 @@ enum PanelRefusal: Error {
         case .noPane: "No Claude session in Varnick's panes on this Mac has this pane id"
         case .controlled: "This session is shown as a card because another Mac or a device is in control of it, so it is not one of this Mac's panes to answer for"
         case .unknownTool(let name): "Unknown tool \(name)"
-        case .unknownID: "No such id. Ids come from panel, board_read and outline_read (s1… for panes and cards, o1… for the Outline's rows): read one of those first"
+        case .unknownID: "No such id. Ids come from panel and board_read (s1… for panes and cards): read one of those first"
         case .gone: "gone: read again"
         case .problemsRemoved: "The Problems board was removed from Varnick: there is no Problems tab to show or read. The session board has Sessions and Runs"
-        case .outlineOff: "The Outline is off: the user can turn it on in Settings › Experimental"
         case .bad(let why): why
-        case .outlineUnavailable(let why): why
         case .refused(let why): "Nothing was changed: \(why)"
         case .keysRefused(let why): "Nothing was sent: \(why)"
         case .keysStopped(let why, let sent, let asked): "Stopped after sending \(sent.of(asked)): \(why)"
@@ -83,10 +77,8 @@ enum PanelRefusal: Error {
         case .unknownID: "unknown id"
         case .gone: "gone"
         case .problemsRemoved: "problems removed"
-        case .outlineOff: "outline off"
         case .bad: "bad arguments"
-        case .outlineUnavailable: "outline unavailable"
-        case .refused: "edit refused"
+        case .refused: "refused"
         case .keysRefused: "keys refused"
         case .keysStopped: "keys stopped"
         case .notDone(let kind, _): "not done: " + kind.word
@@ -98,8 +90,7 @@ enum PanelRefusal: Error {
 }
 
 /// The ids of one kind that a pane has been given in the replies: `s1`, `s2`… for panes and cards (a card's id is a pane's, so they share
-/// one table) and `o1`… for the Outline's rows (one for each row path). The same target gets the same id at every read, and a new one the
-/// next number. A target that has since gone keeps its number.
+/// one table). The same target gets the same id at every read, and a new one the next number. A target that has since gone keeps its number.
 struct PanelIDs<Target: Hashable> {
     let prefix: Character
     private var numbers: [Target: Int] = [:]
@@ -149,7 +140,7 @@ final class PanelAccess {
         postedStamps.contains { abs($0 - event.timestamp) < PanelKeys.stampTolerance }
     }
 
-    /// The timestamps of the key-downs `keys` made, kept a minute so the Outline's queued keys, sent again later, are still known.
+    /// The timestamps of the key-downs `keys` made, kept a minute so a copy of one posted again later is still known.
     var postedStamps: [TimeInterval] = []
 
     /// Whether the user pressed a key in the panel within `typingQuiet`.
@@ -157,10 +148,6 @@ final class PanelAccess {
 
     /// Each calling pane's ids: held in memory only, kept for the pane's life, and dropped once it has gone.
     private var tables: [UUID: PanelIDs<UUID>] = [:]
-    /// The same for the Outline's rows (`o` ids), per calling pane.
-    private var outlineTables: [UUID: PanelIDs<OutlinePath>] = [:]
-    /// What each calling pane has read of the Outline's rows, so an edit to a field it hasn't read, or that changed since, is refused.
-    private var outlineKnown: [UUID: OutlineKnowledge] = [:]
     /// How many messages each sending pane has sent in the last minute (`SendRate`), held in memory only.
     var sendRates: [UUID: SendRate] = [:]
     /// The paired Mac a pane that sent this Mac a message is on, so the receiver's answer routes back even before the board lists that Mac's tab. In memory only.
@@ -177,42 +164,6 @@ final class PanelAccess {
     func target(_ text: String?, caller: UUID) throws -> UUID {
         guard let text, let found = tables[caller]?.target(text) else { throw PanelRefusal.unknownID }
         return found
-    }
-
-    /// A row's id in the calling pane's table.
-    func outlineID(for path: OutlinePath, caller: UUID) -> String {
-        outlineTables[caller, default: PanelIDs(prefix: "o")].id(for: path)
-    }
-
-    /// The row path an `o` id was given for in the calling pane's table; an id never given is refused.
-    func outlinePath(_ text: String?, caller: UUID) throws -> OutlinePath {
-        guard let text, let found = outlineTables[caller]?.target(text) else { throw PanelRefusal.unknownID }
-        return found
-    }
-
-    /// A read listed this row for the calling pane.
-    func sawOutline(_ path: OutlinePath, text: String, note: String?, caller: UUID) {
-        outlineKnown[caller, default: OutlineKnowledge()].read(path, text: text, note: note)
-    }
-
-    /// The calling pane's own edit made these rows and named them with their text: it knows them as a read would.
-    func learnedOutline(_ paths: [OutlinePath], in tree: OutlineTree, caller: UUID) {
-        for path in paths { outlineKnown[caller, default: OutlineKnowledge()].read(path, in: tree) }
-    }
-
-    /// The calling pane's own edit moved or mirrored the row it knew at `old` to `new`: it knows it as it did.
-    func carriedOutline(from old: OutlinePath, to new: OutlinePath, caller: UUID) {
-        outlineKnown[caller, default: OutlineKnowledge()].carry(from: old, to: new)
-    }
-
-    /// Why the calling pane may not set `field` of `path` now (it never read it, or it differs from what it read), or nil.
-    func outlineStaleness(of field: OutlineField, at path: OutlinePath, in tree: OutlineTree, caller: UUID) -> String? {
-        (outlineKnown[caller] ?? OutlineKnowledge()).freshness(of: field, at: path, in: tree).refusal
-    }
-
-    /// The calling pane set `field` of `path`: it knows what is there.
-    func setOutline(_ field: OutlineField, at path: OutlinePath, in tree: OutlineTree, caller: UUID) {
-        outlineKnown[caller, default: OutlineKnowledge()].set(field, at: path, in: tree)
     }
 
     // MARK: The call
@@ -261,7 +212,7 @@ final class PanelAccess {
 
     /// The tools that answer a session whose pane another machine controls, in a tab of this Mac: the pane tools (option 04 of
     /// `panes-open-only-by-hand-at-a-mac`; `tab_open` too, which adds a tab of this Mac's own, and `tab_done`, which ends one) and, at the user's word of 2026-10-17, the reads that only describe (`panel`, `board_read`, `pane_read`).
-    /// Whatever presses a key, shows a view or acts on the Outline keeps the refusal: the card has no screen of its own to act on.
+    /// Whatever presses a key or shows a view keeps the refusal: the card has no screen of its own to act on.
     /// `find` and `session_read` describe too (option 01 of `sessions-cant-search-sessions`); `find_open` adds a pane there, and refuses what would open on this Mac.
     static let answersControlled: Set<String> = [PaneMCP.open, PaneMCP.close, PaneMCP.tabOpen, PaneMCP.tabDone, PaneMCP.projectSearch, SendMCP.send, "panel", "\(BoardPanelView.name)_read", "\(PanePanelView.name)_read",
                                                  FindMCP.find, FindMCP.sessionRead, FindMCP.open]
@@ -303,7 +254,7 @@ final class PanelAccess {
         let view = type.init(model: model)
         guard acts else {
             let text = try await view.read(request.args, caller: caller)
-            // A read may have waited (the Outline's file): the pane can have changed meanwhile.
+            // A read may have waited: the pane can have changed meanwhile.
             _ = try callingPane(request.pane, in: model, allowingControlled: lifted)
             return Answered(text: text)
         }
@@ -345,12 +296,10 @@ final class PanelAccess {
 
     /// Tables of panes that have gone are dropped.
     private func prune(in model: LauncherModel) {
-        guard !tables.isEmpty || !outlineTables.isEmpty || !outlineKnown.isEmpty || !sendRates.isEmpty else { return }
+        guard !tables.isEmpty || !sendRates.isEmpty else { return }
         let open = Set(model.tabs.flatMap { $0.sessions.map(\.id) })
         sendRates = sendRates.filter { open.contains($0.key) }
         tables = tables.filter { open.contains($0.key) }
-        outlineTables = outlineTables.filter { open.contains($0.key) }
-        outlineKnown = outlineKnown.filter { open.contains($0.key) }
     }
 
     // MARK: show
@@ -379,7 +328,6 @@ final class PanelAccess {
             case "search":
                 act = {
                     model.hideBoard()
-                    model.hideOutline()
                     model.hideResources()
                     // With a tab showing the search takes its place; with none it is already underneath and its query stays. The keyboard
                     // moves to it only if the panel already has the keyboard.
@@ -387,11 +335,7 @@ final class PanelAccess {
                 }
             case "board": act = { model.showBoard(.sessions) }
             case "problems": throw PanelRefusal.problemsRemoved
-            // The caret goes into a bullet only if the panel has the keyboard already; the file is read as showing it would.
-            case "outline":
-                guard Settings.shared.outlineOn else { throw PanelRefusal.outlineOff }
-                act = { model.showOutline(focusing: key) }
-            default: throw PanelRefusal.bad("view is search, board or outline")
+            default: throw PanelRefusal.bad("view is search or board")
             }
         case "pane":
             let target = try self.target(value, caller: caller)
@@ -414,11 +358,10 @@ final class PanelAccess {
             let name = String(value.lowercased().drop(while: { $0 == "!" }))
             guard let command = LauncherCommand.allCases.first(where: { $0.names.contains(name) }) else {
                 if name == "problems" { throw PanelRefusal.problemsRemoved }
-                let known = LauncherCommand.available.filter { $0.sessionRefusal == nil }.map(\.rawValue)
+                let known = LauncherCommand.allCases.filter { $0.sessionRefusal == nil }.map(\.rawValue)
                 throw PanelRefusal.bad("No such command. These are: " + known.joined(separator: ", "))
             }
             if let why = command.sessionRefusal { throw PanelRefusal.bad("A session may not run !\(command.rawValue): \(why)") }
-            guard LauncherCommand.available.contains(command) else { throw PanelRefusal.outlineOff }
             opensTab = command == .transcript
             act = { model.run(command, clearingQuery: false, focusing: key) }
         }
@@ -470,9 +413,6 @@ final class PanelAccess {
 
     var panelWindow: LauncherPanel? { NSApp.windows.first { $0 is LauncherPanel } as? LauncherPanel }
 
-    /// Whether the panel is up and key: only then can a bullet have the caret.
-    var panelHasKeyboard: Bool { panelWindow.map { $0.isVisible && $0.isKeyWindow } ?? false }
-
     /// What the panel shows, in the order the view picks it (`LauncherView`), and what has the keyboard (the order the key monitor and
     /// the cards give it). Never the search field's text.
     private func panelText(_ model: LauncherModel, caller: UUID) -> String {
@@ -487,9 +427,6 @@ final class PanelAccess {
         } else if model.showingBoard {
             lines += boardLines(model, caller: caller)
             focus = "the session board"
-        } else if model.showingOutline {
-            lines += outlineLines(model, caller: caller)
-            focus = "the outline"
         } else if model.showingResources {
             lines.append("Showing: Resources")
             focus = "Resources"
@@ -577,16 +514,6 @@ final class PanelAccess {
         if pane.isShell { return "terminal" }
         if pane.isLiveTranscript { return "transcript" }
         return "Claude"
-    }
-
-    /// The Outline: its zoom's crumbs, the filter's words, Show completed, the caret and the selection, from the model and never a text view. The
-    /// bullets themselves are `outline_read`'s. While the file is not read yet, or can't be, it says so (it loads when the Outline shows).
-    private func outlineLines(_ model: LauncherModel, caller: UUID) -> [String] {
-        let outline = model.outline
-        if let problem = outline.load.problem { return ["Showing: the outline (\(problem))"] }
-        let reading = OutlineReading(tree: outline.tree) { self.outlineID(for: $0, caller: caller) }
-        let view = outline.shownForSessions(panelHasKeyboard: panelHasKeyboard, onScreen: true)
-        return ["Showing: the outline"] + reading.state(view).map { "  " + $0 }
     }
 
     /// The board: its tab and the selected card.
