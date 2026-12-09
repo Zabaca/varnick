@@ -1,7 +1,8 @@
 import Foundation
 
 // The pure rules of moving a pane to another tab (option 01 of `panes-cant-leave-their-tab`), which `make check-move` covers: the picker's rows and refusals, where the pane lands
-// and what the source is left with, the origin it takes, and which panes a Mac viewing a host's tabs finds moved. `LauncherModel.movePane` does the moving.
+// and what the source is left with, the origin it takes, what is under a pane dragged out of its tab, and which panes a Mac viewing a host's tabs finds moved.
+// `LauncherModel.movePane` does the moving.
 
 public enum PaneMove {
     // MARK: What the picker lists
@@ -75,6 +76,14 @@ public enum PaneMove {
         return source.lock
     }
 
+    /// Why `pane` of `source` can't join the tab `target`, or nil: it can't be moved at all (`refusal(of:pane:machine:)`), the tab runs on another machine (a pane joins only tabs of
+    /// the machine it runs on), or the tab can't take a pane. The one reading the picker's choice, a drop and the drag's ghost share, so they can't disagree.
+    public static func refusal<ID: Hashable>(of source: TabFacts<ID>, pane: String, machine: String?, joining target: TabFacts<ID>, targetMachine: String?) -> String? {
+        if let reason = refusal(of: source, pane: pane, machine: machine) { return reason }
+        guard target.host == source.host else { return "\(pane) runs on this Mac: it can join only this Mac's tabs." }
+        return refusal(of: target, pane: pane, machine: targetMachine)
+    }
+
     // MARK: Where the pane lands
 
     /// Where the pane goes in the target tab's layout.
@@ -112,6 +121,52 @@ public enum PaneMove {
             let other = with.lowercased()
             guard target.panes.contains(other), !source.panes.contains(other) else { return nil }
             return Arrangement(source: source.swapping(moved, other), target: target.swapping(other, moved))
+        }
+    }
+
+    // MARK: What a pane dragged out of its tab is over
+
+    /// A window a dragged pane can be let go over, as the pointer finds it (AppKit's screen space, the origin bottom left).
+    public struct DropWindow<ID: Hashable> {
+        public var id: ID
+        public var frame: WindowRect
+        /// Where its strip's tabs are, or the whole window for one that shows no tab (so a pane can still be dropped into it as a tab of its own).
+        public var strip: WindowRect?
+        /// The tabs the strip shows, each by its own rectangle.
+        public var tabs: [(id: ID, rect: WindowRect)]
+        /// The panes area of the tab it shows.
+        public var panes: WindowRect?
+
+        public init(id: ID, frame: WindowRect, strip: WindowRect?, tabs: [(id: ID, rect: WindowRect)], panes: WindowRect?) {
+            self.id = id
+            self.frame = frame
+            self.strip = strip
+            self.tabs = tabs
+            self.panes = panes
+        }
+    }
+
+    /// What is under the pointer while a pane is dragged.
+    public enum DropSpot<ID: Hashable>: Equatable {
+        /// A window's panes area: that tab's zones decide (the dragged pane's own tab is the drag within it).
+        case panes(window: ID)
+        /// A tab in a strip: the pane joins it beside its focused pane.
+        case tab(window: ID, tab: ID)
+        /// A strip between or after its tabs: a tab of its own there.
+        case strip(window: ID)
+        /// Part of a window that takes nothing (its header, its file tree).
+        case nowhere
+        /// Over no window of the Space: a window of its own where it is let go.
+        case newWindow
+
+        /// What `point` is over. `windows` are those of the Space that are up, front first: the first that holds the point decides, so a window over another's strip takes the drop, and
+        /// inside it a tab comes before the strip's gaps, and those before the panes.
+        public static func at(_ point: (x: Double, y: Double), windows: [DropWindow<ID>]) -> DropSpot {
+            guard let window = windows.first(where: { $0.frame.holds(point) }) else { return .newWindow }
+            if let tab = window.tabs.first(where: { $0.rect.holds(point) }) { return .tab(window: window.id, tab: tab.id) }
+            if let strip = window.strip, strip.holds(point) { return .strip(window: window.id) }
+            if let panes = window.panes, panes.holds(point) { return .panes(window: window.id) }
+            return .nowhere
         }
     }
 
@@ -169,5 +224,12 @@ public enum PaneMove {
             let staying = tab.panes.filter { pane in !leaving.contains { $0.pane.lowercased() == pane.lowercased() } }
             return staying.count + tab.others + arriving.count == 0 ? tab.tab : nil
         }
+    }
+}
+
+extension WindowRect {
+    /// Whether the point is inside, edges included.
+    func holds(_ point: (x: Double, y: Double)) -> Bool {
+        point.x >= x && point.x <= maxX && point.y >= y && point.y <= maxY
     }
 }

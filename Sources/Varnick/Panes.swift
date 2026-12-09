@@ -776,9 +776,10 @@ struct TerminalLeaf: View {
             }
             .environment(\.colorScheme, .dark)
         }
-        // Grabbed by the grip at its top centre to move the pane (`PaneDrag`); only a tab of several panes has one.
+        // Grabbed by the grip at its top centre to move the pane (`PaneDrag`). Every pane has one, a tab's only pane included: it can be dragged into another tab or a window of its own.
+        // A maximized pane has none (the one pane in sight, whose tab holds others).
         .overlay(alignment: .top) {
-            if split { PaneGrip(session: session, drag: tab.paneDrag, hovering: hovering) }
+            if tab.maximizedPane == nil { PaneGrip(session: session, drag: tab.paneDrag, hovering: hovering) }
         }
         .onHover { hovering = $0 }
         .reportsPaneFrame(of: session)

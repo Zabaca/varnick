@@ -133,6 +133,48 @@ expect("a pane of another machine's tab is refused with a sentence naming the Ma
 expect("a locked tab says its own reason", PaneMove.refusal(of: tab(1, nil, lock: "Take over to change this tab."), pane: "x", machine: nil) == "Take over to change this tab.")
 expect("a tab closing says so", PaneMove.refusal(of: tab(1, nil, unavailable: true), pane: "x", machine: nil)?.isEmpty == false)
 
+// MARK: Why a pane can't join a tab (the drop's and the ghost's reading)
+
+func name(_ host: String?) -> String? { host.map { _ in "Mac-B" } }
+func joins(_ from: PaneMove.TabFacts<Int>, _ into: PaneMove.TabFacts<Int>) -> String? {
+    PaneMove.refusal(of: from, pane: "Claude", machine: name(from.host), joining: into, targetMachine: name(into.host))
+}
+expect("a pane of this Mac joins another of this Mac's tabs", joins(tab(1, nil), tab(2, w1)) == nil)
+let acrossMachines = joins(tab(1, nil), tab(2, w1, host: "peer-id"))
+expect("it can't join another machine's tab, and the sentence says it runs on this Mac", acrossMachines == "Claude runs on this Mac: it can join only this Mac's tabs.", "\(String(describing: acrossMachines))")
+expect("a pane of another machine's tab is refused before the target is looked at", joins(tab(1, nil, host: "peer-id"), tab(2, w1))?.contains("Mac-B") == true)
+expect("so is one that goes to a tab of the same other machine, until slice 3", joins(tab(1, nil, host: "peer-id"), tab(2, w1, host: "peer-id")) != nil)
+expect("a locked target says why", joins(tab(1, nil), tab(2, w1, lock: "Take over to change this tab.")) == "Take over to change this tab.")
+expect("a locked source says why, whatever the target", joins(tab(1, nil, lock: "Take over to change this tab."), tab(2, w1)) == "Take over to change this tab.")
+expect("a target that is closing takes nothing", joins(tab(1, nil), tab(2, w1, unavailable: true)) != nil)
+
+// MARK: What a pane dragged out of its tab is over
+
+let wa = UUID(), wb = UUID(), wc = UUID()
+func rect(_ x: Double, _ y: Double, _ w: Double, _ h: Double) -> WindowRect { WindowRect(x: x, y: y, width: w, height: h) }
+// Window A (0,0)-(1000,700) with a strip on its top edge (y 660...700), two tabs and panes below; window B in front of it over (800,300)-(1400,700), its own strip and panes; C is an empty
+// window far right, whose strip is its whole window.
+func dropWindows() -> [PaneMove.DropWindow<UUID>] {
+    let b = PaneMove.DropWindow(id: wb, frame: rect(800, 300, 600, 400), strip: rect(800, 660, 600, 40), tabs: [(id: wb, rect: rect(800, 660, 120, 40))], panes: rect(800, 300, 600, 360))
+    let a = PaneMove.DropWindow(id: wa, frame: rect(0, 0, 1000, 700), strip: rect(0, 660, 1000, 40),
+                                tabs: [(id: wa, rect: rect(0, 660, 150, 40)), (id: UUID(), rect: rect(154, 660, 150, 40))], panes: rect(0, 0, 780, 660))
+    let c = PaneMove.DropWindow(id: wc, frame: rect(1500, 0, 400, 400), strip: rect(1500, 0, 400, 400), tabs: [], panes: nil)
+    return [b, a, c]
+}
+let spot = { (x: Double, y: Double) in PaneMove.DropSpot.at((x: x, y: y), windows: dropWindows()) }
+expect("over a window's panes area is the panes of that window", spot(300, 300) == .panes(window: wa))
+if case .tab(let window, _) = spot(200, 680) { expect("over a tab in a strip is that tab, in that window", window == wa) } else { expect("over a tab in a strip is that tab", false, "\(spot(200, 680))") }
+expect("over a strip between or after its tabs is the strip", spot(600, 680) == .strip(window: wa))
+expect("over a window's file tree or header, outside its strip and panes, takes nothing", spot(900, 100) == .nowhere && spot(790, 100) == .nowhere)
+expect("a window in front takes the point over the one behind it, strip and panes alike", spot(850, 500) == .panes(window: wb) && spot(850, 680) != .strip(window: wa))
+expect("over the front window's tab is that tab", { if case .tab(let w, _) = spot(850, 680) { w == wb } else { false } }())
+expect("outside every window is a window of its own", spot(1450, 100) == .newWindow && spot(-5, 10) == .newWindow)
+expect("a window that shows no tab is dropped into by its whole window", spot(1700, 200) == .strip(window: wc))
+expect("a window's edge is inside it", spot(0, 0) == .panes(window: wa) && spot(1400, 700) == .strip(window: wb))
+expect("no windows is a window of its own wherever", PaneMove.DropSpot<UUID>.at((x: 1, y: 1), windows: []) == .newWindow)
+let gapWindow = PaneMove.DropWindow(id: wa, frame: rect(0, 0, 500, 300), strip: nil, tabs: [], panes: nil)
+expect("a window with neither strip nor panes (not laid out yet) takes nothing", PaneMove.DropSpot.at((x: 10, y: 10), windows: [gapWindow]) == .nowhere)
+
 // MARK: The origin a pane takes
 
 expect("joining a tab made for another machine, the pane takes that machine as its origin", PaneMove.origin(of: nil, joining: ["Mac-B", "Mac-B"]) == "Mac-B")
