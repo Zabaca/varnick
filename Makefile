@@ -297,11 +297,12 @@ check-scratch:
 # check fails when anything is gone or renamed, when the record or the catalog (skill/kit.md) lacks something, or when a colour can't be read in a theme (scripts/check-kit.ts);
 # and freezing a page (skill/freeze.ts), with the layers above Varnick's (the user's folder and the project's: nearest piece wins, tokens cascade; scripts/kit-layers.test.ts) and
 # which keys the kit's script gives a deck and a tab (scripts/kit-keys.test.ts), the gallery's model, a layer's catalog and examples and keeping a piece into a layer
-# (scripts/kit-gallery.test.ts), and that every piece of Varnick's kit is in the gallery with an example (check-kit.ts). Offline, on the Bun `make build` fetches. `app-guard` runs it. After an addition:
+# (scripts/kit-gallery.test.ts), that every piece of Varnick's kit is in the gallery with an example (check-kit.ts), and the markup layer (data-kit-markup) in kit.js against a stand-in document
+# (scripts/kit-markup.test.ts) and the script that reads a round of marks over a stand-in CDP socket (skill/read-marks.ts; scripts/kit-markup-read.test.ts). Offline, on the Bun `make build` fetches. `app-guard` runs it. After an addition:
 # `bun scripts/check-kit.ts --record`.
 check-kit:
 	@.build/release/bun scripts/check-kit.ts
-	@.build/release/bun test scripts/kit.test.ts scripts/kit-layers.test.ts scripts/kit-keys.test.ts scripts/kit-gallery.test.ts scripts/scratch-freeze.test.ts
+	@.build/release/bun test scripts/kit.test.ts scripts/kit-layers.test.ts scripts/kit-keys.test.ts scripts/kit-gallery.test.ts scripts/scratch-freeze.test.ts scripts/kit-markup.test.ts scripts/kit-markup-read.test.ts
 
 # Scratch's server over real HTTP against a temporary project: the kit by one name, one React shared by a page and the kit, the kit's stylesheet and script by path, pages written
 # before the kit loading as before, a frozen page, and the user's and the project's layers made after the server started (the nearest piece, the tokens, one React for pieces outside

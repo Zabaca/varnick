@@ -1,13 +1,13 @@
 // make check-kit: Varnick's kit (apps/scratch/kit) is add-only by version. A version records what a page may use (the pieces and their props, the classes, the tokens, the
-// hooks kit.js reads) in kit/exports.json, and this check fails when the kit has lost or renamed any of it, when it has something the record lacks (record it:
+// hooks kit.js reads, the files it loads by path) in kit/exports.json, and this check fails when the kit has lost or renamed any of it, when it has something the record lacks (record it:
 // `bun scripts/check-kit.ts --record`), when a version has no record or a record has no version, when a piece is missing from the catalog or from the gallery (gallery.json lists
 // each export once, in the words kit.md has for it, and examples.jsx has an example for each entry), when kit.md leaves out a class a plain page writes, and when a colour can't be read in one of the themes. Offline.
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { stripComments } from "../apps/scratch/gallery.ts";
-import { galleryFiles, kitVersions } from "../apps/scratch/kit.ts";
+import { filesNamedBy, galleryFiles, kitVersions } from "../apps/scratch/kit.ts";
 
-type Surface = { exports: Record<string, string[]>; classes: string[]; tokens: string[]; hooks: string[] };
+type Surface = { exports: Record<string, string[]>; classes: string[]; tokens: string[]; hooks: string[]; files: string[] };
 
 const recordFile = "exports.json";
 const unique = (items: Iterable<string>) => [...new Set(items)].sort();
@@ -71,11 +71,15 @@ export function surfaceOf(versionDir: string): Surface {
   const css = stripComments(readFileSync(join(versionDir, "kit.css"), "utf8"));
   const script = readFileSync(join(versionDir, "kit.js"), "utf8");
   const pieces = exportsOf(join(versionDir, "index.jsx"));
+  const files = filesNamedBy(script);
+  // The classes of kit.css, and of any other stylesheet kit.js loads: a page may style or hide the layer by them.
+  const sheets = [css, ...files.filter((f) => f.endsWith(".css") && f !== "kit.css" && existsSync(join(versionDir, f))).map((f) => stripComments(readFileSync(join(versionDir, f), "utf8")))];
   return {
     exports: Object.fromEntries(Object.entries(pieces).sort(([a], [b]) => a.localeCompare(b)).map(([name, props]) => [name, unique(props)])),
-    classes: unique(css.matchAll(/\.(k-[a-z0-9-]+)/g).map((m) => m[1])),
+    classes: unique(sheets.flatMap((sheet) => [...sheet.matchAll(/\.(k-[a-z0-9-]+)/g)].map((m) => m[1]))),
     tokens: unique(css.matchAll(/(--[a-z0-9-]+)\s*:/g).map((m) => m[1])),
     hooks: unique(script.matchAll(/data-kit-[a-z]+/g).map((m) => m[0])),
+    files,
   };
 }
 
@@ -102,6 +106,7 @@ function droppedProblems(kitDir: string): string[] {
     dropped("the class", was.classes, now.classes);
     dropped("the token", was.tokens, now.tokens);
     dropped("the hook", was.hooks, now.hooks);
+    dropped("the file", was.files, now.files);
   }
   return problems;
 }
@@ -214,6 +219,7 @@ export function checkKit(options: { kitDir: string; catalog: string }): string[]
       ...now.classes.filter((c) => !was.classes.includes(c)),
       ...now.tokens.filter((t) => !was.tokens.includes(t)),
       ...now.hooks.filter((h) => !was.hooks.includes(h)),
+      ...now.files.filter((f) => !was.files.includes(f)),
     ];
     if (added.length) problems.push(`${version}: has ${added.join(", ")} that the record lacks; record them with \`bun scripts/check-kit.ts --record\``);
 
@@ -223,6 +229,10 @@ export function checkKit(options: { kitDir: string; catalog: string }): string[]
     // A plain page writes the classes by hand, so the catalog says each one, as a whole name (`k-card` is not `k-card-title`).
     for (const name of now.classes) {
       if (!new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(catalogText)) problems.push(`${version}: the class ${name} is not in the catalog; a plain page can't know to use it`);
+    }
+
+    for (const file of now.files) {
+      if (!existsSync(join(kitDir, version, file))) problems.push(`${version}: kit.js loads ${file}, which the version does not have`);
     }
 
     problems.push(...galleryProblems(version, join(kitDir, version), Object.keys(now.exports), catalogText));
