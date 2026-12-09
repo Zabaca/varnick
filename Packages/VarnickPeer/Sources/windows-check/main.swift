@@ -373,6 +373,26 @@ let older = Spaces.resolve(spaces: nil, current: nil, windows: saved, newID: { s
 expect("with no Spaces saved there is one, Space 1, current, holding every window", older.spaces == [Space(id: sid(50), name: "Space 1")] && older.current == sid(50) && older.windowSpace == ["a": sid(50), "b": sid(50), "c": sid(50)], "\(older)")
 expect("an empty saved list is the same as none, and a repeated id is kept once", Spaces.resolve(spaces: [], current: nil, windows: saved, newID: { sid(50) }).spaces.count == 1 && Spaces.resolve(spaces: [writing, writing, ops], current: nil, windows: saved).spaces == [writing, ops])
 
+// Editing a Space from the `:` list (slice (b)).
+expect("a rename saves a trimmed name cut to the limit", Spaces.rename(sid(1), to: "  Drafts  ", among: spaces) == .ok("Drafts") && Spaces.rename(sid(1), to: String(repeating: "x", count: 30), among: spaces) == .ok(String(repeating: "x", count: 20)))
+expect("a rename to nothing is refused", { if case .refused = Spaces.rename(sid(1), to: "   ", among: spaces) { return true } else { return false } }())
+expect("a rename to another Space's name is refused whatever the case", { if case .refused = Spaces.rename(sid(1), to: "ops", among: spaces) { return true } else { return false } }())
+expect("a rename may change only the case of the Space's own name, or keep it", Spaces.rename(sid(2), to: "OPS", among: spaces) == .ok("OPS") && Spaces.rename(sid(2), to: "Ops", among: spaces) == .ok("Ops"))
+expect("two names that are equal only after the cut are refused", { if case .refused = Spaces.rename(sid(1), to: "Ops review and then some more", among: [writing, Space(id: sid(9), name: "Ops review and then")]) { return true } else { return false } }())
+
+expect("an empty Space may be deleted, with nowhere to go when it is not the current one", Spaces.deletion(of: sid(3), among: spaces, current: sid(1), tabs: 0) == .allowed(switchTo: nil))
+expect("deleting the current Space goes to the one before it", Spaces.deletion(of: sid(3), among: spaces, current: sid(3), tabs: 0) == .allowed(switchTo: sid(2)))
+expect("deleting the first Space, when current, goes to the one after it", Spaces.deletion(of: sid(1), among: spaces, current: sid(1), tabs: 0) == .allowed(switchTo: sid(2)))
+expect("a Space with tabs is refused, with the count", Spaces.deletion(of: sid(2), among: spaces, current: sid(1), tabs: 2) == .refused("‘Ops’ holds 2 tabs: move or end them first") && Spaces.deletion(of: sid(2), among: spaces, current: sid(1), tabs: 1) == .refused("‘Ops’ holds 1 tab: move or end it first"))
+expect("the last Space stays, tabs or not", Spaces.deletion(of: sid(1), among: [writing], current: sid(1), tabs: 0) == .refused("The last Space stays") && Spaces.deletion(of: sid(1), among: [writing], current: sid(1), tabs: 3) == .refused("The last Space stays"))
+expect("a Space that is not there is refused", Spaces.deletion(of: sid(9), among: spaces, current: sid(1), tabs: 0) == .refused("There is no such Space"))
+expect("deleting down to one Space unregisters the digit keys, and to two keeps two", Spaces.registeredKeys(spaceCount: spaces.count - 3).isEmpty && Spaces.registeredKeys(spaceCount: spaces.count - 2) == [1, 2])
+
+expect("a window can be moved into another Space", Spaces.moveRefusal(windowSpace: sid(1), pendingNew: false, to: sid(2)) == nil)
+expect("a window already in the Space is refused", Spaces.moveRefusal(windowSpace: sid(2), pendingNew: false, to: sid(2)) != nil)
+expect("a window ⌘⇧N just made with no tab is refused", Spaces.moveRefusal(windowSpace: sid(1), pendingNew: true, to: sid(2)) != nil)
+expect("the panel is in no Space and is refused", Spaces.moveRefusal(windowSpace: nil, pendingNew: false, to: sid(2)) != nil)
+
 if failures > 0 {
     FileHandle.standardError.write(Data("check-windows: \(failures) of \(cases) cases failed\n".utf8))
     exit(1)

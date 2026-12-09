@@ -142,6 +142,112 @@ extension LauncherModel {
     /// Esc in the `:` list: the first press clears back to the plain prompt, the second closes (`escapeSearch`).
     func clearSpaceQuery() { query = "" }
 
+    // MARK: Editing from the list (slice (b))
+
+    static let spaceFooterHeight: CGFloat = 30
+
+    /// The selected row's Space, nil on the New row.
+    var selectedSpace: Space? {
+        let rows = spaceRows
+        guard rows.indices.contains(commandSelection), case .space(let id) = rows[commandSelection] else { return nil }
+        return spaces.first { $0.id == id }
+    }
+
+    /// Every tab in a Space's windows, hidden runs included: a Space holding any is not deleted.
+    func tabCount(in space: UUID) -> Int {
+        let ids = Set(windows(in: space).compactMap(\.id))
+        return tabs.filter { $0.windowID.map(ids.contains) ?? false }.count
+    }
+
+    func deletion(of space: Space) -> Spaces.Deletion {
+        Spaces.deletion(of: space.id, among: spaces, current: currentSpaceID, tabs: tabCount(in: space.id))
+    }
+
+    /// The window the launcher was asked from, nil when that is the panel or none.
+    var windowAskedFrom: TabSurface? {
+        (overlaySurface ?? searchTarget).flatMap { $0.isPanel ? nil : $0 }
+    }
+
+    func moveRefusal(into space: Space) -> String? {
+        let window = windowAskedFrom
+        let pendingNew = window.map { WindowTabs.isPendingNew(made: $0.isNew, tabs: tabs(in: $0).count) } ?? false
+        return Spaces.moveRefusal(windowSpace: window?.space, pendingNew: pendingNew, to: space.id)
+    }
+
+    /// ⌃R: the selected Space's name becomes a field in its row. ↩ saves (`commitSpaceRename`), esc cancels.
+    func beginSpaceRename() {
+        guard let space = selectedSpace else { return NSSound.beep() }
+        spaceNote = nil
+        spaceRenameText = space.name
+        renamingSpace = space.id
+    }
+
+    /// ↩ in the field: saves the name, or says on the row why not and leaves the field up.
+    func commitSpaceRename() {
+        guard let id = renamingSpace else { return }
+        switch Spaces.rename(id, to: spaceRenameText, among: spaces) {
+        case .refused(let why):
+            spaceNote = why
+            NSSound.beep()
+        case .ok(let name):
+            if let at = spaces.firstIndex(where: { $0.id == id }) { spaces[at].name = name }
+            saveSessions()
+            endSpaceRename()
+            clampSpaceSelection()
+        }
+    }
+
+    /// Ends the field, saving nothing, and gives the keyboard back to the search.
+    func endSpaceRename() {
+        guard renamingSpace != nil else { return }
+        renamingSpace = nil
+        spaceRenameText = ""
+        spaceNote = nil
+        focusToken += 1
+    }
+
+    /// ⌘⌫: deletes the selected Space when it holds no tab and is not the last, closing its blank windows. The current Space goes to the previous one first (the launcher goes with the
+    /// switch, as it does for ↩); another Space is deleted with the list left up.
+    func deleteSelectedSpace() {
+        guard let space = selectedSpace else { return NSSound.beep() }
+        switch deletion(of: space) {
+        case .refused(let why):
+            spaceNote = why
+            NSSound.beep()
+        case .allowed(let switchTo):
+            if let switchTo {
+                switchSpace(to: switchTo)
+                reset()
+            }
+            for window in windows(in: space.id) { closeWindow(window) }
+            keyedInSpace[space.id] = nil
+            spaces.removeAll { $0.id == space.id }
+            saveSessions()
+            clampSpaceSelection()
+        }
+    }
+
+    /// ⇧↩: the window the launcher was asked from, with all its tabs, goes into the selected Space and the keyboard follows it. The Space left keeps its keyboard on its frontmost window.
+    func moveWindowHere() {
+        guard let space = selectedSpace else { return NSSound.beep() }
+        if let why = moveRefusal(into: space) {
+            spaceNote = why
+            return NSSound.beep()
+        }
+        guard let window = windowAskedFrom else { return }
+        let leaving = currentSpaceID
+        let order = NSApp.orderedWindows
+        let heir = windows(in: leaving).filter { $0 !== window }
+            .compactMap { surface in surface.window.map { (surface, order.firstIndex(of: $0) ?? Int.max) } }
+            .min { $0.1 < $1.1 }?.0
+        window.space = space.id
+        switchSpace(to: space.id, keying: window)
+        keyedInSpace[leaving] = heir
+        reset()
+    }
+
+    private func clampSpaceSelection() { commandSelection = min(commandSelection, max(spaceRows.count - 1, 0)) }
+
     // MARK: Panel access
 
     /// The name of the Space that holds the tab a plain `find_open` would bring up, when it is not the one on screen: the conversation's open pane, or the tab the row names.
@@ -158,19 +264,33 @@ struct SpaceRow: View {
     let line: String
     let current: Bool
     let selected: Bool
+    /// The name being typed when ⌃R made the row a field; ↩ calls `save` and esc `cancel`.
+    var renaming: Binding<String>?
+    var save: () -> Void = {}
+    var cancel: () -> Void = {}
+    @FocusState private var typing: Bool
 
     var body: some View {
         HStack(spacing: 12) {
             SourceTile(source: "transcript", symbol: "rectangle.3.group")
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(space.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    if let renaming {
+                        TextField("Name", text: renaming)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13, weight: .medium))
+                            .focused($typing)
+                            .onSubmit(save)
+                            .onKeyPress(.escape) { cancel(); return .handled }
+                            .onAppear { DispatchQueue.main.async { typing = true } }
+                    } else {
+                        Text(space.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    }
                     if current { WordBadge(text: "current") }
                 }
                 Text(line).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
-            if selected { KeyHint(label: current ? "Close" : "Switch", keys: ["↩"]).font(.system(size: 11)) }
         }
         .padding(.horizontal, 10)
         .frame(height: LauncherModel.spaceRowHeight)
@@ -193,7 +313,6 @@ struct NewSpaceRow: View {
                 Text("Starts with one blank window").font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
-            if selected { KeyHint(label: "Make", keys: ["↩"]).font(.system(size: 11)) }
         }
         .padding(.horizontal, 10)
         .frame(height: LauncherModel.spaceRowHeight)

@@ -144,6 +144,47 @@ public enum Spaces {
     /// What ⇥ makes of the query: `:` and the Space's name.
     public static func completion(of space: Space) -> String { ":" + space.name }
 
+    // MARK: Editing from the `:` list (slice (b))
+
+    /// What ⌃R's ↩ comes to: the name to save, or why not (said on the row).
+    public enum Rename: Equatable {
+        case ok(String)
+        case refused(String)
+    }
+
+    /// `typed` as the new name of `id`: cut as a name is, and refused when empty or another Space's (ignoring case; the Space's own name in another case is fine).
+    public static func rename(_ id: UUID, to typed: String, among spaces: [Space]) -> Rename {
+        let name = normalized(typed)
+        if name.isEmpty { return .refused("A Space needs a name") }
+        if isTaken(name, among: spaces, except: id) { return .refused("Another Space is already called ‘\(name)’") }
+        return .ok(name)
+    }
+
+    /// What ⌘⌫ comes to.
+    public enum Deletion: Equatable {
+        /// Delete it. `switchTo` is the Space to go to when it is the current one: the one before it, else the one after.
+        case allowed(switchTo: UUID?)
+        case refused(String)
+    }
+
+    /// Deleting `id`, which holds `tabs` tabs in its windows: only when it holds none (its blank windows close with it), and never the last Space.
+    public static func deletion(of id: UUID, among spaces: [Space], current: UUID, tabs: Int) -> Deletion {
+        guard let at = spaces.firstIndex(where: { $0.id == id }) else { return .refused("There is no such Space") }
+        guard spaces.count > 1 else { return .refused("The last Space stays") }
+        guard tabs == 0 else { return .refused("‘\(spaces[at].name)’ holds \(tabs) tab\(tabs == 1 ? "" : "s"): move or end \(tabs == 1 ? "it" : "them") first") }
+        guard id == current else { return .allowed(switchTo: nil) }
+        return .allowed(switchTo: spaces[at > 0 ? at - 1 : at + 1].id)
+    }
+
+    /// Why ⇧↩ can't move the window the launcher was asked from into `target`, nil when it can. `windowSpace` is that window's Space, nil when it was asked from the panel (or no
+    /// window), which is in no Space; `pendingNew` is a window ⌘⇧N made that holds no tab yet.
+    public static func moveRefusal(windowSpace: UUID?, pendingNew: Bool, to target: UUID) -> String? {
+        guard let windowSpace else { return "Ask from a tab window: the panel stays over every Space" }
+        if pendingNew { return "This window has no tab yet" }
+        if windowSpace == target { return "This window is already in that Space" }
+        return nil
+    }
+
     // MARK: Keys
 
     /// The ⌃⌥ digits registered: one for each Space that exists, up to nine, and none while there is only one Space (user's rule of 2026-12-08, set by the coordinator on their behalf):

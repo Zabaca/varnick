@@ -423,4 +423,12 @@ Where the spec was silent:
 - ↩ on the current Space in the panel's own search closes it as esc does (hides Varnick); over an overlay it closes the overlay.
 - A hidden Space's window is labelled in the move picker, and in what a session sees of the panel, by the display it wants, since an ordered-out window may report none.
 - A saved list of Spaces is read lossily: a Space that does not decode is skipped and never fails the saved state.
-- Not built here, left to (b): the rules for rename, delete and move-here, and their checks.
+
+**As built, slice (b) (2026-12-08; ADR 0057).** The keys are the prototype's and the user has not confirmed them one by one, so they may move. As the spec says, with these choices where it was silent:
+- The line under the `:` list names the selected row's keys, dims those that can't act, and after a refused key says why in its place, until the selection or the query changes. The spec's "the row says why" is this line.
+- Delete counts every tab in the Space's windows, hidden runs included, and its message gives the count. Deleting the current Space switches first, which closes the launcher; deleting another leaves the list up.
+- A rename that changes only the case of the Space's own name is allowed.
+- Rename is a field in the row; while it is up every key is the field's, and a session may press none (Panel access refuses them, as it refuses the three keys at any time).
+- The Space left by a move keeps its keyboard on its frontmost remaining window, else the panel when it has none.
+- The menu gets no rename, delete or move item: the spec lists none.
+- Not built: nothing of (b) is left out. Unverified by running: that the keys reach the field (⌘⌫ may be taken by text editing) and the row field's focus.
