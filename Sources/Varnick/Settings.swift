@@ -159,7 +159,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .fontSmaller: "Smaller text"
         case .fontReset: "Default text size"
         case .goToSpace1, .goToSpace2, .goToSpace3, .goToSpace4, .goToSpace5, .goToSpace6, .goToSpace7, .goToSpace8, .goToSpace9:
-            "Go to Space \(spaceDigit ?? 0) (anywhere; the Spaces in order, only while it exists)"
+            "Go to Space \(spaceDigit ?? 0) (anywhere; the Spaces in order, while there are two or more)"
         }
     }
 

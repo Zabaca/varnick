@@ -97,12 +97,16 @@ enum ScreenKeys {
         return KeyCombo(keyCode: key.code, modifiers)
     }
 
+    /// The ⌃⌥ digits registered system-wide now (`AppDelegate.registerSpaceHotKeys` sets it).
+    @MainActor static var registeredSpaceDigits: [Int] = []
+
     /// Why a session may not press the combo, nil when it may. Varnick's own shortcuts that work anywhere, as bound now: they would act
     /// on Varnick, and showing the panel would send the rest of the call into it. And log out, lock screen and Force Quit at macOS's
     /// default bindings: they end Varnick and every session, or take the Mac from the user. Every other combo goes to the app in front.
     @MainActor
     static func refusal(of combo: KeyCombo) -> String? {
-        let own = ShortcutAction.allCases.filter(\.isGlobal)
+        // The Space digits count only while they are registered: with one Space they are the app in front's.
+        let own = ShortcutAction.allCases.filter { $0.isGlobal && ($0.spaceDigit.map(registeredSpaceDigits.contains) ?? true) }
         if own.contains(where: { Settings.shared.combo($0) == combo }) {
             return "\(combo.label) is one of Varnick's own shortcuts, which a session may not press"
         }

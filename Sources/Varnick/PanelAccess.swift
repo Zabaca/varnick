@@ -475,10 +475,10 @@ final class PanelAccess {
         }
         // Each tab window is a place a tab shows, apart from the panel: the display it is on, its tab, and whether it has the keyboard.
         for surface in model.windowSurfaces {
-            let place = surface.window?.screen.map(\.localizedName) ?? "no display"
+            let place = surface.window?.screen.map(\.localizedName) ?? surface.wanted.displayName ?? "no display"
             let tab = surface.shown.map { "\"\($0.name ?? $0.focused.label)\" (\(id(for: $0.focused.id, caller: caller)))" } ?? "no tab"
-            let space = surface.space == model.currentSpaceID ? "" : " on the Space \(model.spaceName(of: surface)), which isn't showing"
-            lines.append("Tab window on \(place) (Space \(model.spaceName(of: surface))): \(tab)" + (surface.window?.isKeyWindow == true ? ", key" : "") + space)
+            let space = "Space \(model.spaceName(of: surface))" + (surface.space == model.currentSpaceID ? "" : ", which isn't showing")
+            lines.append("Tab window on \(place) (\(space)): \(tab)" + (surface.window?.isKeyWindow == true ? ", key" : ""))
         }
         lines.append("Focus: " + (window?.isKeyWindow == true || model.overlayHasKeyboard ? focus : "none now, the panel is not key (it would be \(focus))"))
         return lines.joined(separator: "\n")

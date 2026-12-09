@@ -30,20 +30,19 @@ extension LauncherModel {
 
     // MARK: Switching
 
-    /// Switches to Space `id`, with Varnick shown on it. As hiding does, it first closes the launcher's overlay (a window ⌘⇧N made with nothing in it goes with it), any picker and any
-    /// tab drag. It orders out the windows of the other Spaces and in those of this one, then gives the keyboard to `keying` if given, else to the window last keyed there, else its first
-    /// window, else the panel (`Spaces.switching`). Nothing ends: a hidden Space's sessions run on and raise their notices, since a window that is ordered out is never key.
-    /// With Varnick hidden only the Space changes, and the show that follows (this one's) brings its windows.
+    /// Switches to Space `id` and gives the keyboard to `keying`, else the window last keyed there (`Spaces.switching`). With Varnick hidden only the Space changes.
     func switchSpace(to id: UUID, keying requested: TabSurface? = nil) {
         guard id != currentSpaceID, spaces.contains(where: { $0.id == id }) else { return }
         let up = SessionBoard.panelIsVisible
+        // Read before the overlay closes: ordering out the window that has the keyboard hands it to the panel.
+        let keyedHere = lastKeyed
+        let leaving = currentSpaceID
         tabDrag.cancel()
+        for tab in tabs { tab.paneDrag.cancel() }
         closeSearchOverlay()
         pendingSplit = nil
         pendingMove = nil
         for each in surfaces { each.strip.closeList() }
-        let leaving = currentSpaceID
-        let keyedHere = lastKeyed
         let located = windowSurfaces.compactMap { surface -> (id: UUID, space: UUID)? in
             guard let window = surface.id, let space = surface.space else { return nil }
             return (window, space)

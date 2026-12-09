@@ -446,8 +446,8 @@ struct SessionStore {
         /// puts every tab in the panel, and ends nothing.
         var windows: [SavedWindow]?
         /// The Spaces in creation order, and the current one, saved apart from the windows so a Space with no window is kept. Optional so older files load (`Spaces.resolve` says
-        /// what none comes to); a build before Spaces ignores both and its first save drops them.
-        var spaces: [Space]?
+        /// what none comes to), and a Space that does not decode is skipped (`SpaceList`); a build before Spaces ignores both and its first save drops them.
+        var spaces: SpaceList?
         var currentSpace: UUID?
         /// The open tabs that run on this Mac. Another machine's tabs are `hostTabs`, so a build that doesn't know them doesn't restore their file, page
         /// and Transcript panes as this Mac's own.

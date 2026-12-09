@@ -390,8 +390,8 @@ final class LauncherModel: ObservableObject {
     static let recentShown = 5
     /// Names a peer Mac in the prompt (`^macbook #project`), like `#` and `@`.
     nonisolated static let peerPrefix = "^"
-    /// A query that starts with it is a search; one that starts with `commandPrefix` is a command; anything else
-    /// is a prompt (`mode(of:)`).
+    /// A query that starts with it is a search; one that starts with `commandPrefix` is a command, and one that starts with `spacePrefix` and could be a Space's name is the Spaces list;
+    /// anything else is a prompt (`mode(of:)`).
     static let searchPrefix = "?"
     static let commandPrefix = "!"
 
@@ -482,7 +482,7 @@ final class LauncherModel: ObservableObject {
     /// The panel's own, which takes the user's size and position, is `panelShowsTerminal`.
     var showsTerminal: Bool { keySurface.isPanel ? panelShowsTerminal : keySurface.shown != nil }
 
-    /// What the panel does with a query, read from its first character alone: a `?`, `!` or `:` after a space, or
+    /// What the panel does with a query, read from its first character (and for `:`, from the rest of it): a `?`, `!` or `:` after a space, or
     /// anywhere later, is part of a message.
     enum Mode: Equatable {
         /// Empty: the session list.
@@ -493,7 +493,7 @@ final class LauncherModel: ObservableObject {
         case search
         /// Starts with `!`: lists Varnick's commands.
         case command
-        /// Starts with `:`: lists the Spaces, to switch to one or make one (`Spaces.swift`).
+        /// Starts with `:` and what follows could be a Space's name (`Spaces.isQuery`): lists the Spaces, to switch to one or make one.
         case spaces
     }
 
@@ -501,7 +501,7 @@ final class LauncherModel: ObservableObject {
         if query.isEmpty { return .sessions }
         if query.hasPrefix(searchPrefix) { return .search }
         if query.hasPrefix(commandPrefix) { return .command }
-        if query.hasPrefix(spacePrefix) { return .spaces }
+        if Spaces.isQuery(query) { return .spaces }
         return .prompt
     }
 
@@ -2587,7 +2587,7 @@ final class LauncherModel: ObservableObject {
         savedStateFailed = loaded == nil
         let state = loaded ?? SessionStore.State()
         // The windows first, so each tab finds its own (a tab naming a window that isn't saved is the panel's).
-        restoreWindows(state.windows ?? [], spaces: state.spaces, current: state.currentSpace)
+        restoreWindows(state.windows ?? [], spaces: state.spaces?.spaces, current: state.currentSpace)
         tabs = state.openTabs.compactMap { saved in
             guard let layout = saved.layout.pruned(\.restorable) else { return nil }
             let root = node(layout)
@@ -2887,7 +2887,7 @@ final class LauncherModel: ObservableObject {
         let hosted = tabs.filter { $0.host != nil }
         sessionStore.save(.init(
             windows: savedWindows,
-            spaces: spaces,
+            spaces: SpaceList(spaces),
             currentSpace: currentSpaceID,
             tabs: tabs.filter { $0.host == nil }.map(\.saved),
             hostTabs: hosted.isEmpty ? nil : hosted.map(\.saved),

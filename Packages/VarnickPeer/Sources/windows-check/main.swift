@@ -332,7 +332,29 @@ expect("a new Space from the menu is Space n, with the lowest n not taken", Spac
 // The ⌃⌥ digits.
 expect("a digit past the last Space reaches none, and one in range reaches that Space in creation order", Spaces.space(forDigit: 5, among: spaces) == nil && Spaces.space(forDigit: 1, among: spaces) == sid(1)
        && Spaces.space(forDigit: 4, among: spaces) == sid(4) && Spaces.space(forDigit: 0, among: spaces) == nil && Spaces.space(forDigit: 10, among: spaces) == nil)
-expect("only the digits with a Space behind them are registered, up to nine", Spaces.registeredKeys(spaceCount: 1) == [1] && Spaces.registeredKeys(spaceCount: 3) == [1, 2, 3] && Spaces.registeredKeys(spaceCount: 12) == Array(1...9) && Spaces.registeredKeys(spaceCount: 0).isEmpty)
+expect("only the digits with a Space behind them are registered, up to nine", Spaces.registeredKeys(spaceCount: 2) == [1, 2] && Spaces.registeredKeys(spaceCount: 3) == [1, 2, 3] && Spaces.registeredKeys(spaceCount: 12) == Array(1...9))
+expect("with one Space (or none) no digit is registered, so the keys stay with the apps that have them", Spaces.registeredKeys(spaceCount: 1).isEmpty && Spaces.registeredKeys(spaceCount: 0).isEmpty)
+
+// What is the `:` list and what is a prompt.
+for typed in [":", ":w", ":Writing", ":Ops review", ":Space 1", ":a very long name for", ":é", ":日本語", ":2"] {
+    expect("\(typed) is the Spaces list", Spaces.isQuery(typed))
+}
+for typed in ["", "w", "Writing:", " :Writing", ": foo", ": ", ":)", ":-)", "::before", ":root {\n  color: red;\n}", ":one\ntwo", ":a very long name for a space", ":.hidden", ":,", ":+1:", ":🙂", ":\tx"] {
+    expect("\(typed.debugDescription) is a prompt", !Spaces.isQuery(typed))
+}
+expect("the limit is on the text after the colon, in characters", Spaces.isQuery(":" + String(repeating: "x", count: 20)) && !Spaces.isQuery(":" + String(repeating: "x", count: 21)))
+
+// The saved list is read lossily.
+let goodSpace = #"{"id":"00000000-0000-0000-0000-000000000001","name":"Writing"}"#
+let mixed = try JSONDecoder().decode(SpaceList.self, from: Data("[\(goodSpace),{\"id\":\"nope\",\"name\":\"X\"},{\"name\":\"no id\"},7,\(goodSpace.replacingOccurrences(of: "01", with: "02").replacingOccurrences(of: "Writing", with: "Ops"))]".utf8))
+expect("a Space that doesn't decode is skipped and the rest are kept", mixed.spaces.map(\.name) == ["Writing", "Ops"], "\(mixed)")
+let notAList = try JSONDecoder().decode(SpaceList.self, from: Data(#"{"id":"x"}"#.utf8))
+expect("a saved value that is not a list is no Spaces", notAList.spaces.isEmpty)
+struct Holder: Codable { var spaces: SpaceList?; var other: Int? }
+let held = try JSONDecoder().decode(Holder.self, from: Data(#"{"spaces":[{"id":"bad"}],"other":3}"#.utf8))
+expect("a bad Space never fails the state it is in", held.other == 3 && held.spaces?.spaces.isEmpty == true)
+let round = try JSONDecoder().decode(SpaceList.self, from: JSONEncoder().encode(SpaceList(spaces)))
+expect("the list is written as a plain list and reads back", round.spaces == spaces)
 
 // A new Space's display.
 expect("a new Space's window fills the display of the window the launcher was asked from", Spaces.displayForNewSpace(askedFrom: "LEFT", key: "RIGHT", among: all)?.id == "LEFT")

@@ -409,11 +409,18 @@ The app only orders windows, keys them and draws.
   - The size of the Settings overlay, in (c): recommended to keep today's size, cut to the display.
   - Whether closing a Space's last empty window should delete the Space: recommended no, as the prototype does.
 
-**As built, slice (a) (2026-12-09; ADR 0057).** Where the spec was silent:
+**As built, slice (a) (2026-12-08; ADR 0057).** Where the build differs from the spec above:
+- **The keys are registered only while there are two or more Spaces,** not while each one exists. The first build registered the first key at launch, taking it from every other app for a user with one Space. Decided on 2026-12-08 by the session coordinating the work, on the user's behalf, not in their words.
+- **`:` is the Spaces list only when what follows could be a name:** one line of at most 20 characters, not beginning with whitespace, punctuation or a symbol; anything else is a prompt. The spec took every query that starts with a colon. Decided by the same session on the same day, on the user's behalf.
+- **After a restart the keyboard goes to the panel,** as it did before Spaces. The spec says each Space's keyboard goes to its first window on the first switch; that is what a switch does, but the launch itself does not follow it.
+- **The keyboard follows a closed window's tabs whenever any moved,** not only when the closed window had it. Closing a window already behaved so before Spaces (the keyboard followed the moved tab); a narrower rule is a small change if wanted.
+- The keys wait while the Restart or Quit card is up, and a switch cancels a pane drag as it does a tab drag.
+
+Where the spec was silent:
 - The panel counts as a place the keyboard was last in a Space, so a switch back to a Space whose last-keyed place was the panel returns it there.
-- A closed window's first moved tab (in the one order of all tabs) is shown in the heir, whether or not the heir already showed one; the keyboard follows when the closed window had it or tabs moved.
+- A closed window's first moved tab (in the one order of all tabs) is shown in the heir, whether or not the heir already showed one.
 - The New Space row is not offered when the name, cut to 20 characters, equals a Space's, ignoring case, so no two names can be equal through the cut.
 - ↩ on the current Space in the panel's own search closes it as esc does (hides Varnick); over an overlay it closes the overlay.
-- A hidden Space's window is labelled in the move picker by the display it wants (`wanted.displayName`), "a display" if it has none.
-- After a restart the keyboard goes to the panel, as it did; each Space's first window has it on the first switch.
-- Not built here, left to (b): `Spaces` rules for rename, delete and move-here, and their checks.
+- A hidden Space's window is labelled in the move picker, and in what a session sees of the panel, by the display it wants, since an ordered-out window may report none.
+- A saved list of Spaces is read lossily: a Space that does not decode is skipped and never fails the saved state.
+- Not built here, left to (b): the rules for rename, delete and move-here, and their checks.

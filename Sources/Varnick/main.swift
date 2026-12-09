@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var listenHotKey: HotKey?
     var voiceHotKey: HotKey?
     var recordHotKey: HotKey?
-    /// ⌃⌥1 to ⌃⌥9, one for each Space that exists (`registerSpaceHotKeys`).
+    /// ⌃⌥1 to ⌃⌥9, one for each Space while two or more exist (`registerSpaceHotKeys`).
     private var spaceHotKeys: [HotKey] = []
     private static let toggleHotKeyID: UInt32 = 1
     private static let listenHotKeyID: UInt32 = 3
@@ -532,15 +532,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         showRecording()
     }
 
-    /// ⌃⌥ and a digit for each Space that exists, as bound, so a key with no Space behind it stays with the app that has it. Off while recording, as the others are.
+    /// ⌃⌥ and a digit for each Space that exists, as bound, and none while there is one Space (`Spaces.registeredKeys`). Off while recording, as the others are.
     private func registerSpaceHotKeys() {
         spaceHotKeys = []
+        ScreenKeys.registeredSpaceDigits = []
         guard Settings.shared.recording == nil else { return }
         for digit in Spaces.registeredKeys(spaceCount: model.spaces.count) {
             guard let action = ShortcutAction.allCases.first(where: { $0.spaceDigit == digit }), let combo = Settings.shared.combo(action) else { continue }
             spaceHotKeys.append(HotKey(id: Self.spaceHotKeyBase + UInt32(digit), keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { [weak self] in
                 self?.goToSpace(digit: digit)
             })
+            ScreenKeys.registeredSpaceDigits.append(digit)
         }
     }
 
@@ -550,7 +552,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         goToSpace(id)
     }
 
+    /// Nothing while the Restart or Quit card is up, as ⌘` does: a switch makes another window key, which cancels the Quit card.
     private func goToSpace(_ id: UUID) {
+        guard !model.askingRestart, !model.askingQuit else { return }
         if id != model.currentSpaceID { return model.switchSpace(to: id) }
         if panel.isVisible { bringToFront() } else { show() }
     }

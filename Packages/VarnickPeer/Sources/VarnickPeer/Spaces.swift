@@ -16,13 +16,29 @@ public struct Space: Codable, Equatable, Identifiable {
     }
 }
 
+/// The saved list of Spaces, read lossily: an element that doesn't decode is skipped, and a value that isn't a list is none, so a bad Space never fails the whole saved state.
+public struct SpaceList: Codable, Equatable {
+    public var spaces: [Space]
+
+    public init(_ spaces: [Space]) { self.spaces = spaces }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        spaces = ((try? container.decode([Lossy<Space>].self)) ?? []).compactMap(\.value)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(spaces)
+    }
+}
+
 public enum Spaces {
-    /// The longest a name is.
     public static let nameLimit = 20
 
     // MARK: Names
 
-    /// What a typed name comes to: trimmed, cut to `nameLimit` characters, trimmed again (the cut may end on a space).
+    /// A typed name: trimmed, cut to `nameLimit`, trimmed again.
     public static func normalized(_ typed: String) -> String {
         String(typed.trimmingCharacters(in: .whitespacesAndNewlines).prefix(nameLimit)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -92,6 +108,16 @@ public enum Spaces {
 
     // MARK: The `:` list
 
+    /// Whether a query is the `:` list rather than a prompt (user's rule of 2026-12-08, set by the coordinator on their behalf): it starts with a colon, and what follows could be a Space's
+    /// name, so pasted `::before`, `:root {…}` or `:)` stay prompts. After the colon: one line of at most `nameLimit` characters, not beginning with whitespace, punctuation or a symbol.
+    public static func isQuery(_ query: String) -> Bool {
+        guard query.hasPrefix(":") else { return false }
+        let rest = query.dropFirst()
+        guard rest.count <= nameLimit, !rest.contains(where: \.isNewline), let first = rest.first else { return rest.isEmpty }
+        let notNames = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters).union(.symbols)
+        return !first.unicodeScalars.contains { notNames.contains($0) }
+    }
+
     /// One row of the `:` list.
     public enum Row: Equatable {
         case space(UUID)
@@ -120,8 +146,9 @@ public enum Spaces {
 
     // MARK: Keys
 
-    /// How many ⌃⌥ digits are registered: one for each Space that exists, up to nine. A key with no Space behind it stays with the app that has it.
-    public static func registeredKeys(spaceCount: Int) -> [Int] { (1...9).filter { $0 <= spaceCount } }
+    /// The ⌃⌥ digits registered: one for each Space that exists, up to nine, and none while there is only one Space (user's rule of 2026-12-08, set by the coordinator on their behalf):
+    /// the keys are not Varnick's until a second Space exists, and a key with no Space behind it stays with the app that has it.
+    public static func registeredKeys(spaceCount: Int) -> [Int] { spaceCount < 2 ? [] : (1...9).filter { $0 <= spaceCount } }
 
     /// The Space ⌃⌥`digit` (1 to 9) reaches: the nth in creation order, nil past the last.
     public static func space(forDigit digit: Int, among spaces: [Space]) -> UUID? {
