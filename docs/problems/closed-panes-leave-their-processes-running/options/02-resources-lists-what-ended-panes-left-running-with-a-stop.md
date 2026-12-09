@@ -9,7 +9,7 @@ status: proposed
 
 Builds on option 01, which ends what is certain. This option is for what is not: processes that had left a pane's tree before the pane ended, and still run.
 
-**How they are found.** Every process a pane starts inherits the name of the pane's zmx session. A process of this account that carries the name of a pane's session zmx no longer lists, and that is not a zmx process or under one, was started from a pane that has ended.
+**How they are found.** Every process a pane starts inherits the name of the pane's zmx session. A process of this account that carries the name of a pane's zmx session zmx no longer lists, and that is not a zmx process or under one, was started from a pane that has ended.
 
 **Where they show.** In Resources, below the tabs: one group, "Left by ended panes", with how many there are and what they hold. Open, it lists each process tree by its top process: what it runs, how long it has run, its memory. A pane's leftovers are together.
 
@@ -35,11 +35,11 @@ Builds on option 01, which ends what is certain. This option is for what is not:
 
 ## Implementation Decisions
 
-- **Which processes are listed is a pure rule** in the shared package, over the process facts of option 01 plus the session name each process carries, the names zmx lists, and Varnick's own pid: a pane session's name, not listed, not a zmx process nor under one, not Varnick or under it. A table of cases checks it.
-- **The name is read from the kernel** for this account's processes that are launchd's children or under one, only while Resources shows, off the main actor, with the rest of the measure. Only the value of the session's variable is taken from an environment.
+- **Which processes are listed is a pure rule** in the shared package, over the process facts of option 01 plus the zmx session name each process carries, the names zmx lists, and Varnick's own pid: a pane's zmx session name, not listed, not a zmx process nor under one, not Varnick or under it. A table of cases checks it.
+- **The name is read from the kernel** for this account's processes that are launchd's children or under one, only while Resources shows, off the main actor, with the rest of the measure. Only the value of the zmx session's variable is taken from an environment.
 - **The group is a new place for a process in the attribution,** which keeps its rule that every process is placed once.
 - **Stop ends a listed process's tree** with option 01's rule and signals (a zmx process and one that ignores hangup under it stay), by pid and start time.
-- **A listing that did not come back lists nothing:** only an answer from zmx may say a session is gone.
+- **A listing that did not come back lists nothing:** only an answer from zmx may say a zmx session is gone.
 
 ## Testing Decisions
 

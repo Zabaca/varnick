@@ -1,8 +1,9 @@
 import Foundation
 
 // What ends with a pane (option 01 of `closed-panes-leave-their-processes-running`, ADR 0056): the processes still under the pane's program
-// when its zmx session is ended. `SessionTree` is the rule, pure over plain facts, so `make check-tree` runs it over a table of cases;
-// `ProcessList` reads the facts and `PaneProcesses` signals, and the same check runs those on a tree of its own processes.
+// when its zmx session is ended. `SessionTree` is the rule, pure over plain facts and the command lines it is handed a reader for, so
+// `make check-tree` runs it over a table of cases; `ProcessList` reads the facts and `PaneProcesses` signals, and the same check runs
+// those on a tree of its own processes.
 
 /// One process of this account as `ProcessList.read` gives it.
 public struct ProcessFact: Equatable, Sendable {
@@ -12,7 +13,8 @@ public struct ProcessFact: Equatable, Sendable {
     public let started: UInt64
     /// The kernel's name for it, from the file it runs (cut to 15 or 16 bytes).
     public let name: String
-    /// It ignores a hangup, which is what `nohup` sets.
+    /// It ignores a hangup, which is what `nohup` sets. A program that sets its signals back as it starts (Node does) loses it:
+    /// `SessionTree.saysNohup` is the other sign.
     public let ignoresHangup: Bool
 
     public init(pid: Int32, parent: Int32, started: UInt64, name: String, ignoresHangup: Bool = false) {
@@ -25,8 +27,28 @@ public struct ProcessFact: Equatable, Sendable {
 }
 
 public enum SessionTree {
-    /// A zmx process, Varnick's copy or the user's own. One started from inside a pane is a session of its own.
+    /// A zmx process, Varnick's copy or the user's own. One started from inside a pane is a zmx session of its own.
     static let zmxName = "zmx"
+
+    /// Whether a command line holds the word `nohup`: the sign of it that is left when the hangup is not ignored. Node sets every
+    /// signal back to its default as it starts, so nothing under `nohup node …` or `nohup npm run dev` ignores a hangup. What still
+    /// says it is the command line of the process that ran the `nohup` and waits on it: the shell Claude Code runs each command in,
+    /// which holds the command's text as an argument, or a `timeout 60 nohup …`. Read as a word of any argument, with no shell
+    /// grammar, so a command that only mentions it (`echo nohup`) is kept too: keeping too much is the lesser mistake. `nohup.out`
+    /// is not the word. A `nohup` inside a script file, in front of a program that sets its signals back, leaves nothing to read.
+    public static func saysNohup(_ arguments: [String]) -> Bool {
+        func inWord(_ character: Character?) -> Bool { character.map { $0.isLetter || $0.isNumber || "_-.".contains($0) } ?? false }
+        return arguments.contains { argument in
+            var from = argument.startIndex
+            while let found = argument.range(of: "nohup", range: from..<argument.endIndex) {
+                let before = found.lowerBound > argument.startIndex ? argument[argument.index(before: found.lowerBound)] : nil
+                let after = found.upperBound < argument.endIndex ? argument[found.upperBound] : nil
+                if !inWord(before), !inWord(after) { return true }
+                from = found.upperBound
+            }
+            return false
+        }
+    }
 
     /// Whether a pane's command, as zmx lists it, runs a script: `<shell> -l -i -c …`, which is how a Claude pane and an app pane
     /// start. Only those have their processes ended with them. A terminal pane is a person's own shell with no script (`<shell> -l`):
@@ -45,10 +67,18 @@ public enum SessionTree {
     }
 
     /// The processes that end with the pane whose program is `root`: everything under it at any depth, whatever its process group or
-    /// session, and never `root` itself, which zmx ends. A zmx process stays, and so does one that ignores hangup, each with
-    /// everything under it: the first is another session, the second was asked to outlive its terminal. Parents come before children.
-    public static func members(under root: Int32, among processes: [ProcessFact]) -> [ProcessFact] {
+    /// process session, and never `root` itself, which zmx ends. Three kinds stay, each with everything under it: a zmx process, which is
+    /// another zmx session; a process that ignores hangup or whose command line says `nohup` (`arguments` reads one's, and only
+    /// those of processes under `root` are asked for), which was asked to outlive its terminal; and `own`, the process that is
+    /// asking: a Varnick built and run from a Claude pane does not end itself with that pane. A process `own` is itself under is
+    /// not ended either, though the rest of what is under it is. Parents come before children.
+    public static func members(under root: Int32, among processes: [ProcessFact], own: Int32 = getpid(),
+                               arguments: (ProcessFact) -> [String] = { ProcessList.arguments(of: $0.pid) }) -> [ProcessFact] {
         let children = Dictionary(grouping: processes.filter { $0.pid != $0.parent }, by: \.parent)
+        let parents = Dictionary(processes.map { ($0.pid, $0.parent) }, uniquingKeysWith: { first, _ in first })
+        var above: Set<Int32> = []
+        var next = parents[own]
+        while let pid = next, above.insert(pid).inserted { next = parents[pid] }
         var found: [ProcessFact] = []
         var seen: Set<Int32> = [root]
         var queue = [root]
@@ -56,8 +86,8 @@ public enum SessionTree {
             let parent = queue.removeFirst()
             for child in children[parent] ?? [] where !seen.contains(child.pid) {
                 seen.insert(child.pid)
-                guard child.name != zmxName, !child.ignoresHangup else { continue }
-                found.append(child)
+                guard child.pid != own, child.name != zmxName, !child.ignoresHangup, !saysNohup(arguments(child)) else { continue }
+                if !above.contains(child.pid) { found.append(child) }
                 queue.append(child.pid)
             }
         }
@@ -67,7 +97,8 @@ public enum SessionTree {
     /// What is left of `members` in a later reading: each one still running (the same pid started at the same time, so never a pid
     /// the system gave to another process) with what it has started since, less what `members(under:)` spares. A member stays one
     /// whatever it has done since: who ends was settled at the first reading.
-    public static func left(of members: [ProcessFact], among processes: [ProcessFact]) -> [ProcessFact] {
+    public static func left(of members: [ProcessFact], among processes: [ProcessFact], own: Int32 = getpid(),
+                            arguments: (ProcessFact) -> [String] = { ProcessList.arguments(of: $0.pid) }) -> [ProcessFact] {
         let running = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
         var found: [ProcessFact] = []
         var seen: Set<Int32> = []
@@ -75,7 +106,7 @@ public enum SessionTree {
             guard let now = running[member.pid], now.started == member.started, !seen.contains(now.pid) else { continue }
             seen.insert(now.pid)
             found.append(now)
-            for child in self.members(under: now.pid, among: processes) where !seen.contains(child.pid) {
+            for child in self.members(under: now.pid, among: processes, own: own, arguments: arguments) where !seen.contains(child.pid) {
                 seen.insert(child.pid)
                 found.append(child)
             }
@@ -84,8 +115,8 @@ public enum SessionTree {
     }
 }
 
-/// A pane's processes, read before its zmx session is ended and ended after it (`Zmx.kill` and the other ends of a pane's session).
-/// Ending the session hands the program's children to launchd (or init), and nothing in the process table says whose they were, so the
+/// A pane's processes, read before its zmx session is ended and ended after it (`Zmx.kill` and the other ends of a pane's zmx session).
+/// Ending it hands the program's children to launchd (or init), and nothing in the process table says whose they were, so the
 /// reading has to come first.
 public struct PaneProcesses: Sendable {
     public let members: [ProcessFact]
@@ -96,18 +127,19 @@ public struct PaneProcesses: Sendable {
     public static let grace: TimeInterval = 1
 
     /// What is under `root` now. Empty when `root` is not a pane's program (`SessionTree.isProgram`).
-    public static func read(under root: Int32, among processes: [ProcessFact] = ProcessList.read()) -> PaneProcesses {
+    public static func read(under root: Int32, among processes: [ProcessFact] = ProcessList.read(), own: Int32 = getpid(),
+                            arguments: (ProcessFact) -> [String] = { ProcessList.arguments(of: $0.pid) }) -> PaneProcesses {
         guard SessionTree.isProgram(root, among: processes) else { return .none }
-        return PaneProcesses(members: SessionTree.members(under: root, among: processes))
+        return PaneProcesses(members: SessionTree.members(under: root, among: processes, own: own, arguments: arguments))
     }
 
-    /// Several panes' processes ended as one, so many sessions ended together wait one `grace`, not one each.
+    /// Several panes' processes ended as one, so many zmx sessions ended together wait one `grace`, not one each.
     public static func joined(_ all: [PaneProcesses]) -> PaneProcesses {
         PaneProcesses(members: all.flatMap(\.members))
     }
 
     /// Ends every member still running: TERM, then KILL for what is left after `grace`. Each signal goes to a pid read a moment
-    /// before, with the start time it was first read with. Only for a pane whose session is known to be gone. It blocks for up to
+    /// before, with the start time it was first read with. Only for a pane whose zmx session is known to be gone. It blocks for up to
     /// `grace` when something ignores TERM, and for a few readings of the process table otherwise.
     public func end(grace: TimeInterval = PaneProcesses.grace) {
         guard !members.isEmpty else { return }
@@ -161,6 +193,39 @@ public enum ProcessList {
             return fact(pid: pid, stat: stat, status: status, account: own)
         }
         #endif
+    }
+
+    /// One process's command line as it stands now, each argument whole; empty when it can't be read (another account's process, or
+    /// one that just ended). Asked for by pid a moment after the table was read, and only for the few processes under a pane's program.
+    public static func arguments(of pid: Int32) -> [String] {
+        #if canImport(Darwin)
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 4 else { return [] }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, UInt32(mib.count), &buffer, &size, nil, 0) == 0 else { return [] }
+        return arguments(kernel: Array(buffer.prefix(size)))
+        #else
+        guard let line = FileManager.default.contents(atPath: "/proc/\(pid)/cmdline") else { return [] }
+        return line.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        #endif
+    }
+
+    /// The arguments in what a Mac's kernel gives for one process: how many there are, the path of the file it runs, that path's
+    /// padding, then each argument ended by a zero byte, and the environment after them, which is not read.
+    public static func arguments(kernel bytes: [UInt8]) -> [String] {
+        guard bytes.count > 4 else { return [] }
+        let count = Int(bytes[0]) | Int(bytes[1]) << 8 | Int(bytes[2]) << 16 | Int(bytes[3]) << 24
+        var at = 4
+        while at < bytes.count, bytes[at] != 0 { at += 1 }
+        while at < bytes.count, bytes[at] == 0 { at += 1 }
+        var found: [String] = []
+        while found.count < count, at < bytes.count {
+            let end = bytes[at...].firstIndex(of: 0) ?? bytes.count
+            found.append(String(decoding: bytes[at..<end], as: UTF8.self))
+            at = end + 1
+        }
+        return found
     }
 
     /// Signal n is bit n - 1 of a signal mask, on a Mac and on Linux alike.

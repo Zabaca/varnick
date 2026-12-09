@@ -360,13 +360,13 @@ check-windows:
 
 # What ends with a pane (`SessionTree`, `PaneProcesses`, `ProcessList`, Packages/VarnickPeer; option 01 of closed-panes-leave-their-processes-running, ADR 0056): which
 # processes under a pane's program end with it and which stay (a zmx process, one that ignores hangup, each with what is under it), over made-up process tables, Linux's
-# /proc lines, and then for real: a tree of the check's own processes in a scratch folder, each command in a session of its own as Claude Code starts them, under a copy
+# /proc lines, and then for real: a tree of the check's own processes in a scratch folder, each command in a process session of its own as Claude Code starts them, under a copy
 # of the check named zmx, ended as `Zmx.kill` ends a pane's. No Varnick, no zmx and no network; it signals only processes it started. Built the same way as check-slots.
 check-tree:
 	@swift run --package-path Packages/VarnickPeer tree-check
 
-# The same through zmx itself: a pane's session per way of ending one (`Zmx.killNow`, `endConfirmed`, `endConfirmed(all:)`, `kill`), its program the same tree, in a throwaway
-# zmx folder (`VARNICK_ZMX_DIR`), never the user's sessions. After `make build`, whose zmx it links beside the check for the run (`Zmx.binary` looks nowhere else) and removes
+# The same through zmx itself: a pane's zmx session per way of ending one (`Zmx.killNow`, `endConfirmed`, `endConfirmed(all:)`, `kill`), its program the same tree, in a throwaway
+# zmx folder (`VARNICK_ZMX_DIR`), never the user's zmx sessions. After `make build`, whose zmx it links beside the check for the run (`Zmx.binary` looks nowhere else) and removes
 # after, since the relay `check-mcp` builds in that folder must find none. `make check-tree-zmx ZMX_BIN=<zmx>` names another zmx. A local check, not part of the build.
 ZMX_BIN ?= $(CURDIR)/.build/release/zmx
 check-tree-zmx:

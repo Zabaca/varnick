@@ -15,7 +15,7 @@ status: proposed
 
 ## Trade-offs
 
-- **"Controlled on" becomes true after a restart, which nobody has seen yet.** Today a leftover client keeps a session reading as attached on this Mac while Varnick is not running, and after a restart, before its pane is shown again. With this change such a session reads as not attached, "Last controlled on", on a paired Mac and on the phone, and anything that decides by the count (whether a pane is open elsewhere) decides differently. That is what the design says should happen, and it has been masked.
+- **"Controlled on" becomes true after a restart, which nobody has seen yet.** Today a leftover client keeps a zmx session reading as attached on this Mac while Varnick is not running, and after a restart, before its pane is shown again. With this change such a session reads as not attached, "Last controlled on", on a paired Mac and on the phone, and anything that decides by the count (whether a pane is open elsewhere) decides differently. That is what the design says should happen, and it has been masked.
 - **A pane's program stops holding other panes' terminals,** which it has no business holding.
 - **Old clients fade slowly,** and one more step (ending them at launch) would need to tell a client from a daemon by more than its arguments, which are the same.
 
@@ -32,7 +32,7 @@ status: proposed
 
 ## Testing Decisions
 
-- By hand after a restart: two new panes; each new zmx daemon holds one terminal and each new client none (`lsof`); after Varnick is stopped with the sessions kept, the new panes' clients are gone and zmx lists those sessions with no client; after it starts again the panes reconnect.
+- By hand after a restart: two new panes; each new zmx daemon holds one terminal and each new client none (`lsof`); after Varnick is stopped with its zmx sessions kept, the new panes' clients are gone and zmx lists their zmx sessions with no client; after it starts again the panes reconnect.
 - By hand with a paired Mac and the phone: a session of this Mac while Varnick here is stopped, and after it restarts and before the pane is shown: what each reads ("Controlled on", "Last controlled on"), and whether Take over asks as it should.
 
 ## Out of Scope

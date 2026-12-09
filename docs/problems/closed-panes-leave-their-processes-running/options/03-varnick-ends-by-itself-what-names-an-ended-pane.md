@@ -7,7 +7,7 @@ status: proposed
 
 ## Solution
 
-Builds on option 01. The same processes option 02 lists are ended instead of listed: when a pane's session is found gone, and once at each launch, every process of this account that carries the name of a pane's session zmx no longer lists is ended, TERM then KILL a second later. A zmx process, a process that ignores hangup, and everything under either stay.
+Builds on option 01. The same processes option 02 lists are ended instead of listed: when a pane's zmx session is found gone, and once at each launch, every process of this account that carries the name of a pane's zmx session zmx no longer lists is ended, TERM then KILL a second later. A zmx process, a process that ignores hangup, and everything under either stay.
 
 ## Trade-offs
 
@@ -24,11 +24,11 @@ Builds on option 01. The same processes option 02 lists are ended instead of lis
 ## Implementation Decisions
 
 - The rule and the reading are option 02's; the difference is that the result is ended, not shown.
-- It runs when a pane's session is found gone and at launch after the sweep of sessions no pane owns, never while a listing has not come back.
+- It runs when a pane's zmx session is found gone and at launch after the sweep of zmx sessions no pane owns, never while a listing has not come back.
 
 ## Testing Decisions
 
-- As option 02's rule and reading, plus the real end of a tree the check starts with a made-up session name.
+- As option 02's rule and reading, plus the real end of a tree the check starts with a made-up zmx session name.
 
 ## Out of Scope
 
