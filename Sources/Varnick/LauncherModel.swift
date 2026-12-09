@@ -3547,6 +3547,15 @@ final class LauncherModel: ObservableObject {
         activate(tabs[(i + delta + tabs.count) % tabs.count])
     }
 
+    /// ⌘1 to ⌘9: shows the nth tab of the strip of the window the keyboard is in, as drawn, through `activate` as ⌘⇧[ and ⌘⇧] do; ⌘9 is the last tab (`TabNumber.index`). False when there is
+    /// no such tab, so the key is not taken.
+    func goToTab(number: Int) -> Bool {
+        let tabs = keySurface.strip.tabs
+        guard let index = TabNumber.index(of: number, count: tabs.count) else { return false }
+        activate(tabs[index])
+        return true
+    }
+
     /// ⌘,: Settings as an overlay over the window the key was pressed in (else the one that has the keyboard); again (or esc) closes it and the keyboard goes back there.
     func toggleSettings(from surface: TabSurface? = nil) {
         if showingSettings { return closeSearchOverlay(keying: overlaySurface) }

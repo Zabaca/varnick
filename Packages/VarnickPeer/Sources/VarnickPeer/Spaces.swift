@@ -200,6 +200,12 @@ public enum Spaces {
         spaces.indices.contains(digit - 1) && (1...9).contains(digit) ? spaces[digit - 1].id : nil
     }
 
+    /// The Space ⌘] (`step` 1) or ⌘[ (-1) goes to: the one after or before `current` in the Spaces' order, wrapping round. Nil with fewer than two Spaces, where the keys do nothing and
+    /// are not taken. A `current` not in the list (it should always be) goes to the first Space forward and the last back, as `WindowFocus.cycle` does.
+    public static func neighbour(of current: UUID, by step: Int, among spaces: [Space]) -> UUID? {
+        WindowFocus.cycle(from: current, by: step, in: spaces.map(\.id))
+    }
+
     // MARK: A new Space's window
 
     /// The display a new Space's blank window fills: that of the window the launcher was asked from, else the key window's, else the main display (else the first listed).

@@ -24,3 +24,10 @@ Slice 1 of option 01 of `tabs-tied-to-one-window`, accepted by the user on 2026-
 - **A restart brings every window back, and starts the panes of the tabs they show,** attached again in zmx rather than started over.
 - **An older build ignores the saved windows,** and its first save drops them: going back puts every tab in the panel and loses the arrangement.
 - **Unproven by running when this was written:** the display UUIDs and the unplug, a Chromium page surviving the move between windows, and whether macOS's own window cycling shortcut reaches the app before the key monitor.
+
+## Amendment, 2026-12-09: ⌘1 to ⌘9 show a tab of the window's strip
+
+The user asked to switch tabs from a window with ⌘ and a number. Nine more actions, Go to tab 1 to 9, show the nth tab of the strip of the window that has the keyboard, as drawn and in that window only (`TabNumber.index`, checked), through the `activate` that ⌘⇧[ and ⌘⇧] use. They are in-app shortcuts and do nothing over an overlay, as those two do. Two choices were made on the user's behalf, not in their words, and they may reverse them:
+
+- **⌘9 is the last tab, whatever the count,** as browsers do, not the 9th.
+- **A number with no tab is not taken:** the key goes on to the pane. A window with a tab for the number takes the key from the pane, so a page or program that used ⌘1 to ⌘9 itself loses them until the user rebinds the actions.

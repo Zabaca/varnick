@@ -135,7 +135,7 @@ enum PanelMCP {
             + "Varnick's key monitor and the view's key handler (nothing reaches another app). It works only while a window of Varnick's has the "
             + "keyboard, which it never brings about, the view on screen is the launcher's search or the session board, and the user has not pressed a key "
             + "in Varnick for \(Int(PanelAccess.typingQuiet.components.seconds)) seconds; each key is checked as it comes, so the call can stop partway (the reply says how far it got). Refused before anything is "
-            + "sent: the keys that end, mark done or restart a session, Varnick's own shortcuts, a new terminal, Settings, quit, paste, and ⌃ with a letter (a control character). "
+            + "sent: the keys that end, mark done or restart a session, Varnick's own shortcuts (the ⌃⌥ digits, and ⌘[ and ⌘] while there are two or more Spaces), a new terminal, Settings, quit, paste, and ⌃ with a letter (a control character). "
             + "Refused by the view as it stands when the key comes: in the search, ↩ on a prompt (it starts a session), on !listen, !record or !resources, on a ? result "
             + "or on a closed tab or a paired Mac's tab to open, and esc (it closes the launcher); on the board, D and R, and ↩ on a card that is not a pane open here. "
             + "Never with a tab, Resources, Settings, the Restart Varnick card, the Quit card or the split picker showing. Text is at most \(ScreenKeys.maxCharacters) "
