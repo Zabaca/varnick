@@ -398,6 +398,16 @@ expect("a window already in the Space is refused", Spaces.moveRefusal(windowSpac
 expect("a window ⌘⇧N just made with no tab is refused", Spaces.moveRefusal(windowSpace: sid(1), pendingNew: true, to: sid(2)) != nil)
 expect("the panel is in no Space and is refused", Spaces.moveRefusal(windowSpace: nil, pendingNew: false, to: sid(2)) != nil)
 
+// Overlays over a window: Settings, Resources and the cards (slice (c)).
+for content in Overlays.Content.allCases {
+    expect("\(content) may open and close when no card is asked", Overlays.mayOpen(content, whileCardUp: false) && Overlays.mayClose(content, whileCardUp: false))
+    expect("\(content) opens only if it is a card while a card is asked", Overlays.mayOpen(content, whileCardUp: true) == (content == .card))
+    expect("\(content) closes unless it is the card that is asked", Overlays.mayClose(content, whileCardUp: true) == (content != .card))
+}
+expect("a card answered no with the keyboard's window still in the Space puts it back there", Overlays.keyboardAfterNo(cameFrom: Spaces.Place.window("a"), inCurrentSpace: true) == .window("a"))
+expect("a card answered no, the window since switched away from, puts it in the panel", Overlays.keyboardAfterNo(cameFrom: Spaces.Place.window("a"), inCurrentSpace: false) == .panel)
+expect("a card answered no with the keyboard in the panel, or nowhere, puts it in the panel", Overlays.keyboardAfterNo(cameFrom: Spaces.Place<String>.panel, inCurrentSpace: true) == .panel && Overlays.keyboardAfterNo(cameFrom: nil as Spaces.Place<String>?, inCurrentSpace: false) == .panel)
+
 if failures > 0 {
     FileHandle.standardError.write(Data("check-windows: \(failures) of \(cases) cases failed\n".utf8))
     exit(1)

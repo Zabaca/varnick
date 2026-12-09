@@ -435,3 +435,12 @@ Where the spec was silent:
 - The Space left by a move keeps its keyboard on its frontmost remaining window, else the panel when it has none.
 - The menu gets no rename, delete or move item: the spec lists none.
 - Not built: nothing of (b) is left out. Unverified by running: that the keys reach the field (⌘⌫ may be taken by text editing) and the row field's focus.
+
+**As built, slice (c) (2026-12-08; ADR 0058).** The panel's views are overlays over the window that has the keyboard (the panel when none has). Where the build differs from the spec above, and what it chose where the spec was silent:
+- **Differs from the spec:** a session may not `show command=resources`: the overlay takes the keyboard and Varnick's activation, which a background call must not. `show` and the board's tools also refuse while Resources is up, as they do for Settings.
+- A card is never replaced or closed but by its answer (`Overlays.mayOpen`/`mayClose`), so the launcher, the board, Settings and Resources do not open while one is asked (a beep). The Space switch keys, the menu's Space items and New Space do nothing while one is asked, as the switch keys already did.
+- ⌘W in Settings closes it. Both cards take every key in any window of Varnick's, since they can be asked over any window.
+- The quick-exit retry puts the launcher over the window the session died in, when the person is in it, with the prompt and the line saying why. From a window they are not in, or while a card is asked, the window is left as it was.
+- A card answered No that leaves Varnick up gives the keyboard back to the window it was asked over while that is in the current Space, else the panel (`Overlays.keyboardAfterNo`, checked).
+- Not built: nothing of (c) is left out. The panel keeps the board with no tab and everything else until (d).
+- Unverified by running (no one ran the app): that the overlay is key whenever a card is asked, including with Varnick hidden, with the keyboard in another app and with no window; that Settings' fields take the keyboard and shortcut recording works in the non-activating window; that Settings, taller than a small display, is cut and scrolls; that Resources' sampling starts and stops with the overlay; that ⌘, toggles and esc closes; that the Quit card still cancels on a click in another app and not on any other event; that Sparkle's question comes up with the keyboard over a window, and survives a Space switch attempt.

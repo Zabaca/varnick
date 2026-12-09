@@ -298,6 +298,8 @@ extension PanelAccess {
     /// The gate and the post, in one synchronous turn. Nil once the key is sent, else why it was not.
     private func send(_ key: PanelKey, _ model: LauncherModel, caller: UUID, first: Bool) -> String? {
         guard mayAct(caller: caller) else { return "This pane is no longer one a session may act from" }
+        // A card, Settings, Resources or the board over a window has the keyboard, not the panel: a session is told what it is before it is told about the keyboard.
+        if model.overlaySurface != nil || model.cardIsUp, let why = PanelViews.onScreen(model).refusal(of: key) { return why }
         // Not key means the keyboard is the user's elsewhere; Varnick not active means the panel behind another app. Neither is brought up.
         guard let window = panelWindow, window.isVisible, window.isKeyWindow, NSApp.isActive else {
             return "The panel is not up with the keyboard (hidden, or another app is in front): keys never brings it up, so ask the user to open it"

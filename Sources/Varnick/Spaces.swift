@@ -79,6 +79,11 @@ extension LauncherModel {
     /// launcher was asked from, else the key window's, else the main display, with the keyboard. False when the name is another Space's.
     @discardableResult
     func makeSpace(named typed: String?) -> Bool {
+        // A switch makes another window key, which would cancel the Quit card: nothing while a card is asked, as ⌃⌥ digit and the menu's switch do.
+        guard !cardIsUp else {
+            NSSound.beep()
+            return false
+        }
         let typedName = typed.map(Spaces.normalized) ?? ""
         let name = typedName.isEmpty ? Spaces.nextName(among: spaces) : typedName
         guard !Spaces.isTaken(name, among: spaces) else {

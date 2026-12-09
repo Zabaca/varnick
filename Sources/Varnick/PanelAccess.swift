@@ -390,6 +390,7 @@ final class PanelAccess {
     /// typing in the panel: Settings, the Restart Varnick card, the Quit card, the split picker, the strip's list, then a key within `typingQuiet`.
     func refuseWhileBusy(_ model: LauncherModel) throws {
         if model.showingSettings { throw PanelRefusal.bad("Settings is showing: ask the user to close it first") }
+        if model.showingResources { throw PanelRefusal.bad("Resources is showing: ask the user to close it first") }
         if model.askingRestart { throw PanelRefusal.bad("The Restart Varnick card is showing: ask the user to answer it first") }
         if model.askingQuit { throw PanelRefusal.bad("The Quit card is showing: ask the user to answer it first") }
         if model.pendingSplit != nil { throw PanelRefusal.bad("The split picker is showing: ask the user to answer it first") }
@@ -426,15 +427,9 @@ final class PanelAccess {
         // The base view, then what lies over it.
         var focus: String
         var listsCaller = false
-        if model.showingSettings {
-            lines.append("Showing: Settings")
-            focus = "Settings"
-        } else if model.showingBoard {
+        if model.showingBoard {
             lines += boardLines(model, caller: caller)
             focus = "the session board"
-        } else if model.showingResources {
-            lines.append("Showing: Resources")
-            focus = "Resources"
         } else if let tab = model.panelTab {
             lines += tabLines(tab, caller: caller)
             listsCaller = tab.sessions.contains { $0.id == caller }
@@ -462,9 +457,16 @@ final class PanelAccess {
             focus = "the \(list.name)"
         }
         // The launcher's overlay is over a window, the panel or a tab window, and has its own field: that window's tab is still beneath it.
-        if let over = model.overlaySurface {
-            lines.append("Over it: " + (model.overlayBoard ? "the session board" : "the launcher (the search)") + ", over " + (over.isPanel ? "the panel" : "a tab window"))
-            focus = model.overlayBoard ? "the session board" : "the launcher's search field"
+        // Settings, Resources and the cards are overlays too (a card is told below, by which one it is).
+        if let over = model.overlaySurface, model.overlayContent != .card {
+            let what: String = switch model.overlayContent {
+            case .board: "the session board"
+            case .settings: "Settings"
+            case .resources: "Resources"
+            case .launcher, .card: "the launcher (the search)"
+            }
+            lines.append("Over it: " + what + ", over " + (over.isPanel ? "the panel" : "a tab window"))
+            focus = model.overlayContent == .launcher ? "the launcher's search field" : what
         }
         if model.askingRestart {
             lines.append("Over it: the Restart Varnick card")
