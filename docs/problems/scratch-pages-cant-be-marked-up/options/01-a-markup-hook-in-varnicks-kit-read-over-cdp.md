@@ -78,7 +78,7 @@ Nothing live changes until a release carries it, and that release is the user's 
 - **Freezing drops the layer:** `freeze.ts` removes the hook from a plain page, and a frozen React page's copy of the kit leaves it inert. A frozen page is for keeping or sending, and a Send there reaches nothing.
 
 **The reading script**
-- **It is beside the skill,** run with bun with the area, the endpoint and the target. It speaks CDP over a WebSocket with no package, using `Runtime.evaluate` (reading only, apart from the scroll and its return) and `Page.captureScreenshot` with a clip in the screen's coordinates. It never sets `captureBeyondViewport`, which came back blank in the pane.
+- **It is beside the skill,** run with bun with the area, the endpoint and the target. It speaks CDP over a WebSocket with no package, using `Runtime.evaluate` (reading only, apart from the scroll and its return) and `Page.captureScreenshot` with a clip in the page's coordinates (measured from the document's corner). It never sets `captureBeyondViewport`, which came back blank in the pane.
 - **What it writes** goes outside the area and the scratch root, in a folder for the pane under the Mac's temporary folder or one the session names, under a folder of the round's number: the pictures and the snapshot.
 - **What it may not do:** send any `Input.*` command, call `focus`, open targets, or change the page beyond the scroll and its return.
 
@@ -126,6 +126,7 @@ Nothing live changes until a release carries it, and that release is the user's 
 **Assumptions**
 - A plain script can't hear Vite's hot updates, so a React page's hot swap can't end a round. Inferred from `kit.js` being a classic script on a plain page; on a React page it is a module and could, but the two kinds would then differ.
 - A page's `localStorage` lasts across restarts in the pane's profile (inferred, problem, Today).
+- The clip's origin on a scrolled page: the prototype's session reported the screen's, and the hand check of 2026-12-09 disproved it. In the pane, as in headless Chromium, the clip is measured from the page's corner: with the screen's origin on a page scrolled to y=708 the last card's picture was of the wrong region (the bottom of one card and the top of the next), and with the page's both were right. The script's default is now `page`.
 
 **Open questions, each with a recommendation**
 1. **The hook's name:** `data-kit-markup`, or `data-kit-marks`? Recommended: `data-kit-markup`, the word the user used.

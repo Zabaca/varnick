@@ -1,10 +1,12 @@
 // Reads a round of markup from the Scratch page the user is looking at: what they drew and wrote, where, and a picture of each marked element. Run by Claude with bun when a Send
 // says the marks are ready to read (SKILL.md, "Mark up a page"); `pane_read` on the Scratch pane gives the endpoint and the target:
-//   bun read-marks.ts <area> <endpoint> <target> [--no-scroll] [--clip-origin screen|page] [--out <folder>]
+//   bun read-marks.ts <area> <endpoint> <target> [--no-scroll] [--clip-origin page|screen] [--out <folder>]
 // It prints the marks and saves the pictures and a copy of the marks in `<out>/round-<n>/` (n is the round's own number; reading it again writes over its own files and no others), never in the area, which Scratch serves.
 // It sends nothing but Runtime.evaluate (the page's snapshot, from kit.js's layer) and Page.captureScreenshot with a clip: no input, no focus, no new target. To picture a marked element
 // that is off screen it scrolls the page, at most once for each marked element, never while the user is drawing or writing, and puts it back, unless the user has moved the page themselves: then it scrolls no more and leaves it where they put it. Its text says what it did.
 // --no-scroll pictures only what is on screen and lists what it missed. (--scroll, which used to turn scrolling on, is accepted and does nothing.)
+// A picture's clip is measured from the page's corner by default (`--clip-origin page`), which the pane was checked to want on a scrolled page (2026-12-09). `screen` measures it from the viewport's corner and
+// gives a picture of the wrong part of a scrolled page there; it is left as a way out, and the text says so when it is used on one.
 import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -254,9 +256,9 @@ const SETTLE = 300;
 /** What the user is doing, for the words that say the page was left alone. */
 const doing = (s: { drawing: boolean }) => (s.drawing ? "drawing" : "writing a note");
 
-/** Where a clip's x and y are measured from. `screen` is the viewport's corner, which the prototype's session used in the pane; `page` is the document's. Neither is checked in the pane on a scrolled page. */
-export type ClipOrigin = "screen" | "page";
-export const clipOrigins: ClipOrigin[] = ["screen", "page"];
+/** Where a clip's x and y are measured from. `page` is the document's corner, which the pane was checked to want on a scrolled page (2026-12-09); `screen` is the viewport's, which gave a picture of the wrong part of one there. */
+export type ClipOrigin = "page" | "screen";
+export const clipOrigins: ClipOrigin[] = ["page", "screen"];
 
 export type Options = {
   area: string;
@@ -288,7 +290,7 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
   if (!first) throw new Error("this page has no markup layer: it needs `data-kit-markup` on an element and the kit's script (kit.md, Markup)");
   let snap = readSnapshot(first);
   const start = { x: snap.scroll.x, y: snap.scroll.y };
-  const origin = options.clipOrigin ?? "screen";
+  const origin = options.clipOrigin ?? "page";
   const dir = openRound(options, snap);
   const put = (file: string, data: string | Buffer) => writeFileSync(join(dir, file), data, { flag: "wx" });
 
@@ -423,11 +425,11 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
   // A read the connection dropped out of did not finish, whatever it picked up on the way.
   if (cdp.broken) throw new Error(`${cdp.broken.message}${attempts ? `; the page may be left scrolled: the user had it at ${start.x},${start.y} when the read began` : ""}`);
 
-  if (scrolledShot) {
+  // Only the non-default origin has anything to say: the pane measures a clip from the page's corner.
+  if (scrolledShot && origin === "screen") {
     const s = scrolledShot as { x: number; y: number };
-    const other = origin === "screen" ? "page" : "screen";
     const what = scrolledShots === 1 ? `A picture was taken of a page scrolled to ${s.x},${s.y}` : `${scrolledShots} pictures were taken of a scrolled page, the last at ${s.x},${s.y}`;
-    notes.push(`${what}, with the clip measured from the ${origin}'s corner. That case is not verified in the pane: if a picture is blank, read again with --clip-origin ${other}.`);
+    notes.push(`${what}, with --clip-origin screen. The pane measures a clip from the page's corner, so a picture may show the wrong part of the page (or none of it): read again without that flag.`);
   }
 
   const text = report(snap, { dir, saved, notes, origin });
@@ -523,13 +525,13 @@ export function report(snap: Snapshot, extra: { dir?: string; saved?: Map<string
   }
   if (snap.last.length) lines.push("", `The last round's ${snap.last.length} mark${snap.last.length === 1 ? " is" : "s are"} kept in the snapshot's "last" list, not shown here.`);
   for (const note of extra.notes ?? []) lines.push("", note);
-  if (extra.dir) lines.push("", `Saved in ${extra.dir} (marks.json, marks.txt and the pictures; clip origin: ${extra.origin ?? "screen"}). Read each picture, then change the page as the marks ask.`);
+  if (extra.dir) lines.push("", `Saved in ${extra.dir} (marks.json, marks.txt and the pictures; clip origin: ${extra.origin ?? "page"}). Read each picture, then change the page as the marks ask.`);
   return lines.join("\n");
 }
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const flags = { scroll: true, clipOrigin: "screen" as ClipOrigin, out: undefined as string | undefined };
+  const flags = { scroll: true, clipOrigin: "page" as ClipOrigin, out: undefined as string | undefined };
   const positional: string[] = [];
   let usage = false;
   for (let i = 0; i < args.length; i++) {
@@ -542,7 +544,7 @@ if (import.meta.main) {
   }
   const [area, endpoint, target, ...rest] = positional;
   if (usage || !area || !endpoint || rest.length || (!/^wss?:/.test(endpoint) && !target)) {
-    console.error("usage: bun read-marks.ts <area> <endpoint> <target> [--no-scroll] [--clip-origin screen|page] [--out <folder>]   or   <area> <page websocket> [...]");
+    console.error("usage: bun read-marks.ts <area> <endpoint> <target> [--no-scroll] [--clip-origin page|screen] [--out <folder>]   or   <area> <page websocket> [...]");
     process.exit(2);
   }
   try {
