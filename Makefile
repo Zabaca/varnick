@@ -122,7 +122,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-windows check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-windows check-tree check-tree-zmx check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -357,6 +357,23 @@ check-first-run:
 # slice 1) over made-up displays, with no Varnick and no screen: where a window goes when its display is gone and back and where a new one opens, what a tab dropped at a point does, where the launcher's and the board's overlays go, which window and pane a focus key reaches, and which tabs a strip lists, where a new tab lands, which tab a window shows after one goes and whether a window is a new, empty one. Built the same way as check-slots.
 check-windows:
 	@swift run --package-path Packages/VarnickPeer windows-check
+
+# What ends with a pane (`SessionTree`, `PaneProcesses`, `ProcessList`, Packages/VarnickPeer; option 01 of closed-panes-leave-their-processes-running, ADR 0056): which
+# processes under a pane's program end with it and which stay (a zmx process, one that ignores hangup, each with what is under it), over made-up process tables, Linux's
+# /proc lines, and then for real: a tree of the check's own processes in a scratch folder, each command in a session of its own as Claude Code starts them, under a copy
+# of the check named zmx, ended as `Zmx.kill` ends a pane's. No Varnick, no zmx and no network; it signals only processes it started. Built the same way as check-slots.
+check-tree:
+	@swift run --package-path Packages/VarnickPeer tree-check
+
+# The same through zmx itself: a pane's session per way of ending one (`Zmx.killNow`, `endConfirmed`, `endConfirmed(all:)`, `kill`), its program the same tree, in a throwaway
+# zmx folder (`VARNICK_ZMX_DIR`), never the user's sessions. After `make build`, whose zmx it links beside the check for the run (`Zmx.binary` looks nowhere else) and removes
+# after, since the relay `check-mcp` builds in that folder must find none. `make check-tree-zmx ZMX_BIN=<zmx>` names another zmx. A local check, not part of the build.
+ZMX_BIN ?= $(CURDIR)/.build/release/zmx
+check-tree-zmx:
+	@test -x "$(ZMX_BIN)" || { echo "error: check-tree-zmx: no zmx at $(ZMX_BIN) (make build first, or give ZMX_BIN)" >&2; exit 1; }
+	@swift build --package-path Packages/VarnickPeer --product tree-check
+	@bin=$$(swift build --package-path Packages/VarnickPeer --show-bin-path) && dir=$$(mktemp -d /tmp/zmx-check.XXXXXX) && ln -sf "$(ZMX_BIN)" "$$bin/zmx" && \
+	  { VARNICK_ZMX_DIR=$$dir "$$bin/tree-check" --zmx; status=$$?; rm -f "$$bin/zmx"; rm -rf "$$dir"; exit $$status; }
 
 # Offline: Sparkle's licence text is carried as LICENSES/Sparkle-LICENSE.txt, byte for byte the pinned release's LICENSE, and the notices name Sparkle. `app-guard` runs it;
 # the fetch (`$(SPARKLE_STAMP)`) compares the tarball's own LICENSE with the file.

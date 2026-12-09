@@ -24,6 +24,7 @@ let package = Package(
         .executable(name: "title-check", targets: ["title-check"]),
         .executable(name: "transcripts-check", targets: ["transcripts-check"]),
         .executable(name: "update-check", targets: ["update-check"]),
+        .executable(name: "tree-check", targets: ["tree-check"]),
         .executable(name: "update-tool", targets: ["update-tool"]),
     ],
     targets: [
@@ -43,6 +44,7 @@ let package = Package(
         .executableTarget(name: "title-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "transcripts-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "update-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "tree-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "update-tool", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

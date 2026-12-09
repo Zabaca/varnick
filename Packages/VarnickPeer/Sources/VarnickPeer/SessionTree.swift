@@ -1,0 +1,185 @@
+import Foundation
+
+// What ends with a pane (option 01 of `closed-panes-leave-their-processes-running`, ADR 0056): the processes still under the pane's program
+// when its zmx session is ended. `SessionTree` is the rule, pure over plain facts, so `make check-tree` runs it over a table of cases;
+// `ProcessList` reads the facts and `PaneProcesses` signals, and the same check runs those on a tree of its own processes.
+
+/// One process of this account as `ProcessList.read` gives it.
+public struct ProcessFact: Equatable, Sendable {
+    public let pid: Int32
+    public let parent: Int32
+    /// When it started, as the kernel counts it. With the pid it names one process: the system reuses pids.
+    public let started: UInt64
+    /// The kernel's name for it, from the file it runs (cut to 15 or 16 bytes).
+    public let name: String
+    /// It ignores a hangup, which is what `nohup` sets.
+    public let ignoresHangup: Bool
+
+    public init(pid: Int32, parent: Int32, started: UInt64, name: String, ignoresHangup: Bool = false) {
+        self.pid = pid
+        self.parent = parent
+        self.started = started
+        self.name = name
+        self.ignoresHangup = ignoresHangup
+    }
+}
+
+public enum SessionTree {
+    /// A zmx process, Varnick's copy or the user's own. One started from inside a pane is a session of its own.
+    static let zmxName = "zmx"
+
+    /// Whether a pane's command, as zmx lists it, runs a script: `<shell> -l -i -c …`, which is how a Claude pane and an app pane
+    /// start. Only those have their processes ended with them. A terminal pane is a person's own shell with no script (`<shell> -l`):
+    /// closing it hangs up its jobs as closing any terminal does, and what the person kept past it (`disown`, `setsid`, a shell told
+    /// not to hang up its jobs) is theirs to keep. A command that can't be read counts as a terminal's.
+    public static func runsScript(_ command: String?) -> Bool {
+        guard let words = command?.split(separator: " ").dropFirst() else { return false }
+        return words.prefix { $0.hasPrefix("-") }.contains("-c")
+    }
+
+    /// Whether `root` is a pane's program: a process whose parent is zmx, which is how zmx holds one. A pid that zmx listed and the
+    /// system has since given to another process fails this, so that process's tree is never taken for a pane's.
+    public static func isProgram(_ root: Int32, among processes: [ProcessFact]) -> Bool {
+        guard let program = processes.first(where: { $0.pid == root }) else { return false }
+        return processes.contains { $0.pid == program.parent && $0.name == zmxName }
+    }
+
+    /// The processes that end with the pane whose program is `root`: everything under it at any depth, whatever its process group or
+    /// session, and never `root` itself, which zmx ends. A zmx process stays, and so does one that ignores hangup, each with
+    /// everything under it: the first is another session, the second was asked to outlive its terminal. Parents come before children.
+    public static func members(under root: Int32, among processes: [ProcessFact]) -> [ProcessFact] {
+        let children = Dictionary(grouping: processes.filter { $0.pid != $0.parent }, by: \.parent)
+        var found: [ProcessFact] = []
+        var seen: Set<Int32> = [root]
+        var queue = [root]
+        while !queue.isEmpty {
+            let parent = queue.removeFirst()
+            for child in children[parent] ?? [] where !seen.contains(child.pid) {
+                seen.insert(child.pid)
+                guard child.name != zmxName, !child.ignoresHangup else { continue }
+                found.append(child)
+                queue.append(child.pid)
+            }
+        }
+        return found
+    }
+
+    /// What is left of `members` in a later reading: each one still running (the same pid started at the same time, so never a pid
+    /// the system gave to another process) with what it has started since, less what `members(under:)` spares. A member stays one
+    /// whatever it has done since: who ends was settled at the first reading.
+    public static func left(of members: [ProcessFact], among processes: [ProcessFact]) -> [ProcessFact] {
+        let running = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+        var found: [ProcessFact] = []
+        var seen: Set<Int32> = []
+        for member in members {
+            guard let now = running[member.pid], now.started == member.started, !seen.contains(now.pid) else { continue }
+            seen.insert(now.pid)
+            found.append(now)
+            for child in self.members(under: now.pid, among: processes) where !seen.contains(child.pid) {
+                seen.insert(child.pid)
+                found.append(child)
+            }
+        }
+        return found
+    }
+}
+
+/// A pane's processes, read before its zmx session is ended and ended after it (`Zmx.kill` and the other ends of a pane's session).
+/// Ending the session hands the program's children to launchd (or init), and nothing in the process table says whose they were, so the
+/// reading has to come first.
+public struct PaneProcesses: Sendable {
+    public let members: [ProcessFact]
+
+    public static let none = PaneProcesses(members: [])
+
+    /// How long a process has to end at TERM before it is killed: a watch's cleanup gives its command's tree the same second.
+    public static let grace: TimeInterval = 1
+
+    /// What is under `root` now. Empty when `root` is not a pane's program (`SessionTree.isProgram`).
+    public static func read(under root: Int32, among processes: [ProcessFact] = ProcessList.read()) -> PaneProcesses {
+        guard SessionTree.isProgram(root, among: processes) else { return .none }
+        return PaneProcesses(members: SessionTree.members(under: root, among: processes))
+    }
+
+    /// Several panes' processes ended as one, so many sessions ended together wait one `grace`, not one each.
+    public static func joined(_ all: [PaneProcesses]) -> PaneProcesses {
+        PaneProcesses(members: all.flatMap(\.members))
+    }
+
+    /// Ends every member still running: TERM, then KILL for what is left after `grace`. Each signal goes to a pid read a moment
+    /// before, with the start time it was first read with. Only for a pane whose session is known to be gone. It blocks for up to
+    /// `grace` when something ignores TERM, and for a few readings of the process table otherwise.
+    public func end(grace: TimeInterval = PaneProcesses.grace) {
+        guard !members.isEmpty else { return }
+        var left = SessionTree.left(of: members, among: ProcessList.read())
+        guard !left.isEmpty else { return }
+        for process in left { kill(process.pid, SIGTERM) }
+        let deadline = Date().addingTimeInterval(grace)
+        repeat {
+            usleep(50_000)
+            // From the last reading, not the first: what a member started since is a member too.
+            left = SessionTree.left(of: left, among: ProcessList.read())
+        } while !left.isEmpty && Date() < deadline
+        for process in left { kill(process.pid, SIGKILL) }
+    }
+}
+
+/// This account's processes, from the kernel with no subprocess: one `sysctl` on a Mac, `/proc` on Linux.
+public enum ProcessList {
+    /// Every process of this account. A process another account owns is not listed, so nothing under one is found.
+    public static func read() -> [ProcessFact] {
+        #if canImport(Darwin)
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_UID, Int32(bitPattern: getuid())]
+        let stride = MemoryLayout<kinfo_proc>.stride
+        // The table can grow between the size and the read, which then fails with ENOMEM: asked again, with room to spare.
+        for _ in 0..<3 {
+            var size = 0
+            guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 0 else { return [] }
+            var table = [kinfo_proc](repeating: kinfo_proc(), count: size / stride + 64)
+            size = table.count * stride
+            guard sysctl(&mib, UInt32(mib.count), &table, &size, nil, 0) == 0 else { continue }
+            return table.prefix(size / stride).compactMap { entry in
+                let process = entry.kp_proc
+                // A zombie is no longer running, and would be waited on for the whole grace.
+                guard process.p_pid > 0, Int32(process.p_stat) != SZOMB else { return nil }
+                let started = UInt64(process.p_starttime.tv_sec) * 1_000_000 + UInt64(process.p_starttime.tv_usec)
+                let name = withUnsafePointer(to: process.p_comm) {
+                    $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: process.p_comm)) { String(cString: $0) }
+                }
+                return ProcessFact(pid: process.p_pid, parent: entry.kp_eproc.e_ppid, started: started, name: name,
+                                   ignoresHangup: process.p_sigignore & hangupBit != 0)
+            }
+        }
+        return []
+        #else
+        let own = String(getuid())
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: "/proc")) ?? []
+        return entries.compactMap { entry in
+            guard let pid = Int32(entry), pid > 0,
+                  let stat = try? String(contentsOfFile: "/proc/\(entry)/stat", encoding: .utf8),
+                  let status = try? String(contentsOfFile: "/proc/\(entry)/status", encoding: .utf8) else { return nil }
+            return fact(pid: pid, stat: stat, status: status, account: own)
+        }
+        #endif
+    }
+
+    /// Signal n is bit n - 1 of a signal mask, on a Mac and on Linux alike.
+    private static let hangupBit: UInt32 = 1 << UInt32(SIGHUP - 1)
+
+    /// One process from Linux's `/proc/<pid>/stat` and `/proc/<pid>/status`; nil when it is another account's or a line is not as
+    /// expected. The name sits in brackets and may hold brackets and spaces itself, so the fields after it are counted from the last `)`.
+    public static func fact(pid: Int32, stat: String, status: String, account: String) -> ProcessFact? {
+        guard let open = stat.firstIndex(of: "("), let close = stat.lastIndex(of: ")"), open < close else { return nil }
+        let fields = stat[stat.index(after: close)...].split(separator: " ")
+        // After the name: state, parent, then 18 more fields to the start time, the 22nd of the line.
+        // A zombie (state Z) is no longer running, and would be waited on for the whole grace.
+        guard fields.count > 19, fields[0] != "Z", let parent = Int32(fields[1]), let started = UInt64(fields[19]) else { return nil }
+        func value(_ key: String) -> Substring? {
+            status.split(separator: "\n").first { $0.hasPrefix(key + ":") }?.dropFirst(key.count + 1)
+        }
+        guard let owner = value("Uid")?.split(whereSeparator: \.isWhitespace).first, owner == account else { return nil }
+        let ignored = value("SigIgn").flatMap { UInt64($0.trimmingCharacters(in: .whitespaces), radix: 16) } ?? 0
+        return ProcessFact(pid: pid, parent: parent, started: started, name: String(stat[stat.index(after: open)..<close]),
+                           ignoresHangup: ignored & UInt64(hangupBit) != 0)
+    }
+}

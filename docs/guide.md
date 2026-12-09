@@ -113,6 +113,16 @@ an app starts its server again.
 still working on your Claude plan; each pane reconnects when you log in and open Varnick again. To stop them before you
 log out, quit Varnick first and choose End Sessions. (Seen on macOS 26; Varnick itself ends nothing at a logout on any version.)
 
+**Ending a Claude pane ends what it started.** When you close a Claude pane or an app's pane, mark its tab Done, restart it or
+choose End Sessions, Varnick ends the pane's program and then every process still running under it: the commands a Claude
+session started, their dev servers and watchers, an app's server. Each is asked to end and, if it is still there a second later,
+killed. An app or a server a session started as its own child ends with it too. To keep something running past its pane, have
+it started with `nohup` or in a zmx or tmux session of its own, or start it in a terminal pane or outside Varnick. Varnick
+leaves those alone, as it leaves anything that had already put itself in the background (a daemon, a command a session
+started with `&` in a shell that has since ended, an app opened with `open`). It also cannot find what a `claude` that exited
+or crashed by itself left behind. A terminal pane follows the terminal's own rules, as before: closing it hangs up its jobs,
+and what you kept with `nohup` or `disown` stays.
+
 **A closed lid pauses them.** A MacBook sleeps when its lid closes, and its sessions wait until it opens. Work that
 must go on with the lid closed runs on a paired machine that stays on, another Mac or a headless Linux host, and
 you watch it or take it over from the laptop: see [Peers](#peers).
