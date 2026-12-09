@@ -220,7 +220,8 @@ final class Resources: ObservableObject {
     func show(_ id: UUID) {
         guard let tab = tab(id), let model else { return }
         model.activate(tab)
-        if inSettings { model.toggleSettings() }
+        // `activate` closes the overlay Settings is in when it brings the tab; a tab it only showed leaves Settings up, which closes here.
+        if inSettings, model.showingSettings { model.toggleSettings() }
     }
 
     func closeSelected() {

@@ -115,20 +115,20 @@ enum PanelMCP {
         return tool("\(name)_act", PanelToolSpec(summary: "One change to the \(name), by `action`. \(lines)", properties: properties, required: ["action"]))
     }
 
-    /// The commands a session may run: all but `listen`, which turns on the microphone, and `record`, which records the screen.
+    /// The commands a session may run: all but `listen`, `record` and `resources`.
     private static let commands = LauncherCommand.allCases.filter { $0.sessionRefusal == nil }.map(\.rawValue).joined(separator: ", ")
 
     private static let show = tool("show", PanelToolSpec(
         summary: "Changes what Varnick's panel shows, the way its keys do, and never whether it shows: it does not bring the panel up or hide "
             + "it, and with the panel hidden the view is there when the user opens it. Give one of `view`, `pane` or `command`. It leaves "
-            + "what the user typed alone and never takes the keyboard. Refused while Settings, the Restart Varnick card or the split picker "
+            + "what the user typed alone and never takes the keyboard. Refused while Settings, Resources, the Restart Varnick card, the Quit card or the split picker "
             + "shows, for a moment after the user pressed a key in the panel, and, with the panel hidden, for a pane or a command that "
             + "opens a tab, or while a tab shows.",
         properties: [
             "view": ["type": "string", "enum": ["search", "board"],
                      "description": "Show the search or the session board."],
             "pane": ["type": "string", "description": "A pane's id from panel or board_read (s1…): shows its tab with that pane focused (a tab with a maximized pane shows its whole split again first). A card's id from board_read shows its tab, with its most urgent session focused."],
-            "command": ["type": "string", "description": "A ! command's name, run as pressing Return on its row does: \(commands) (kanban is also tabs, resources is also memory). Not listen or record: they turn on the microphone and record the screen."],
+            "command": ["type": "string", "description": "A ! command's name, run as pressing Return on its row does: \(commands) (kanban is also tabs). Not listen, record or resources: they turn on the microphone, record the screen and open an overlay that takes the keyboard."],
         ]))
 
     private static let keys = tool("keys", PanelToolSpec(
@@ -137,9 +137,9 @@ enum PanelMCP {
             + "keyboard, which it never brings about, the view on screen is the search or the session board, and the user has not pressed a key "
             + "in the panel for \(Int(PanelAccess.typingQuiet.components.seconds)) seconds; each key is checked as it comes, so the call can stop partway (the reply says how far it got). Refused before anything is "
             + "sent: the keys that end, mark done or restart a session, Varnick's own shortcuts, a new terminal, Settings, quit, paste, and ⌃ with a letter (a control character). "
-            + "Refused by the view as it stands when the key comes: in the search, ↩ on a prompt (it starts a session), on !listen or !record, on a ? result "
+            + "Refused by the view as it stands when the key comes: in the search, ↩ on a prompt (it starts a session), on !listen, !record or !resources, on a ? result "
             + "or on a closed tab or a paired Mac's tab to open, and esc (it hides the panel); on the board, D and R, and ↩ on a card that is not a pane open here. "
-            + "Never with a tab, Resources, Settings, the Restart Varnick card or the split picker showing. Text is at most \(ScreenKeys.maxCharacters) "
+            + "Never with a tab, Resources, Settings, the Restart Varnick card, the Quit card or the split picker showing. Text is at most \(ScreenKeys.maxCharacters) "
             + "characters with no line break or tab; keys are at most \(ScreenKeys.maxKeys), such as Return, Tab, shift+Tab, cmd+z, Down. It "
             + "reports what it sent, never what happened: read `panel` or `board_read` afterwards.",
         properties: [

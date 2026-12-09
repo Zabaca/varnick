@@ -68,6 +68,7 @@ extension LauncherModel {
             for window in plan.in where window != target?.id { windowSurfaces.first { $0.id == window }?.window?.orderFrontRegardless() }
         }
         showSpace(target ?? panelSurface, false)
+        moveCardOverlay(to: target ?? panelSurface)
     }
 
     /// `activate`'s switch: a tab to be shown in a window of another Space switches there first. Nothing else switches Space for a tab (a session's `show` refuses instead).
@@ -79,6 +80,11 @@ extension LauncherModel {
     /// launcher was asked from, else the key window's, else the main display, with the keyboard. False when the name is another Space's.
     @discardableResult
     func makeSpace(named typed: String?) -> Bool {
+        // A switch makes another window key, which would cancel the Quit card: nothing while a card is asked, as ⌃⌥ digit and the menu's switch do.
+        guard !cardIsUp else {
+            NSSound.beep()
+            return false
+        }
         let typedName = typed.map(Spaces.normalized) ?? ""
         let name = typedName.isEmpty ? Spaces.nextName(among: spaces) : typedName
         guard !Spaces.isTaken(name, among: spaces) else {

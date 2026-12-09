@@ -96,16 +96,8 @@ struct LauncherView: View {
 
     private var panelBody: some View {
         Group {
-            if model.showingSettings {
-                SettingsView(embedder: model.baseEmbedder, localReranker: model.localReranker, textGenerator: model.textGenerator,
-                             embeddingServer: model.embeddingServer, textGenerationServer: model.textGeneration.server,
-                             claudeCode: model.textGeneration.claude, resources: model.settingsResources,
-                             close: { model.toggleSettings() }, askRestart: { model.askRestart() }, openAppFolders: { model.openAppFolders() },
-                             launcher: model)
-            } else if model.showingBoard {
+            if model.showingBoard {
                 SessionBoardView(board: model.board) { model.closeBoard() }
-            } else if model.showingResources {
-                ResourcesView(resources: model.resources) { model.closeResources() }
             } else if let tab = model.panelTab {
                 ClaudePane(model: model, tab: tab, surface: model.panelSurface)
             } else {
@@ -121,10 +113,6 @@ struct LauncherView: View {
                 VisualEffect()
                 Color(nsColor: .windowBackgroundColor).opacity(0.72)
             }
-        }
-        .overlay {
-            if model.askingRestart { RestartCard(model: model) }
-            if model.askingQuit { QuitCard(model: model) }
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
         .overlay { KeyEdge(surface: model.panelSurface) }

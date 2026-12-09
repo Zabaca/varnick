@@ -64,11 +64,24 @@ final class LauncherModel: ObservableObject {
     var searchTarget: TabSurface?
     /// The window the launcher is up over as an overlay (`openSearchOverlay`); nil when it is not, and always nil while the panel's own search shows.
     var overlaySurface: TabSurface?
-    /// What the overlay holds. One at a time: each replaces the other (`openBoardOverlay`, `openSearchOverlay`).
-    enum OverlayContent { case launcher, board }
+    /// What the overlay holds. One at a time: each replaces the other (`openSearchOverlay`, `openBoardOverlay`, `openViewOverlay`). Settings, Resources and the cards are the panel's views
+    /// as overlays over a window (option 06 of `tabs-tied-to-one-window`, slice (c)); a card is answered, never replaced.
+    enum OverlayContent { case launcher, board, settings, resources, card }
     var overlayContent = OverlayContent.launcher
     /// The overlay is up and holds the session board.
     var overlayBoard: Bool { overlaySurface != nil && overlayContent == .board }
+    /// The overlay is up and holds the launcher's search.
+    var overlayLauncher: Bool { overlaySurface != nil && overlayContent == .launcher }
+    /// Settings (⌘,) is up, as the overlay.
+    var showingSettings: Bool { overlaySurface != nil && overlayContent == .settings }
+    /// Resources (⌘⇧M, `!resources`) is up, as the overlay.
+    var showingResources: Bool { overlaySurface != nil && overlayContent == .resources }
+    /// The overlay is up and holds a card (the Restart Varnick card, the update's question or the Quit card).
+    var overlayCard: Bool { overlaySurface != nil && overlayContent == .card }
+    /// A card is asked and not yet answered.
+    var cardIsUp: Bool { askingRestart || askingQuit }
+    /// Whether the card had the keyboard when it was answered, read before it closed: what `AppDelegate.cardAnsweredNo` asks of the panel it used to be in.
+    private(set) var cardHadKeyboard = false
     /// The board is on screen, in the panel or as the overlay: what keeps its cards read.
     var boardShows: Bool { showingBoard || overlayBoard }
     /// Put the overlay's window (the launcher's or the board's, by `overlayContent`) up over a surface, and take it down, the keyboard going to the surface given. Set by the delegate.
@@ -214,13 +227,10 @@ final class LauncherModel: ObservableObject {
     @Published private(set) var pickerItems = PickerItem.items(apps: [])
     /// Tab whose name is being edited in the header (⌘⇧R).
     @Published var renamingTab: ClaudeTab? { didSet { refreshStrips() } }
-    /// Settings view replaces whatever the panel showed (⌘,).
-    @Published var showingSettings = false
-    /// The session board replaces the panel's content the way Settings does (⌘⇧B, `!kanban`); Settings shows over it.
+    /// The session board replaces the panel's content when the panel has no tab to hide (⌘⇧B, `!kanban`); Settings and Resources show over it, as overlays.
     @Published private(set) var showingBoard = false
     let board = SessionBoard()
-    /// Resources replaces the panel's content the same way (⌘⇧M, `!resources`); never with the board, and Settings shows over it.
-    @Published private(set) var showingResources = false
+    /// Resources (⌘⇧M, `!resources`), an overlay like Settings; never with the board.
     let resources = Resources()
     /// Settings › Resources has a model of its own (`Resources.inSettings`).
     let settingsResources = Resources(inSettings: true)
@@ -432,14 +442,27 @@ final class LauncherModel: ObservableObject {
 
     /// Panel height for the current state; the window is resized to match.
     var panelHeight: CGFloat {
-        if showingSettings { return Self.settingsHeight }
         if showingBoard { return Self.boardHeight }
-        if showingResources { return Self.resourcesHeight }
         if panelTab != nil { return Self.claudeHeaderHeight + 1 + Self.claudeTerminalHeight }
-        // A card needs more than a bare search field or a short list has. The Quit card is shaped and sized as the Restart card: its list is a heading and a line a session.
-        guard askingRestart || askingQuit else { return searchPanelHeight }
+        return searchPanelHeight
+    }
+
+    /// The height of a card's overlay: a card needs more than a bare search field or a short list has. The Quit card is shaped and sized as the Restart card: its list is a heading and
+    /// a line a session.
+    var cardHeight: CGFloat {
         let lines = CGFloat((askingQuit ? quitLines.count : restartImpact().ends.count) + 1)
-        return max(searchPanelHeight, Self.restartCardHeight + min(lines * Self.restartListLineHeight, Self.restartListMaxHeight))
+        return Self.restartCardHeight + min(lines * Self.restartListLineHeight, Self.restartListMaxHeight)
+    }
+
+    /// The size the overlay's content takes before it is cut to the display (`BoardOverlay.frame`): the full views keep the size they had in the panel.
+    var overlayViewSize: (width: Double, height: Double) {
+        let height: CGFloat = switch overlayContent {
+        case .settings: Self.settingsHeight
+        case .resources: Self.resourcesHeight
+        case .card: cardHeight
+        case .board, .launcher: Self.boardHeight
+        }
+        return (Double(Self.panelWidth), Double(height))
     }
 
     /// The rows under the prompt line: a session each, and a shorter row for the tab above its sessions.
@@ -471,8 +494,9 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    /// A full-panel view (Settings, the board, Resources) is over the tabs. A new one is added here, and calls `willCoverTabs` as it opens.
-    var coversTabs: Bool { showingSettings || showingBoard || showingResources }
+    /// A full-panel view (the board, when the panel has no tab to hide) is over the tabs. A new one is added here, and calls `willCoverTabs` as it opens. Settings, Resources and the
+    /// cards are overlays and cover nothing: the tab under them stays.
+    var coversTabs: Bool { showingBoard }
 
     /// A full-panel view is about to cover the tabs: the lists under the strip close.
     func willCoverTabs() {
@@ -1265,7 +1289,7 @@ final class LauncherModel: ObservableObject {
             if clearingQuery { query = "" }
             return toggleBoard(from: over)
         }
-        if [.kanban, .resources].contains(command) { closeSearchOverlay(keying: panelSurface) }
+        if command == .kanban { closeSearchOverlay(keying: panelSurface) }
         switch command {
         case .listen: Listener.shared.toggle()
         case .record: ScreenRecorder.shared.toggle()
@@ -1274,8 +1298,10 @@ final class LauncherModel: ObservableObject {
             if clearingQuery { query = "" }
             showBoard(.sessions)
         case .resources:
+            // Over the window the launcher was up over, else the one that has the keyboard.
+            let over = overlaySurface
             if clearingQuery { query = "" }
-            showResources()
+            showResources(over: over)
         }
     }
 
@@ -2671,11 +2697,11 @@ final class LauncherModel: ObservableObject {
         // An update waiting is installed by a quit, and a restart that opens a second copy and then exits would let the installer swap the bundle under it: while one waits, a
         // restart is the update's own question.
         if Updates.shared.updateWaiting, let ask = askUpdateRestart { return ask() }
-        // The card is the panel's, and takes every key there: the launcher's overlay goes, the keyboard to the panel.
-        closeSearchOverlay(keying: panelSurface)
         restartNote = nil
         restartBuildNote = BuildUpgrade.shared.newerBuildNote()
         askingRestart = true
+        // The card is an overlay over the window that has the keyboard, and takes every key: whatever overlay was up goes.
+        openCardOverlay()
     }
 
     /// The same card, for the quit that Sparkle's installer asks for once the user chose Install and Relaunch (ADR 0052): the question is the update's,
@@ -2689,10 +2715,13 @@ final class LauncherModel: ObservableObject {
         restartNote = nil
         restartBuildNote = nil
         askingRestart = true
+        openCardOverlay()
     }
 
     /// Esc, Cancel and the panel hiding: closes the card, and a restart not yet started is dropped. An update's question answers no.
     func cancelRestart() {
+        let wasUp = askingRestart
+        cardHadKeyboard = wasUp && overlayHasKeyboard
         restartTask?.cancel()
         restartTask = nil
         restarting = false
@@ -2701,6 +2730,7 @@ final class LauncherModel: ObservableObject {
         restartIsForUpdate = false
         let reply = updateReply
         updateReply = nil
+        if wasUp { closeCardOverlay() }
         reply?(false)
     }
 
@@ -2821,14 +2851,17 @@ final class LauncherModel: ObservableObject {
         quitInstallsUpdate = installsUpdate
         quitReply = reply
         askingQuit = true
+        openCardOverlay()
     }
 
     /// The card's answer, by a button or a key (`answerQuitKey`); the panel hiding under the card is Cancel. Closes the card and tells whoever asked.
     func answerQuit(_ answer: QuitCardAnswer) {
         guard askingQuit else { return }
+        cardHadKeyboard = overlayHasKeyboard
         askingQuit = false
         let reply = quitReply
         quitReply = nil
+        closeCardOverlay()
         reply?(answer)
     }
 
@@ -3024,6 +3057,16 @@ final class LauncherModel: ObservableObject {
         guard wasShown else { return }   // a background tab ended
         // A tab window already shows the tab that took its place, or is empty (`reconcileWindows`); the keyboard goes to it if the window has it.
         guard home.isPanel else {
+            // Died on startup in a window the person is in: the retry is the launcher over that window, with the prompt kept and why it ended (slice (c) of option 06; the panel's own
+            // search is the launcher in the panel). A tab started from it opens in the window (`searchTarget`). Not while a card is asked or from a window the person isn't in.
+            if place(lastPane: true) == .prompt, home.window?.isKeyWindow == true, isInCurrentSpace(home), !cardIsUp {
+                openSearchOverlay(over: home)
+                sayQuickExit(of: session, code: code, show: { [weak self] in self?.claudeError = $0 },
+                             followsAnswer: { [weak self] first in self?.claudeError == first })
+                query = prompt
+                focusSearchField()
+                return
+            }
             if let next = home.shown, home.window?.isKeyWindow == true { next.focus(next.focused) }
             return
         }
@@ -3518,17 +3561,9 @@ final class LauncherModel: ObservableObject {
         pendingMove = nil
         let home = surface(of: tab)
         home.strip.closeList()
-        // A tab picked in an overlay shows where it lives, whatever covers the panel there.
-        let fromOverlay = overlaySurface != nil && bringing && !keepingBoard && !sessionIsChangingView
+        // A tab picked in an overlay shows where it lives: the overlay (the launcher's, the board's, Settings' or Resources') closes below, the keyboard going to that window.
         if home.isPanel {
-            if fromOverlay, showingSettings {
-                Settings.shared.recording = nil
-                showingSettings = false
-            }
-            if !keepingBoard {
-                hideBoard()
-                hideResources()
-            }
+            if !keepingBoard { hideBoard() }
             panelSurface.shown = tab
             // The launcher's overlay is done once the person shows a tab (not one that took the place of a tab that ended): the keyboard goes to its window.
             if bringing, !keepingBoard, !sessionIsChangingView { closeSearchOverlay(keying: home) }
@@ -3576,14 +3611,10 @@ final class LauncherModel: ObservableObject {
         activate(tabs[(i + delta + tabs.count) % tabs.count])
     }
 
-    /// ⌘,: settings in place of the current view; again (or esc) goes back.
-    func toggleSettings() {
-        pendingSplit = nil
-        willCoverTabs()
-        Settings.shared.recording = nil
-        showingSettings.toggle()
-        guard !showingSettings, !showingBoard, !showingResources else { return }
-        focusShown()
+    /// ⌘,: Settings as an overlay over the window the key was pressed in (else the one that has the keyboard); again (or esc) closes it and the keyboard goes back there.
+    func toggleSettings(from surface: TabSurface? = nil) {
+        if showingSettings { return closeSearchOverlay(keying: overlaySurface) }
+        openViewOverlay(.settings, over: surface ?? overlayAnchor)
     }
 
     /// The search field takes focus.
@@ -3606,10 +3637,6 @@ final class LauncherModel: ObservableObject {
     /// Settings and shows the board.
     func toggleBoard() {
         pendingSplit = nil
-        if showingSettings {
-            showingSettings = false
-            return showBoard()
-        }
         if showingBoard { closeBoard() } else { showBoard() }
     }
 
@@ -3640,39 +3667,28 @@ final class LauncherModel: ObservableObject {
         board.close()
     }
 
-    /// ⌘⇧M: Resources in place of the current view; again (or esc) goes back. From Settings it closes Settings and shows Resources.
-    func toggleResources() {
-        pendingSplit = nil
-        if showingSettings {
-            showingSettings = false
-            return showResources()
-        }
-        if showingResources { closeResources() } else { showResources() }
+    /// ⌘⇧M: Resources as an overlay over the window the key was pressed in; again (or esc) closes it. From Settings it replaces Settings.
+    func toggleResources(from surface: TabSurface? = nil) {
+        if showingResources { return closeResources() }
+        showResources(over: surface)
     }
 
-    /// Resources and the board never show together: showing either closes the other.
-    func showResources() {
-        pendingSplit = nil
-        willCoverTabs()
+    /// Resources, over `surface` or the window that has the keyboard. The panel's own board closes: they never show together.
+    func showResources(over surface: TabSurface? = nil) {
         hideBoard()
-        guard !showingResources else { return }
-        showingResources = true
-        // A hidden panel reads nothing; `panelDidShow` calls it when the panel comes up.
-        if SessionBoard.panelIsVisible { resources.appear() }
+        openViewOverlay(.resources, over: surface ?? overlayAnchor)
     }
 
-    /// Back to the tab underneath, focused, or to search with focus in the field.
+    /// Back to the window under it, with the keyboard where it was.
     func closeResources() {
         guard showingResources else { return }
-        hideResources()
-        focusShown()
+        closeSearchOverlay(keying: overlaySurface)
     }
 
     /// Closes Resources without moving focus, for a caller that is about to focus a pane or the search itself.
     func hideResources() {
         guard showingResources else { return }
-        showingResources = false
-        resources.close()
+        closeSearchOverlay()
     }
 
     /// A pane's tab, with focus on that pane.
@@ -3709,9 +3725,10 @@ final class LauncherModel: ObservableObject {
     /// Whether the user is looking at `pane`: the session board's Sessions tab is up with the keyboard (in the panel or as the overlay), or the panel shows (not under Settings) or
     /// a key tab window shows a tab whose focused pane this is. The panel behind another app isn't key.
     func isOnScreen(_ pane: ClaudeSession) -> Bool {
-        if overlayBoard, NSApp.keyWindow is SearchOverlayWindow { return board.tab == .sessions }
+        // Settings, Resources, a card or the launcher with the keyboard: the user is not looking at a pane.
+        if NSApp.keyWindow is SearchOverlayWindow { return overlayBoard && board.tab == .sessions }
         if let window = NSApp.keyWindow as? TabWindow, window.isVisible { return window.surface?.shown?.focused === pane }
-        guard SessionBoard.panelIsKey, !showingSettings else { return false }
+        guard SessionBoard.panelIsKey else { return false }
         return (showingBoard && board.tab == .sessions) || (panelShowsTerminal && panelTab?.focused === pane)
     }
 
@@ -3778,7 +3795,7 @@ final class LauncherModel: ObservableObject {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, let self else { return }
                 let covered = self.coversTabs
-                let searching = (self.panelTab == nil || (self.overlaySurface != nil && !self.overlayBoard)) && !covered
+                let searching = (self.panelTab == nil || self.overlayLauncher) && !covered
                 let panelWants = SessionBoard.panelIsVisible && !covered && (searching || self.panelStrip.needsMarks)
                 let windowWants = self.windowSurfaces.contains { $0.window?.isVisible == true && $0.strip.needsMarks }
                 guard panelWants || windowWants else {
@@ -4371,12 +4388,13 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Why a session may not run it, nil when it may: both turn on what hears or sees the user's Mac, and only the user starts that.
+    /// Why a session may not run it, nil when it may: listen and record turn on what hears or sees the user's Mac, and resources opens an overlay that takes the keyboard; only the user does these.
     var sessionRefusal: String? {
         switch self {
         case .listen: "it turns on the microphone"
         case .record: "it records the screen"
-        case .transcript, .kanban, .resources: nil
+        case .resources: "it opens an overlay that takes the keyboard"
+        case .transcript, .kanban: nil
         }
     }
 
