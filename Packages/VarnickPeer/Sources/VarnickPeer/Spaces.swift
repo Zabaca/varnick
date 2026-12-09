@@ -164,20 +164,60 @@ public enum Spaces {
         return .ok(name)
     }
 
-    /// What ⌘⌫ comes to.
+    /// What deleting a Space comes to. The `:` list has no key for it (2026-12-09: the field's own ⌘⌫ took it, and a Space now goes by itself, below); `pruning` is its one caller.
     public enum Deletion: Equatable {
         /// Delete it. `switchTo` is the Space to go to when it is the current one: the one before it, else the one after.
         case allowed(switchTo: UUID?)
         case refused(String)
     }
 
-    /// Deleting `id`, which holds `tabs` tabs in its windows: only when it holds none (its blank windows close with it), and never the last Space.
-    public static func deletion(of id: UUID, among spaces: [Space], current: UUID, tabs: Int) -> Deletion {
+    /// Deleting `id`, which holds no tab (`pruning` asks only of Spaces with no window): never the last Space.
+    public static func deletion(of id: UUID, among spaces: [Space], current: UUID) -> Deletion {
         guard let at = spaces.firstIndex(where: { $0.id == id }) else { return .refused("There is no such Space") }
         guard spaces.count > 1 else { return .refused("The last Space stays") }
-        guard tabs == 0 else { return .refused("‘\(spaces[at].name)’ holds \(tabs) tab\(tabs == 1 ? "" : "s"): move or end \(tabs == 1 ? "it" : "them") first") }
         guard id == current else { return .allowed(switchTo: nil) }
         return .allowed(switchTo: spaces[at > 0 ? at - 1 : at + 1].id)
+    }
+
+    // MARK: A Space with no window goes (2026-12-09)
+
+    /// What `pruning` comes to.
+    public struct Pruned: Equatable {
+        /// The Spaces left, in their order.
+        public var spaces: [Space]
+        /// The Spaces deleted, in the order they went.
+        public var removed: [UUID]
+        /// The Space to be on: the current one, or when it went the Space before it, else the one after it (`deletion`'s rule, over the Spaces that stay).
+        public var current: UUID
+
+        public init(spaces: [Space], removed: [UUID], current: UUID) {
+            self.spaces = spaces
+            self.removed = removed
+            self.current = current
+        }
+    }
+
+    /// The Spaces that go because no window is in them (2026-12-09), each by `deletion`, so the last stays (the current one, tried last, when all are empty). `occupied` is every Space with a
+    /// window, shown or not; `considering` limits which may go to those just left (by a window or a switch), nil being all, at launch.
+    public static func pruning(_ spaces: [Space], current: UUID, occupied: Set<UUID>, considering: Set<UUID>? = nil) -> Pruned {
+        var left = spaces
+        var now = current
+        var removed: [UUID] = []
+        let empty = spaces.map(\.id).filter { !occupied.contains($0) && (considering?.contains($0) ?? true) }
+        for id in empty.filter({ $0 != current }) + empty.filter({ $0 == current }) {
+            guard case .allowed(let switchTo) = deletion(of: id, among: left, current: now) else { continue }
+            left.removeAll { $0.id == id }
+            removed.append(id)
+            if let switchTo { now = switchTo }
+        }
+        return Pruned(spaces: left, removed: removed, current: now)
+    }
+
+    /// `resolve`'s result with the Spaces that hold no window removed, at launch. The current Space, if it went, falls back as `resolve` falls back for one it does not know: the first.
+    public static func prunedAtLaunch<W: Hashable>(_ resolved: Resolved<W>) -> Resolved<W> {
+        let pruned = pruning(resolved.spaces, current: resolved.current, occupied: Set(resolved.windowSpace.values))
+        let current = pruned.removed.contains(resolved.current) ? pruned.spaces[0].id : resolved.current
+        return Resolved(spaces: pruned.spaces, current: current, windowSpace: resolved.windowSpace)
     }
 
     /// Why ⇧↩ can't move the window the launcher was asked from into `target`, nil when it can. `windowSpace` is that window's Space, nil when it was asked over no window (the

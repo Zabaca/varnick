@@ -1,7 +1,7 @@
 import Foundation
 import VarnickPeer
 
-// `make check-windows`: the pure rules of tab windows and of Spaces (`Spaces`, option 06, slice (a): what a switch orders and who has the keyboard, a closed window's heir, the `:` list, names, the ⌃⌥ digits, a new Space's display and the saved fallbacks) (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of
+// `make check-windows`: the pure rules of tab windows and of Spaces (`Spaces`, option 06, slice (a): what a switch orders and who has the keyboard, a closed window's heir, the `:` list, names, the ⌃⌥ digits, a new Space's display, the saved fallbacks and which Spaces go when their last window does) (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of
 // `tabs-tied-to-one-window`, slice 1) over made-up displays, with no Varnick and no screen: where a window goes when its display is gone and back and where a new one opens, what a tab dropped at a point does, where the launcher's and the board's overlays go, which window and pane a focus key reaches, and which tabs a strip lists, where a new tab lands, which tab a window shows after one goes and whether a window is a new, empty one. Neither Varnick nor this package has a test target; this is how `check-first-run` works. One `error:` line a failed case, exit 1 if there was any.
 
 var failures = 0
@@ -402,13 +402,43 @@ expect("a rename to a name with digits, accents or inner punctuation is taken", 
 expect("a rename may change only the case of the Space's own name, or keep it", Spaces.rename(sid(2), to: "OPS", among: spaces) == .ok("OPS") && Spaces.rename(sid(2), to: "Ops", among: spaces) == .ok("Ops"))
 expect("two names that are equal only after the cut are refused", { if case .refused = Spaces.rename(sid(1), to: "Ops review and then some more", among: [writing, Space(id: sid(9), name: "Ops review and then")]) { return true } else { return false } }())
 
-expect("an empty Space may be deleted, with nowhere to go when it is not the current one", Spaces.deletion(of: sid(3), among: spaces, current: sid(1), tabs: 0) == .allowed(switchTo: nil))
-expect("deleting the current Space goes to the one before it", Spaces.deletion(of: sid(3), among: spaces, current: sid(3), tabs: 0) == .allowed(switchTo: sid(2)))
-expect("deleting the first Space, when current, goes to the one after it", Spaces.deletion(of: sid(1), among: spaces, current: sid(1), tabs: 0) == .allowed(switchTo: sid(2)))
-expect("a Space with tabs is refused, with the count", Spaces.deletion(of: sid(2), among: spaces, current: sid(1), tabs: 2) == .refused("‘Ops’ holds 2 tabs: move or end them first") && Spaces.deletion(of: sid(2), among: spaces, current: sid(1), tabs: 1) == .refused("‘Ops’ holds 1 tab: move or end it first"))
-expect("the last Space stays, tabs or not", Spaces.deletion(of: sid(1), among: [writing], current: sid(1), tabs: 0) == .refused("The last Space stays") && Spaces.deletion(of: sid(1), among: [writing], current: sid(1), tabs: 3) == .refused("The last Space stays"))
-expect("a Space that is not there is refused", Spaces.deletion(of: sid(9), among: spaces, current: sid(1), tabs: 0) == .refused("There is no such Space"))
+expect("an empty Space may be deleted, with nowhere to go when it is not the current one", Spaces.deletion(of: sid(3), among: spaces, current: sid(1)) == .allowed(switchTo: nil))
+expect("deleting the current Space goes to the one before it", Spaces.deletion(of: sid(3), among: spaces, current: sid(3)) == .allowed(switchTo: sid(2)))
+expect("deleting the first Space, when current, goes to the one after it", Spaces.deletion(of: sid(1), among: spaces, current: sid(1)) == .allowed(switchTo: sid(2)))
+expect("the last Space stays", Spaces.deletion(of: sid(1), among: [writing], current: sid(1)) == .refused("The last Space stays"))
+expect("a Space that is not there is refused", Spaces.deletion(of: sid(9), among: spaces, current: sid(1)) == .refused("There is no such Space"))
 expect("deleting down to one Space unregisters the digit keys, and to two keeps two", Spaces.registeredKeys(spaceCount: spaces.count - 3).isEmpty && Spaces.registeredKeys(spaceCount: spaces.count - 2) == [1, 2])
+
+// A Space with no window goes by itself (2026-12-09).
+let lastWindowLeft = Spaces.pruning(spaces, current: sid(1), occupied: [sid(1), sid(2), sid(4)], considering: [sid(3)])
+expect("a Space whose last window left goes, and the current Space stays", lastWindowLeft.removed == [sid(3)] && lastWindowLeft.spaces == [writing, ops, research] && lastWindowLeft.current == sid(1), "\(lastWindowLeft)")
+expect("the current Space going falls to the one before it, as a delete does", Spaces.pruning(spaces, current: sid(3), occupied: [sid(1), sid(2), sid(4)], considering: [sid(3)]).current == sid(2))
+expect("the first Space going, when current, falls to the one after it", Spaces.pruning(spaces, current: sid(1), occupied: [sid(2), sid(3), sid(4)], considering: [sid(1)]).current == sid(2))
+expect("the same single removal as `deletion` says", Spaces.deletion(of: sid(3), among: spaces, current: sid(3)) == .allowed(switchTo: Spaces.pruning(spaces, current: sid(3), occupied: [sid(1), sid(2), sid(4)], considering: [sid(3)]).current))
+expect("the only Space is never removed, with a window or none", Spaces.pruning([writing], current: sid(1), occupied: [], considering: [sid(1)]) == Spaces.Pruned(spaces: [writing], removed: [], current: sid(1)))
+expect("a Space that still has a window stays, even when asked about", Spaces.pruning(spaces, current: sid(1), occupied: [sid(1), sid(2), sid(3), sid(4)], considering: [sid(2)]).removed.isEmpty)
+expect("a Space nothing is asked about stays even with no window: one made a moment ago, its blank window not made yet", Spaces.pruning(spaces, current: sid(1), occupied: [sid(1), sid(2)], considering: [sid(3)]) == Spaces.Pruned(spaces: [writing, ops, research], removed: [sid(3)], current: sid(1)))
+// A switch leaves a Space: the one left goes when it has no window, and the one entered, with no window yet (a new Space's), is never looked at.
+let leftEmpty = Spaces.pruning([writing, ops], current: sid(2), occupied: [], considering: [sid(1)])
+expect("an empty Space left by a switch goes, and the Space entered stays though it has no window yet", leftEmpty == Spaces.Pruned(spaces: [ops], removed: [sid(1)], current: sid(2)), "\(leftEmpty)")
+expect("a Space left by a switch that still has a window stays", Spaces.pruning([writing, ops], current: sid(2), occupied: [sid(1)], considering: [sid(1)]).removed.isEmpty)
+expect("the only Space has no switch to leave it, and with no window stays", Spaces.pruning([writing], current: sid(1), occupied: [], considering: [sid(1)]).removed.isEmpty)
+let manyEmpty = Spaces.pruning(spaces, current: sid(3), occupied: [sid(4)])
+expect("several empty Spaces go at once, the current one last, and it falls to the Space that stays", manyEmpty.removed == [sid(1), sid(2), sid(3)] && manyEmpty.spaces == [research] && manyEmpty.current == sid(4), "\(manyEmpty)")
+let pairGone = Spaces.pruning(spaces, current: sid(3), occupied: [sid(1), sid(4)], considering: [sid(2), sid(3)])
+expect("the current falls past a Space that goes with it, to the nearest before it that stays", pairGone.removed == [sid(2), sid(3)] && pairGone.current == sid(1) && pairGone.spaces == [writing, research], "\(pairGone)")
+let allEmpty = Spaces.pruning(spaces, current: sid(2), occupied: [])
+expect("with every Space empty the current one is the one that stays", allEmpty.spaces == [ops] && allEmpty.current == sid(2) && allEmpty.removed == [sid(1), sid(3), sid(4)], "\(allEmpty)")
+expect("pruning to one Space unregisters the digit keys, and to three keeps three", Spaces.registeredKeys(spaceCount: lastWindowLeft.spaces.count) == [1, 2, 3] && Spaces.registeredKeys(spaceCount: manyEmpty.spaces.count).isEmpty)
+let launched = Spaces.prunedAtLaunch(Spaces.resolve(spaces: spaces, current: sid(4), windows: [(id: "a", space: sid(2)), (id: "b", space: sid(4))]))
+expect("at launch Spaces with no window are pruned and the windows keep theirs", launched.spaces == [ops, research] && launched.current == sid(4) && launched.windowSpace == ["a": sid(2), "b": sid(4)], "\(launched)")
+let launchedEmptyCurrent = Spaces.prunedAtLaunch(Spaces.resolve(spaces: spaces, current: sid(3), windows: [(id: "a", space: sid(2)), (id: "b", space: sid(4))]))
+expect("at launch an empty current Space falls to the first that stays, as an unknown one does", launchedEmptyCurrent.spaces == [ops, research] && launchedEmptyCurrent.current == sid(2), "\(launchedEmptyCurrent)")
+let launchedNoWindows = Spaces.prunedAtLaunch(Spaces.resolve(spaces: spaces, current: sid(3), windows: [(id: String, space: UUID?)]()))
+expect("at launch with no window anywhere the current Space is the one kept", launchedNoWindows.spaces == [opsReview] && launchedNoWindows.current == sid(3), "\(launchedNoWindows)")
+let launchedAfterOlder = Spaces.prunedAtLaunch(Spaces.resolve(spaces: nil, current: nil, windows: saved, newID: { sid(50) }))
+expect("at launch an older file's one Space, with every window in it, is untouched", launchedAfterOlder.spaces == [Space(id: sid(50), name: "Space 1")] && launchedAfterOlder.current == sid(50))
+expect("a window of no known Space counts for the current one before pruning", Spaces.prunedAtLaunch(Spaces.resolve(spaces: spaces, current: sid(2), windows: [(id: "a", space: nil), (id: "b", space: sid(99))])).spaces == [ops])
 
 expect("a window can be moved into another Space", Spaces.moveRefusal(windowSpace: sid(1), pendingNew: false, to: sid(2)) == nil)
 expect("a window already in the Space is refused", Spaces.moveRefusal(windowSpace: sid(2), pendingNew: false, to: sid(2)) != nil)

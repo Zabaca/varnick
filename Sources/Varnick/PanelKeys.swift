@@ -232,9 +232,8 @@ struct SearchPanelView: PanelKeyView {
     @MainActor func refusal(of key: PanelKey) -> String? {
         // A name being typed into a Space's row is the user's: nothing goes into it, and nothing saves or cancels it.
         if model.renamingSpace != nil { return "\(key.label) while the user renames a Space, which a session may not do" }
-        if model.mode == .spaces, !key.isText {
-            if key.modifiers.contains(.control), Int(key.keyCode) == kVK_ANSI_R { return "\(key.label) renames a Space, which a session may not do" }
-            if key.modifiers.contains(.command), Int(key.keyCode) == kVK_Delete { return "\(key.label) deletes a Space, which a session may not do" }
+        if model.mode == .spaces, !key.isText, key.modifiers.contains(.control), Int(key.keyCode) == kVK_ANSI_R {
+            return "\(key.label) renames a Space, which a session may not do"
         }
         if key.isEscape { return "\(key.label) closes the launcher or hides Varnick, which a session may not do" }
         guard key.isReturn else { return nil }
