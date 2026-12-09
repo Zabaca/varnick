@@ -1,9 +1,10 @@
 // Reads a round of markup from the Scratch page the user is looking at: what they drew and wrote, where, and a picture of each marked element. Run by Claude with bun when a Send
 // says the marks are ready to read (SKILL.md, "Mark up a page"); `pane_read` on the Scratch pane gives the endpoint and the target:
-//   bun read-marks.ts <area> <endpoint> <target> [--scroll] [--clip-origin screen|page] [--out <folder>]
+//   bun read-marks.ts <area> <endpoint> <target> [--no-scroll] [--clip-origin screen|page] [--out <folder>]
 // It prints the marks and saves the pictures and a copy of the marks in `<out>/round-<n>/` (n is the round's own number; reading it again writes over its own files and no others), never in the area, which Scratch serves.
-// It sends nothing but Runtime.evaluate (the page's snapshot, from kit.js's layer) and Page.captureScreenshot with a clip: no input, no focus, no new target. It scrolls the page only
-// with --scroll, at most once for each marked element, never while the user is drawing or writing, and puts it back.
+// It sends nothing but Runtime.evaluate (the page's snapshot, from kit.js's layer) and Page.captureScreenshot with a clip: no input, no focus, no new target. To picture a marked element
+// that is off screen it scrolls the page, at most once for each marked element, never while the user is drawing or writing, and puts it back; it says in its text that it did.
+// --no-scroll pictures only what is on screen and lists what it missed. (--scroll, which used to turn scrolling on, is accepted and does nothing.)
 import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -222,7 +223,7 @@ export type Options = {
   socket: string;
   /** Where the round goes: outside the area, so Scratch never serves it. Default: a folder for the pane under the OS temp folder. */
   out?: string;
-  /** May the page scroll to picture marks that are off screen? Only when the user has said so. */
+  /** May the page scroll to picture marks that are off screen? Default true; false is `--no-scroll`. */
   scroll?: boolean;
   clipOrigin?: ClipOrigin;
   /** How long to wait after a scroll, and between looks for the user to finish, in ms. Default SETTLE. */
@@ -249,6 +250,7 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
   const dir = openRound(options, snap);
   const put = (file: string, data: string | Buffer) => writeFileSync(join(dir, file), data, { flag: "wx" });
 
+  const scrolling = options.scroll !== false;
   const notes: string[] = [];
   const pictures: string[] = [];
   /** The picture of each marked element, by the element's key. */
@@ -263,6 +265,7 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
   };
   let scrolls = 0;
   let scrolledShot: { x: number; y: number } | null = null;
+  let scrolledShots = 0;
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const current = async () => readSnapshot(await cdp.evaluate(readLayer));
 
@@ -271,7 +274,10 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
     const at = origin === "screen" ? from.scroll : { x: 0, y: 0 };
     const shot = await cdp.call("Page.captureScreenshot", { format: "png", clip: { x: rect.x - at.x, y: rect.y - at.y, width: rect.w, height: rect.h, scale } });
     put(file, Buffer.from(shot.data, "base64"));
-    if (from.scroll.x || from.scroll.y) scrolledShot = { ...from.scroll };
+    if (from.scroll.x || from.scroll.y) {
+      scrolledShot = { ...from.scroll };
+      scrolledShots++;
+    }
     pictures.push(file);
     return file;
   };
@@ -284,7 +290,7 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
     if (!element.present) { notes.push(`${quote(element.label)}: not on the page now, so not pictured.`); continue; }
     const picture = pictureOf(element, marks, snap.viewport);
     try {
-      if (!inside(picture, view(snap)) && options.scroll) {
+      if (!inside(picture, view(snap)) && scrolling) {
         // The user's strokes and notes come first: the page is left alone while they are drawing or writing.
         const now = await current();
         if (now.drawing || now.typing) {
@@ -299,7 +305,9 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
       }
       const shown = inside(picture, view(snap)) ? picture : intersect(picture, view(snap));
       if (!shown) {
-        notes.push(`${quote(element.label)}: off screen, so not pictured. Ask the user to bring it on screen, or to say the page may scroll and read again with --scroll.`);
+        notes.push(scrolling
+          ? `${quote(element.label)}: off screen even after the page was scrolled to it, so not pictured. Ask the user to bring it on screen and read again.`
+          : `${quote(element.label)}: off screen, so not pictured, since --no-scroll was given. Read again without it to let the page scroll, or ask the user to bring it on screen.`);
         continue;
       }
       saved.set(element.key, await shoot(fileOf(element), shown, snap));
@@ -330,7 +338,8 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
   if (scrolledShot) {
     const s = scrolledShot as { x: number; y: number };
     const other = origin === "screen" ? "page" : "screen";
-    notes.push(`A picture was taken of a page scrolled to ${s.x},${s.y}, with the clip measured from the ${origin}'s corner. That case is not verified in the pane: if a picture is blank, read again with --clip-origin ${other}.`);
+    const what = scrolledShots === 1 ? `A picture was taken of a page scrolled to ${s.x},${s.y}` : `${scrolledShots} pictures were taken of a scrolled page, the last at ${s.x},${s.y}`;
+    notes.push(`${what}, with the clip measured from the ${origin}'s corner. That case is not verified in the pane: if a picture is blank, read again with --clip-origin ${other}.`);
   }
 
   const text = report(snap, { dir, saved, notes, origin });
@@ -432,11 +441,12 @@ export function report(snap: Snapshot, extra: { dir?: string; saved?: Map<string
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const flags = { scroll: false, clipOrigin: "screen" as ClipOrigin, out: undefined as string | undefined };
+  const flags = { scroll: true, clipOrigin: "screen" as ClipOrigin, out: undefined as string | undefined };
   const positional: string[] = [];
   let usage = false;
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === "--scroll") flags.scroll = true;
+    if (args[i] === "--scroll") continue; // the old switch for what is now the default
+    if (args[i] === "--no-scroll") flags.scroll = false;
     else if (args[i] === "--clip-origin" && clipOrigins.includes(args[i + 1] as ClipOrigin)) flags.clipOrigin = args[++i] as ClipOrigin;
     else if (args[i] === "--out" && args[i + 1]) flags.out = args[++i];
     else if (args[i].startsWith("--")) usage = true;
@@ -444,7 +454,7 @@ if (import.meta.main) {
   }
   const [area, endpoint, target, ...rest] = positional;
   if (usage || !area || !endpoint || rest.length || (!/^wss?:/.test(endpoint) && !target)) {
-    console.error("usage: bun read-marks.ts <area> <endpoint> <target> [--scroll] [--clip-origin screen|page] [--out <folder>]   or   <area> <page websocket> [...]");
+    console.error("usage: bun read-marks.ts <area> <endpoint> <target> [--no-scroll] [--clip-origin screen|page] [--out <folder>]   or   <area> <page websocket> [...]");
     process.exit(2);
   }
   try {
