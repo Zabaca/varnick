@@ -666,10 +666,36 @@ enum SavedAudio {
             .appendingPathComponent("\(time.string(from: start))-\(source.rawValue).m4a")
     }
 
-    /// Closes every file still open, waiting for what is queued: Varnick is ending, and an m4a never closed is unreadable. Gives up
-    /// after `timeout` in all, so a stuck queue can't hold up an exit (`scripts/restart.sh` waits 10 s for it).
+    /// What ends a screen recording's name (`<HH-mm-ss>-screen.mp4`), the one place that owns it.
+    private static let screenSuffix = "-screen"
+
+    /// Whether `file` is a screen recording's, by its name.
+    static func isScreenRecording(_ file: URL) -> Bool {
+        file.pathExtension == "mp4" && file.deletingPathExtension().lastPathComponent.contains(screenSuffix)
+    }
+
+    /// A screen recording's file (`ScreenRecorder`) beside the day's saved audio, named by when it started, numbered when the name is taken.
+    static func screenFile(at start: Date) -> URL {
+        let folder = directory.appendingPathComponent(Transcript.day.string(from: start), isDirectory: true)
+        let name = time.string(from: start) + screenSuffix
+        var target = folder.appendingPathComponent(name + ".mp4")
+        var n = 1
+        while FileManager.default.fileExists(atPath: target.path) {
+            n += 1
+            target = folder.appendingPathComponent("\(name)-\(n).mp4")
+        }
+        return target
+    }
+
+    /// Closes every file still open, waiting for what is queued: Varnick is ending, and an m4a never closed is unreadable. A screen recording is
+    /// asked to stop in the same wait. Gives up after `timeout` in all, so a stuck queue can't hold up an exit (`scripts/restart.sh` waits 10 s).
     static func closeAll(timeout: TimeInterval = 2) {
-        if #available(macOS 26, *) { SavedAudioFile.closeAll(timeout: timeout) }
+        guard #available(macOS 26, *) else { return }
+        let deadline = DispatchTime.now() + timeout
+        let group = DispatchGroup()
+        ScreenCapture.stopAll(in: group)
+        SavedAudioFile.closeAll(in: group)
+        if group.wait(timeout: deadline) == .timedOut { NSLog("Varnick: saved audio and screen recordings didn't finish closing in \(timeout) s") }
     }
 }
 
@@ -716,11 +742,10 @@ private final class SavedAudioFile: @unchecked Sendable {
         }
     }
 
-    static func closeAll(timeout: TimeInterval) {
+    /// Queues every file's close in `group`, which the caller waits on.
+    static func closeAll(in group: DispatchGroup) {
         let all = live.withLock { Array($0.values) }
-        let group = DispatchGroup()
         for file in all { file.queue.async(group: group) { file.shutdown() } }
-        if group.wait(timeout: .now() + timeout) == .timedOut { NSLog("Varnick: saved audio didn't finish closing in \(timeout) s") }
     }
 
     private func shutdown() {

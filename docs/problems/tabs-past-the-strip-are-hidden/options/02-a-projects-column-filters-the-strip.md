@@ -2,7 +2,8 @@
 problem: tabs-past-the-strip-are-hidden
 title: A projects column on the left filters the tab strip to one project's tabs
 summary: A column left of the panes lists All, each project with open tabs, then Other, each row with its tab count and an orange mark when one of its tabs waits on the user. ⌘⇧P shows and hides it, as ⌘⇧F does the file tree on the right. ⌃⌘[ and ⌃⌘] choose the previous or next row without it. Choosing a project leaves only its tabs in the strip, and ⌘⇧[ and ⌘⇧] step through those. A tab's project is its first Claude pane's, by the rule the pills use, and other machines' tabs join the same rows. Showing a tab of another project, from search, the board or a new session, moves the choice to that project. Search, the board and the Phone page still cover every tab. Whether the column shows is saved; the choice isn't.
-status: shipped
+status: abandoned
+reason: removed at the user's request, "remove both the project list column and the shortcut" (the user, 2026-12-08): Spaces (CONTEXT.md) are becoming the way to group work.
 ---
 
 ## Solution

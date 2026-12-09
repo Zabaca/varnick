@@ -110,7 +110,7 @@ _Avoid_: Origin, channel, source
 
 **Speaks for me**:
 The user's switch on an app in Settings › Apps' list of apps that message sessions: it makes an **App message** that came in at the user's **Door** arrive as the user's own words. It is against the app's folder, only the user sets it, and nothing an app, a repo or a session sends can.
-_Avoid_: Mark, trust, permission, flag
+_Avoid_: Marked app, trust, permission, flag
 
 **Custom app**:
 A small web app that Varnick runs and shows in a pane picked from the split picker, kept in a project's or the user's custom-apps folder. The user builds it, or turns it on from the **Catalog**; it appears only where it's installed.
@@ -163,6 +163,10 @@ _Avoid_: Storybook, showcase
 **Frozen page**:
 A **Scratch area** page copied so that later changes to the **Kit**, any layer's included, don't touch it: its kit files copied into its own folder, or, for a plain page, inlined into one file together with the page's own local stylesheets, scripts and pictures. What a plain page names that can't be taken in (a module script, a missing file, a link to another page) is listed as a warning and stays beside it. Made by `freeze.ts`, beside Scratch's skill.
 _Avoid_: Export, snapshot
+
+**Markup**:
+A layer over a **Scratch area** page that the user turns on to draw on it and write numbered notes where things are, so the session sees their feedback as words and as pictures. The session turns it on with one attribute (`data-kit-markup="<name>"`) that `kit.js` of the **Kit** acts on; the user presses Send when a **Round** is ready, and `skill/read-marks.ts` reads it over the pane's CDP. A **mark** is a pen stroke or a note; a **Round** is the marks made between one Send and the next, which leave the page when it next loads and are kept as the last round. See ADR 0053 (amendment of 2026-12-08).
+_Avoid_: Annotation, drawing tool, whiteboard
 
 **Peer**:
 Another machine that this Mac is paired with over SSH: a Mac running Varnick, or a **Headless host**. Pairing is mutual between Macs, and removal is not.
@@ -233,7 +237,7 @@ What is typed into the panel, unless it starts with `?` (a search) or `!` (a **C
 _Avoid_: Ask, command
 
 **Project**:
-A git repo under the project folders that a session can start in instead of **Home**. A **Tab**'s project is its first Claude pane's (else its first pane's).
+A git repo under the project folders that a session can start in instead of **Home**.
 _Avoid_: Repo, workspace
 
 **Agent**:
@@ -307,6 +311,10 @@ _Avoid_: Log, recording
 **Saved audio**:
 The sound itself, kept only with Settings › Listening › Save audio on: m4a files of the mic and of the Mac's audio, made while **Listening** runs. It holds everything heard, including the mic while Varnick speaks, which the **Transcript** leaves out. Local only; Varnick never deletes it. Kept to test speaker separation and voice recognition on real calls.
 _Avoid_: Recording, call recording
+
+**Screen recording**:
+A video of what the user picked in macOS's picker (a window, an app or a display), with the call's sound (the Mac's audio without Varnick's own, and the microphone), started by the user with Record Call and kept as one `.mp4` beside **Saved audio** (layout, limits and what ends it: the guide's Listening section). The **Transcript** gets a line where it starts and one where it stops. Local only, never deleted by Varnick. Only the user starts one: a session can't. Neither the **Transcript** nor **Saved audio**.
+_Avoid_: Recording
 
 **Wake phrase**:
 "Hey Varnick" at the start of something said into the microphone while **Listening** is on. It turns what follows into a **Spoken request**. With the **Voice session** answering it also starts **Voice mode** on a Mac, in which no wake phrase is needed for the next lines.

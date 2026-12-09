@@ -115,8 +115,8 @@ enum PanelMCP {
         return tool("\(name)_act", PanelToolSpec(summary: "One change to the \(name), by `action`. \(lines)", properties: properties, required: ["action"]))
     }
 
-    /// The commands a session may run: all but `listen`, which turns on the microphone.
-    private static let commands = LauncherCommand.allCases.filter { $0 != .listen }.map(\.rawValue).joined(separator: ", ")
+    /// The commands a session may run: all but `listen`, which turns on the microphone, and `record`, which records the screen.
+    private static let commands = LauncherCommand.allCases.filter { $0.sessionRefusal == nil }.map(\.rawValue).joined(separator: ", ")
 
     private static let show = tool("show", PanelToolSpec(
         summary: "Changes what Varnick's panel shows, the way its keys do, and never whether it shows: it does not bring the panel up or hide "
@@ -128,7 +128,7 @@ enum PanelMCP {
             "view": ["type": "string", "enum": ["search", "board", "outline"],
                      "description": "Show the search, the session board or the Outline (also !wf; only while the Outline switch is on). Showing the Outline puts the caret in a bullet only if the panel already has the keyboard."],
             "pane": ["type": "string", "description": "A pane's id from panel or board_read (s1…): shows its tab with that pane focused (a tab with a maximized pane shows its whole split again first). A card's id from board_read shows its tab, with its most urgent session focused."],
-            "command": ["type": "string", "description": "A ! command's name, run as pressing Return on its row does: \(commands) (kanban is also tabs, outline is also wf, resources is also memory). Not listen: it turns on the microphone."],
+            "command": ["type": "string", "description": "A ! command's name, run as pressing Return on its row does: \(commands) (kanban is also tabs, outline is also wf, resources is also memory). Not listen or record: they turn on the microphone and record the screen."],
         ]))
 
     private static let keys = tool("keys", PanelToolSpec(
@@ -137,7 +137,7 @@ enum PanelMCP {
             + "keyboard, which it never brings about, the view on screen is the search, the session board or the Outline, and the user has not pressed a key "
             + "in the panel for \(Int(PanelAccess.typingQuiet.components.seconds)) seconds; each key is checked as it comes, so the call can stop partway (the reply says how far it got). Refused before anything is "
             + "sent: the keys that end, mark done or restart a session, Varnick's own shortcuts, a new terminal, Settings, quit, paste, and ⌃ with a letter (a control character). "
-            + "Refused by the view as it stands when the key comes: in the search, ↩ on a prompt (it starts a session), on !listen, on a ? result "
+            + "Refused by the view as it stands when the key comes: in the search, ↩ on a prompt (it starts a session), on !listen or !record, on a ? result "
             + "or on a closed tab or a paired Mac's tab to open, and esc (it hides the panel); on the board, D and R, and ↩ on a card that is not a pane open here. "
             + "Never with a tab, Resources, Settings, the Restart Varnick card or the split picker showing. Text is at most \(ScreenKeys.maxCharacters) "
             + "characters with no line break or tab; keys are at most \(ScreenKeys.maxKeys), such as Return, Tab, shift+Tab, cmd+z, Down. It "

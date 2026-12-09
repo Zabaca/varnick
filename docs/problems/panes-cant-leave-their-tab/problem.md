@@ -59,7 +59,7 @@ What a move changes (verified):
 - **Tab history:** at every save, `noteHistories` puts each Claude pane's conversation in its tab's history and claims it from every other tab's (`claim`). A moved Claude pane's conversation follows it. The conversations a `/clear` left in that pane stay in the tab they were left in.
 - **Search's tab of a conversation** (`session_tabs`) is written from the saved tabs at each sync, and at once when a tab is named or closes (`HistorySync.keepTabs`).
 - **The board** groups by tab id and looks the panes up each time. Nothing to change.
-- **The projects row** follows a tab's anchor pane (`TabProjects`). The anchor pane leaving, or a Claude pane joining a tab with none, changes the row, as a close or an add does today.
+- **The projects row** (removed with the projects column on 2026-12-08: nothing to change) followed a tab's anchor pane (`TabProjects`). The anchor pane leaving, or a Claude pane joining a tab with none, changes the row, as a close or an add does today.
 - **Opened-by marks** (`SessionRecord.openedBy`):
   - a mark naming a pane of the same tab is `pane_open`'s;
   - a mark naming a pane outside the tab reads as `tab_open`'s, which lets that session end the tab (`tab_done`).

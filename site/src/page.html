@@ -206,11 +206,6 @@ html[data-variant="d"] .cards .feature .mock { margin-top: 1.25rem; }
 .wsa-col { flex: none; width: 0; overflow: hidden; background: var(--m-bg); color: var(--m-fg); font-size: 11px; white-space: nowrap; transition: width .35s cubic-bezier(.3,.7,.2,1); }
 .wsa-col.on { width: 122px; }
 .wsa-col > div { width: 122px; padding: 8px 6px; display: grid; gap: 2px; }
-.wsa-prow { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; color: var(--m-sec); }
-.wsa-prow span { flex: 1; }
-.wsa-prow i { font-style: normal; color: var(--m-ter); }
-.wsa-prow b { font: 600 9px/1 -apple-system, system-ui, sans-serif; color: #fff; background: var(--orange); border-radius: 99px; padding: 3px 5px; }
-.wsa-prow.sel { background: var(--m-sel); color: var(--m-fg); font-weight: 500; }
 .wsa-frow { padding: 3px 8px; border-radius: 5px; color: var(--m-sec); font: 10.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; transition: background-color .2s; }
 .wsa-frow.in { padding-left: 20px; }
 .wsa-frow.dir { color: var(--m-fg); font-weight: 600; }
@@ -738,11 +733,6 @@ document.addEventListener("click", (e) => {
             <div class="hdr"><div class="tabs wsa-tabs"></div><span class="pill">#shop-api</span></div>
             <hr class="hr">
             <div class="wsa-body">
-              <div class="wsa-col wsa-proj"><div>
-                <div class="wsa-prow"><span>All</span><i>3</i></div>
-                <div class="wsa-prow sel"><span>shop-api</span><b>1</b><i>2</i></div>
-                <div class="wsa-prow"><span>site</span><i>1</i></div>
-              </div></div>
               <div class="wsa-panes" data-n="1"></div>
               <div class="wsa-col wsa-files"><div>
                 <div class="wsa-frow dir">shop-api</div>
@@ -762,7 +752,7 @@ document.addEventListener("click", (e) => {
           </div>
           <div class="ha-cap" aria-hidden="true"><span class="ha-k ha-cap-key"></span><span class="ha-cap-txt"></span></div>
           <div class="ha-ctl">
-            <div class="ha-segs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="ha-segs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
             <button type="button" class="ha-btn" aria-pressed="false" aria-label="Pause the animation" title="Pause">
               <svg class="ic i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1.2"/><rect x="14" y="4" width="5" height="16" rx="1.2"/></svg>
               <svg class="ic i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
@@ -1561,7 +1551,7 @@ document.addEventListener("click", (e) => {
   const fig = document.getElementById("ws-anim"); if (!fig) return;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches || fig.clientWidth < 520) return;
   const $ = (q) => fig.querySelector(q);
-  const stage = $(".wsa-stage"), tabs = $(".wsa-tabs"), proj = $(".wsa-proj"), files = $(".wsa-files"), panes = $(".wsa-panes"), pick = $(".wsa-pick");
+  const stage = $(".wsa-stage"), tabs = $(".wsa-tabs"), files = $(".wsa-files"), panes = $(".wsa-panes"), pick = $(".wsa-pick");
   const capEl = $(".ha-cap"), capKey = $(".ha-cap-key"), capTxt = $(".ha-cap-txt"), segs = [...fig.querySelectorAll(".ha-segs i")], btn = $(".ha-btn");
   let gen = 0, userPaused = false, visible = false, running = false;
   const CANCEL = {};
@@ -1593,7 +1583,7 @@ document.addEventListener("click", (e) => {
   }
   function reset() {
     tabs.innerHTML = ""; panes.innerHTML = ""; panes.dataset.n = 1;
-    [proj, files, pick].forEach((e) => e.classList.remove("on"));
+    [files, pick].forEach((e) => e.classList.remove("on"));
     files.querySelectorAll(".hit").forEach((e) => e.classList.remove("hit"));
     capEl.classList.remove("on"); tab("Fix flaky upload test", true);
     pane("p-claude", "#e8896a", "Claude Code", "i-sparkle", '<span class="you">› look at why the upload test is flaky</span><div class="ln"><span class="o">· read uploads/retry.test.ts</span></div><div class="ln">The two cases share one timer.</div>');
@@ -1604,24 +1594,23 @@ document.addEventListener("click", (e) => {
     tab("Why are the tests slow", true); panes.innerHTML = "";
     const c = pane("p-claude", "#e8896a", "Claude Code", "i-sparkle", '<span class="you">› why are the tests slow?</span>');
     await line(c, '<span class="o">· ran bun test</span>', 520); await line(c, "uploads takes 41 s of the 68.", 1100);
-    seg(1); await cap("⌘⇧P", "shows your projects"); proj.classList.add("on"); await W(1700); proj.classList.remove("on"); await W(500);
-    seg(2); await cap("⌘⇧F", "shows the project's files"); files.classList.add("on"); await W(1400);
-    seg(3); await cap("click", "opens a file beside the session"); files.querySelector('[data-f="test"]').classList.add("hit"); await W(520);
+    seg(1); await cap("⌘⇧F", "shows the project's files"); files.classList.add("on"); await W(1400);
+    seg(2); await cap("click", "opens a file beside the session"); files.querySelector('[data-f="test"]').classList.add("hit"); await W(520);
     pane("p-file", "#e0b44c", "retry.test.ts", "i-doc", '<div class="ln"><span class="c1">test</span>(<span class="c3">"retries after a timeout"</span>,</div><div class="ln">&nbsp;&nbsp;<span class="c1">async</span> () =&gt; {</div><div class="ln">&nbsp;&nbsp;<span class="c1">const</span> t = <span class="c2">useFakeTimer</span>()</div><div class="ln">&nbsp;&nbsp;<span class="c1">await</span> <span class="c2">upload</span>(file)</div><div class="ln">&nbsp;&nbsp;<span class="c2">expect</span>(t.calls).<span class="c2">toBe</span>(3)</div><div class="ln">})</div>');
     await W(1600);
-    seg(4); await cap("⌘⇧E", "splits the tab, here with Scratch"); await choose("scratch");
+    seg(3); await cap("⌘⇧E", "splits the tab, here with Scratch"); await choose("scratch");
     const sc = pane("p-scratch web", "#6699fa", "Scratch", "i-globe", "");
     sc.querySelector("br").remove();
     sc.insertAdjacentHTML("beforeend", '<div class="wsa-bars"><div><span>uploads</span><i class="hot" style="width:62%"></i>41 s</div><div><span>billing</span><i style="width:22%"></i>14 s</div><div><span>auth</span><i style="width:13%"></i>8 s</div><div><span>search</span><i style="width:8%"></i>5 s</div></div>');
     await line(c, '<span class="o">· drew a chart in Scratch</span>', 1700);
-    seg(5); await cap("⌘⇧E", "and a terminal"); await choose("terminal"); files.classList.remove("on");
+    seg(4); await cap("⌘⇧E", "and a terminal"); await choose("terminal"); files.classList.remove("on");
     const t = pane("p-term", "#73c78c", "Terminal", "i-terminal", '<span class="g">$</span> bun test uploads');
     await line(t, '<span class="g">✓</span> retries after a timeout', 380); await line(t, '<span class="g">✓</span> gives up after 3 tries', 380); await line(t, '<span class="o">3 pass, 0 fail</span>', 2200);
     capEl.classList.remove("on"); await W(500);
   }
   async function main() { if (running) return; running = true; try { for (;;) await loopOnce(); } catch (e) { if (e !== CANCEL) throw e; } }
   fig.classList.add("wsa-on"); stage.hidden = false; reset();
-  fig.setAttribute("aria-label", "Animated demo of a Varnick tab. A new tab opens with a Claude Code session. The projects column and the file tree are shown and hidden. Then a file, a Scratch page with a chart and a terminal open as panes beside the session.");
+  fig.setAttribute("aria-label", "Animated demo of a Varnick tab. A new tab opens with a Claude Code session. The file tree is shown and hidden. Then a file, a Scratch page with a chart and a terminal open as panes beside the session.");
   btn.addEventListener("click", () => {
     userPaused = !userPaused; btn.setAttribute("aria-pressed", String(userPaused));
     btn.setAttribute("aria-label", userPaused ? "Play the animation" : "Pause the animation"); btn.title = userPaused ? "Play" : "Pause";

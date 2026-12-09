@@ -23,6 +23,19 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
   anywhere and Varnick never deletes them: you do. Nothing encrypts them beyond your Mac's disk encryption. Files
   already saved stay when the setting is turned off. Varnick's log says only that saving stopped, with an error
   code, never what was heard.
+- **Screen recordings, only when you start one with Record Call (menu bar, `!record` or its shortcut).** macOS's own
+  picker asks what to record, and macOS writes what you pick, a window, an app or a whole display, as an mp4 in
+  `~/Library/Application Support/Varnick/recordings/<day>/`, beside Saved audio's files. **The file holds the call's sound
+  too, other people's voices included:** the Mac's audio without Varnick's own, and the microphone. A whole display
+  shows everything on it, notifications, other apps and Varnick's panel with other sessions' text; a window shows that
+  window alone. **Nobody else on the call is told**, and the rules on recording people differ by place. The files are
+  never sent anywhere, to paired Macs and your phone included (the transcript's two lines about one, a file name and
+  two times, travel with the rest of the text), and Varnick never deletes them: you do. They are left out of Time
+  Machine. Nothing encrypts them beyond your Mac's disk encryption. **A session can read them**, as it can read any file
+  of yours, and can't start one: Panel access refuses `!record`, Return on its row and its shortcut. Only you start a
+  recording (what ends it is in the guide's Listening section). Varnick's log says only that a recording stopped, with an
+  error code, never what was on the screen. It needs Screen Recording, the same grant as Screen access's (see
+  [Screen permissions reach every pane](#screen-permissions-reach-every-pane)), and the microphone.
 - **The logins of your Browser panes, copied into Chromium's profile.** At Varnick's Chromium engine's first starts on this
   Mac, every cookie in the store your Browser panes used before they were Chromium's (WebKit's), HttpOnly ones too, is copied into the engine's own
   profile (`chromium-profile` in Varnick's support folder), so a site you were logged into stays logged in in a Chromium

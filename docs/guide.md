@@ -77,7 +77,6 @@ To build it yourself instead, see [`building.md`](building.md).
   doesn't land in a repo. Varnick also marks Home trusted in Claude Code, so Claude doesn't stop to ask
   ([privacy and security](privacy-and-security.md#home-is-marked-trusted-in-claude-code)). Resumed sessions keep their own folder.
 - **Tabs that don't fit** is Shrink (below).
-- **The projects column is hidden** (⌘⇧P shows it; below).
 - **Sessions outlive Varnick** (below), with no setting. Listening, Point at the screen, Screen access, the
   Phone page and the Outline (Experimental, below) are off; Automations are always on (below).
 - **`make install` leaves a skill link it didn't make alone** (see [`building.md`](building.md)).
@@ -187,31 +186,10 @@ hidden tabs as the search lists them, with a line between those before the shown
 move, esc closes. The chip turns orange while a hidden tab has a session waiting on you (a permission, a question, a plan to approve
 or an MCP request), and that tab's row carries the same orange mark, as a row in the search does. Dragging reorders the tabs shown.
 
-## The projects column
-
-**⌘⇧P** shows a column left of the panes, as ⌘⇧F shows the file tree on the right. It lists **All**, then each project that has
-open tabs, by name, then **Other** for tabs in no project (one started in Home, say). Each row shows how many tabs it has, and an orange
-mark with how many of them have a session waiting on you.
-
-- **A tab's project** is its first Claude pane's (a tab with none, its first pane's): the project whose folder is exactly that pane's
-  folder when Varnick first saw it. It doesn't change as you move between panes, or when a shell in it changes folder. A pane in a subfolder or a worktree has no project, so its tab is under Other. Another Mac's tabs join the
-  same rows by the project's name; hover a row to see how many tabs are on each Mac.
-- **Choosing a row** shows only that project's tabs in the strip and brings up the one you last had open there, or its first.
-  ⌘⇧[ and ⌘⇧] step through them. **All** brings every tab back and leaves the one on screen as it is.
-- **⌃⌘[ and ⌃⌘]** choose the previous or next row, All included, with the column hidden too. Showing a tab of another project, from the
-  search, the board or a new session, moves the choice to that project; closing the last tab of the chosen project moves it to All.
-- **With the column hidden,** a chip at the strip's left names the chosen project, and clicking it lists the rows.
-- **A narrow panel** shows the column only while the panes keep their minimum width beside it and the file tree. Otherwise ⌘⇧P
-  lists the rows under the strip, as the chip does.
-- **What it doesn't filter:** the search, the session board, Recent and the Phone page always cover every tab.
-
-Whether the column shows is kept across restarts; the chosen project isn't, and the strip starts on All. The three keys can be
-rebound in Settings › Shortcuts.
-
 ## Maximizing a pane
 
 In a tab with two or more panes, **⌘⇧↩** makes the focused pane fill the whole pane area, and the same key brings the split back exactly as it
-was. The file tree, the projects column and the tab strip stay where they are. The other panes keep running: a Claude session, a terminal
+was. The file tree and the tab strip stay where they are. The other panes keep running: a Claude session, a terminal
 or a page is not ended, restarted or reloaded, and a terminal keeps its size. A chip in the tab's header says how many panes are hidden;
 click it to restore. Moving focus to another pane (⌘⇧H, ⌘⇧J, ⌘⇧K, ⌘⇧L, or a notice or a session showing it), splitting, swapping or
 closing the maximized pane restores the split first, and so does a session opening a pane in the tab. A tab with one pane passes the key on to the pane.
@@ -318,6 +296,19 @@ again when the microphone or output device changes, writes two m4a files, the mi
 the run started. A run longer than 15 minutes goes on in new files named by their own start time, so a crash
 loses at most the last 15 minutes. A source that delivered no audio leaves no file. The setting is read each time
 Listening starts or restarts. The files stay on this Mac and Varnick never deletes them.
+
+**Record Call** keeps a video of a call. Choose it in the menu bar's menu (under Listening's), type `!record` in the launcher or press its
+shortcut (⌃⌥R by default, Settings › Shortcuts; it works in any app). It needs macOS 26, Screen Recording (Settings › Claude, under Screen access)
+and the microphone, and says which of the first two is missing. macOS's own picker then asks what to record, a display, a window or an app; Cancel starts nothing. Only what
+you pick is recorded, and only until you stop it. Listening starts too if it is off, and goes off again with the recording only if the recording
+turned it on. macOS writes one file, `Varnick/recordings/<yyyy-MM-dd>/<HH-mm-ss>-screen.mp4` beside Saved audio's, named by when it started: the picked content
+at up to 10 frames a second and 1,920 pixels on the long side with the cursor shown, and one sound track with the call's sound, the Mac's audio without
+Varnick's own voice plus the microphone. The transcript gets a `[varnick]` line where it starts ("Recording the screen: 09-15-30-screen.mp4.") and one
+where it stops ("Screen recording stopped: you stopped it."), so a moment's place in the video is that line's time minus the file's start. It stops when
+you choose Stop Recording Call (the menu item shows the minutes), press the shortcut or run `!record` again, when the window or app you picked closes (a
+display doesn't end that way), after 3 hours, when free disk space falls under 5 GB or when the stream fails; those last three raise a notice. While it runs the menu bar's Fold shows a dot after its bar, unless voice mode's red
+is showing. The files stay on this Mac, are left out of Time Machine and are never deleted: Settings › Listening shows their size and opens the folder. A
+Claude session can't start one. A restart ends the recording and the file still plays; the transcript then has the start line and no stop line.
 
 A call held on one Mac is in the other's transcripts too. Each Mac copies its paired Macs' day files, as text and about a minute behind while
 both are awake, into a folder named for that Mac inside its own transcripts folder (`transcripts/Office Mac/2026-12-01.md` beside this

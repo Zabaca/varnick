@@ -349,3 +349,66 @@ describe("a React page with layers over the kit", () => {
     expect(() => freeze({ target: area, kitDir, layers: [user] })).toThrow(/nothing from the kit/);
   });
 });
+
+describe("a page with the markup hook", () => {
+  /** The made-up kit with a script that names the layer's stylesheet by path, as the real one does. */
+  function markupKit() {
+    const made = setup();
+    writeFileSync(join(made.kitDir, "v1/kit.js"), "(() => { if (window.__varnickKitFrozen) return; const href = '/__varnick/kit/v1/markup.css'; })();\n");
+    writeFileSync(join(made.kitDir, "v1/markup.css"), ".k-mk { color: red; }\n");
+    return made;
+  }
+
+  test("a plain page freezes without the hook, with a copy of the script that leaves the layer inert", () => {
+    const { area, kitDir } = markupKit();
+    const page = plainPage.replace("<body>", '<body data-kit-markup="draft">').replace('<div class="k-card">', "<div class=\"k-card\" data-kit-markup='second' id=x>");
+    writeFileSync(join(area, "index.html"), page);
+    const { path, warnings } = freeze({ target: join(area, "index.html"), kitDir });
+    const frozen = readFileSync(path, "utf8");
+    expect(frozen).not.toContain("data-kit-markup");
+    expect(frozen).toContain('<div class="k-card" id=x>');
+    expect(frozen).toContain("window.__varnickKitFrozen = true;");
+    expect(warnings).toEqual([]);
+    expect(readFileSync(join(area, "index.html"), "utf8")).toBe(page);
+  });
+
+  test("a page that reaches the kit by another path is still refused, whatever the script names", () => {
+    const { area, kitDir } = markupKit();
+    writeFileSync(join(area, "index.html"), plainPage.replace("</body>", '<img src="/__varnick/kit/v1/picture.svg"></body>'));
+    expect(() => freeze({ target: join(area, "index.html"), kitDir })).toThrow("by a path other than");
+  });
+
+  test("a layer's stylesheet that names a kit path is still refused: only the kit's own script is let name its stylesheet", () => {
+    const { area, kitDir } = markupKit();
+    const { user } = layersIn(join(area, ".."));
+    put(user.dir, { "tokens.css": ".hero { background: url(/__varnick/kit/user/bg.png); }\n" });
+    writeFileSync(join(area, "index.html"), plainPage);
+    expect(() => freeze({ target: join(area, "index.html"), kitDir, layers: [user] })).toThrow("by a path other than");
+    // Without that layer the same page freezes, though its inlined script names the layer's stylesheet.
+    expect(freeze({ target: join(area, "index.html"), kitDir }).warnings).toEqual([]);
+  });
+
+  test("a React page's folder keeps a folder of its own named marks, at the top or deeper down", () => {
+    const { area, kitDir } = markupKit();
+    writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');
+    writeFileSync(join(area, "main.tsx"), 'import { Card } from "varnick-kit/v1";\n');
+    mkdirSync(join(area, "marks"), { recursive: true });
+    writeFileSync(join(area, "marks/top.txt"), "a page's own");
+    mkdirSync(join(area, "parts/marks"), { recursive: true });
+    writeFileSync(join(area, "parts/marks/own.txt"), "a page's own");
+    const { path: out } = freeze({ target: area, kitDir });
+    expect(existsSync(join(out, "marks/top.txt"))).toBe(true);
+    expect(existsSync(join(out, "parts/marks/own.txt"))).toBe(true);
+  });
+
+  test("a React page's copy of the kit is inert and leaves out the layer's stylesheet", () => {
+    const { area, kitDir } = markupKit();
+    writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');
+    writeFileSync(join(area, "main.tsx"), 'import { Card } from "varnick-kit/v1";\n');
+    const { path: out } = freeze({ target: area, kitDir });
+    expect(readdirSync(join(out, "kit/v1")).sort()).toEqual(["index.jsx", "kit.css", "kit.js"]);
+    expect(readFileSync(join(out, "kit/v1/kit.js"), "utf8").startsWith("window.__varnickKitFrozen = true;\n")).toBe(true);
+    // The kit it was made from is not touched.
+    expect(readFileSync(join(kitDir, "v1/kit.js"), "utf8")).not.toContain("window.__varnickKitFrozen = true");
+  });
+});

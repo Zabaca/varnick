@@ -61,6 +61,17 @@ beforeAll(async () => {
     '<!doctype html><link rel="stylesheet" href="/__varnick/kit/v1/kit.css"><main class="k-page"><div class="k-card">plain kit page</div></main><script src="/__varnick/kit/v1/kit.js" defer></script>\n',
   );
 
+  // Pages that turn the markup layer on: the hook on the body of a plain page, and in the HTML a React page is mounted in.
+  page(
+    "kit-markup-plain/index.html",
+    '<!doctype html><html><head><title>marked</title></head><body data-kit-markup="draft"><p>plain page with the hook</p><script src="/__varnick/kit/v1/kit.js" defer></script></body></html>\n',
+  );
+  page("kit-markup-react/index.html", '<!doctype html><html><body data-kit-markup="draft"><div id="root"></div><script type="module" src="./main.tsx"></script></body></html>\n');
+  page(
+    "kit-markup-react/main.tsx",
+    'import { createRoot } from "react-dom/client";\nimport { Card } from "varnick-kit/v1";\ncreateRoot(document.getElementById("root")!).render(<Card>react page with the hook</Card>);\n',
+  );
+
   server = Bun.spawn([process.execPath, "run", join(appDir, "server.ts")], {
     cwd: appDir,
     // The user's kit is under HOME, so HOME is a temporary one; bun keeps reading the packages it already fetched from its own cache.
@@ -140,6 +151,29 @@ describe("a plain page that uses the kit", () => {
     expect(js.status).toBe(200);
     expect(js.headers.get("content-type")).toContain("javascript");
     expect(await (await get("/kit-plain/index.html")).text()).toContain("/__varnick/kit/v1/kit.css");
+  });
+
+  test("a page with the markup hook gets the layer's stylesheet by path, and the script that loads it", async () => {
+    const sheet = await get("/__varnick/kit/v1/markup.css");
+    expect(sheet.status).toBe(200);
+    expect(sheet.headers.get("content-type")).toContain("text/css");
+    expect(await sheet.text()).toContain(".k-mk");
+    const script = await (await get("/__varnick/kit/v1/kit.js")).text();
+    expect(script).toContain("data-kit-markup");
+    expect(script).toContain("/__varnick/kit/v1/markup.css");
+    const plain = await get("/kit-markup-plain/index.html");
+    expect(plain.status).toBe(200);
+    expect(await plain.text()).toContain('data-kit-markup="draft"');
+  });
+
+  test("a React page with the hook loads, and gets the very same script through the kit", async () => {
+    const html = await get("/kit-markup-react/index.html");
+    expect(html.status).toBe(200);
+    expect(await html.text()).toContain('data-kit-markup="draft"');
+    expect((await get("/kit-markup-react/main.tsx")).status).toBe(200);
+    const kit = await (await get(`/@fs${join(appDir, "kit/v1/index.jsx")}`)).text();
+    expect(kit).toContain("kit.js");
+    expect((await get(`/@fs${join(appDir, "kit/v1/kit.js")}`)).status).toBe(200);
   });
 
   test("gets nothing else from the kit's folder", async () => {

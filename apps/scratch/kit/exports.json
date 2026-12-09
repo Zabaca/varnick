@@ -230,6 +230,7 @@
       "k-media-frame",
       "k-meter-label",
       "k-meter-value",
+      "k-mk",
       "k-mono",
       "k-muted",
       "k-num",
@@ -308,10 +309,14 @@
       "data-kit-counter",
       "data-kit-label",
       "data-kit-managed",
+      "data-kit-markup",
       "data-kit-media",
       "data-kit-ready",
       "data-kit-reply",
       "data-kit-tabs"
+    ],
+    "files": [
+      "markup.css"
     ]
   }
 }
