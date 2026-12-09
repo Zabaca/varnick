@@ -923,12 +923,13 @@ extension LauncherModel {
     // MARK: No panel (slice (d) of option 06)
 
     /// The one place an older file's panel is retired: tabs it left in no window (an older build's panel held them; so does a window the file names that is not in its list) go
-    /// together into one new window of the first Space, at the frame the panel had (`TabSurface.wanted`), and the next save writes the window. A run nobody has opened has no
+    /// together into one new window of the current Space, at the frame the panel had (`TabSurface.wanted`), and the next save writes the window. A run nobody has opened has no
     /// window (`home(_:)`). Nothing is dropped and nothing is doubled (`Stage.strays`). Called once the tabs are made, before `restoreShownTabs`.
     func homeSavedStrays() {
         let visible = shownTabs
         let strays = Set(Stage.strays(tabs: visible.map { (id: $0.id, window: $0.windowID) }, windows: windowIDs))
-        guard !strays.isEmpty, let space = spaces.first else { return }
+        guard !strays.isEmpty else { return }
+        let space = currentSpace
         let id = UUID()
         let displays = Self.currentDisplays()
         let wanted = Self.oldPanelFrame().flatMap { TabWindowPlacement.wanted(for: WindowRect($0), among: displays) }

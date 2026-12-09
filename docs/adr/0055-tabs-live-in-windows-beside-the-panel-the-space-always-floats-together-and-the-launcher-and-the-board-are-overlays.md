@@ -2,6 +2,8 @@
 
 Slice 1 of option 01 of `tabs-tied-to-one-window`, accepted by the user on 2026-12-07 as an experiment, tried on a branch, and accepted as the behaviour on 2026-12-08. The panel was Varnick's one window; with three displays, tabs could not use them. A set of Varnick's windows with their tabs that are shown together is called a **Space**, the user's word of 2026-12-08, one level; exactly one exists today, the panel and every tab window. This ADR said "the group" until then, and its file name was renamed with it. Several Spaces and switching between them (slice 2, which called a Space a "desk") are not built, and nothing here decides them or what the panel is in them.
 
+> The panel this decision keeps beside the tab windows was made an ordinary window in slice (d) of option 06 (2026-12-09): see the last amendment of [ADR 0058](0058-spaces-hold-only-varnicks-windows-a-window-is-in-one-space-and-a-switch-orders-windows-out-and-in.md). Where this record says a tab is "in the panel", the panel is always one level above the tab windows, or the panel's own search and board, read it as that amendment says.
+
 ## Decision
 
 - **A tab is in the panel or in one tab window** (`CONTEXT.md`), by `ClaudeTab.windowID` (nil is the panel). A tab whose window id no window holds is the panel's. Each window has a surface (`TabSurface`) with a strip of its own and a tab shown; `LauncherModel.activate` is the one way to show a tab, so every reader of "the tab on screen" says which of three it means: the panel's, the key window's or any visible window's (where-it-breaks.md, Windows).
