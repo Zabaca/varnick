@@ -1,10 +1,8 @@
 import Foundation
 import VarnickPeer
 
-// `make check-move`: the pure rules of moving a pane to another tab (`PaneMove`, Packages/VarnickPeer; option 01 of `panes-cant-leave-their-tab`, slice 1) over made-up tabs and layouts,
-// with no Varnick and no screen: which rows the Move pane picker lists and why one is refused, where the pane lands in the target's layout (beside a pane, along a band, in a swap) and
-// what the source is left with (nothing when it was the last), which origin the pane takes from the tab it joins, and which panes a Mac viewing a host's tabs finds the host has moved.
-// Neither Varnick nor this package has a test target; this is how `check-windows` works. One `error:` line a failed case, exit 1 if there was any.
+// `make check-move`: the pure rules of moving a pane to another tab (`PaneMove`, whose header says which) over made-up tabs and layouts, with no Varnick and no screen. Neither Varnick nor
+// this package has a test target; this is how `check-windows` works. One `error:` line a failed case, exit 1 if there was any.
 
 var failures = 0
 var cases = 0
@@ -130,8 +128,8 @@ expect("a source that isn't there lists nothing", PaneMove.rows(moving: 99, tabs
 // MARK: Why a pane can't be moved
 
 expect("a pane of this Mac's tab can", PaneMove.refusal(of: tab(1, nil), pane: "Claude", machine: nil) == nil)
-let remote = PaneMove.refusal(of: tab(1, nil, host: "peer-id"), pane: "build", machine: "Studio")
-expect("a pane of another machine's tab is refused with a sentence naming the Mac and the way out", remote?.contains("Studio") == true && remote?.contains("Move tab") == true, "\(String(describing: remote))")
+let remote = PaneMove.refusal(of: tab(1, nil, host: "peer-id"), pane: "build", machine: "Mac-B")
+expect("a pane of another machine's tab is refused with a sentence naming the Mac and the way out", remote?.contains("Mac-B") == true && remote?.contains("Move tab") == true, "\(String(describing: remote))")
 expect("a locked tab says its own reason", PaneMove.refusal(of: tab(1, nil, lock: "Take over to change this tab."), pane: "x", machine: nil) == "Take over to change this tab.")
 expect("a tab closing says so", PaneMove.refusal(of: tab(1, nil, unavailable: true), pane: "x", machine: nil)?.isEmpty == false)
 
@@ -147,17 +145,37 @@ expect("and not when it is the same, whatever its case", !PaneMove.relabels(from
 // MARK: What a Mac viewing a host's tabs finds moved
 
 let before1 = [(tab: "T1", panes: [a, b]), (tab: "T2", panes: [c])]
-let moved = PaneMove.hostMoves(open: before1, listed: [(tab: "T1", panes: [a]), (tab: "T2", panes: [c, b])])
+/// A host's listing of tabs: each pane running unless it is named in `idle`.
+func listing(_ tabs: [(tab: String, panes: [String])], idle: Set<String> = []) -> [(tab: String, panes: [(id: String, running: Bool)])] {
+    tabs.map { (tab: $0.tab, panes: $0.panes.map { (id: $0, running: !idle.contains($0)) }) }
+}
+let moved = PaneMove.hostMoves(open: before1, listed: listing([(tab: "T1", panes: [a]), (tab: "T2", panes: [c, b])]))
 expect("a pane the host now lists in another tab has moved", moved == [PaneMove.HostMove(pane: b, from: "T1", to: "T2")], "\(moved)")
-expect("nothing moved when each tab still lists its panes", PaneMove.hostMoves(open: before1, listed: [(tab: "T1", panes: [a, b]), (tab: "T2", panes: [c])]).isEmpty)
-let gone = PaneMove.hostMoves(open: before1, listed: [(tab: "T2", panes: [c, a, b])])
+expect("nothing moved when each tab still lists its panes", PaneMove.hostMoves(open: before1, listed: listing([(tab: "T1", panes: [a, b]), (tab: "T2", panes: [c])])).isEmpty)
+let gone = PaneMove.hostMoves(open: before1, listed: listing([(tab: "T2", panes: [c, a, b])]))
 expect("a tab the host no longer lists gave its panes to the tab that has them", Set(gone.map(\.pane)) == [a, b] && gone.allSatisfy { $0.from == "T1" && $0.to == "T2" }, "\(gone)")
-expect("a pane the host lists nowhere is not a move: it ends by itself", PaneMove.hostMoves(open: before1, listed: [(tab: "T1", panes: [a]), (tab: "T2", panes: [c])]).isEmpty)
-expect("a pane listed in its own tab and another is where it is", PaneMove.hostMoves(open: before1, listed: [(tab: "T1", panes: [a, b]), (tab: "T2", panes: [c, b])]).isEmpty)
-let toUnopened = PaneMove.hostMoves(open: [(tab: "T1", panes: [a, b])], listed: [(tab: "T1", panes: [a]), (tab: "T9", panes: [b])])
+expect("a pane the host lists nowhere is not a move: it ends by itself", PaneMove.hostMoves(open: before1, listed: listing([(tab: "T1", panes: [a]), (tab: "T2", panes: [c])])).isEmpty)
+expect("a pane listed in its own tab and another is where it is", PaneMove.hostMoves(open: before1, listed: listing([(tab: "T1", panes: [a, b]), (tab: "T2", panes: [c, b])])).isEmpty)
+let toUnopened = PaneMove.hostMoves(open: [(tab: "T1", panes: [a, b])], listed: listing([(tab: "T1", panes: [a]), (tab: "T9", panes: [b])]))
 expect("a pane moved to a tab that isn't open here is still reported, for the caller to close", toUnopened == [PaneMove.HostMove(pane: b, from: "T1", to: "T9")], "\(toUnopened)")
-let mixedCase = PaneMove.hostMoves(open: [(tab: "T1", panes: [a.uppercased()])], listed: [(tab: "T2", panes: [a])])
+let mixedCase = PaneMove.hostMoves(open: [(tab: "T1", panes: [a.uppercased()])], listed: listing([(tab: "T2", panes: [a])]))
 expect("ids compare without case", mixedCase.count == 1, "\(mixedCase)")
+// A pane listed in another tab but not running is a session being resumed there, not a move.
+expect("a pane the host lists in another tab, not running, has not moved", PaneMove.hostMoves(open: before1, listed: listing([(tab: "T1", panes: [a]), (tab: "T2", panes: [c, b])], idle: [b])).isEmpty)
+expect("the same pane listed running is a move",
+       PaneMove.hostMoves(open: [(tab: "T1", panes: [a])], listed: listing([(tab: "T2", panes: [a])])).count == 1)
+
+// MARK: Which tabs a following Mac closes
+
+let swappedPanes = [PaneMove.HostMove(pane: a, from: "T1", to: "T2"), PaneMove.HostMove(pane: c, from: "T2", to: "T1")]
+expect("a tab that gives its only pane and takes one is not emptied",
+       PaneMove.hostEmptied(open: [(tab: "T1", panes: [a], others: 0), (tab: "T2", panes: [c], others: 0)], moves: swappedPanes).isEmpty)
+let oneWay = [PaneMove.HostMove(pane: a, from: "T1", to: "T2")]
+expect("a tab that gives its only pane and takes none is emptied", PaneMove.hostEmptied(open: [(tab: "T1", panes: [a], others: 0), (tab: "T2", panes: [c], others: 0)], moves: oneWay) == ["T1"])
+expect("a tab with a page or a file left is not: the listing closes those", PaneMove.hostEmptied(open: [(tab: "T1", panes: [a], others: 1), (tab: "T2", panes: [c], others: 0)], moves: oneWay).isEmpty)
+expect("a tab that keeps a pane is not", PaneMove.hostEmptied(open: [(tab: "T1", panes: [a, b], others: 0)], moves: oneWay).isEmpty)
+expect("a tab that gave two of two is emptied; ids compare without case", PaneMove.hostEmptied(open: [(tab: "T1", panes: [a, b], others: 0)], moves: [PaneMove.HostMove(pane: a.uppercased(), from: "t1", to: "T2"), PaneMove.HostMove(pane: b, from: "T1", to: "T2")]) == ["T1"])
+expect("a tab no move leaves is never emptied", PaneMove.hostEmptied(open: [(tab: "T2", panes: [], others: 0)], moves: oneWay).isEmpty)
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-move: \(failures) of \(cases) cases failed\n".utf8))

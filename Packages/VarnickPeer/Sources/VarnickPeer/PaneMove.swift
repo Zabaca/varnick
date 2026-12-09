@@ -1,8 +1,7 @@
 import Foundation
 
-// Moving a pane to another tab (option 01 of `panes-cant-leave-their-tab`, slice 1). The rules that need no tab, window or pane: which rows the Move pane picker lists and why
-// one is refused, where the pane lands in the target's layout and what the source is left with, which origin the pane takes, and which panes a Mac that views a host's tabs finds
-// the host has moved. The model (`LauncherModel.movePane(_:to:)`) does the moving; `make check-move` covers these.
+// The pure rules of moving a pane to another tab (option 01 of `panes-cant-leave-their-tab`), which `make check-move` covers: the picker's rows and refusals, where the pane lands
+// and what the source is left with, the origin it takes, and which panes a Mac viewing a host's tabs finds moved. `LauncherModel.movePane` does the moving.
 
 public enum PaneMove {
     // MARK: What the picker lists
@@ -144,18 +143,31 @@ public enum PaneMove {
         }
     }
 
-    /// The panes the host has moved between its tabs: `open` is each of the host's tabs that is open here, with the Claude and terminal panes in it (the ones a listing doesn't close by itself);
-    /// `listed` is what the host lists now, each tab with every pane. A pane the host lists in no tab, or still in its own, has not moved. A tab the host no longer lists is one whose
-    /// panes all left, or ended.
-    public static func hostMoves(open: [(tab: String, panes: [String])], listed: [(tab: String, panes: [String])]) -> [HostMove] {
+    /// The panes the host has moved between its tabs. `open` is each tab here that is made of the host's listing (never one still waiting for its id, which the host has not listed
+    /// yet), with its Claude and terminal panes, the ones a listing doesn't close by itself; `listed` is what the host lists now, each tab with every pane and whether it runs.
+    /// A pane has moved when its own tab's listing lacks it and another tab lists it running: one the host lists nowhere, or not running (a session being resumed), has not. A tab
+    /// the host no longer lists is one whose panes all left, or ended.
+    public static func hostMoves(open: [(tab: String, panes: [String])], listed: [(tab: String, panes: [(id: String, running: Bool)])]) -> [HostMove] {
         var found: [HostMove] = []
         for tab in open {
-            let own = Set(listed.first { $0.tab.lowercased() == tab.tab.lowercased() }?.panes.map { $0.lowercased() } ?? [])
+            let own = Set(listed.first { $0.tab.lowercased() == tab.tab.lowercased() }?.panes.map { $0.id.lowercased() } ?? [])
             for pane in tab.panes where !own.contains(pane.lowercased()) {
-                guard let other = listed.first(where: { $0.tab.lowercased() != tab.tab.lowercased() && $0.panes.contains { $0.lowercased() == pane.lowercased() } }) else { continue }
+                guard let other = listed.first(where: { $0.tab.lowercased() != tab.tab.lowercased() && $0.panes.contains { $0.id.lowercased() == pane.lowercased() && $0.running } }) else { continue }
                 found.append(HostMove(pane: pane, from: tab.tab, to: other.tab))
             }
         }
         return found
+    }
+
+    /// The tabs `moves` leave with nothing, decided once every arrival is counted: a tab that gives a pane and takes one is not empty. `others` is the panes of the tab that no
+    /// listing closes by itself (pages, files) and never move.
+    public static func hostEmptied(open: [(tab: String, panes: [String], others: Int)], moves: [HostMove]) -> [String] {
+        open.compactMap { tab in
+            let leaving = moves.filter { $0.from.lowercased() == tab.tab.lowercased() }
+            let arriving = moves.filter { $0.to.lowercased() == tab.tab.lowercased() }
+            guard !leaving.isEmpty else { return nil }
+            let staying = tab.panes.filter { pane in !leaving.contains { $0.pane.lowercased() == pane.lowercased() } }
+            return staying.count + tab.others + arriving.count == 0 ? tab.tab : nil
+        }
     }
 }

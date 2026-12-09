@@ -223,7 +223,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     }
 
     /// This pane was opened by `pane`, which the user has just moved to another tab: the mark goes, so the move can't turn a `pane_open` into a `tab_open` that lets `pane`'s session
-    /// end a tab or close a pane (`LauncherModel.movePane(_:to:)`). True when there was one.
+    /// end a tab or close a pane (`LauncherModel.movePane`). True when there was one.
     func clearOpenedBy(naming pane: UUID) -> Bool {
         guard record.openedBy == pane else { return false }
         record.openedBy = nil

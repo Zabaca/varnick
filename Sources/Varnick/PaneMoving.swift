@@ -1,9 +1,8 @@
 import AppKit
 import VarnickPeer
 
-// Moving a pane to another tab (option 01 of `panes-cant-leave-their-tab`, slice 1: the picker, `askMovePane`). The pane carries on as it was: nothing is started, ended or resumed,
-// and its view is the one its session holds, which the new tab's container takes (where-it-breaks, Windows). The rules that need no tab are `PaneMove` (Packages/VarnickPeer,
-// `make check-move`); this is the one place a pane changes tab.
+// Moving a pane to another tab (option 01 of `panes-cant-leave-their-tab`, slice 1: the picker, `askMovePane`). This is the one place a pane changes tab; the rules that need no tab
+// are `PaneMove`, and what a move must keep is in where-it-breaks ("A pane changes tab in one place").
 
 extension LauncherModel {
     // MARK: What the checks read
@@ -16,19 +15,11 @@ extension LauncherModel {
 
     // MARK: The move
 
-    /// Moves `moved` out of `source` into `target`: another tab (beside the tab's focused pane, or below it), a tab of its own in a window, or a tab of its own in a new window. The one
-    /// way a pane changes tab. The checks come first and refuse on the pane, so nothing has changed when one does; then, in this one turn of the main actor, maximize lets go in both
-    /// tabs, the source is laid out without the pane and the target with it, the target is shown through `activate` with the pane focused, and the model saves once.
+    /// Moves `moved` out of `source` into `target`: another tab (beside the tab's focused pane, or below it), a tab of its own in a window, or one in a new window. The checks
+    /// refuse on the pane before anything changes; the rest is one turn of the main actor.
     func movePane(_ moved: ClaudeSession, from source: ClaudeTab, to target: MoveTarget, below: Bool) {
         guard tabs.contains(where: { $0 === source }), source.contains(moved) else { return }
-        var facts = moveFacts(of: source)
-        // A tab of one pane that goes to a tab of its own is the tab moving, which a lock on its layout doesn't stop (Move tab refuses nothing).
-        if source.sessions.count == 1 {
-            switch target {
-            case .newTab, .newWindow: facts.lock = nil
-            default: break
-            }
-        }
+        let facts = moveFacts(of: source)
         if let reason = PaneMove.refusal(of: facts, pane: moved.label, machine: source.host.map { PeerManager.shared.name(of: $0) }) { return moved.showRefusal(reason) }
         switch target {
         case .tab(let into):
@@ -74,17 +65,18 @@ extension LauncherModel {
         target.rearrange(to: arrangement.target, using: sessions)
         target.objectWillChange.send()   // the strip measures the pane count
         target.select(moved)
-        // The conversation is the target's now, and a tab left with nothing hands over what it held, after it (newest first, at most 50).
+        // The conversation is the target's now, and a tab left with nothing hands over what it held, after it. Only what the cap kept is claimed: the rest stays the source's.
         if moved.isClaude { hold(moved.record.conversationID, title: moved.record.title, folder: moved.record.directory, in: target) }
         if emptied {
             target.history = TabHistory.appending(target.history, source.history)
-            for held in source.history { claim(held.conversation, for: target.id) }
+            for held in source.history where target.history.contains(where: { $0.conversation == held.conversation }) { claim(held.conversation, for: target.id) }
             dropMovedOutTab(source)
         }
         settleMove(of: moved, into: target, origin: (oldOrigin, origin))
     }
 
-    /// The pane becomes a tab of its own in `surface`: the tab itself moves when it is the pane's only one.
+    /// The pane becomes a tab of its own in `surface`: the tab itself moves when it is the pane's only one. Its origin stays as it was, the way a tab moving keeps its own: a tab of
+    /// its own has no pane to take one from (`PaneMove.origin`).
     private func intoTabOfItsOwn(_ moved: ClaudeSession, from source: ClaudeTab, in surface: TabSurface) {
         guard source.sessions.count > 1 else { return move(source, to: surface) }
         pendingSplit = nil

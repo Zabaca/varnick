@@ -240,3 +240,16 @@ The keys:
   - a Chromium page survives the move into another window;
   - a paired Mac viewing would show a stale or doubled pane without the fix;
   - the origin label can be set with zmx's `set`.
+
+## Built differently from this text
+
+Where the build of slice 1 on branch `move-pane` went past or away from what is written above, and why:
+
+- **An arrival check.** A second after a move, a pane that should be drawn in a window that is up and has no window of its own says so on the pane and in the log, so a Chromium page that didn't survive the move into another window shows as a refusal, not a blank pane.
+- **A zmx label note.** When `zmx set` won't write the new origin, the pane says so for 20 seconds and the log does, since a tab made for another machine then wouldn't end whole when that machine closes it.
+- **A refusal for a layout that can't take the pane.** The target's tree is built before anything is touched; when it can't be, nothing moves and the pane says so.
+- **No "new tab" row in the window of a one-pane tab.** The pane is already a tab of its own there; the row would move nothing.
+- **Closing, run and voice tabs are left out of the list,** not listed as refused: a tab being closed, a run nobody opened and the voice session's are not tabs the user moves a pane into.
+- **A tab of its own keeps the pane's origin.** The spec says a moved pane takes the target tab's origin; a tab of its own has no pane to take one from, and the tab that moves whole (a one-pane tab) keeps its own, so the pane in a tab of its own does the same.
+- **A one-pane tab's lock refuses the move too.** The spec leaves a locked tab's own pane unsaid; Move tab, which the refusal points to, moves the whole tab.
+- **A paired Mac follows a pane only when the host lists it running in another tab,** and never for a tab still waiting for its host id: a session resumed there is listed idle first, and the tab made for it has no listing yet.

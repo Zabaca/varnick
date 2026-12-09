@@ -359,7 +359,7 @@ check-first-run:
 check-windows:
 	@swift run --package-path Packages/VarnickPeer windows-check
 
-# The pure rules of moving a pane to another tab (`PaneMove`, Packages/VarnickPeer; option 01 of panes-cant-leave-their-tab, slice 1) over made-up tabs and layouts, with no Varnick and no screen: which rows the Move pane picker lists and why one is refused, where the pane lands in the target's layout (beside a pane, along a band, in a swap) and what the source is left with (nothing when it was its last pane), the origin the pane takes, and which panes a Mac viewing a host's tabs finds the host has moved. Built the same way as check-slots.
+# The pure rules of moving a pane to another tab (`PaneMove`, Packages/VarnickPeer; option 01 of panes-cant-leave-their-tab) over made-up tabs and layouts, with no Varnick and no screen; the header of PaneMove.swift says which. Built the same way as check-slots.
 check-move:
 	@swift run --package-path Packages/VarnickPeer move-check
 
