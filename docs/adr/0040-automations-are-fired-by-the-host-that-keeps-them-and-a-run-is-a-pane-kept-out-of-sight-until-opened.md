@@ -61,6 +61,8 @@ At the user's word (2026-10-29), Automations is always on, as Panel access and S
 
 ## Amendment, 2026-10-29: a run may file a bullet in the Outline, and read nothing (`outline_append`)
 
+Superseded 2026-12-08: the Outline is removed ([ADR 0030](0030-the-outline-is-one-json-file-varnick-owns-of-bullets-and-placements-never-written-over-when-unreadable.md)), and `outline_append` with it. A run lists `notify` alone, whatever its allowed tools hold; an allowed-tools rule naming `outline_append` is left in the automation and allows nothing. What follows is the record.
+
 At the user's word (2026-10-29), so that an automation such as the daily recap can file its result where the user keeps their notes, an automation's run may be given one write-only tool, `outline_append(heading, text, note?)`. It reverses one line of this ADR and of ADR 0031's amendment of 2026-10-17, "a run of an automation lists `notify` alone", for this tool and no other. This is the one statement of the rule; the code is `OutlineAppendTool` (the arguments, shared with `Varnick --mcp`) and `OutlineAppendAccess` (the call).
 
 - **What it does.** It finds the top-level bullet whose text is exactly `heading` (case-sensitive, the first if there are two), makes it at the end of the top level if there is none, and adds a new last bullet under it with `text` and the optional `note`. It answers the new bullet's id and whether the heading was made, and never returns any of the Outline. It reads, lists, moves, changes, completes and deletes nothing, and one call adds one bullet. A heading whose bullet is marked done is refused ("the heading is marked done; open it or pick another heading"): its row can be hidden, and a second heading of the same name would be a duplicate.

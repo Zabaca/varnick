@@ -1,5 +1,7 @@
 # The outline is one JSON file that Varnick owns, of bullets and placements, never written over when it can't be read
 
+Superseded 2026-12-08: the Outline was removed from Varnick at the user's word, with its panel view, its `!outline` command, its shortcut, its Phone page view and every tool that read or wrote it. Nothing reads or writes `outline.json` now, and a file already there is left where it is. What follows is the record of the rules the Outline kept, and the same rules for a file that can't be read (never written over, atomic, owner-only) are the ones the automations' and the watches' files follow.
+
 The Outline (`CONTEXT.md`) keeps its bullets in `outline.json` in the support folder, on this Mac only. The file is one JSON object: a `version`, the id of the top bullet, every bullet by id (its text, note, completion, dates and the placements of its children), and the view's own state (`zoom`, `showsCompleted`). A bullet is kept once, and each spot where it shows is a placement in its parent's list, so a mirror is a bullet with two or more placements and no placement is the original. A row on screen is a path of placement ids, never a bullet id. The format is final from the first ticket, placements included, although nothing nests or mirrors yet, so a later ticket needs no change of version. Problem and option: `docs/problems/no-outline-in-varnick/`, option 01.
 
 The rules that keep the file safe:

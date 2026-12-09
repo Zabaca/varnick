@@ -203,7 +203,7 @@ public struct WatchDocument: Codable, Equatable, Sendable {
     }
 }
 
-/// The watches' file: one per Mac, read and written by that Mac's running Varnick alone (ADR 0030's rule for the Outline, as the automations' file has): a
+/// The watches' file: one per Mac, read and written by that Mac's running Varnick alone (ADR 0030's rule, written for the Outline, as the automations' file has): a
 /// file that can't be read, or is from a newer build, runs nothing and is never written over.
 public enum WatchFile {
     public static let name = "watches.json"

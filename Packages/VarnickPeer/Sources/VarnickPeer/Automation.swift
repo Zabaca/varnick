@@ -140,7 +140,7 @@ public enum AutomationPermissions: String, Codable, CaseIterable, Equatable {
     }
 }
 
-/// An automation's file: one per host, read and written by that host alone (`ADR 0030`'s rule for the Outline): a file that can't be read, or is
+/// An automation's file: one per host, read and written by that host alone (`ADR 0030`'s rule, written for the Outline): a file that can't be read, or is
 /// from a newer build, fires nothing and is never written over.
 public enum AutomationFile {
     public static let name = "automations.json"

@@ -6,7 +6,7 @@ public struct OwnerOnlyFileError: Error, CustomStringConvertible {
     public var description: String { message }
 }
 
-/// A file only its owner can read, replaced whole: `devices.json` and the Outline's `outline.json` are written this way.
+/// A file only its owner can read, replaced whole: `devices.json` is written this way.
 public enum OwnerOnlyFile {
     /// Writes `data` to a temporary file made owner-only (mode 0600) in the same folder, then renames it into place, so a reader sees the
     /// old file or the new one and a Mac's 0755 Application Support folder never shows it to others. The folder is made 0700 when missing.

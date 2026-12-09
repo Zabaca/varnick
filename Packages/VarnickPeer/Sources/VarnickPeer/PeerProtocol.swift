@@ -202,10 +202,6 @@ public enum PeerOp: String, Codable, Sendable, CaseIterable {
     case voiceStatus
     /// Restarts a Claude pane (`PeerRequest.tab` and `pane`) of a tab the asker controls, in place, resuming it (protocol 32; where-it-breaks, The tab view on the phone).
     case restartPane
-    /// The Outline on a Mac's Phone page (protocol 34, `PeerOutlineAsk`): the rows of the phone's view, and an edit that lists them again. A listed device may
-    /// ask; a paired Mac and a headless host are refused (ADR 0046).
-    case outlineRead
-    case outlineEdit
     /// A Mac's automations on its Phone page (`PeerPhoneAutomationAsk`; ADR 0040's amendment of 2026-10-29): list, switch, run now, save and delete. A listed device
     /// may ask; a paired Mac and a headless host are refused. No protocol bump: only a host's own page server sends it.
     case phoneAutomations
@@ -856,8 +852,6 @@ public struct PeerRequest: Codable, Sendable {
     public var automationID: String?
     /// VoiceAudio, VoiceAsk and VoiceStatus (protocol 30).
     public var voice: PeerVoiceAsk?
-    /// OutlineRead and OutlineEdit (protocol 34).
-    public var outline: PeerOutlineAsk?
     /// PhoneAutomations: what the phone asks of the Mac's automations.
     public var phoneAutomation: PeerPhoneAutomationAsk?
     /// SendMessage (protocol 35): the message; `pane` is the target.
@@ -953,9 +947,6 @@ public struct PeerReply: Codable, Sendable {
 
     /// VoiceAudio, VoiceAsk and VoiceStatus (protocol 30): the ask's id and, for a status, its events.
     public var voice: PeerVoiceReply?
-
-    /// OutlineRead and OutlineEdit (protocol 34): the phone's rows, and what an edit did.
-    public var outline: PeerOutlineReply?
 
     /// PhoneAutomations: the Mac's automations after the ask.
     public var phoneAutomations: PeerPhoneAutomationReply?
