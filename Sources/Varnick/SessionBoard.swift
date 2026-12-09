@@ -170,7 +170,7 @@ final class SessionBoard: ObservableObject {
         var note: String?
         /// A paired Mac's open tab that no tab here shows: opening it shows its card, and Done has its host close it.
         var hasNoPane = false
-        /// The Space of the window the tab sits in; nil for a tab in no window (`BoardSpaces.cardSpace`): a paired Mac's, an ended or Completed one, an unopened run's.
+        /// The Space of the window the tab sits in; nil for a tab in no window (`BoardSpaces.cardSpace`): a paired Mac's tab that no tab here shows, an ended or Completed one, an unopened run's.
         var space: UUID?
 
         /// The session the card sits for: the most urgent, the first in layout order among equals.
@@ -264,14 +264,12 @@ final class SessionBoard: ObservableObject {
     var filter: BoardSpaces.Filter { BoardSpaces.resolved(chosen, among: spaces) }
 
     /// The cards the board shows under the filter, in tab order; a column is the ones whose `column` it is. `cards` stays whole, for `board_read` and the ids a session sends to.
-    var visibleCards: [Card] { visible(cards) }
-
-    func visibleCards(in column: Column) -> [Card] { visibleCards.filter { $0.column == column } }
-
-    private func visible(_ cards: [Card]) -> [Card] {
+    var visibleCards: [Card] {
         let filter = filter
         return filter == .all ? cards : cards.filter { BoardSpaces.shows(filter, cardSpace: $0.space) }
     }
+
+    func visibleCards(in column: Column) -> [Card] { visibleCards.filter { $0.column == column } }
 
     /// How many cards a row of the list counts.
     func count(_ row: BoardSpaces.Filter) -> Int { BoardSpaces.count(row, cardSpaces: cards.map(\.space)) }
@@ -284,15 +282,16 @@ final class SessionBoard: ObservableObject {
         guard showsSpaceList else { return nil }
         switch filter {
         case .all: return "every Space"
-        case .space(let id): return "Space " + (spaces.first { $0.id == id }?.name ?? "")
+        case .space(let id): return "Space " + (name(of: id) ?? "")
         case .noSpace: return "the tabs in no Space"
         }
     }
 
+    func name(of space: UUID?) -> String? { spaces.first { $0.id == space }?.name }
+
     /// The name of a Space for a chip, nil when `filter` is not All or the card has none (`BoardSpaces.showsChip`).
     func chipName(of card: Card) -> String? {
-        guard BoardSpaces.showsChip(under: filter, cardSpace: card.space) else { return nil }
-        return spaces.first { $0.id == card.space }?.name
+        BoardSpaces.showsChip(under: filter, cardSpace: card.space) ? name(of: card.space) : nil
     }
 
     /// The board opens on the current Space (the user's choice is not kept between openings; ADR 0058's amendment of 2026-12-09).
@@ -303,18 +302,27 @@ final class SessionBoard: ObservableObject {
     }
 
     /// A row of the list, clicked or stepped to. The selection moves to the card that takes its place when the selected one is filtered out, as when it leaves the board
-    /// (`neighbour`).
+    /// (`neighbour`); with none selected (a row with no cards was passed through) the first card that shows, as the board's opening does.
     func choose(_ row: BoardSpaces.Filter) {
         let before = visibleCards
         chosen = row
         keepSelectionVisible(from: before)
+        if selection == nil { selection = Self.moved(nil, in: visibleCards, .down) }
     }
 
     /// ⌘] (1) and ⌘[ (-1) on Sessions with the list showing: the next row up or down the list. False when they are not the board's, and the Space switch takes them.
     func stepFilter(by step: Int) -> Bool {
+        // The Spaces as they are now, not as the last tick read them.
+        syncSpaces()
         guard tab == .sessions, let next = BoardSpaces.step(from: filter, by: step, among: spaces) else { return false }
         choose(next)
         return true
+    }
+
+    private func syncSpaces() {
+        guard let model else { return }
+        if spaces != model.spaces { spaces = model.spaces }
+        if currentSpace != model.currentSpaceID { currentSpace = model.currentSpaceID }
     }
 
     private func keepSelectionVisible(from before: [Card]) {
@@ -398,8 +406,7 @@ final class SessionBoard: ObservableObject {
         guard let model else { return }
         // What was shown before the cards and the Spaces are read again, for the card that takes the selection's place.
         let previous = visibleCards
-        if spaces != model.spaces { spaces = model.spaces }
-        if currentSpace != model.currentSpaceID { currentSpace = model.currentSpaceID }
+        syncSpaces()
         var next: [Card] = []
         for tab in model.shownTabs {
             if let card = card(for: tab, model) { next.append(card) }
@@ -840,7 +847,7 @@ private struct BoardCardView: View {
             if !card.pills.words.isEmpty || spaceName != nil {
                 HStack(spacing: 6) {
                     SessionPillBadges(pills: card.pills, hostName: card.hostName)
-                    if let spaceName { SpaceChip(name: spaceName) }
+                    if let spaceName { WordBadge(text: spaceName, tint: Theme.sourceColor("transcript")).lineLimit(1).truncationMode(.tail) }
                 }
             }
             HStack(spacing: 6) {
@@ -907,50 +914,28 @@ private struct BoardCardView: View {
     }
 }
 
-/// The Space a card's tab is in, beside its project pill while the board shows every Space.
-private struct SpaceChip: View {
-    let name: String
-
-    var body: some View {
-        Text(name)
-            .font(.system(size: 10, weight: .semibold))
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Theme.sourceColor("transcript").opacity(0.15), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .foregroundStyle(Theme.sourceColor("transcript"))
-            .lineLimit(1)
-            .fixedSize()
-    }
-}
-
-/// The list down the Sessions tab's left side (shown from two Spaces): All, each Space with its ⌃⌥ digit and its count, then No Space; a dot marks the current Space. A row filters the
-/// three columns (`SessionBoard.choose`); ⌘[ and ⌘] step it.
+/// The list down the Sessions tab's left side (shown from two Spaces): `BoardSpaces.rows`, so the order drawn is the order checked: All, each Space with its digit key and its count,
+/// then No Space; a dot marks the current Space. A row filters the three columns (`SessionBoard.choose`); ⌘[ and ⌘] step it.
 private struct BoardSpaceList: View {
     @ObservedObject var board: SessionBoard
-    @ObservedObject private var settings = Settings.shared
 
-    static let width: CGFloat = 176
+    static let width: CGFloat = 196
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("SPACES")
-                .font(.system(size: 10.5, weight: .medium))
-                .tracking(0.6)
-                .foregroundStyle(.tertiary)
-                .padding(.leading, 8).padding(.bottom, 4)
-            row("All", .all)
-            rule
-            ForEach(Array(board.spaces.enumerated()), id: \.element.id) { index, space in
-                row(space.name, .space(space.id), digit: index + 1, current: space.id == board.currentSpace)
+            Text("Spaces").font(.system(size: 11.5)).foregroundStyle(.secondary).padding(.leading, 8).padding(.bottom, 4)
+            ForEach(BoardSpaces.rows(among: board.spaces), id: \.self) { row in
+                if row == .noSpace { rule }
+                line(row)
+                if row == .all { rule }
             }
-            rule
-            row("No Space", .noSpace)
             Spacer(minLength: 0)
             HStack(spacing: 6) {
-                Text("Step").foregroundStyle(.tertiary)
+                Text("Step").foregroundStyle(.secondary)
                 ShortcutHint(label: "", action: .previousSpace)
                 ShortcutHint(label: "", action: .nextSpace)
             }
-            .font(.system(size: 11))
+            .font(.system(size: 11.5))
             .padding(.leading, 8)
         }
         .padding(.horizontal, 8).padding(.vertical, 10)
@@ -960,28 +945,28 @@ private struct BoardSpaceList: View {
 
     private var rule: some View { Theme.hairline.frame(height: 1).padding(.vertical, 4).padding(.horizontal, 4) }
 
-    /// The key a Space's digit is bound to now (⌃⌥1 by default), nothing when it is unbound.
-    private func key(forDigit digit: Int) -> String? {
-        ShortcutAction.allCases.first { $0.spaceDigit == digit }.flatMap { settings.combo($0)?.label }
-    }
-
-    private func row(_ title: String, _ filter: BoardSpaces.Filter, digit: Int? = nil, current: Bool = false) -> some View {
-        let on = board.filter == filter
-        return Button { board.choose(filter) } label: {
+    private func line(_ row: BoardSpaces.Filter) -> some View {
+        let on = board.filter == row
+        var title = "All"
+        var digit: ShortcutAction?
+        var current = false
+        switch row {
+        case .all: break
+        case .noSpace: title = "No Space"
+        case .space(let id):
+            title = board.name(of: id) ?? ""
+            current = id == board.currentSpace
+            digit = board.spaces.firstIndex { $0.id == id }.flatMap { index in ShortcutAction.allCases.first { $0.spaceDigit == index + 1 } }
+        }
+        return Button { board.choose(row) } label: {
             HStack(spacing: 6) {
                 Circle().fill(current ? Theme.sourceColor("transcript") : .clear).frame(width: 6, height: 6)
                 Text(title).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 2)
-                if let key = digit.flatMap(key(forDigit:)) {
-                    Text(key)
-                        .font(.system(size: 9.5, weight: .medium))
-                        .padding(.horizontal, 4)
-                        .background(Theme.tileFill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .foregroundStyle(.secondary)
-                }
-                Text("\(board.count(filter))").foregroundStyle(.secondary).monospacedDigit()
+                if let digit { ShortcutHint(label: "", action: digit) }
+                Text("\(board.count(row))").foregroundStyle(.secondary).monospacedDigit()
             }
-            .font(.system(size: 12.5, weight: on ? .medium : .regular))
+            .font(.system(size: 11.5, weight: on ? .medium : .regular))
             .foregroundStyle(on ? Color.primary : Color.secondary)
             .padding(.horizontal, 8).padding(.vertical, 5)
             .background(on ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))

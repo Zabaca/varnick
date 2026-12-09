@@ -1056,13 +1056,15 @@ struct CommandRow: View {
 /// A `^host`, `#project` or `@agent` a session starts with.
 struct WordBadge: View {
     let text: String
+    /// The colour of the text and its ground; a session's word is Claude's.
+    var tint = Theme.sourceColor("claude")
 
     var body: some View {
         Text(text)
             .font(.system(size: 10, weight: .semibold))
             .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Theme.sourceColor("claude").opacity(0.15), in: Capsule())
-            .foregroundStyle(Theme.sourceColor("claude"))
+            .background(tint.opacity(0.15), in: Capsule())
+            .foregroundStyle(tint)
     }
 }
 
