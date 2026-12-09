@@ -193,7 +193,7 @@ expect("nothing is left when all have ended", tableLeft(of: members, among: tabl
 
 // MARK: What ended panes left running, over a made-up table
 
-let paneA = Zmx.sessionName(UUID()), paneB = Zmx.sessionName(UUID()), paneD = Zmx.sessionName(UUID())
+let paneA = Zmx.sessionName(UUID()), paneB = Zmx.sessionName(UUID()), paneD = Zmx.sessionName(UUID()), paneE = Zmx.sessionName(UUID())
 let claudeEnvironment = ["HOME=/home/someone", "ZMX_DIR=/tmp/zmx-here", "ZMX_NO_DETACH_KEY=1", "VARNICK_SESSION_FILE=/x/session", "ZMX_SESSION=" + paneA]
 expect("a Claude pane's process reads with its pane's zmx session", Leftovers.session(in: claudeEnvironment, directory: "/tmp/zmx-here") == paneA)
 expect("an app pane's process does too", Leftovers.session(in: ["ZMX_SESSION=" + paneA, "VARNICK_APP_DATA=/x/data", "ZMX_DIR=/tmp/zmx-here"], directory: "/tmp/zmx-here") == paneA)
@@ -205,7 +205,9 @@ expect("a zmx session that is not a pane's reads with none", ["varnick-phone-pag
 })
 expect("an environment that can't be read reads with none", Leftovers.session(in: [], directory: "/tmp/zmx-here") == nil)
 
-// Pane A runs: zmx (50) holds its program (100). Pane B ended, and D is one zmx lists though its program is not in the table.
+// Pane A runs: zmx (50) holds its program (100). Pane B ended, and D is one zmx lists though its program is not in the table. E is an app's
+// pane that runs and that no listing names: its program is the system's shell, which reads with no name on a Mac, and all that says it runs
+// is the command line of its zmx daemon (60).
 let left: [ProcessFact] = [
     process(1, under: 0, "launchd"),
     process(50, under: 1, "zmx"),
@@ -233,17 +235,25 @@ let left: [ProcessFact] = [
     process(300, under: 1, "ruby"),                       // a terminal pane's, kept past its shell: no name is read for it
     process(400, under: 1, "node"),                       // D's, detached
     process(500, under: 77, "node"),                      // B's, under a process that is not this account's
+    process(60, under: 1, "zmx"),                         // E's daemon, its program (no name is read for it) and the app's server
+    process(600, under: 60, "zsh"),
+    process(601, under: 600, "bun"),
+    process(610, under: 1, "bun"),                        // E's, detached
 ]
-let named: [Int32: String] = [100: paneA, 101: paneA, 110: paneA, 400: paneD, 232: "tunnel"]
+let named: [Int32: String] = [100: paneA, 101: paneA, 110: paneA, 400: paneD, 232: "tunnel", 601: paneE, 610: paneE]
     .merging(Dictionary(uniqueKeysWithValues: [200, 201, 210, 211, 220, 221, 230, 231, 240, 241, 250, 251, 252, 260, 261, 262, 500].map { ($0, paneB) })) { first, _ in first }
-let leftLines: [Int32: [String]] = [220: ["/bin/zsh", "-c", "eval 'nohup npm start'"]]
-func leftovers(among processes: [ProcessFact] = left, sessions: [Int32: String] = named, listed: Set<String> = [paneD], own: Int32 = 261, shown: Set<Int32> = [251]) -> [Int32] {
-    pids(Leftovers.members(among: processes, sessions: sessions, listed: listed, own: own, arguments: { leftLines[$0.pid] ?? [] }, shown: { shown.contains($0.pid) }))
+let leftLines: [Int32: [String]] = [220: ["/bin/zsh", "-c", "eval 'nohup npm start'"], 60: ["zmx", "attach", "--labels", "varnick=1", paneE, "/bin/zsh", "-c", "bun server.ts | tee log"]]
+func leftovers(among processes: [ProcessFact] = left, sessions: [Int32: String] = named, listed: Set<String> = [paneD], own: Int32 = 261, shown: Set<Int32> = [251],
+               lines: [Int32: [String]] = leftLines) -> [Int32] {
+    pids(Leftovers.members(among: processes, sessions: sessions, listed: listed, own: own, arguments: { lines[$0.pid] ?? [] }, shown: { shown.contains($0.pid) }))
 }
 expect("what an ended pane left running ends, with what is under it though that reads with no name; the rest stays", leftovers() == [200, 201, 202, 500], "\(leftovers())")
 expect("a pane whose program zmx holds is running, though the listing does not name it", !leftovers().contains(110))
 expect("with its program gone and no listing naming it, that pane's leftover ends too", leftovers(among: left.filter { ![100, 101].contains($0.pid) }).contains(110))
 expect("a pane the listing names has no leftovers, with or without its program", !leftovers().contains(400) && leftovers(listed: [paneB, paneD]).isEmpty)
+expect("a pane no listing names, whose program reads with no name, is running by its zmx daemon's command line: nothing of it ends", Set(leftovers()).isDisjoint(with: [600, 601, 610]))
+expect("with no zmx process naming it, what that pane left outside its tree ends, and what zmx still holds does not", leftovers(lines: leftLines.filter { $0.key != 60 }) == [200, 201, 202, 500, 610], "\(leftovers(lines: leftLines.filter { $0.key != 60 }))")
+expect("a zmx process that holds nothing keeps no zmx session running: a client, or a daemon that outlived its program", leftovers(among: left.filter { ![600, 601].contains($0.pid) }).contains(610))
 expect("what was started with nohup stays by either sign, with what is under it", Set(leftovers()).isDisjoint(with: [210, 211, 220, 221]))
 expect("a zmx or tmux first started in the pane stays, with what is under it", Set(leftovers()).isDisjoint(with: [230, 231, 232, 240, 241]))
 expect("a tmux server under its Linux name stays too", !leftovers(among: left.map { $0.pid == 240 ? process(240, under: 1, "tmux: server") : $0 }).contains(241))

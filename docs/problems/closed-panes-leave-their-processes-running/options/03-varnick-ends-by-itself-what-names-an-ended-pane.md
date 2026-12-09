@@ -11,9 +11,9 @@ Builds on option 01, which ends a pane's tree. This option ends what had left th
 
 **What is ended.** Every process of this account whose environment says it was started in a Claude pane or an app pane of this Mac, and whose pane's zmx session no longer runs, with everything under it: TERM, then KILL a second later, as option 01 ends a tree.
 
-**When.** After every end of a pane's zmx session, whichever pane it was, and once at each launch. So the first launch after the update ends the whole backlog.
+**When.** After every end of a pane's zmx session, whichever pane it was, and once at each launch that read its saved tabs. So the first launch after the update ends the whole backlog.
 
-**How Varnick knows a zmx session has ended.** Only from a listing by zmx that came back, asked for after the processes were read, and that does not name it; and never while the pane's program is still seen under zmx. When zmx does not answer, or the listing fails, nothing is ended.
+**How Varnick knows a zmx session has ended.** Only from a listing by zmx that came back, asked for after the processes were read, and that does not name it; and never while a zmx process still holds a program for it. When zmx does not answer, or the listing fails, nothing is ended.
 
 **What stays, each with everything under it:**
 
@@ -51,7 +51,7 @@ Builds on option 01, which ends a pane's tree. This option ends what had left th
 
 ## Testing Decisions
 
-- The rule over a made-up table: a running pane's detached process (by listing, and by its program alone), an ended pane's, each kind that stays, a tree with a shown app, the tree of the process that asks, a process under another account's.
+- The rule over a made-up table: a running pane's detached process (by listing, by its program's own name alone, and by the command line of the zmx daemon that holds its program), an ended pane's, each kind that stays, a tree with a shown app, the tree of the process that asks, a process under another account's.
 - The reading of a name from made-up environments: each kind of pane, another folder, a name that is not a pane's.
 - For real in `check-tree`: commands that leave the check's tree as they start, named for a zmx folder of the check's own, found and ended once the made-up zmx session is gone, and not while it is listed or its program is held; one of the system's own programs, asserted unseen on a Mac and ended on Linux. The check refuses to end anything it did not start.
 - Through zmx in a throwaway folder (`check-tree-zmx`): each way of ending a pane also ends what had left its tree; two panes, where ending one ends its leftover and nothing of the other's; a terminal-shaped pane, whose detached command stays. Before starting anything it asserts that nothing on the machine reads as a leftover of the throwaway folder.

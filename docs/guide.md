@@ -123,8 +123,9 @@ with `&`.
 
 **What an ended Claude pane left running ends too.** Some things leave a pane before it ends: a command a session put in
 the background with `&`, a daemon a tool started for itself, whatever a `claude` that exited or crashed by itself left
-behind. Varnick ends those as well, without asking, each time a pane ends and each time it starts, once the pane they came
-from is gone; the first start after an update ends whatever earlier panes left. It keeps what is in a zmx, tmux or screen
+behind. Varnick ends those as well, without asking, each time a pane ends and each time it starts (not on a start where
+it could not read its saved tabs), once the pane they came from is gone; the first start after an update ends whatever
+earlier panes left. It keeps what is in a zmx, tmux or screen
 session, what `nohup` kept, and an app with a Dock icon together with what started it and what it started. It does not
 know a helper other work still relies on from a forgotten server: a key agent, a tunnel or a local
 virtual machine that a Claude session's command first started ends when that pane has ended. Start those from a

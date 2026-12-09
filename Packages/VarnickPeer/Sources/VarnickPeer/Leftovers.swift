@@ -31,8 +31,12 @@ public enum Leftovers {
     }
 
     /// The processes to end: each one whose pane's zmx session (`sessions`, by pid) no longer runs, with everything under it as
-    /// `SessionTree.members` gives it. A zmx session runs when `listed` names it, or when its program is in the table, held by zmx,
-    /// whatever the listing said. Never one that is, or is under, a zmx, tmux or screen process, one that ignores hangup, or one whose
+    /// `SessionTree.members` gives it. A zmx session runs when `listed` names it, or, whatever the listing said, when a zmx process
+    /// holds a program for it: a child that is no zmx, named for it by the child's own environment or by the holder's command line
+    /// (a zmx daemon runs as `zmx attach … <name> …`). The command line is the sign that holds for every pane: zmx is no program of
+    /// the system's, so a Mac shows its arguments, where an app pane's program is the system's shell, whose environment a Mac hides.
+    /// A zmx process that holds nothing says nothing: a client, or a daemon that outlived its program, as some do for days with no
+    /// socket left. Never one that is, or is under, a zmx, tmux or screen process, one that ignores hangup, or one whose
     /// command line says `nohup`: the same that stay when a pane's tree is ended. And never one of a tree, counted from launchd down,
     /// that holds `own` (the process that asks) or a process `shown` to the user as an app: an app someone can see and quit is in
     /// use, and what launched it and what it launched are left with it.
@@ -42,8 +46,10 @@ public enum Leftovers {
         let byPid = Dictionary(processes.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
         let children = Dictionary(grouping: processes.filter { $0.pid != $0.parent }, by: \.parent)
         var running = listed
-        for process in processes where process.name != SessionTree.zmxName && byPid[process.parent]?.name == SessionTree.zmxName {
+        for process in processes where process.name != SessionTree.zmxName {
+            guard let holder = byPid[process.parent], holder.name == SessionTree.zmxName else { continue }
             if let name = sessions[process.pid] { running.insert(name) }
+            running.formUnion(arguments(holder).filter(Zmx.isPaneSession))
         }
         /// The process, then each process it is under, up to the one launchd (or init, or a process not in the table) holds.
         func line(above process: ProcessFact) -> [ProcessFact] {

@@ -21,7 +21,7 @@ The first form of this record ended only a pane's tree and left what had gone ou
 
 **What is ended.** After every end of a pane's zmx session, and once at each launch, Varnick ends every process of this account whose environment says it was started in a Claude or an app pane of this Mac's zmx folder, and whose pane's zmx session no longer runs: TERM, KILL a second later, each with everything under it, by pid and start time as a pane's tree is ended.
 
-**A zmx session has ended only when a listing that came back does not name it** and no program of that name is held by a zmx process. A listing that failed or ran out ends nothing. It is the long listing: the short one leaves out a zmx session whose daemon was too busy to answer zmx's probe, as if it had ended. The processes are read before the listing is asked for, so a pane started in between cannot have a process judged.
+**A zmx session has ended only when a listing that came back does not name it** and no zmx process holds a program for it, by the program's own environment or by the holder's command line (the second covers an app pane, whose program is the system's shell and reads with no name on a Mac). A listing that failed or ran out ends nothing. It is the long listing: the short one leaves out a zmx session whose daemon was too busy to answer zmx's probe, as if it had ended. The processes are read before the listing is asked for, so a pane started in between cannot have a process judged.
 
 **What stays, each by a plain fact and with everything under it:**
 
