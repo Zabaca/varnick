@@ -183,6 +183,13 @@ expect("the previous steps back", WindowFocus.cycle(from: "c", by: -1, in: ["a",
 expect("with one window there is nowhere to go", WindowFocus.cycle(from: "a", by: 1, in: ["a"]) == nil && WindowFocus.cycle(from: "a", by: 1, in: [String]()) == nil)
 expect("a window not in the order goes to the first forward and the last back", WindowFocus.cycle(from: "x", by: 1, in: ["a", "b"]) == "a" && WindowFocus.cycle(from: "x", by: -1, in: ["a", "b"]) == "b")
 
+// ⌘1 to ⌘9 on a strip.
+expect("⌘1 to ⌘8 are the 1st to 8th tab", (1...8).allSatisfy { TabNumber.index(of: $0, count: 12) == $0 - 1 })
+expect("⌘9 is the last tab, with twelve tabs, with nine and with one", TabNumber.index(of: 9, count: 12) == 11 && TabNumber.index(of: 9, count: 9) == 8 && TabNumber.index(of: 9, count: 1) == 0)
+expect("a number past the count has no tab", TabNumber.index(of: 4, count: 3) == nil && TabNumber.index(of: 2, count: 1) == nil && TabNumber.index(of: 3, count: 3) == 2 && TabNumber.index(of: 8, count: 7) == nil)
+expect("an empty strip has no tab for any number", (1...9).allSatisfy { TabNumber.index(of: $0, count: 0) == nil })
+expect("a number outside 1 to 9 is no tab", TabNumber.index(of: 0, count: 5) == nil && TabNumber.index(of: 10, count: 5) == nil && TabNumber.index(of: -1, count: 5) == nil)
+
 let fp = WindowRect(x: 100, y: 100, width: 760, height: 600)       // the panel, on the main display
 let fa = WindowRect(x: 1500, y: 200, width: 900, height: 640)      // a window on the right display
 let fb = WindowRect(x: -1800, y: 100, width: 900, height: 640)     // a window on the left display

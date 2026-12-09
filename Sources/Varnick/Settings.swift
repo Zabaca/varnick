@@ -91,6 +91,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     case fontBigger, fontSmaller, fontReset
     case goToSpace1, goToSpace2, goToSpace3, goToSpace4, goToSpace5, goToSpace6, goToSpace7, goToSpace8, goToSpace9
     case previousSpace, nextSpace
+    case goToTab1, goToTab2, goToTab3, goToTab4, goToTab5, goToTab6, goToTab7, goToTab8, goToTab9
 
     var id: String { rawValue }
 
@@ -113,10 +114,26 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         }
     }
 
+    /// The number of a Go to tab action: 1 to 9, the tabs of the window's strip as drawn (`TabNumber.index`), 9 being the last.
+    var tabNumber: Int? {
+        switch self {
+        case .goToTab1: 1
+        case .goToTab2: 2
+        case .goToTab3: 3
+        case .goToTab4: 4
+        case .goToTab5: 5
+        case .goToTab6: 6
+        case .goToTab7: 7
+        case .goToTab8: 8
+        case .goToTab9: 9
+        default: nil
+        }
+    }
+
     var isSwap: Bool { self == .swapLeft || self == .swapDown || self == .swapUp || self == .swapRight }
 
     /// A default added after users bound keys: it takes no key a user already gave another action (`Settings.combo`).
-    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .recordCall || self == .maximizePane || self == .movePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow || self == .previousSpace || self == .nextSpace || spaceDigit != nil }
+    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .recordCall || self == .maximizePane || self == .movePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow || self == .previousSpace || self == .nextSpace || tabNumber != nil || spaceDigit != nil }
 
     var title: String {
         switch self {
@@ -161,6 +178,8 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .fontReset: "Default text size"
         case .goToSpace1, .goToSpace2, .goToSpace3, .goToSpace4, .goToSpace5, .goToSpace6, .goToSpace7, .goToSpace8, .goToSpace9:
             "Go to Space \(spaceDigit ?? 0) (anywhere; the Spaces in order, while there are two or more)"
+        case .goToTab1, .goToTab2, .goToTab3, .goToTab4, .goToTab5, .goToTab6, .goToTab7, .goToTab8, .goToTab9:
+            tabNumber == 9 ? "Go to the last tab (of the window you are in)" : "Go to tab \(tabNumber ?? 0) (of the window you are in)"
         case .previousSpace: "Previous Space (in a Varnick window; wraps; while there are two or more)"
         case .nextSpace: "Next Space (in a Varnick window; wraps; while there are two or more)"
         }
@@ -170,7 +189,8 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .toggleLauncher, .toggleListening, .toggleVoiceMode, .recordCall, .settings, .resources: "Varnick"
         case .backToSearch, .newTerminalTab, .renameTab, .endPane, .doneSession, .restartSession, .paste, .previousTab, .nextTab, .toggleFiles, .sessionBoard,
-             .newWindow, .moveTabToWindow, .closeTabWindow, .nextWindow, .previousWindow: "Tabs"
+             .newWindow, .moveTabToWindow, .closeTabWindow, .nextWindow, .previousWindow,
+             .goToTab1, .goToTab2, .goToTab3, .goToTab4, .goToTab5, .goToTab6, .goToTab7, .goToTab8, .goToTab9: "Tabs"
         case .splitSideBySide, .splitStacked, .focusLeft, .focusDown, .focusUp, .focusRight,
              .swapLeft, .swapDown, .swapUp, .swapRight, .maximizePane, .movePane: "Splits"
         case .webAddress, .webReload: "Web"
@@ -230,6 +250,15 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .goToSpace7: KeyCombo(keyCode: kVK_ANSI_7, [.control, .option])
         case .goToSpace8: KeyCombo(keyCode: kVK_ANSI_8, [.control, .option])
         case .goToSpace9: KeyCombo(keyCode: kVK_ANSI_9, [.control, .option])
+        case .goToTab1: KeyCombo(keyCode: kVK_ANSI_1, .command)
+        case .goToTab2: KeyCombo(keyCode: kVK_ANSI_2, .command)
+        case .goToTab3: KeyCombo(keyCode: kVK_ANSI_3, .command)
+        case .goToTab4: KeyCombo(keyCode: kVK_ANSI_4, .command)
+        case .goToTab5: KeyCombo(keyCode: kVK_ANSI_5, .command)
+        case .goToTab6: KeyCombo(keyCode: kVK_ANSI_6, .command)
+        case .goToTab7: KeyCombo(keyCode: kVK_ANSI_7, .command)
+        case .goToTab8: KeyCombo(keyCode: kVK_ANSI_8, .command)
+        case .goToTab9: KeyCombo(keyCode: kVK_ANSI_9, .command)
         case .previousSpace: KeyCombo(keyCode: kVK_ANSI_LeftBracket, .command)
         case .nextSpace: KeyCombo(keyCode: kVK_ANSI_RightBracket, .command)
         }

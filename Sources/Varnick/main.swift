@@ -423,6 +423,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.activeSession?.paste()
         case .previousTab: model.cycleSession(-1)
         case .nextTab: model.cycleSession(1)
+        // A number with no tab in this window's strip leaves the key to the pane.
+        case .goToTab1, .goToTab2, .goToTab3, .goToTab4, .goToTab5, .goToTab6, .goToTab7, .goToTab8, .goToTab9: return model.goToTab(number: action.tabNumber ?? 0)
         case .toggleFiles where inSession: model.toggleFiles()
         // From a window with tabs the board is an overlay over it (`toggleBoard(from:)`), as the launcher is for ⌘N.
         case .sessionBoard: model.toggleBoard(from: surface)
