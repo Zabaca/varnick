@@ -187,11 +187,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // After the peer link is refreshed: the server's first request is a hello through it.
         PhonePageServer.shared.apply()
         model.onDismiss = { [weak self] in self?.hide() }
-        // The panel and the tab windows are one group: shown and hidden together. A window brought forward (a tab shown in it, a tab sent to the panel, a tab
-        // window's search) shows the group if it was hidden; one already up only changes who has the keyboard.
-        model.showGroup = { [weak self] surface, forWindowSearch in
+        // The panel and the tab windows are one Space: shown and hidden together. A window brought forward (a tab shown in it, a tab sent to the panel, a tab
+        // window's search) shows the Space if it was hidden; one already up only changes who has the keyboard.
+        model.showSpace = { [weak self] surface, forWindowSearch in
             guard let self else { return }
-            if self.panel.isVisible { self.bringToFront(keying: forWindowSearch ? self.model.panelSurface : surface, groupWasUp: true) } else { self.show(keying: surface, forWindowSearch: forWindowSearch) }
+            if self.panel.isVisible { self.bringToFront(keying: forWindowSearch ? self.model.panelSurface : surface, spaceWasUp: true) } else { self.show(keying: surface, forWindowSearch: forWindowSearch) }
         }
         model.askUpdateRestart = { [weak self] in self?.askUpdateRestart() }
         model.watchKeyWindow()
@@ -901,23 +901,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         listenItem.isEnabled = available
     }
 
-    // The panel and the tab windows are one group (where-it-breaks, Windows): shown and hidden together, floating, and hidden only when the person says so. "Visible" is the
-    // panel's: the tab windows are up exactly while it is, so every reader of the panel's visibility (`SessionBoard.panelIsVisible`) reads the group's.
+    // The panel and the tab windows are one Space (where-it-breaks, Windows): shown and hidden together, floating, and hidden only when the person says so. "Visible" is the
+    // panel's: the tab windows are up exactly while it is, so every reader of the panel's visibility (`SessionBoard.panelIsVisible`) reads the Space's.
 
-    /// Whether one of the group's windows has the keyboard.
-    private var groupHasKey: Bool {
+    /// Whether one of the Space's windows has the keyboard.
+    private var spaceHasKey: Bool {
         guard let key = NSApp.keyWindow else { return false }
         return key is LauncherPanel || key is TabWindow || key is SearchOverlayWindow
     }
 
-    /// A visible group that has no key window (the person is in another app) comes to the front rather than hiding.
+    /// A visible Space that has no key window (the person is in another app) comes to the front rather than hiding.
     func toggle() {
         if !panel.isVisible { show() }
-        else if !groupHasKey { bringToFront() }
+        else if !spaceHasKey { bringToFront() }
         else { hide() }
     }
 
-    /// Shows the panel and every tab window, each tab window where it was. The keyboard goes to `surface`, else to the window that had it when the group last hid, else
+    /// Shows the panel and every tab window, each tab window where it was. The keyboard goes to `surface`, else to the window that had it when the Space last hid, else
     /// the panel.
     func show(keying surface: TabSurface? = nil, forWindowSearch: Bool = false) {
         // The window a search was brought up for (⌘N in a tab window) keeps its claim only for that show: any other way of showing the panel clears it.
@@ -929,15 +929,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         bringToFront(keying: forWindowSearch ? model.panelSurface : surface)
     }
 
-    /// The whole group in front, the panel above the tab windows (by level).
-    /// `groupWasUp` is a tab shown or a window keyed in a group that is already up: only the window that takes the keyboard is raised, and the others stay as they are.
-    private func bringToFront(keying requested: TabSurface? = nil, groupWasUp: Bool = false) {
+    /// The whole Space in front, the panel above the tab windows (by level).
+    /// `spaceWasUp` is a tab shown or a window keyed in a Space that is already up: only the window that takes the keyboard is raised, and the others stay as they are.
+    private func bringToFront(keying requested: TabSurface? = nil, spaceWasUp: Bool = false) {
         NSApp.activate(ignoringOtherApps: true)
         let key = model.keyTarget(requested)
-        if !groupWasUp { for surface in model.windowSurfaces where surface !== key { surface.window?.orderFrontRegardless() } }
+        if !spaceWasUp { for surface in model.windowSurfaces where surface !== key { surface.window?.orderFrontRegardless() } }
         if model.overlaySurface != nil, let overlay, overlay.isVisible {
             // The launcher's overlay is up (the person came back to Varnick, or a window came forward under it): the keyboard is in its field, not in a window beneath.
-            if !groupWasUp { putPanelInFront() }
+            if !spaceWasUp { putPanelInFront() }
             overlay.makeKeyAndOrderFront(nil)
             model.focusToken += 1
         } else if key.isPanel {
@@ -953,32 +953,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         } else {
             key.window?.makeKeyAndOrderFront(nil)
-            if !groupWasUp { putPanelInFront() }
+            if !spaceWasUp { putPanelInFront() }
             if let tab = key.shown { tab.focus(tab.focused) }
         }
-        if !groupWasUp { model.panelDidShow() }
+        if !spaceWasUp { model.panelDidShow() }
     }
 
-    /// Orders every window of the group out. Which window had the keyboard is kept: AppKit hands it to another window as one goes, which must not become the one a show
+    /// Orders every window of the Space out. Which window had the keyboard is kept: AppKit hands it to another window as one goes, which must not become the one a show
     /// gives it back to.
-    private func orderOutGroup() {
+    private func orderOutSpace() {
         let keyed = model.lastKeyed
-        // A tab being dragged ends with the group: its ghost would stay up with nothing to drop on.
+        // A tab being dragged ends with the Space: its ghost would stay up with nothing to drop on.
         model.tabDrag.cancel()
-        // The launcher's overlay goes with the group, and no window is given the keyboard on its way out.
+        // The launcher's overlay goes with the Space, and no window is given the keyboard on its way out.
         model.closeSearchOverlay()
         for surface in model.windowSurfaces { surface.window?.orderOut(nil) }
         panel.orderOut(nil)
         model.lastKeyed = keyed
     }
 
-    /// The group goes only when the person says so: the show/hide shortcut, esc in the panel's own search (not in the launcher's overlay, which esc only closes), a result opened in another app, or
+    /// The Space goes only when the person says so: the show/hide shortcut, esc in the panel's own search (not in the launcher's overlay, which esc only closes), a result opened in another app, or
     /// a card answered with the panel not theirs (`cardAnsweredNo`). The keyboard leaving Varnick for another app hides nothing.
     /// What the panel was before a quit's card is forgotten first, so the card's cancel (`windowDidResignKey` runs inside `orderOut`) has nothing to put back.
     func hide() {
         model.searchTarget = nil
         beforeQuestion = nil
-        orderOutGroup()
+        orderOutSpace()
         model.cancelRestart()
         model.answerQuit(.cancel)
     }
@@ -1044,10 +1044,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The panel stays up while another app is frontmost, so it can be clicked there: make Varnick the active
     /// app so the panel comes forward and the Edit menu shortcuts reach its panes.
     func windowDidBecomeKey(_ notification: Notification) {
-        // The launcher's overlay is no window the group gives the keyboard back to: the window under it is.
+        // The launcher's overlay is no window the Space gives the keyboard back to: the window under it is.
         if notification.object as? NSWindow !== overlay {
             model.lastKeyed = model.panelSurface
-            model.groupWindowBecameKey()
+            model.spaceWindowBecameKey()
         }
         NSApp.activate(ignoringOtherApps: true)
     }
@@ -1177,10 +1177,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         overlay.invalidateShadow()
     }
 
-    /// The overlay lost the keyboard: to another window of the group (a click beneath) it closes, to another app it stays, as the panel does. Settled a turn later, when the new key window is known.
+    /// The overlay lost the keyboard: to another window of the Space (a click beneath) it closes, to another app it stays, as the panel does. Settled a turn later, when the new key window is known.
     private func overlayResignedKey() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.model.overlaySurface != nil, self.overlay?.isKeyWindow != true, self.groupHasKey else { return }
+            guard let self, self.model.overlaySurface != nil, self.overlay?.isKeyWindow != true, self.spaceHasKey else { return }
             self.model.closeSearchOverlay()
         }
     }

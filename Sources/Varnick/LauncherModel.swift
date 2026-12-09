@@ -83,10 +83,10 @@ final class LauncherModel: ObservableObject {
     @Published var moveSelection = 0
     /// The surface a picker (the split picker or the move picker) was opened on: only that one draws it.
     @Published var pickerSurface: TabSurface?
-    /// Shows the group, the panel and every tab window together, with the keyboard in `keying` (nil: the window that had it last). `forWindowSearch` is the panel's search for a tab
+    /// Shows the Space, the panel and every tab window together, with the keyboard in `keying` (nil: the window that had it last). `forWindowSearch` is the panel's search for a tab
     /// window's ⌘N (it keeps `searchTarget`). Set by the delegate.
-    var showGroup: (_ keying: TabSurface?, _ forWindowSearch: Bool) -> Void = { _, _ in }
-    /// The window of the group that last had the keyboard: where a show puts it back (nil: the panel).
+    var showSpace: (_ keying: TabSurface?, _ forWindowSearch: Bool) -> Void = { _, _ in }
+    /// The window of the Space that last had the keyboard: where a show puts it back (nil: the panel).
     var lastKeyed: TabSurface?
     var surfaceWatches: [AnyCancellable] = []
     /// Set while the model places a window, so the move it makes is not the user's (`frameChanged`).

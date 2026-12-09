@@ -1,18 +1,18 @@
 ---
 problem: tabs-tied-to-one-window
 title: Every Varnick window is a whole panel, with its own search, strip, board and Settings
-summary: Recommended against for now. In place of option 01's tab windows beside one launcher, Varnick opens as many panels as the user wants, one or more per display. Each has its own search and prompt, its own strip and tab on screen, and its own board, outline, Resources and Settings over them. Desks are option 01's slice 2, over these windows. It is the most uniform answer, since any window does anything. But it splits the model in two (what every window shares, and what each window shows), and it makes "the panel" ambiguous for the show/hide shortcut, pinning and Panel access. It costs about twice option 01's first slice, and most of its gain is reachable later from option 01. The reason to reject it, should the user agree, is ready in Further Notes.
+summary: Recommended against for now. In place of option 01's tab windows beside one launcher, Varnick opens as many panels as the user wants, one or more per display. Each has its own search and prompt, its own strip and tab on screen, and its own board, outline, Resources and Settings over them. Spaces are option 01's slice 2, over these windows. It is the most uniform answer, since any window does anything. But it splits the model in two (what every window shares, and what each window shows), and it makes "the panel" ambiguous for the show/hide shortcut, pinning and Panel access. It costs about twice option 01's first slice, and most of its gain is reachable later from option 01. The reason to reject it, should the user agree, is ready in Further Notes.
 status: proposed
 ---
 
-Working names as in option 01: **desk**. The windows here are all panels, so no second noun is needed.
+Names as in option 01: **Space**. The windows here are all panels, so no second noun is needed.
 
 ## Solution
 
 - **A new window is a copy of the panel's views,** and New window (proposed ⌘⇧N) opens one on the display the user picks. Each window shows the search, one tab, the board, the outline or Resources, with Settings over any of them, as the panel does today. Each has its own strip of its own tabs, and its own typed search and prompt, selection and results.
 - **One window stays the launcher:** the one the show/hide shortcut toggles, which floats and hides when it loses the keyboard unless pinned. The others sit at the normal level, stay up, and are brought forward by a click or a key (proposed ⌃⌥W).
 - **Pinning** stays the launcher's.
-- **Desks** are option 01's slice 2, over these windows.
+- **Spaces** are option 01's slice 2, over these windows.
 - **Notices, `pane_open`, `tab_open`, other machines' tabs, the phone, restart and an unplugged display** go as in option 01. A notice whose tab is in a window brings that window forward.
 
 ## Trade-offs
@@ -47,5 +47,5 @@ As option 01.
 ## Further Notes
 
 - **Inferred:** the size of the split, from counts by name at 997799f: about 100 lines in 20 files for the tab on screen and the panel (option 01's Further Notes), and about 190 lines of the model and the launcher view for the search's text, results and selections. Not designed further.
-- **Effort, a rough guess (agent time, not measured):** about 30 to 45 hours before desks.
+- **Effort, a rough guess (agent time, not measured):** about 30 to 45 hours before Spaces.
 - **Reason, if rejected:** it splits the model in two for a gain that option 01 reaches more cheaply: windows that hold tabs, then a window that shows the board or the outline. It also makes "the panel" ambiguous for the show/hide shortcut, pinning and Panel access.

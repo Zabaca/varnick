@@ -97,7 +97,7 @@ extension ArrowLayout {
     }
 }
 
-/// Never key, never main, ignores the mouse, and sits above Varnick's floating panel on every Space.
+/// Never key, never main, ignores the mouse, and sits above Varnick's floating panel on every macOS Space.
 private final class OverlayPanel: NSPanel {
     init(contentView: NSView) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)

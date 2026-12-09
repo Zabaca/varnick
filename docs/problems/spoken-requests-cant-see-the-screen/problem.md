@@ -92,7 +92,7 @@ This is MIT-licensed Swift for macOS 14 or newer. What matters here comes from i
 - **The overlay** is one panel per display:
   - borderless and nonactivating;
   - it ignores the mouse and can never become key;
-  - it sits at the screen-saver window level, on every Space and over full-screen apps.
+  - it sits at the screen-saver window level, on every macOS Space and over full-screen apps.
 
   Drawing needs no permission.
 - **Finding an element by label** walks the app's Accessibility tree breadth first, focused window first, within a depth, node and time budget. It ranks labels by exact, prefix and substring match.

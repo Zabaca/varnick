@@ -21,21 +21,21 @@ The lead laid out two stages: first Varnick's own windows across the displays, g
 
 ## Working names
 
-The glossary already avoids **Window** (it means the panel, or another app's window, which Screen access reaches) and **Workspace** (it means a tab). "Desktop" is what Mission Control calls a macOS Space ("Desktop 1", "Desktop 2"), and it is also Finder's desktop. So the options use two working names until the user picks (Left to decide, 1):
+The glossary already avoids **Window** (it means the panel, or another app's window, which Screen access reaches) and **Workspace** (it means a tab). "Desktop" is what Mission Control calls a macOS Space ("Desktop 1", "Desktop 2"), and it is also Finder's desktop. So the options used two working names, "tab window" and "desk". The user settled them on 2026-12-08, with one level and no "desk": the set is a **Space**, and what the options wrote as desk now reads Space (Left to decide, 1). The file names still say desks.
 
 - **Tab window**: a window of Varnick's other than the panel, which holds tabs.
-- **Desk**: a named set of tab windows, each on its display and holding its tabs, switched as a whole. This is what the user called a desktop.
+- **Space**: a set of Varnick windows with their tabs that are shown together, which the user will switch between by task. Exactly one exists today (the panel and every tab window, floating, shown and hidden together); several, switched as a whole, are what this problem asks for (slice 2 of option 01, not built). This is what the user first called a desktop. It is not a macOS Space.
 
 ## Done when
 
-With three displays, the user keeps Varnick tabs open on all three at once, each display's window with its own strip. One key switches the whole arrangement to another named desk and back, and every session keeps running through the switch. After a restart, every window is back on its display with its tabs, and so is a window whose display was unplugged and plugged back. If the user takes the second stage, the other apps' windows of each desk come and go with it too.
+With three displays, the user keeps Varnick tabs open on all three at once, each display's window with its own strip. One key switches the whole arrangement to another named Space and back, and every session keeps running through the switch. After a restart, every window is back on its display with its tabs, and so is a window whose display was unplugged and plugged back. If the user takes the second stage, the other apps' windows of each Space come and go with it too.
 
 ## Today
 
 Verified in the code at 997799f unless marked.
 
 **Varnick's one window**
-- **One panel, made once at launch.** It is borderless and floats above other apps. It joins every Space and shows over full-screen apps. It hides when it loses the keyboard, unless it is pinned, and a pinned panel drops to the normal level so other apps can cover it.
+- **One panel, made once at launch.** It is borderless and floats above other apps. It joins every macOS Space and shows over full-screen apps. It hides when it loses the keyboard, unless it is pinned, and a pinned panel drops to the normal level so other apps can cover it.
 - **Two global keys act on it:** show or hide (⌃Space) and pin (⌃⇧Space).
 - **Varnick is an accessory app:** no Dock icon and no menu bar. Apple's definition of that mode says it is activated in code or by a click on one of its windows. That ⌘Tab doesn't list it is inferred.
 - **The panel shows one view at a time:** the search, one tab, the board, the outline or Resources, with Settings over any of them.
@@ -60,7 +60,7 @@ Verified in the code at 997799f unless marked.
 - **Nothing lists an app's windows,** minimizes a window, hides an app or remembers a window.
 - **All of this runs for a Claude session the user gave Screen access.** Nothing acts on windows at the user's own key.
 
-**Spaces:** the panel and the Arrow join every Space. Nothing reads, lists or switches Spaces.
+**macOS Spaces:** the panel and the Arrow join every macOS Space. Nothing reads, lists or switches macOS Spaces.
 
 ## Facts the options rely on
 
@@ -76,13 +76,13 @@ Verified in the code at 997799f unless marked.
   Position and size are what `window` already sets.
 - **`NSRunningApplication`'s `hide` and `unhide`** "attempt" it, and answer yes when the request was sent.
 - **A window's number (`CGWindowID`) is unique "within the user session".** A window an app opens again is a new window with a new number. The Accessibility headers have no public way to get a window's number from its Accessibility element.
-- **What the public headers say about Spaces:**
-  - a notification that the active Space changed (not which one);
-  - whether a window is on the active Space;
-  - whether displays have separate Spaces;
-  - the collection behaviours: join all Spaces, move to the active Space, and the rest.
+- **What the public headers say about macOS Spaces:**
+  - a notification that the active macOS Space changed (not which one);
+  - whether a window is on the active macOS Space;
+  - whether displays have separate macOS Spaces;
+  - the collection behaviours: join all macOS Spaces, move to the active macOS Space, and the rest.
 
-  No public call reads which Space is active, lists Spaces, switches Space or moves a window to one. AppKit, CoreGraphics and the Accessibility headers were searched.
+  No public call reads which macOS Space is active, lists macOS Spaces, switches macOS Space or moves a window to one. AppKit, CoreGraphics and the Accessibility headers were searched.
 - **A display has a UUID** (`CGDisplayCreateUUIDFromDisplayID`).
 - **The accessory mode:** no Dock icon and no menu bar; activated in code or by a click on a window.
 
@@ -94,22 +94,22 @@ Verified in the code at 997799f unless marked.
 ### From other window managers' own documents (not tried here)
 
 - **AeroSpace's guide:**
-  - Apple provides no public API for Spaces.
-  - AeroSpace emulates workspaces inside one Space, by moving the windows of the workspaces not shown to a bottom corner of the display.
+  - Apple provides no public API for macOS Spaces.
+  - AeroSpace emulates workspaces inside one macOS Space, by moving the windows of the workspaces not shown to a bottom corner of the display.
   - macOS won't place a window wholly off screen, so a sliver about a point wide stays visible. Each display needs a free bottom corner, or the sliver shows on its neighbour.
   - Mission Control shows such windows small.
   - None of it needs System Integrity Protection (SIP) changed.
 - **yabai's wiki and changelog:**
-  - Moving, making and destroying Spaces need SIP partly turned off, to inject a scripting addition into the Dock, "which owns the sole connection to the macOS window server".
-  - Moving a window to another Space needs SIP disabled on macOS 15 (changelog, August 2024). Before that, macOS 14.5 had broken it and yabai restored it (changelog, May 2024).
+  - Moving, making and destroying macOS Spaces need SIP partly turned off, to inject a scripting addition into the Dock, "which owns the sole connection to the macOS window server".
+  - Moving a window to another macOS Space needs SIP disabled on macOS 15 (changelog, August 2024). Before that, macOS 14.5 had broken it and yabai restored it (changelog, May 2024).
 
 ### Unverified
 
 - **Behaviour on macOS 26, untried:** that `hide` on another app, setting `AXMinimized` and parking a window off screen behave as described.
-- **Windows on other Spaces:** whether `AXWindows` lists them. Believed not, since window managers use private calls for that.
+- **Windows on other macOS Spaces:** whether `AXWindows` lists them. Believed not, since window managers use private calls for that.
 - **Moving a tab between windows:** that a pane's terminal (SwiftTerm) and a Chromium page (zebkit) keep working when their view moves from one window to another. A tab switch already moves them between containers in one window, and Chromium's survival of that is itself unverified (where-it-breaks.md, Sessions and tabs).
 - **Display identity:** that a display's UUID stays the same through an unplug and replug, and differs between two identical monitors.
-- **Where a Varnick window lands when shown again:** believed to be the active Space.
+- **Where a Varnick window lands when shown again:** believed to be the active macOS Space.
 - **⌘Tab:** that it doesn't list an accessory app.
 - **Stage Manager:** how it treats any of this.
 
@@ -119,36 +119,36 @@ These are the user's to answer. Each option says what it does with them, and its
 
 1. **What are the two nouns?**
    - For the windows: "tab window", "frame" (Emacs's word, but it is everywhere in code as a rectangle) or plain "window" (taking it back from the glossary's Avoid).
-   - For the sets: "desk", "setup", "scene", or "desktop" (the user's word, but Mission Control uses it for Spaces).
-   - Recommended: tab window and desk.
+   - For the sets: "desk", "setup", "scene", or "desktop" (the user's word, but Mission Control uses it for macOS Spaces).
+   - Recommended: tab window and desk. Settled 2026-12-08: tab window and Space, one level, "desk" retired.
 2. **How far?**
    - Varnick's own windows only: option 01, or option 02.
    - Other apps' windows too: option 03, 04 or 05.
    - In what order?
 
-   Recommended: option 01's first slice, then its second, and other apps once desks have been lived with.
+   Recommended: option 01's first slice, then its second, and other apps once Spaces have been lived with.
 3. **The panel's place.**
    - It stays the one launcher beside the windows (option 01).
    - Or every window becomes a whole panel with its own search (option 02).
 
    Recommended: option 01.
-4. **How a desk hides other apps' windows:**
+4. **How a Space hides other apps' windows:**
    - hide the apps not on it (option 03);
    - park their windows off screen (option 04);
    - or use macOS Spaces (option 05).
 
    Recommended: option 03 first.
-5. **A tab on another desk, shown from search, the board or a notice:** switch to its desk, or bring the tab to the desk on screen? Recommended: switch.
+5. **A tab on another Space, shown from search, the board or a notice:** switch to its Space, or bring the tab to the Space on screen? Recommended: switch.
 6. **What counts as "on screen" for notices:** the key window's focused pane (today's rule), or every pane in a visible window? Recommended: keep today's rule.
 7. **Where `tab_open` puts its tab:** in the caller's window, or in the panel? Recommended: the caller's window.
 8. **Keys** (all rebindable), proposed:
    - ⌘⇧N to move the tab on screen to a window;
    - ⌃⌥W to bring Varnick's windows forward;
-   - ⌃⌥1 to ⌃⌥9 for the desks.
-9. **Does the panel belong to a desk?** For instance, each desk could remember its own panel tab. Recommended: no; the panel and its tabs show over every desk.
+   - ⌃⌥1 to ⌃⌥9 for the Spaces.
+9. **Does the panel belong to a Space?** For instance, each Space could remember its own panel tab. Recommended: no; the panel and its tabs show over every Space.
 
 ## Overlap with other problems
 
 - **`tabs-past-the-strip-are-hidden`** (options 01 and 02 shipped). Each window's strip would fit its tabs by that rule. The projects column and its choice stay the panel's in option 01.
-- **`sessions-cant-see-or-act-on-the-screen`** (option 06 shipped: `window`). Its Out of Scope left out windows other than an app's focused or main one, and raising, minimizing and moving a window to another Space. Options 03 and 04 add that reach, at the user's key, not a session's.
+- **`sessions-cant-see-or-act-on-the-screen`** (option 06 shipped: `window`). Its Out of Scope left out windows other than an app's focused or main one, and raising, minimizing and moving a window to another macOS Space. Options 03 and 04 add that reach, at the user's key, not a session's.
 - **`panes-share-launchys-permissions`** (open). Options 03 and 04 use Varnick's Accessibility grant for the user's own keys. Every pane's process already inherits that grant.

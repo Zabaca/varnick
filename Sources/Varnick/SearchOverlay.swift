@@ -5,7 +5,7 @@ import VarnickPeer
 // The launcher as an overlay (option 01 of `tabs-tied-to-one-window`): ⌘N or a strip's + brings the search up over the window it was
 // asked in, in a window of its own, so no window's tabs are hidden by it. Where-it-breaks.md, Windows, has the rules a change here must keep.
 
-/// A floating, non-activating panel one level above the launcher's, so above every window of the group and the Chromium pages in them. Made once; `AppDelegate.presentOverlay`
+/// A floating, non-activating panel one level above the launcher's, so above every window of the Space and the Chromium pages in them. Made once; `AppDelegate.presentOverlay`
 /// puts a search view in it each time it comes up.
 final class SearchOverlayWindow: NSPanel {
     init() {
@@ -96,7 +96,7 @@ extension LauncherModel {
         if overlayBoard { return closeSearchOverlay(keying: overlaySurface) }
         if showingBoard {
             if overlaySurface != nil { return closeSearchOverlay(keying: panelSurface) }
-            return surface.isPanel ? toggleBoard() : showGroup(panelSurface, false)
+            return surface.isPanel ? toggleBoard() : showSpace(panelSurface, false)
         }
         if let over = overlaySurface {
             let target = over.isNew ? cameBack(from: over) : over
@@ -130,13 +130,13 @@ extension LauncherModel {
         settleNewWindow(over, keying: heir)
     }
 
-    /// Esc: an overlay closes and the keyboard goes back to the pane that had it; the panel's own search hides the group, as it always did.
+    /// Esc: an overlay closes and the keyboard goes back to the pane that had it; the panel's own search hides the Space, as it always did.
     func escapeSearch() {
         if let over = overlaySurface { closeSearchOverlay(keying: over) } else { onDismiss() }
     }
 
-    /// A window of the group took the keyboard while the overlay is up and lacks it (the person came back from another app by clicking the window beneath).
-    func groupWindowBecameKey() {
+    /// A window of the Space took the keyboard while the overlay is up and lacks it (the person came back from another app by clicking the window beneath).
+    func spaceWindowBecameKey() {
         if overlaySurface != nil, !overlayHasKeyboard { closeSearchOverlay() }
     }
 }

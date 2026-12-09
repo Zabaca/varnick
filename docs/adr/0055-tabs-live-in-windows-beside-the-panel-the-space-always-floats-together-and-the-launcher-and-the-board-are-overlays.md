@@ -1,12 +1,12 @@
-# Tabs live in windows beside the panel, the group always floats together, and the launcher and the board are overlays
+# Tabs live in windows beside the panel, the Space always floats together, and the launcher and the board are overlays
 
-Slice 1 of option 01 of `tabs-tied-to-one-window`, accepted by the user on 2026-12-07 as an experiment, tried on a branch, and accepted as the behaviour on 2026-12-08. The panel was Varnick's one window; with three displays, tabs could not use them. Desks (slice 2) are not built, and nothing here decides them.
+Slice 1 of option 01 of `tabs-tied-to-one-window`, accepted by the user on 2026-12-07 as an experiment, tried on a branch, and accepted as the behaviour on 2026-12-08. The panel was Varnick's one window; with three displays, tabs could not use them. A set of Varnick's windows with their tabs that are shown together is called a **Space**, the user's word of 2026-12-08, one level; exactly one exists today, the panel and every tab window. This ADR said "the group" until then, and its file name was renamed with it. Several Spaces and switching between them (slice 2, which called a Space a "desk") are not built, and nothing here decides them or what the panel is in them.
 
 ## Decision
 
 - **A tab is in the panel or in one tab window** (`CONTEXT.md`), by `ClaudeTab.windowID` (nil is the panel). A tab whose window id no window holds is the panel's. Each window has a surface (`TabSurface`) with a strip of its own and a tab shown; `LauncherModel.activate` is the one way to show a tab, so every reader of "the tab on screen" says which of three it means: the panel's, the key window's or any visible window's (where-it-breaks.md, Windows).
 - **A window is placed by a wish, not a frame:** a display (its UUID, then its name when only one has it) and shares of its visible area, kept when the display goes and worked out again when the displays change. One whose display is gone waits on the main display, and goes back when its display returns. A move or a resize the system makes while the displays change is not the user's and never becomes the wish. The rule is pure and checked (`make check-windows`).
-- **The group floats and is shown and hidden as one.** The panel and every tab window are non-activating floating panels, the panel always one level above the windows so a window can never bury it. The show/hide shortcut shows and hides all of them; the keyboard going to another app hides nothing. There is no pin: the user asked to remove the pin toggle and have the group "just be a pinned float". The group is shown by `showGroup` and nothing else shows or hides a window alone.
+- **The Space floats and is shown and hidden as one.** The panel and every tab window are non-activating floating panels, the panel always one level above the windows so a window can never bury it. The show/hide shortcut shows and hides all of them; the keyboard going to another app hides nothing. There is no pin: the user asked to remove the pin toggle and have the Space "just be a pinned float". The Space is shown by `showSpace` and nothing else shows or hides a window alone.
 - **The launcher and the session board are an overlay over the window a key was pressed in:** one `SearchOverlayWindow`, a level above the panel, holding the search or the board, one at a time, with one way to close it (`closeSearchOverlay`). The search is the overlay while the panel shows a tab (⌘N, a strip's +), and always for ⌘⇧N; with no tab in the panel it is the panel's own search, aimed at the window. The board is the overlay over any tab window and over the panel while it shows a tab, and the panel's own where the panel has no tab or a full view over it. The alternative, the panel's own search or board brought up for the window, hid the panel's tabs and left the keyboard in the window the key was pressed in. Settings, the outline and Resources stay the panel's, and the key brings the panel up with the keyboard.
 - **⌘⇧N makes a window for the launcher, and an empty one never lingers:** it is closed when the launcher goes without a tab put in it, and is never saved while empty.
 - **Closing a window ends nothing:** its tabs go into the panel. Moving a tab moves the panes' views, so nothing restarts.
@@ -14,7 +14,7 @@ Slice 1 of option 01 of `tabs-tied-to-one-window`, accepted by the user on 2026-
 ## Considered Options
 
 - **Windows as ordinary windows at the normal level, hiding with the keyboard** (the first build): rejected by the user, who wanted everything to show up together.
-- **Every window a whole panel** (option 02), **other apps' windows brought into desks** (options 03 and 04) and **desks as macOS Spaces** (option 05): not chosen; they stay on record in the problem.
+- **Every window a whole panel** (option 02), **other apps' windows brought into Spaces** (options 03 and 04) and **Spaces as macOS Spaces** (option 05): not chosen; they stay on record in the problem.
 
 ## Consequences
 
