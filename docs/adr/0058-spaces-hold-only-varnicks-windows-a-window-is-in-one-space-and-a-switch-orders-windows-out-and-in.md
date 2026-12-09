@@ -12,6 +12,7 @@ Slice (a) of option 06 of `tabs-tied-to-one-window`, accepted by the user on 202
 - **The keys are ⌃⌥1 to ⌃⌥9**, nine global shortcuts, each rebindable, yielding its default to a key the user already bound. A key is registered only while there are two or more Spaces and its Space exists, so a user with one Space loses no key to Varnick, and a key with no Space behind it stays with the app that has it. This was decided on 2026-12-08 by the session coordinating the work, on the user's behalf and not in their words (the first build registered ⌃⌥1 at launch); the user may reverse it. The keys wait while the Restart or Quit card is up, as ⌘` does, and a switch also cancels a pane drag. The menu bar menu lists the Spaces, and `:` in the launcher lists, switches and makes them.
 - **`:` is the Spaces list only when what follows could be a Space's name** (`Spaces.isQuery`): one line of at most 20 characters that does not begin with whitespace, punctuation or a symbol. A pasted `::before`, `:root {…}` or `:)`, `: foo` and anything longer or on several lines stay prompts. Also decided on 2026-12-08 by the coordinating session on the user's behalf; the user may reverse it.
 
+
 ## Considered Options
 
 - **Registering ⌃⌥1 from the first launch** (the first build): took the key from every other app, and from Varnick's own terminals, for a user who never makes a second Space. Replaced above.
@@ -27,3 +28,11 @@ Slice (a) of option 06 of `tabs-tied-to-one-window`, accepted by the user on 202
 - **Going back to an earlier build ends nothing:** a slice-1 build ignores the Spaces, shows every window of every Space at once, and its first save drops them.
 - **More windows exist at launch:** a hidden Space's windows are made and kept ordered out, as every restored window is.
 - **Unproven by running when this was written:** a Chromium page and a terminal in a window kept ordered out while others show, answering after the switch back; AppKit leaving an ordered-out window alone when the displays change; ⌃⌥ with a digit being free of the apps the user runs.
+
+## Amendment, 2026-12-08: the `:` list edits Spaces (slice (b))
+
+The list renames the selected Space (⌃R), deletes it (⌘⌫) and moves the window the launcher was asked from into it (⇧↩). The keys are the prototype's and the user has not confirmed them one by one. The rules are `Spaces.rename`, `Spaces.deletion` and `Spaces.moveRefusal` (checked), and what each key does and refuses is in the guide (Spaces) and the option's "As built, slice (b)"; nothing here restates it. Three decisions need a reason:
+
+- **A name must be one `:` can complete** (one line, not starting with punctuation or a symbol), or ⇥ would make a prompt. A Space saved with another name stays in the full `:` list and switches by ↩, the menu and the keys; typing its name narrows nothing, and ⇥ does nothing on it.
+- **A session presses none of the keys,** and no key while a name is being typed; `show` and `find_open` wait for a rename to end.
+- **The menu offers none of them:** the option says the menu lists, switches and makes only.

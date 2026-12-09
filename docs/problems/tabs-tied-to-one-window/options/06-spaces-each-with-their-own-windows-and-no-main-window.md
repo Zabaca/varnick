@@ -409,7 +409,7 @@ The app only orders windows, keys them and draws.
   - The size of the Settings overlay, in (c): recommended to keep today's size, cut to the display.
   - Whether closing a Space's last empty window should delete the Space: recommended no, as the prototype does.
 
-**As built, slice (a) (2026-12-08; ADR 0057).** Where the build differs from the spec above:
+**As built, slice (a) (2026-12-08; ADR 0058).** Where the build differs from the spec above:
 - **The keys are registered only while there are two or more Spaces,** not while each one exists. The first build registered the first key at launch, taking it from every other app for a user with one Space. Decided on 2026-12-08 by the session coordinating the work, on the user's behalf, not in their words.
 - **`:` is the Spaces list only when what follows could be a name:** one line of at most 20 characters, not beginning with whitespace, punctuation or a symbol; anything else is a prompt. The spec took every query that starts with a colon. Decided by the same session on the same day, on the user's behalf.
 - **After a restart the keyboard goes to the panel,** as it did before Spaces. The spec says each Space's keyboard goes to its first window on the first switch; that is what a switch does, but the launch itself does not follow it.
@@ -423,4 +423,15 @@ Where the spec was silent:
 - ↩ on the current Space in the panel's own search closes it as esc does (hides Varnick); over an overlay it closes the overlay.
 - A hidden Space's window is labelled in the move picker, and in what a session sees of the panel, by the display it wants, since an ordered-out window may report none.
 - A saved list of Spaces is read lossily: a Space that does not decode is skipped and never fails the saved state.
-- Not built here, left to (b): the rules for rename, delete and move-here, and their checks.
+
+**As built, slice (b) (2026-12-08; ADR 0058).** The keys are the prototype's and the user has not confirmed them one by one, so they may move. As the spec says, with these choices where it was silent:
+- **Differs from the spec:** a refused key's reason shows in the footer line under the list, not on the row. The line also names the selected row's keys and dims those that can't act, until the selection or the query changes.
+- **Differs from the spec:** ⇧↩ asked from the panel is refused ("Ask from a tab window"), since the panel is in no Space; the spec only names a ⌘⇧N window with no tab and a window already there.
+- A name must be one line that does not start with punctuation or a symbol, or `:` could not complete it. A Space saved with another name stays in the full list and switches, and ⇥ does nothing on it.
+- A row counts every tab in its Space's windows, hidden runs included, as delete does.
+- Delete counts every tab in the Space's windows, hidden runs included, and its message gives the count. Deleting the current Space switches first, which closes the launcher; deleting another leaves the list up.
+- A rename that changes only the case of the Space's own name is allowed.
+- Rename is a field in the row; while it is up every key is the field's, and a session may press none (Panel access refuses them, as it refuses the three keys at any time).
+- The Space left by a move keeps its keyboard on its frontmost remaining window, else the panel when it has none.
+- The menu gets no rename, delete or move item: the spec lists none.
+- Not built: nothing of (b) is left out. Unverified by running: that the keys reach the field (⌘⌫ may be taken by text editing) and the row field's focus.

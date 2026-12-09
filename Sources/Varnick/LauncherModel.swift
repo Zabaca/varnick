@@ -187,8 +187,13 @@ final class LauncherModel: ObservableObject {
         }
     }
     @Published private(set) var peerAgents: [String: [Agent]] = [:] { didSet { promptWordsResolved() } }
-    /// Highlighted `!` command.
-    @Published var commandSelection = 0
+    /// Highlighted `!` command, or `:` row.
+    @Published var commandSelection = 0 { didSet { spaceNote = nil } }
+    /// The Space being renamed inline in the `:` list, and the name typed so far (`Spaces.swift`).
+    @Published var renamingSpace: UUID?
+    @Published var spaceRenameText = ""
+    /// Why the last editing key of the `:` list was refused, said under the list until the selection or the query changes.
+    @Published var spaceNote: String?
     /// ⌘⇧E / ⌘⇧O: waiting for the user to pick what the new pane holds.
     @Published var pendingSplit: SplitAxis? {
         didSet {
@@ -454,7 +459,7 @@ final class LauncherModel: ObservableObject {
             let shown = commands.count
             return Self.searchHeight + 1 + (shown == 0 ? Self.emptyHeight : CGFloat(shown) * Self.commandRowHeight + 8)
         case .spaces:
-            return Self.searchHeight + 1 + CGFloat(max(spaceRows.count, 1)) * Self.spaceRowHeight + 8
+            return Self.searchHeight + 1 + CGFloat(max(spaceRows.count, 1)) * Self.spaceRowHeight + 8 + 1 + Self.spaceFooterHeight
         case .search:
             if !results.isEmpty { return Self.searchHeight + 1 + Self.resultsHeight + 1 + Self.footerHeight }
             return Self.searchHeight + 1 + Self.emptyHeight   // "No results", or the hint under a bare `?`
@@ -1234,6 +1239,8 @@ final class LauncherModel: ObservableObject {
 
     func reset() {
         query = ""
+        spaceNote = nil
+        endSpaceRename()
         claudeError = nil
         store.refreshIfChanged()
     }

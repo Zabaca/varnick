@@ -1066,8 +1066,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let keyed = model.lastKeyed
         // A tab being dragged ends with the Space: its ghost would stay up with nothing to drop on.
         model.tabDrag.cancel()
-        // The launcher's overlay goes with the Space, and no window is given the keyboard on its way out.
+        // The launcher's overlay goes with the Space, and no window is given the keyboard on its way out. A name being typed into a Space's row is dropped.
         model.closeSearchOverlay()
+        model.endSpaceRename(refocusing: false)
         for surface in model.windowSurfaces { surface.window?.orderOut(nil) }
         panel.orderOut(nil)
         model.lastKeyed = keyed

@@ -226,6 +226,12 @@ struct SearchPanelView: PanelKeyView {
     @MainActor init(model: LauncherModel) { self.model = model }
 
     @MainActor func refusal(of key: PanelKey) -> String? {
+        // A name being typed into a Space's row is the user's: nothing goes into it, and nothing saves or cancels it.
+        if model.renamingSpace != nil { return "\(key.label) while the user renames a Space, which a session may not do" }
+        if model.mode == .spaces, !key.isText {
+            if key.modifiers.contains(.control), Int(key.keyCode) == kVK_ANSI_R { return "\(key.label) renames a Space, which a session may not do" }
+            if key.modifiers.contains(.command), Int(key.keyCode) == kVK_Delete { return "\(key.label) deletes a Space, which a session may not do" }
+        }
         if key.isEscape { return "\(key.label) hides the panel, which a session may not do" }
         guard key.isReturn else { return nil }
         // ⌘↩ copies a link or starts a session, ⌥↩ and ⌃↩ are not the field's.
@@ -240,7 +246,7 @@ struct SearchPanelView: PanelKeyView {
             guard shown.indices.contains(model.commandSelection), let why = shown[model.commandSelection].sessionRefusal else { return nil }
             return "↩ on !\(shown[model.commandSelection].rawValue): \(why)"
         case .spaces:
-            return "↩ on a : Space row switches Space or makes one, which a session may not do"
+            return "↩ on a : Space row switches Space, makes one or (⇧↩) moves a window, which a session may not do"
         case .sessions:
             // An open tab comes up; Recent reopens a closed tab and a paired Mac's open tab opens its sessions on cards.
             return !model.showsSessionList || model.shownTabs.indices.contains(model.sessionSelection)
