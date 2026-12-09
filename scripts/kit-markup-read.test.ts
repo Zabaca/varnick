@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { Cdp, LIMITS, pictureOf, placeOf, readMarks, readSnapshot, roundOf, type Mark, type Rect } from "../apps/scratch/skill/read-marks.ts";
+import { CALL_TIMEOUT, Cdp, LIMITS, pictureOf, placeOf, readMarks, readSnapshot, roundOf, type Mark, type Rect } from "../apps/scratch/skill/read-marks.ts";
 import { removeTempFolders, tempFolder } from "./kit-test-helpers";
 
 const stops: (() => void)[] = [];
@@ -26,6 +26,10 @@ type Page = {
   busyAfterScroll: number;
   /** What window.__varnickMarkup() answers, given the scroll; null is a page with no layer. */
   layer: ((scroll: { x: number; y: number }, drawing: boolean) => unknown) | null;
+  /** A page whose element is in a scroller of its own: the window's scroll moves nothing. */
+  fixed?: boolean;
+  /** Called with each command before it is answered: it may move the page as a user would, and answer for the page with "drop" (close the socket), "error" (an error reply) or "mute" (no reply). */
+  intercept?: (kind: "read" | "scroll" | "shot") => "drop" | "error" | "mute" | void;
 };
 
 /** A page that answers on a local WebSocket. `commands` is everything the script sent; `scrolls` is every scroll it asked for. */
@@ -44,10 +48,14 @@ function standIn(page: Page) {
         const { id, method, params } = JSON.parse(String(raw));
         commands.push({ method, params });
         const reply = (result: unknown) => ws.send(JSON.stringify({ id, result }));
+        const scroll = method === "Runtime.evaluate" ? /scrollTo\(\{ left: (-?\d+), top: (-?\d+)/.exec(params.expression) : null;
+        const fault = page.intercept?.(method === "Page.captureScreenshot" ? "shot" : scroll ? "scroll" : "read");
+        if (fault === "drop") return void ws.close();
+        if (fault === "mute") return;
+        if (fault === "error") return void ws.send(JSON.stringify({ id, error: { message: "the page went away" } }));
         if (method === "Runtime.evaluate") {
-          const scroll = /scrollTo\(\{ left: (-?\d+), top: (-?\d+)/.exec(params.expression);
           if (scroll) {
-            page.scrollY = Math.min(Math.max(0, Number(scroll[2])), page.docHeight - page.viewport.h);
+            if (!page.fixed) page.scrollY = Math.min(Math.max(0, Number(scroll[2])), page.docHeight - page.viewport.h);
             scrolls.push(page.scrollY);
             busy = page.busyAfterScroll;
           }
@@ -296,6 +304,147 @@ describe("what it pictures", () => {
     expect(stand.page.scrollY).not.toBe(120);
     expect(round.text).toContain(`left scrolled at 0,${stand.page.scrollY}`);
     expect(round.text).toContain("They had it at 0,120");
+  });
+});
+
+describe("a page the user is using, and a connection that can drop", () => {
+  /** A deck of slides at the heights given, each with a stroke, all below the first screen. */
+  const deck = (ys: number[], over: Partial<Page> = {}) => {
+    const base = pageWith(ys.map((y, i) => stroke({ id: i + 1, element: `s${i}#0`, region: { x: 140, y: y + 20, w: 120, h: 20 } })), over);
+    const layer = base.layer!;
+    base.layer = (scroll, drawing) => ({
+      ...(layer(scroll, drawing) as any),
+      elements: ys.map((y, i) => ({ key: `s${i}#0`, name: `s${i}`, index: 0, label: `slide ${i + 1}`, present: true, box: { x: 100, y, w: 400, h: 200 } })),
+    });
+    return base;
+  };
+  /** Runs `act` as the nth picture is taken, the way a user's hand on the page would. */
+  const afterShot = (page: Page, n: number, act: () => void) => {
+    let shots = 0;
+    page.intercept = (kind) => {
+      if (kind === "shot" && ++shots === n) act();
+    };
+  };
+
+  test("a user who scrolls by hand partway through is not scrolled again or put back: the page stays where they put it, pictures are of what shows, and the text says so", async () => {
+    const base = deck([1500, 2500]);
+    const stand = standIn(base);
+    afterShot(base, 1, () => { base.scrollY = 2400; });
+    const round = await read(stand);
+    expect(stand.scrolls).toHaveLength(1);
+    expect(stand.page.scrollY).toBe(2400);
+    expect(round.scrolls).toBe(1);
+    // The second slide was on the screen the user left, and was pictured from there.
+    expect(round.pictures).toEqual(["slide-1.png", "slide-2.png"]);
+    expect(stand.clips[1]).toMatchObject({ y: 100 });
+    expect(round.text).toContain("The user moved the page while it was read");
+    expect(round.text).toContain("it is at 0,2400, where they left it");
+    expect(round.text).toContain("They had it at 0,0");
+    expect(round.text).not.toContain("put back at");
+  });
+
+  test("a slide the user's scroll left off screen is listed as missed, not scrolled to", async () => {
+    const base = deck([1500, 2500]);
+    const stand = standIn(base);
+    afterShot(base, 1, () => { base.scrollY = 3000; });
+    const round = await read(stand);
+    expect(stand.scrolls).toHaveLength(1);
+    expect(stand.page.scrollY).toBe(3000);
+    expect(round.pictures).toEqual(["slide-1.png"]);
+    expect(round.text).toContain('"slide 2": off screen, so not pictured, since the user moved the page');
+  });
+
+  test("a user who moves the page after the last picture is not put back either", async () => {
+    const base = deck([1500], { scrollY: 120 });
+    const stand = standIn(base);
+    afterShot(base, 1, () => { base.scrollY = 3000; });
+    const round = await read(stand);
+    expect(stand.scrolls).toHaveLength(1);
+    expect(stand.page.scrollY).toBe(3000);
+    expect(round.text).toContain("it is at 0,3000, where they left it. They had it at 0,120");
+  });
+
+  test("a page the user left alone is scrolled to each slide and put back, with no word of a move", async () => {
+    const base = deck([1500, 2500], { scrollY: 120 });
+    const stand = standIn(base);
+    const round = await read(stand);
+    expect(round.text).not.toContain("moved the page");
+    expect(stand.page.scrollY).toBe(120);
+    expect(round.text).toContain("put back at 0,120");
+  });
+
+  test("when the snapshot read before the scroll back fails, the text says the page may be left scrolled and where the user had it", async () => {
+    const base = deck([1500], { scrollY: 120 });
+    const stand = standIn(base);
+    let shot = false;
+    base.intercept = (kind) => {
+      if (kind === "shot") shot = true;
+      else if (shot && kind === "read") return "error";
+    };
+    const round = await read(stand);
+    expect(round.pictures).toEqual(["slide-1.png"]);
+    expect(stand.page.scrollY).not.toBe(120);
+    expect(round.text).toContain("The page may be left scrolled: it could not be put back");
+    expect(round.text).toContain("The user had it at 0,120 when the read began.");
+  });
+
+  test("a socket that closes mid-read fails the read at once, saying the page may be left scrolled and where it was", async () => {
+    const base = deck([1500, 2500], { scrollY: 120 });
+    const stand = standIn(base);
+    base.intercept = (kind) => (kind === "scroll" ? "drop" : undefined);
+    const started = Date.now();
+    await expect(read(stand)).rejects.toThrow("the connection to the page closed; the page may be left scrolled: the user had it at 0,120 when the read began");
+    expect(Date.now() - started).toBeLessThan(2000);
+  }, 3000);
+
+  test("a socket that closes before the page was scrolled says nothing of scrolling", async () => {
+    const base = pageWith([stroke(), note()]);
+    const stand = standIn(base);
+    base.intercept = (kind) => (kind === "shot" ? "drop" : undefined);
+    const error = await read(stand).then(() => null, (e: Error) => e);
+    expect(error?.message).toBe("the connection to the page closed");
+  }, 3000);
+
+  test("a call the page never answers is given up on after the call timeout", async () => {
+    const base = pageWith([]);
+    base.intercept = () => "mute";
+    const stand = standIn(base);
+    const cdp = await Cdp.connect(stand.url, 50);
+    await expect(cdp.evaluate("1")).rejects.toThrow("the page gave no answer in 0.05 s");
+    cdp.close();
+    expect(CALL_TIMEOUT).toBeGreaterThan(1000);
+  }, 3000);
+
+  test("a read that dies from a dropped socket exits non-zero from the command line, with the message", async () => {
+    const a = area();
+    const base = pageWith([stroke(), note()], { scrollY: 120 }, { x: 100, y: 1500, w: 400, h: 200 });
+    base.intercept = (kind) => (kind === "scroll" ? "drop" : undefined);
+    const stand = standIn(base);
+    const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../apps/scratch/skill/read-marks.ts"), a.dir, stand.url, "--out", a.out], { stdout: "pipe", stderr: "pipe" });
+    const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+    expect(code).toBe(1);
+    expect(err).toContain("the page may be left scrolled: the user had it at 0,120");
+  }, 5000);
+
+  test("an element in a scroller of its own, which the window's scroll does not move, is not counted as scrolled to, and the text says the page could not be", async () => {
+    const stand = standIn(pageWith([stroke(), note()], { fixed: true, scrollY: 120 }, { x: 100, y: 1500, w: 400, h: 200 }));
+    const round = await read(stand);
+    expect(round.scrolls).toBe(0);
+    // One try, and no scroll back, since nothing moved.
+    expect(stand.scrolls).toHaveLength(1);
+    expect(round.pictures).toEqual([]);
+    expect(round.text).toContain('"cover": the page could not be scrolled to it');
+    expect(round.text).toContain("it is not pictured");
+    expect(round.text).not.toContain("scrolled the page once");
+    expect(round.text).not.toContain("put back");
+  });
+
+  test("an element part on screen in a scroller of its own is pictured as far as it shows, and the text says so", async () => {
+    const stand = standIn(pageWith([stroke(), note()], { fixed: true, scrollY: 200 }, { x: 100, y: 90, w: 400, h: 200 }));
+    const round = await read(stand);
+    expect(round.scrolls).toBe(0);
+    expect(round.pictures).toEqual(["cover.png"]);
+    expect(round.text).toContain("the page could not be scrolled to it (it may be in a scroller of its own), so it is pictured only as far as it shows");
   });
 });
 
@@ -653,7 +802,7 @@ describe("the command line: scrolling is the default, --no-scroll turns it off, 
   const run = async (flags: string[]) => {
     const a = area();
     const stand = standIn(pageWith([stroke(), note()], {}, { x: 100, y: 1500, w: 400, h: 200 }));
-    const proc = Bun.spawn(["bun", script, a.dir, stand.url, "--out", a.out, ...flags], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([process.execPath, script, a.dir, stand.url, "--out", a.out, ...flags], { stdout: "pipe", stderr: "pipe" });
     const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
     return { out, err, code, stand };
   };
