@@ -287,7 +287,7 @@ Listening starts or restarts. The files stay on this Mac and Varnick never delet
 
 **Record Call** keeps a video of a call. Choose it in the menu bar's menu (under Listening's), type `!record` in the launcher or press its
 shortcut (⌃⌥R by default, Settings › Shortcuts; it works in any app). It needs macOS 26, Screen Recording (Settings › Claude, under Screen access)
-and the microphone, and says which of the first two is missing. macOS's own picker then asks what to record, a window first, or an app or a display; Cancel starts nothing. Only what
+and the microphone, and says which of the first two is missing. macOS's own picker then asks what to record, a display, a window or an app; Cancel starts nothing. Only what
 you pick is recorded, and only until you stop it. Listening starts too if it is off, and goes off again with the recording only if the recording
 turned it on. macOS writes one file, `Varnick/recordings/<yyyy-MM-dd>/<HH-mm-ss>-screen.mp4` beside Saved audio's, named by when it started: the picked content
 at up to 10 frames a second and 1,920 pixels on the long side with the cursor shown, and one sound track with the call's sound, the Mac's audio without
