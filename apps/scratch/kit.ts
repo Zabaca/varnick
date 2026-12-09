@@ -45,6 +45,15 @@ export const defaultKitDir = () => join(realpathSync(import.meta.dirname), "kit"
 /** The two files of a version folder only the gallery reads: the list of its pieces, and the example of each. Nothing else names them (a frozen page leaves them out). */
 export const galleryFiles = { pieces: "gallery.json", examples: "examples.jsx" } as const;
 
+const scriptReader = new Bun.Transpiler({ loader: "js" });
+
+/** A classic script as the transpiler writes it: its comments are gone, and so is code that cannot run (an `if (false)` body, a string statement that is no directive, which only the first of a body is), so a path counts only where the script could use it. */
+const withoutComments = (script: string): string => scriptReader.transformSync(script);
+
+/** The files of a version its script loads by path (the markup layer's stylesheet), sorted: a page's script fetches them, so a version that loses one breaks its pages. */
+export const filesNamedBy = (script: string): string[] =>
+  [...new Set([...withoutComments(script).matchAll(/\/__varnick\/kit\/v\d+\/([A-Za-z0-9_.-]+)/g)].map((m) => m[1]))].sort();
+
 /** The versions the kit ships, oldest first. A version's files sit directly in its folder. */
 export function kitVersions(kitDir: string): string[] {
   if (!existsSync(kitDir)) return [];
