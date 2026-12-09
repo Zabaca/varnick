@@ -442,12 +442,19 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         // A card says where the pane runs and starts nothing.
         if staysOnHost { return }
         if isWeb {
-            if isApp, customApp != nil, record.host == nil {
-                // A restored pane reconnects to its server if the session is still there.
-                startApp(reconnecting: resuming && Zmx.hasSession(record.id))
-                watchExit()
+            let runsApp = isApp && customApp != nil && record.host == nil
+            // A restored pane reconnects to its server if the session is still there.
+            let reconnecting = runsApp && resuming && Zmx.hasSession(record.id)
+            if runsApp, !reconnecting, !AppCatalog.launchGate.isOpen {
+                // A fresh start's shell would begin in the app's folder while the launch refresh may be about to move it to the Trash.
+                Task { [weak self] in
+                    await Task.detached { AppCatalog.launchGate.wait(timeout: AppCatalog.launchGateTimeout) }.value
+                    guard let self, !self.finished else { return }
+                    self.startWeb(runsApp: true, reconnecting: false)
+                }
+                return
             }
-            if let url = record.url, !url.isEmpty { load(url) } else { editingAddress = true }
+            startWeb(runsApp: runsApp, reconnecting: reconnecting)
             return
         }
         if isFile {
@@ -462,6 +469,15 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             startClaude()
         }
         watchExit()
+    }
+
+    /// A web or app pane's start: the app's server when it runs one, then the page.
+    private func startWeb(runsApp: Bool, reconnecting: Bool) {
+        if runsApp {
+            startApp(reconnecting: reconnecting)
+            watchExit()
+        }
+        if let url = record.url, !url.isEmpty { load(url) } else { editingAddress = true }
     }
 
     /// Starts a client in the terminal at the container's size, fitted first: no client runs yet, so the

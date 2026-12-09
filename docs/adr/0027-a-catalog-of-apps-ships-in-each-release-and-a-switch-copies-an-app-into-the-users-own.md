@@ -16,7 +16,7 @@ Three decisions: the catalog ships in each release, a switch copies an app into 
 
 - **Only reviewed code reaches a switch.** What a switch installs came in this release through a merged pull request. A new app reaches people with the next release.
 - **The installed copy is Varnick's.** A refresh replaces it, and an edit made in it is lost at the next update that changes the app (it goes to the Trash first). To change an app, copy it under another name.
-- **Updates go under open panes** (amended 2026-12-09, option 01 of the problem has the reason). A pane's server keeps running and serves the new files from the same path, and gets the new server code when the pane is next opened; turning an app off is still refused while a pane runs it.
+- **Updates go under open panes** (amended 2026-12-09). What that means for a running pane is in option 01 of the problem, under Refreshing an installed app; turning an app off is still refused while a pane runs it.
 - **The npm registry is asked at an app's first pick,** as for any custom app with packages. The privacy doc says so for the first time.
 - **A project's app of the same name still hides the installed one** in that project, by ADR 0005's rule.
 - **Contributions are pull requests that add a folder to `apps/`,** under the rules in CONTRIBUTING. Whether a sign-off (a DCO line, or a contributor agreement) is asked is decided before the first outside app is merged.

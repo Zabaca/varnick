@@ -56,7 +56,7 @@ The door check rests on one finding, which process macOS reports for a connectio
 - **Some of the user's own screens count as a guest.** Scratch opened in Safari at its local address, or reached any way but the pane and the proxy, sends a guest's note; so does an app that sends on its own with no page request behind it.
 - **Guests all look alike.** One label for every guest (`shared-page-cant-tell-guests-apart`).
 - **A guest's note still starts a turn** in a waiting session, at most 10 a minute from one app.
-- **Panes started before the build** must restart once to receive app messages. An app server started before the build has no command in its environment until its pane runs the app again, and Scratch's update waits until no pane runs Scratch.
+- **Panes started before the build** must restart once to receive app messages. An app server started before the build has no command in its environment until its pane runs the app again, and Scratch's update goes under open panes, so a pane gets the route when it is next opened (`custom-apps-must-be-written-first`, option 01, Refreshing an installed app).
 - **The guarantee follows the proxy.** Anything that makes the Phone page server forward for a caller the host doesn't list, or carry a tunnel's traffic, turns a guest's note into the user's word.
 
 - Amended by ADR 0054: a fourth kind of message on the channel, an event from a watch (`from_watch`, `as: event`), is information only, like a guest's note, and has no sender to answer.

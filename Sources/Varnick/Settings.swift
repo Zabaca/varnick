@@ -796,7 +796,7 @@ struct SettingsView: View {
     let close: () -> Void
     /// Opens the Restart Varnick card (`LauncherModel.askRestart`): a restart without a build.
     let askRestart: () -> Void
-    /// How many open panes run each app (`LauncherModel.openAppPanes`): turning a catalog app off waits for them.
+    /// How many open panes run each app (`LauncherModel.openAppPanes`): turning a catalog app off is refused while any run it.
     let openAppPanes: () -> [String: Int]
     /// Settings › Automations lists this Mac's automations and runs them now (`LauncherModel`).
     let launcher: LauncherModel

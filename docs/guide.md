@@ -572,7 +572,7 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
   - **A newer release** replaces an installed app at launch, panes open or not. An open pane keeps its running
     server, which serves the new files from then on (a page picks them up when it reloads) and gets the new server
     code when you close the pane and open it again. If the update changed the app's packages, a running server may
-    fail to load some of its own files until a pane of the app is next opened.
+    fail to load some of its own files until a pane of the app is opened.
 - **Your own.** Ask Claude in a session to make a custom app: the `custom-apps` skill, which Varnick links into
   `~/.claude/skills`, tells it how. The last line of Settings › Apps has a button that shows your apps folder.
 - **Where apps live.** In `~/.varnick/custom-apps/` for every project, or `<project>/.varnick/custom-apps/` for

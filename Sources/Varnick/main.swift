@@ -146,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Zmx.showsAsApp = { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular }
         model.cleanUpAfterLastRun()
         // Catalog apps whose release changed, once the saved tabs say how many panes run each (for the log line only: a swap goes under
-        // open panes since 2026-12-09, so tabs that didn't load don't hold it back).
+        // open panes, so tabs that didn't load don't hold it back). Always called: a pane starting an app fresh waits on its gate.
         AppCatalog.refreshAtLaunch(panes: model.openAppPanes())
         PeerManager.shared.model = model
         PeerManager.shared.onRemoved = { [weak self] in Task { await self?.syncHistory() } }

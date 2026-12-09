@@ -23,12 +23,16 @@ extension AppCatalog {
     /// don't hold it back; the log line says how many were open, as a count and nothing else about them.
     static func refreshAtLaunch(panes: [String: Int]) {
         Task.detached(priority: .utility) {
+            // Released whatever happens, so no pane waits for it for ever (`launchGate`).
+            defer { launchGate.release() }
             for (name, outcome) in refresh(.live(panes: panes)) {
                 switch outcome {
-                case .updated(let open, let packagesDropped):
+                case .updated(panes: let count, packagesDropped: let dropped):
                     var line = "Varnick: updated the catalog app \(name)"
-                    if open > 0 { line += " under \(open) open pane\(open == 1 ? "" : "s"), which keep their servers and serve the new files" }
-                    if open > 0, packagesDropped { line += "; its packages changed, so those servers have none until a pane of the app starts and installs them" }
+                    if count > 0 {
+                        line += " under \(count) open pane\(count == 1 ? "" : "s"), which keep their servers and serve the new files"
+                        if dropped { line += "; its packages changed, so those servers have none until a pane of the app starts and installs them" }
+                    }
                     NSLog("%@", line)
                 case .failed(let reason): NSLog("Varnick: updating the catalog app \(name) failed: \(reason)")
                 }

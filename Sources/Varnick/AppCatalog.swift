@@ -82,9 +82,7 @@ enum AppCatalog {
     }
 
     enum Refresh: Equatable {
-        /// `panes` is how many open panes run the app: their servers go on running and serve the new files from the same path.
-        /// `packagesDropped` is that the old `node_modules` was not carried across (the lockfile or `package.json` changed), so
-        /// until a pane of the app starts and installs, those servers have no packages at their path.
+        /// `panes`: open panes that run the app. `packagesDropped`: the old `node_modules` was not carried (the lockfile or `package.json` changed).
         case updated(panes: Int, packagesDropped: Bool)
         case failed(String)
     }
@@ -175,10 +173,8 @@ enum AppCatalog {
 
     // MARK: Refreshing
 
-    /// For each installed app whose catalog entry differs from the copy: a new copy replaces it, panes open or not (decided
-    /// 2026-12-09, option 01 of `custom-apps-must-be-written-first`: a server a pane runs keeps running and serves the new files).
-    /// An installed app the catalog no longer has stays. Run at launch, off the main thread. A failure is kept, in memory, until the
-    /// app is updated or no longer differs, for its row (`Row.refreshFailure`).
+    /// Replaces each installed app whose catalog entry differs from the copy, panes open or not (option 01 of `custom-apps-must-be-written-first`).
+    /// An app the catalog dropped stays. Run at launch, off the main thread. A failure is kept in memory for its row (`Row.refreshFailure`).
     static func refresh(_ places: Places) -> [String: Refresh] {
         lock.lock(); defer { lock.unlock() }
         var results: [String: Refresh] = [:]
@@ -204,6 +200,27 @@ enum AppCatalog {
     static func waitUntilIdle() {
         lock.lock(); lock.unlock()
     }
+
+    /// Closed until the launch refresh has finished or been given up on (`launchGateTimeout`). A pane that starts an app fresh at
+    /// launch waits on it, since its shell would otherwise start in a folder the refresh then moves to the Trash.
+    final class LaunchGate: @unchecked Sendable {
+        private let group = DispatchGroup()
+        private let guarded = NSLock()
+        private var released = false
+        init() { group.enter() }
+        var isOpen: Bool { guarded.lock(); defer { guarded.unlock() }; return released }
+        func release() {
+            guarded.lock(); defer { guarded.unlock() }
+            guard !released else { return }
+            released = true
+            group.leave()
+        }
+        /// Blocks the calling thread; never the main one. Returns after `timeout` seconds if nothing released it.
+        func wait(timeout: TimeInterval) { _ = group.wait(timeout: .now() + timeout) }
+    }
+    static let launchGate = LaunchGate()
+    /// How long a fresh app start waits for the launch refresh before starting anyway.
+    static let launchGateTimeout: TimeInterval = 60
 
     /// The last failure per app, in memory: the section shows it, and a restart tries again anyway.
     private final class Failures: @unchecked Sendable {
