@@ -22,14 +22,8 @@ enum Theme {
     })
     /// The ground of a column beside a tab's panes: the file tree.
     static let sidebar = Color(nsColor: NSColor(white: 0.12, alpha: 1))
-    /// A word the outline's filter found.
-    static let highlight = Color.yellow.opacity(0.35)
-    /// A `#tag` or `@tag` in the outline.
-    static let tag = Color.accentColor
     /// The line on a split's divider while the pointer is over it or drags it.
     static let dividerLit = Color.accentColor
-    /// The ring on the dot of a mirror.
-    static let mirror = Color.accentColor
     /// Text on a filled accent or orange badge.
     static let onAccent = Color.black.opacity(0.85)
 
@@ -110,8 +104,6 @@ struct LauncherView: View {
                              launcher: model)
             } else if model.showingBoard {
                 SessionBoardView(board: model.board) { model.closeBoard() }
-            } else if model.showingOutline {
-                OutlineView(outline: model.outline) { model.closeOutline() }
             } else if model.showingResources {
                 ResourcesView(resources: model.resources) { model.closeResources() }
             } else if let tab = model.panelTab {
@@ -357,7 +349,7 @@ struct LauncherView: View {
         if model.commands.isEmpty {
             VStack(spacing: 4) {
                 Text("No such command").font(.system(size: 13, weight: .medium))
-                Text(LauncherCommand.available.map { LauncherModel.commandPrefix + $0.rawValue }.joined(separator: "   "))
+                Text(LauncherCommand.allCases.map { LauncherModel.commandPrefix + $0.rawValue }.joined(separator: "   "))
                     .font(.system(size: 11.5))
                     .foregroundStyle(.tertiary)
             }

@@ -244,8 +244,7 @@ enum ScreenMCP {
         static let voiceSearch = Sets(rawValue: 64)
         /// `pane_open` and `pane_close` (option 01 of `panes-open-only-by-hand-at-a-mac`). Their calls travel as Panel access's requests.
         static let panes = Sets(rawValue: 128)
-        /// `outline_append`: an automation's run, and only when its allowed tools name it (`ClaudeSession.launchClaude`). Its call travels as its own request.
-        static let outlineAppend = Sets(rawValue: 256)
+        // Raw value 256 was `outline_append` (removed 2026-12-08): an `--outline-append` argument from an older build is ignored.
         /// `send` (option 01 of `sessions-cant-reach-each-other-reliably`): listed only to a pane started while Messages between sessions is on and ready. Its
         /// call travels as Panel access's request.
         static let messages = Sets(rawValue: 512)
@@ -266,7 +265,6 @@ enum ScreenMCP {
             if arguments.contains(NotifyTool.argument) { found.insert(.notify) }
             if arguments.contains(Self.voiceSearchArgument) { found.insert(.voiceSearch) }
             if arguments.contains(Self.panesArgument) { found.insert(.panes) }
-            if arguments.contains(OutlineAppendTool.argument) { found.insert(.outlineAppend) }
             if arguments.contains(Self.messagesArgument) { found.insert(.messages) }
             self = found.isEmpty ? .screen : found
         }
@@ -278,13 +276,13 @@ enum ScreenMCP {
     /// id as an argument so nothing depends on claude passing its environment on, and an argument for each set of tools that pane gets
     /// (`ClaudeSession.launchClaude` says which). `--notify` is always there.
     static func configuration(pane: UUID, screen: Bool, panel: Bool, automations: Bool,
-                              voiceSearch: Bool = false, panes: Bool = false, outlineAppend: Bool = false, messages: Bool = false) -> String {
+                              voiceSearch: Bool = false, panes: Bool = false, messages: Bool = false) -> String {
         MCPServer.configuration(command: PeerLink.mcpCommand,
                                  arguments: ["--mcp", "--pane", pane.uuidString.lowercased()]
                                     + (screen ? [Sets.screenArgument] : []) + (panel ? [Sets.panelArgument] : [])
                                     + (automations ? [Sets.automationsArgument] : [])
                                     + [NotifyTool.argument] + (voiceSearch ? [Sets.voiceSearchArgument] : [])
-                                    + (panes ? [Sets.panesArgument] : []) + (outlineAppend ? [OutlineAppendTool.argument] : [])
+                                    + (panes ? [Sets.panesArgument] : [])
                                     + (messages ? [Sets.messagesArgument] : []))
     }
 
@@ -401,7 +399,7 @@ enum ScreenMCP {
     // MARK: The server
 
     /// The tools `tools/list` gives for the sets: the screen tools, then Panel access's, the automation tools, then `notify`, the voice session's `search`,
-    /// the pane tools and `outline_append`.
+    /// the pane tools.
     static func tools(for sets: Sets) -> [[String: Any]] {
         var listed: [[String: Any]] = []
         if sets.contains(.screen) { listed += tools }
@@ -410,7 +408,6 @@ enum ScreenMCP {
         if sets.contains(.notify) { listed.append(NotifyTool.tool) }
         if sets.contains(.voiceSearch) { listed += VoiceSearchMCP.tools }
         if sets.contains(.panes) { listed += PaneMCP.tools }
-        if sets.contains(.outlineAppend) { listed.append(OutlineAppendTool.tool) }
         if sets.contains(.messages) { listed += SendMCP.tools + WatchMCP.tools }
         return listed
     }
@@ -437,8 +434,6 @@ enum ScreenMCP {
                 reply = ask(PanelMCP.requestLine(pane: pane, tool: name, arguments: PanelMCP.arguments(from: arguments)))
             } else if sets.contains(.automations), AutomationMCP.names.contains(name) {
                 reply = ask(AutomationMCP.requestLine(pane: pane, tool: name, arguments: PanelMCP.arguments(from: arguments)))
-            } else if sets.contains(.outlineAppend), name == OutlineAppendTool.name {
-                reply = ask(OutlineAppendMCP.requestLine(pane: pane, arguments: PanelMCP.arguments(from: arguments)))
             } else if sets.contains(.voiceSearch), VoiceSearchMCP.names.contains(name) {
                 reply = ask(VoiceSearchMCP.requestLine(pane: pane, tool: name, arguments: arguments))
             } else if sets.contains(.notify), name == NotifyTool.name {

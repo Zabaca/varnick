@@ -101,10 +101,10 @@ public enum PeerRelay {
                 ownPageServer = true
             }
             guard peer || device != nil else { return finish(.unlisted("\(host.name) doesn't list the Mac or device that asked")) }
-            // The Outline's text (ADR 0046), a Mac's automations and its Voice session's exchanges go to a listed device alone, on these requests: the five a Mac
+            // A Mac's automations and its Voice session's exchanges go to a listed device alone, on these requests: the five a Mac
             // sends a headless host stay a Mac's.
             if PeerProtocol.isDeviceOnly(op), device == nil || ownPageServer {
-                let what = op == .voiceExchanges ? "its Voice session's exchanges" : PeerProtocol.isOutlineRequest(op) ? "its Outline" : "its automations"
+                let what = op == .voiceExchanges ? "its Voice session's exchanges" : "its automations"
                 return finish(.failure("\(host.name) shows \(what) to a listed device only"))
             }
         }
@@ -112,7 +112,7 @@ public enum PeerRelay {
         case .hello:
             return finish(host.hello(line: line))
         case .start, .resume, .end, .done, .arrange, .reopen, .projects, .agents, .apps, .automations, .saveAutomation, .deleteAutomation, .runAutomation,
-             .runOpened, .voiceAudio, .voiceAsk, .voiceStatus, .restartPane, .outlineRead, .outlineEdit, .phoneAutomations, .voiceExchanges,
+             .runOpened, .voiceAudio, .voiceAsk, .voiceStatus, .restartPane, .phoneAutomations, .voiceExchanges,
              .sendMessage, .messageAsk, .hostChecklist, .collectMessages, .openTab:
             return forwarded(host.forward(op, line: line), host: host, for: device)
         case .status:

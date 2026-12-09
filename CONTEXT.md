@@ -57,7 +57,7 @@ A **Message** is the one notice the session raises itself: a call of the `notify
 _Avoid_: Alert, notification (macOS's banners, which options 02 and 03 of `sessions-finish-unnoticed` add on top)
 
 **Panel**:
-Varnick's main floating window, shown and hidden with the rest of its **Space** by the show/hide shortcut, that shows one view at a time: the search, a **Tab** of **Pane**s, the **Session board**, the **Outline** or **Resources**, with Settings over it. The search comes up as an **Overlay** over a window while the panel shows a tab (always for a new window's), and the board over any tab window and over the panel while it shows a tab, rather than replacing what is there.
+Varnick's main floating window, shown and hidden with the rest of its **Space** by the show/hide shortcut, that shows one view at a time: the search, a **Tab** of **Pane**s, the **Session board** or **Resources**, with Settings over it. The search comes up as an **Overlay** over a window while the panel shows a tab (always for a new window's), and the board over any tab window and over the panel while it shows a tab, rather than replacing what is there.
 _Avoid_: Window (another app's, which **Screen access** reaches), popup
 
 **Session board**:
@@ -81,7 +81,7 @@ A saved prompt on a cadence, which Varnick starts as a **Run** on the cadence: a
 _Avoid_: Schedule, cron job, routine, scheduled task (Claude Code's and Claude Desktop's own)
 
 **Run**:
-An **Automation**'s execution and what became of it, kept in the runs file (`runs.json`, a file of its own beside `automations.json`). It holds the automation's `task` name ("Claude prompt"), a copy of the input it started with, its slot (whether it was late or Run now), its state (running, waiting on the user, done, stopped at its limit, and the rest), its one step, the Claude pane, and when it started and ended. A Run is a Claude pane started as a typed **Prompt** is, in zmx, in a tab of its own named after the automation, kept out of the tab strip, the session list, the **Session board**'s Sessions tab, Recent and search's tab rows until the user opens it, from the board's Runs tab or a **Notice** in the menu; its pane is found through its step, and its id is the pane's. A run on a headless host is labelled for the Mac that last saved its automation, which holds it as an unseen view; the host marks its tab in its listing, so other Macs keep it out of their lists and the phone lists it under Runs, until it is opened. Its MCP server lists `notify` alone, never **Screen access**'s or **Panel access**'s tools or the automation tools, but for `outline_append` (write-only, one bullet a call) when the automation's allowed tools name it (ADR 0040's amendment of 2026-10-29). It raises the notices any pane does (Needs you, an error, a **Message**), and Done only when its automation's "Tell me when a run is done" is on or it was Run now: off, which is the default, a run nobody has opened finishes with no **Notice** (ADR 0040's amendment of 2026-11-06). Opened while it works or waits, it shows live and is an ordinary tab from then on; ended, its conversation is resumed in a new tab. A run ends its process, never its conversation, when its turn works past the automation's limit, after 24 hours of waiting on the user, or 10 minutes after Done if nobody opened it. A slot that did not run is a run too, marked skipped (the last was still going), missed or couldn't start, and the board's Runs tab lists them all, newest first.
+An **Automation**'s execution and what became of it, kept in the runs file (`runs.json`, a file of its own beside `automations.json`). It holds the automation's `task` name ("Claude prompt"), a copy of the input it started with, its slot (whether it was late or Run now), its state (running, waiting on the user, done, stopped at its limit, and the rest), its one step, the Claude pane, and when it started and ended. A Run is a Claude pane started as a typed **Prompt** is, in zmx, in a tab of its own named after the automation, kept out of the tab strip, the session list, the **Session board**'s Sessions tab, Recent and search's tab rows until the user opens it, from the board's Runs tab or a **Notice** in the menu; its pane is found through its step, and its id is the pane's. A run on a headless host is labelled for the Mac that last saved its automation, which holds it as an unseen view; the host marks its tab in its listing, so other Macs keep it out of their lists and the phone lists it under Runs, until it is opened. Its MCP server lists `notify` alone, never **Screen access**'s or **Panel access**'s tools or the automation tools. It raises the notices any pane does (Needs you, an error, a **Message**), and Done only when its automation's "Tell me when a run is done" is on or it was Run now: off, which is the default, a run nobody has opened finishes with no **Notice** (ADR 0040's amendment of 2026-11-06). Opened while it works or waits, it shows live and is an ordinary tab from then on; ended, its conversation is resumed in a new tab. A run ends its process, never its conversation, when its turn works past the automation's limit, after 24 hours of waiting on the user, or 10 minutes after Done if nobody opened it. A slot that did not run is a run too, marked skipped (the last was still going), missed or couldn't start, and the board's Runs tab lists them all, newest first.
 _Avoid_: Job, execution, session (a run is a session, but a session is not a run)
 
 **Watch**:
@@ -129,7 +129,7 @@ A set of Varnick's windows with their tabs that are shown together, which the us
 _Avoid_: group, Workspace, Desk
 
 **Tab window**:
-A window of Varnick's that holds **Tab**s on any display, beside the **Panel**: borderless, floating as the panel does (one level below it) and shown and hidden with it as one **Space**. It has a strip of its own, is placed by a display and shares of its visible area, and comes back there after a restart; one whose display is gone waits on the main display. A tab is in the panel or in one tab window; closing a window moves its tabs into the panel and ends nothing. It has no search, board, outline or Settings: those stay the panel's.
+A window of Varnick's that holds **Tab**s on any display, beside the **Panel**: borderless, floating as the panel does (one level below it) and shown and hidden with it as one **Space**. It has a strip of its own, is placed by a display and shares of its visible area, and comes back there after a restart; one whose display is gone waits on the main display. A tab is in the panel or in one tab window; closing a window moves its tabs into the panel and ends nothing. It has no search, board or Settings: those stay the panel's.
 _Avoid_: Workspace
 
 **Overlay**:
@@ -188,7 +188,7 @@ Another device of the user's on the tailnet, such as the phone, listed on a **Ho
 _Avoid_: Client, browser, peer (a peer is paired over SSH)
 
 **Phone page**:
-The web page a **Host** serves on port 8444 of its tailnet name, for a **Device**: its open tabs (a Mac's include its **Voice session**, marked), grouped by **Turn** under Needs you (a permission dialog, a question, a plan, an MCP request or an error), Working (working or background) and Stopped (done, or nothing running in Claude), each group newest change first and each row saying its state and how long, each tab shown one pane at a time (with a menu of Done, which closes the whole tab on the host, Redraw and Restart, beside End), **Recent**, a new session and a terminal (typed into with the phone's own keyboard, plus one row of keys it lacks: Esc, Tab, Shift+Tab, the arrows and a sticky Ctrl), all through the host's own relay, and links to the other hosts' pages. On a Mac's page, the **Outline** of that Mac, with the phone's own zoom, collapse and Show completed (never saved on the Mac), edited in place by tapping a bullet, Enter, a row of keys above the keyboard and a + at the foot; a headless host has none. Also on a Mac's page, that Mac's **Automation**s: listed, switched, run now, made, edited and deleted, but never set to Skip (ADR 0040's amendment of 2026-10-29). It installs as an app on the phone, one per host (each host's page is its own origin), named for its host and opening full screen. It can send the phone a push notification when a session of the host needs the user, with one switch each for needs me, done, errors and messages: the **Notice** table, sent when the user is away from the Mac that controls the session (see **Presence**), or when the phone controls it. The same server runs the host's **Port proxy**.
+The web page a **Host** serves on port 8444 of its tailnet name, for a **Device**: its open tabs (a Mac's include its **Voice session**, marked), grouped by **Turn** under Needs you (a permission dialog, a question, a plan, an MCP request or an error), Working (working or background) and Stopped (done, or nothing running in Claude), each group newest change first and each row saying its state and how long, each tab shown one pane at a time (with a menu of Done, which closes the whole tab on the host, Redraw and Restart, beside End), **Recent**, a new session and a terminal (typed into with the phone's own keyboard, plus one row of keys it lacks: Esc, Tab, Shift+Tab, the arrows and a sticky Ctrl), all through the host's own relay, and links to the other hosts' pages. On a Mac's page, that Mac's **Automation**s: listed, switched, run now, made, edited and deleted, but never set to Skip (ADR 0040's amendment of 2026-10-29). It installs as an app on the phone, one per host (each host's page is its own origin), named for its host and opening full screen. It can send the phone a push notification when a session of the host needs the user, with one switch each for needs me, done, errors and messages: the **Notice** table, sent when the user is away from the Mac that controls the session (see **Presence**), or when the phone controls it. The same server runs the host's **Port proxy**.
 _Avoid_: Web UI, dashboard, remote
 
 **Presence**:
@@ -216,11 +216,11 @@ _Avoid_: Owner, leader (zmx's word)
 
 **Live screen**:
 The session's screen as its host's zmx has it, sent to the card of the Mac that isn't in control while the card is shown, and to the session view of a **Device**'s **Phone page** that isn't in control while the page is visible, as it changes. It is drawn at the grid of the Mac or Device in control, scaled to fit the pane (on the phone, the width, with pinch to zoom), and is read-only: it takes no input.
-_Avoid_: Mirror (an Outline term, see **Mirror**), stream, live view
+_Avoid_: Mirror, stream, live view
 
 **Frozen screen**:
 The last **live screen** kept in the card while it isn't updating: the pane was hidden, or the link is down or reconnecting. Marked "Last screen at HH:MM".
-_Avoid_: Mirror (an Outline term, see **Mirror**)
+_Avoid_: Mirror
 
 **Take over**:
 Moving control of a **Tab** to the Mac or **Device** that asks: relabel every Claude and terminal pane of it, detach their clients, attach each pane. Offered on a card, and it takes all the tab's panes. Opening a paired Mac's open tab, from the session list or from ↩ on a Recent or search row, shows the cards first, so control moves only when the user presses Take over; reopening a closed tab there is the one case that starts it labelled for the asker.
@@ -259,44 +259,6 @@ _Avoid_: Bug, feature request, ticket
 **Option**:
 One way of solving a **Problem**, with its trade-offs. A problem can have several live at once; each carries its own status, and a rejected one keeps its reason.
 _Avoid_: Proposal, solution, spec (an accepted option serves as the spec)
-
-### Outline
-
-**Outline**:
-The panel's view of one tree of **Bullet**s the user writes, kept in a file on this Mac and shown, and edited, on that Mac's **Phone page** for the user's listed **Device**s, held in the page's memory alone; no other machine gets it (a **Session** that **Panel access** lets read it sends what it reads to Anthropic, and can edit it without asking). It replaces the panel's content as Settings and the **Session board** do. It is behind a switch, off by default (Settings › Experimental); the switch never touches the file.
-_Avoid_: WorkFlowy (the app it copies), notes, outliner, document
-
-**Bullet**:
-One line of the **Outline**: its text, an optional note under it, whether it is completed, and the bullets nested under it. A completed bullet is struck through, and hidden unless Show completed is on. (Not the board's Completed column, which holds sessions marked Done.)
-_Avoid_: Item, node, row, entry, task, card
-
-**Zoom**:
-Showing one **Bullet** as the top of the **Outline**: its text as the title, the bullets nested under it below, and breadcrumbs back up the way the user came in.
-_Avoid_: Focus (a pane's), open, drill down
-
-**Filter**:
-Words typed at the top of the **Outline** that hide every **Bullet** that doesn't match, while keeping each match's ancestors. It looks only inside the bullet zoomed into. Not the **Relevance filter**, which is search's last pass.
-_Avoid_: Search (a `?` query searches **History**), find
-
-**Tag**:
-A `#word` or `@word` in a **Bullet**'s text or note. Clicking it filters the **Outline** to it, and clicking it again takes it out of the filter. Not a **Project** or an **Agent**, which `#name` and `@name` name in a **Prompt**.
-_Avoid_: Label, hashtag, mention
-
-**Placement**:
-One spot where a **Bullet** shows: an entry in its parent's list. A bullet's text, note and completion are kept once, however many placements it has.
-_Avoid_: Instance, occurrence, link
-
-**Mirror**:
-A **Bullet** with more than one **Placement**, so an edit in one spot shows in all. Collapse is each placement's own. None is the original: deleting a placement removes only that spot, and the bullet is gone with its last. Not the **Live screen**, which avoids the word.
-_Avoid_: Copy, clone, link, reference, original
-
-**Selection**:
-**Bullet**s chosen whole in the **Outline**: siblings next to each other, each with everything nested under it, so that one key acts on all of them. Not text selected inside one bullet, which never runs into the next.
-_Avoid_: Highlight (the **Filter**'s mark on matching words), block, multi-select
-
-**Varnick's own copy**:
-What ⌘C or ⌘X on a **Selection** puts on the clipboard beside the indented text: **Bullet**s with their notes, completion and collapse, nested, and no ids, in a pasteboard type of Varnick's with a version. A paste prefers it to the text, and makes new bullets from it. Not the **Mirror** copy, which ⌥⌘C keeps in the app and never puts on the clipboard.
-_Avoid_: Clipboard format, native paste
 
 ### Listening
 
@@ -383,5 +345,5 @@ Text one Claude **Session** in a Varnick pane sends another on the same Mac with
 _Avoid_: Message (that is the notice), note, ping
 
 **Panel access**:
-What gives the Claude **Session**s in Varnick's panes, with no switch (ADR 0031's amendment of 2026-10-17 says which sessions), tools to read what the panel shows, the **Session board**'s cards, the panes' terminal screens and the **Outline**'s bullets, to change what the panel shows, to edit the Outline without asking (each edit one undo step; an edit to the bullet being typed in goes into it as a key does, around the user's caret), and to press keys in the panel through its own key handling while it is up and the user is not typing in it, through Varnick's own model, with no permission. It also gives them `pane_open` and `pane_close`: opening a pane beside their own, and closing the ones they opened. And `tab_open` (options 01 and 04 of `sessions-cant-start-sessions-in-other-projects`, ADR 0031's amendment of 2026-11-06): starting a Claude session in a new tab, behind the user's work, in one of the user's **Project**s, which reads that session's name from Claude Code's own file and tells the new session which session opened it. And `tab_done` (option 06 of the same problem): marking that tab Done, as the user's Done does, until the user has used it. And `project_search` and `tab_open`'s `machine` (option 07 of the same problem, ADR 0031's amendment of 2026-11-08): listing the **Project**s of this Mac, a paired Mac or the headless host with the word `tab_open` takes, and opening that tab on another machine, which hosts it and runs the session while this Mac controls it, needing messages both ways; `tab_done` then ends it through its host. `send` is a **Session message**'s tool and is not part of Panel access's set, though its calls travel as Panel access's requests. And `find`, `session_read` and `find_open` (option 01 of `sessions-cant-search-sessions`, ADR 0031's amendment of 2026-10-20): searching the sessions, **History** and **Bookmark**s as the panel's search does, reading a session's prompts and Claude's text (never tool output), and opening what they find as Return does, which sends what they return to Anthropic with the session.
+What gives the Claude **Session**s in Varnick's panes, with no switch (ADR 0031's amendment of 2026-10-17 says which sessions), tools to read what the panel shows, the **Session board**'s cards, and the panes' terminal screens, to change what the panel shows, and to press keys in the panel through its own key handling while it is up and the user is not typing in it, through Varnick's own model, with no permission. It also gives them `pane_open` and `pane_close`: opening a pane beside their own, and closing the ones they opened. And `tab_open` (options 01 and 04 of `sessions-cant-start-sessions-in-other-projects`, ADR 0031's amendment of 2026-11-06): starting a Claude session in a new tab, behind the user's work, in one of the user's **Project**s, which reads that session's name from Claude Code's own file and tells the new session which session opened it. And `tab_done` (option 06 of the same problem): marking that tab Done, as the user's Done does, until the user has used it. And `project_search` and `tab_open`'s `machine` (option 07 of the same problem, ADR 0031's amendment of 2026-11-08): listing the **Project**s of this Mac, a paired Mac or the headless host with the word `tab_open` takes, and opening that tab on another machine, which hosts it and runs the session while this Mac controls it, needing messages both ways; `tab_done` then ends it through its host. `send` is a **Session message**'s tool and is not part of Panel access's set, though its calls travel as Panel access's requests. And `find`, `session_read` and `find_open` (option 01 of `sessions-cant-search-sessions`, ADR 0031's amendment of 2026-10-20): searching the sessions, **History** and **Bookmark**s as the panel's search does, reading a session's prompts and Claude's text (never tool output), and opening what they find as Return does, which sends what they return to Anthropic with the session.
 _Avoid_: Screen access (any app's window, through Accessibility), API, automation (that is the **Automation**)

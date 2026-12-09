@@ -8,7 +8,7 @@ import VarnickPeer
 // and the page's words are `AppMessage` (Packages/VarnickPeer), checked by `make check-messages`; the rules are in docs/agents/where-it-breaks.md, Messages between
 // sessions.
 
-/// One request line on the user-only socket. It has no `op`, like a screen, panel, automation or outline-append request, so the peer relay refuses it and no paired Mac
+/// One request line on the user-only socket. It has no `op`, like a screen, panel or automation request, so the peer relay refuses it and no paired Mac
 /// or device can send one; its own `appMessage` key is how the app tells it from the others.
 struct AppMessageRequest: Codable {
     /// The version of this request: a command from another launch is told to run again.
