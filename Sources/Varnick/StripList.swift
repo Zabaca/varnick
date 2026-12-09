@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 import SwiftUI
 
-/// A list that opens under the tab strip from a chip: the hidden tabs' (`TabStrip.hiddenList`).
+/// The list that opens under the tab strip from the +N chip: the hidden tabs' (`TabStrip.hiddenList`).
 /// It is an overlay on the Claude pane, so the keyboard never leaves the focused pane; `key` takes ↑ ↓ ↩ and esc while it is open.
 @MainActor
 final class StripList: ObservableObject {
@@ -26,11 +26,10 @@ final class StripList: ObservableObject {
 
     init(name: String) { self.name = name }
 
-    /// Opens with `index` highlighted, closing the other list and reading the turns for its marks; closes when open.
+    /// Opens with `index` highlighted, reading the turns for its marks; closes when open.
     func toggle(selecting index: Int = 0) {
         if isOpen { return close(refocus: true) }
         guard let model else { return }
-        surface?.strip.closeList()
         selection = index
         isOpen = true
         model.startSummaryTicker()

@@ -16,7 +16,7 @@ final class TabSurface: ObservableObject {
     let id: UUID?
     var isPanel: Bool { id == nil }
     /// The tab on screen here. Nothing sets it but `LauncherModel.activate`, the model's own surface changes (a tab moved or ended) and a restore: that is the
-    /// invariant (where-it-breaks, Focus and keys). The panel's nil shows its search.
+    /// invariant: the `didSet` below works the strip out again, so it never lags the tab on screen (where-it-breaks, Windows). The panel's nil shows its search.
     @Published var shown: ClaudeTab? { didSet { strip.refresh() } }
     let strip = TabStrip()
     /// The window is the key window (`LauncherModel.refreshKeyMarks`): it is drawn marked, and the other windows quiet (`KeyEdge`, `surfaceHasKeyboard`).
@@ -33,7 +33,7 @@ final class TabSurface: ObservableObject {
     var isNew = false
     /// Where the keyboard was when ⌘⇧N made this window, and goes back to if it closes unfilled.
     weak var cameFrom: TabSurface?
-    /// The panes' width as the view last reported it, for what needs the room (a page's window); the panel's and a tab window's alike.
+    /// The panes' width as the view last reported it, for what needs the room (a page's window).
     var paneWidth = LauncherModel.panelWidth
 
     init(id: UUID?) {

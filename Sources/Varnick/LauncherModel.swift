@@ -158,7 +158,6 @@ final class LauncherModel: ObservableObject {
     @Published var projects: [Project] = [] {
         didSet {
             if mode == .prompt { loadAgents(); promptWordsResolved() }
-            panelStrip.refresh()   // a tab's project may change
         }
     }
     /// Highlighted suggestion while a `^host`, `#project` or `@agent` word is being typed.
@@ -172,7 +171,6 @@ final class LauncherModel: ObservableObject {
         // A project that just resolved changes the folder whose agents the prompt wants. Only the named
         // peer's list matters: a row's ask of another peer leaves the prompt alone.
         didSet {
-            if peerProjects != oldValue { panelStrip.refresh() }   // a tab on that Mac may change its project
             guard mode == .prompt, let id = claudePeer?.id, peerProjects[id] != oldValue[id] else { return }
             loadPeerLists()
             promptWordsResolved()
@@ -2987,7 +2985,7 @@ final class LauncherModel: ObservableObject {
 
         // The last pane is out: the tab goes to Completed, or is an ended card when it held a Claude pane.
         closing[tab.id] = nil
-        let inStrip = home.strip.tabs
+        let panelBefore = panelTabs
         tabs.remove(at: index)
         let closed = going ?? ClosingTab(saved: .init(id: tab.id, layout: .leaf(record), focused: record.id, name: tab.name,
                                                       showsFiles: tab.showsFiles ? true : nil),
@@ -3027,12 +3025,11 @@ final class LauncherModel: ObservableObject {
             query = prompt
             focusSearchField()
         } else if !panelTabs.isEmpty {
-            // Like closing a tab: show the neighbour in the strip, or in all the panel's tabs shown when the strip lists no other. Never a
-            // run nobody opened: showing it would open it, and never a tab in a window: the panel shows its own.
-            let rest = inStrip.filter { $0 !== tab }
-            let at = inStrip.firstIndex { $0 === tab } ?? 0
-            let shown = panelTabs
-            activate(rest.isEmpty ? shown[min(index, shown.count - 1)] : rest[min(at, rest.count - 1)], keepingBoard: true)
+            // Like closing a tab: show the neighbour in the strip, which lists the panel's tabs. Never a run nobody opened: showing it would
+            // open it, and never a tab in a window: the panel shows its own.
+            let rest = panelTabs
+            let at = panelBefore.firstIndex { $0 === tab } ?? 0
+            activate(rest[min(at, rest.count - 1)], keepingBoard: true)
         } else {
             showSearch()
         }

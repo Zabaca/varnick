@@ -140,7 +140,7 @@ private struct ReorderableTab: ViewModifier {
                         if drag.cancelled { return drag.ended() }
                         // Dropped outside its own strip: into another window, or a window of its own. A drop that does neither is the reorder below.
                         if let from = detachingFrom, model.dropTab(tab, from: from) { return drag.ended() }
-                        // A drop that changes nothing among the tabs shown changes nothing: `place` could land it elsewhere among all the tabs, a window's strip listing only its own.
+                        // A drop that changes nothing among the tabs shown changes nothing: `place` maps the gap to one among all the tabs, and could land it elsewhere past other windows' tabs.
                         if let gap = drag.gap, let from = among.firstIndex(where: { $0 === tab }), gap != from, gap != from + 1 {
                             model.moveTab(tab, toGap: place(gap))
                         }
