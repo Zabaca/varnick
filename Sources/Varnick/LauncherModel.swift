@@ -84,8 +84,18 @@ final class LauncherModel: ObservableObject {
     /// Shows the Space, the panel and every tab window together, with the keyboard in `keying` (nil: the window that had it last). `forWindowSearch` is the panel's search for a tab
     /// window's ⌘N (it keeps `searchTarget`). Set by the delegate.
     var showSpace: (_ keying: TabSurface?, _ forWindowSearch: Bool) -> Void = { _, _ in }
-    /// The window of the Space that last had the keyboard: where a show puts it back (nil: the panel).
-    var lastKeyed: TabSurface?
+    /// The window of the current Space that last had the keyboard: where a show puts it back (nil: the panel). One is kept for each Space (`keyedInSpace`, not saved), so a switch
+    /// gives the keyboard back to where it was there (`Spaces.switching`); the panel is in no Space and may be any Space's.
+    var lastKeyed: TabSurface? {
+        get { keyedInSpace[currentSpaceID] }
+        set { keyedInSpace[currentSpaceID] = newValue }
+    }
+    var keyedInSpace: [UUID: TabSurface] = [:]
+    /// The Spaces in creation order, always at least one (option 06 of `tabs-tied-to-one-window`; `Spaces.swift`), and the one on screen. Each tab window is in exactly one; the panel is in none.
+    @Published var spaces: [Space] = [LauncherModel.firstSpace]
+    @Published var currentSpaceID = LauncherModel.firstSpace.id
+    /// What there is until the saved state is read (`restoreWindows`).
+    private static let firstSpace = Space(id: UUID(), name: "Space 1")
     var surfaceWatches: [AnyCancellable] = []
     /// Set while the model places a window, so the move it makes is not the user's (`frameChanged`).
     var placingWindows = false
@@ -380,8 +390,8 @@ final class LauncherModel: ObservableObject {
     static let recentShown = 5
     /// Names a peer Mac in the prompt (`^macbook #project`), like `#` and `@`.
     nonisolated static let peerPrefix = "^"
-    /// A query that starts with it is a search; one that starts with `commandPrefix` is a command; anything else
-    /// is a prompt (`mode(of:)`).
+    /// A query that starts with it is a search; one that starts with `commandPrefix` is a command, and one that starts with `spacePrefix` and could be a Space's name is the Spaces list;
+    /// anything else is a prompt (`mode(of:)`).
     static let searchPrefix = "?"
     static let commandPrefix = "!"
 
@@ -443,6 +453,8 @@ final class LauncherModel: ObservableObject {
         case .command:
             let shown = commands.count
             return Self.searchHeight + 1 + (shown == 0 ? Self.emptyHeight : CGFloat(shown) * Self.commandRowHeight + 8)
+        case .spaces:
+            return Self.searchHeight + 1 + CGFloat(max(spaceRows.count, 1)) * Self.spaceRowHeight + 8
         case .search:
             if !results.isEmpty { return Self.searchHeight + 1 + Self.resultsHeight + 1 + Self.footerHeight }
             return Self.searchHeight + 1 + Self.emptyHeight   // "No results", or the hint under a bare `?`
@@ -470,7 +482,7 @@ final class LauncherModel: ObservableObject {
     /// The panel's own, which takes the user's size and position, is `panelShowsTerminal`.
     var showsTerminal: Bool { keySurface.isPanel ? panelShowsTerminal : keySurface.shown != nil }
 
-    /// What the panel does with a query, read from its first character alone: a `?` or `!` after a space, or
+    /// What the panel does with a query, read from its first character (and for `:`, from the rest of it): a `?`, `!` or `:` after a space, or
     /// anywhere later, is part of a message.
     enum Mode: Equatable {
         /// Empty: the session list.
@@ -481,12 +493,15 @@ final class LauncherModel: ObservableObject {
         case search
         /// Starts with `!`: lists Varnick's commands.
         case command
+        /// Starts with `:` and what follows could be a Space's name (`Spaces.isQuery`): lists the Spaces, to switch to one or make one.
+        case spaces
     }
 
     static func mode(of query: String) -> Mode {
         if query.isEmpty { return .sessions }
         if query.hasPrefix(searchPrefix) { return .search }
         if query.hasPrefix(commandPrefix) { return .command }
+        if Spaces.isQuery(query) { return .spaces }
         return .prompt
     }
 
@@ -880,7 +895,7 @@ final class LauncherModel: ObservableObject {
     func runSearch() {
         semanticTask?.cancel()
         let mode = self.mode
-        if mode == .prompt || mode == .command {
+        if mode == .prompt || mode == .command || mode == .spaces {
             commandSelection = 0
             relevantCount = nil
             semanticStatus = .off
@@ -1177,6 +1192,8 @@ final class LauncherModel: ObservableObject {
             }
         case .command:
             commandSelection = max(0, min(commands.count - 1, commandSelection + delta))
+        case .spaces:
+            commandSelection = max(0, min(spaceRows.count - 1, commandSelection + delta))
         case .sessions:
             if showsSessionList { sessionSelection = max(0, min(sessionListCount - 1, sessionSelection + delta)) }
         case .search:
@@ -2570,7 +2587,7 @@ final class LauncherModel: ObservableObject {
         savedStateFailed = loaded == nil
         let state = loaded ?? SessionStore.State()
         // The windows first, so each tab finds its own (a tab naming a window that isn't saved is the panel's).
-        restoreWindows(state.windows ?? [])
+        restoreWindows(state.windows ?? [], spaces: state.spaces?.spaces, current: state.currentSpace)
         tabs = state.openTabs.compactMap { saved in
             guard let layout = saved.layout.pruned(\.restorable) else { return nil }
             let root = node(layout)
@@ -2871,6 +2888,8 @@ final class LauncherModel: ObservableObject {
         let hosted = tabs.filter { $0.host != nil }
         sessionStore.save(.init(
             windows: savedWindows,
+            spaces: SpaceList(spaces),
+            currentSpace: currentSpaceID,
             tabs: tabs.filter { $0.host == nil }.map(\.saved),
             hostTabs: hosted.isEmpty ? nil : hosted.map(\.saved),
             tabOrder: hosted.isEmpty ? nil : tabs.map(\.id),
@@ -3510,6 +3529,8 @@ final class LauncherModel: ObservableObject {
             if panelShowsTerminal { tab.focus(tab.focused) }
         } else {
             home.shown = tab
+            // A tab in a window of another Space switches there first (the overlay closes with the switch), then comes forward where it is. A session's `show` never does: it is refused.
+            if bringing, !sessionIsChangingView { switchSpace(toShow: home) }
             if bringing, !keepingBoard, !sessionIsChangingView { closeSearchOverlay(keying: home) }
             // A session's `show` never takes the keyboard (`sessionIsChangingView`).
             if bringing, !sessionIsChangingView { bringForward(home) }

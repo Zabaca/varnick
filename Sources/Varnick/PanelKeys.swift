@@ -239,6 +239,8 @@ struct SearchPanelView: PanelKeyView {
             let shown = model.commands
             guard shown.indices.contains(model.commandSelection), let why = shown[model.commandSelection].sessionRefusal else { return nil }
             return "↩ on !\(shown[model.commandSelection].rawValue): \(why)"
+        case .spaces:
+            return "↩ on a : Space row switches Space or makes one, which a session may not do"
         case .sessions:
             // An open tab comes up; Recent reopens a closed tab and a paired Mac's open tab opens its sessions on cards.
             return !model.showsSessionList || model.shownTabs.indices.contains(model.sessionSelection)

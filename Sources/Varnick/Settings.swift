@@ -89,16 +89,33 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     case swapLeft, swapDown, swapUp, swapRight, maximizePane, movePane
     case webAddress, webReload
     case fontBigger, fontSmaller, fontReset
+    case goToSpace1, goToSpace2, goToSpace3, goToSpace4, goToSpace5, goToSpace6, goToSpace7, goToSpace8, goToSpace9
 
     var id: String { rawValue }
 
     /// Registered system-wide, so never matched against keys pressed in the panel.
-    var isGlobal: Bool { self == .toggleLauncher || self == .toggleListening || self == .toggleVoiceMode || self == .recordCall }
+    var isGlobal: Bool { self == .toggleLauncher || self == .toggleListening || self == .toggleVoiceMode || self == .recordCall || spaceDigit != nil }
+
+    /// The digit of a Go to Space action: 1 to 9, the Spaces in their order (`Spaces.space(forDigit:among:)`). Each is registered only while its Space exists (`AppDelegate.registerSpaceHotKeys`).
+    var spaceDigit: Int? {
+        switch self {
+        case .goToSpace1: 1
+        case .goToSpace2: 2
+        case .goToSpace3: 3
+        case .goToSpace4: 4
+        case .goToSpace5: 5
+        case .goToSpace6: 6
+        case .goToSpace7: 7
+        case .goToSpace8: 8
+        case .goToSpace9: 9
+        default: nil
+        }
+    }
 
     var isSwap: Bool { self == .swapLeft || self == .swapDown || self == .swapUp || self == .swapRight }
 
     /// A default added after users bound keys: it takes no key a user already gave another action (`Settings.combo`).
-    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .recordCall || self == .maximizePane || self == .movePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow }
+    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .recordCall || self == .maximizePane || self == .movePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow || spaceDigit != nil }
 
     var title: String {
         switch self {
@@ -121,7 +138,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .sessionBoard: "Show / hide session board"
         case .newWindow: "New window (the launcher opens over it)"
         case .moveTabToWindow: "Move tab to a window or back to the panel"
-        case .closeTabWindow: "Close tab window (its tabs go to the panel)"
+        case .closeTabWindow: "Close tab window (its tabs go to the previous window of its Space)"
         case .nextWindow: "Next window (the panel, then each tab window)"
         case .previousWindow: "Previous window"
         case .splitSideBySide: "Split side by side, choose what it holds"
@@ -141,6 +158,8 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .fontBigger: "Bigger text"
         case .fontSmaller: "Smaller text"
         case .fontReset: "Default text size"
+        case .goToSpace1, .goToSpace2, .goToSpace3, .goToSpace4, .goToSpace5, .goToSpace6, .goToSpace7, .goToSpace8, .goToSpace9:
+            "Go to Space \(spaceDigit ?? 0) (anywhere; the Spaces in order, while there are two or more)"
         }
     }
 
@@ -153,6 +172,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
              .swapLeft, .swapDown, .swapUp, .swapRight, .maximizePane, .movePane: "Splits"
         case .webAddress, .webReload: "Web"
         case .fontBigger, .fontSmaller, .fontReset: "Terminal"
+        case .goToSpace1, .goToSpace2, .goToSpace3, .goToSpace4, .goToSpace5, .goToSpace6, .goToSpace7, .goToSpace8, .goToSpace9: "Spaces"
         }
     }
 
@@ -198,6 +218,15 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .fontBigger: KeyCombo(keyCode: kVK_ANSI_Equal, .command)
         case .fontSmaller: KeyCombo(keyCode: kVK_ANSI_Minus, .command)
         case .fontReset: KeyCombo(keyCode: kVK_ANSI_0, .command)
+        case .goToSpace1: KeyCombo(keyCode: kVK_ANSI_1, [.control, .option])
+        case .goToSpace2: KeyCombo(keyCode: kVK_ANSI_2, [.control, .option])
+        case .goToSpace3: KeyCombo(keyCode: kVK_ANSI_3, [.control, .option])
+        case .goToSpace4: KeyCombo(keyCode: kVK_ANSI_4, [.control, .option])
+        case .goToSpace5: KeyCombo(keyCode: kVK_ANSI_5, [.control, .option])
+        case .goToSpace6: KeyCombo(keyCode: kVK_ANSI_6, [.control, .option])
+        case .goToSpace7: KeyCombo(keyCode: kVK_ANSI_7, [.control, .option])
+        case .goToSpace8: KeyCombo(keyCode: kVK_ANSI_8, [.control, .option])
+        case .goToSpace9: KeyCombo(keyCode: kVK_ANSI_9, [.control, .option])
         }
     }
 }

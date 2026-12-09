@@ -2,7 +2,7 @@
 problem: tabs-tied-to-one-window
 title: Spaces, each with its own windows and tabs, and no main window
 summary: Option 01's slice 2, rewritten from the user's prototype of 2026-12-08. A Space is a named set of Varnick windows. Every window is in exactly one Space and holds its own tabs. Switching Space orders one set of windows out and another in, and every session runs on. ⌃⌥1 to ⌃⌥9, the menu bar menu and a new `:` list in the launcher switch Spaces and make new ones. A new Space opens with one blank window. In the end there is no main window. The panel becomes a window like the others, and what only the panel shows today (Settings, the outline, Resources, the cards) comes up as overlays over the window that has the keyboard. Four slices, each shippable. (a) Spaces of tab windows, with the panel still over every Space. (b) The `:` list's keys to rename, delete and move a window. (c) The panel's views become overlays. (d) The panel becomes a window. Only Varnick's windows switch.
-status: accepted
+status: in-progress
 ---
 
 Accepted by the user on 2026-12-08, all four slices, to be built in order without a check-in between them ("just do all slices i will review when all done"). The panel staying over every Space until the last slice is therefore taken as acceptable.
@@ -408,3 +408,19 @@ The app only orders windows, keys them and draws.
   - The keys for (b): try (a) first.
   - The size of the Settings overlay, in (c): recommended to keep today's size, cut to the display.
   - Whether closing a Space's last empty window should delete the Space: recommended no, as the prototype does.
+
+**As built, slice (a) (2026-12-08; ADR 0057).** Where the build differs from the spec above:
+- **The keys are registered only while there are two or more Spaces,** not while each one exists. The first build registered the first key at launch, taking it from every other app for a user with one Space. Decided on 2026-12-08 by the session coordinating the work, on the user's behalf, not in their words.
+- **`:` is the Spaces list only when what follows could be a name:** one line of at most 20 characters, not beginning with whitespace, punctuation or a symbol; anything else is a prompt. The spec took every query that starts with a colon. Decided by the same session on the same day, on the user's behalf.
+- **After a restart the keyboard goes to the panel,** as it did before Spaces. The spec says each Space's keyboard goes to its first window on the first switch; that is what a switch does, but the launch itself does not follow it.
+- **The keyboard follows a closed window's tabs whenever any moved,** not only when the closed window had it. Closing a window already behaved so before Spaces (the keyboard followed the moved tab); a narrower rule is a small change if wanted.
+- The keys wait while the Restart or Quit card is up, and a switch cancels a pane drag as it does a tab drag.
+
+Where the spec was silent:
+- The panel counts as a place the keyboard was last in a Space, so a switch back to a Space whose last-keyed place was the panel returns it there.
+- A closed window's first moved tab (in the one order of all tabs) is shown in the heir, whether or not the heir already showed one.
+- The New Space row is not offered when the name, cut to 20 characters, equals a Space's, ignoring case, so no two names can be equal through the cut.
+- ↩ on the current Space in the panel's own search closes it as esc does (hides Varnick); over an overlay it closes the overlay.
+- A hidden Space's window is labelled in the move picker, and in what a session sees of the panel, by the display it wants, since an ordered-out window may report none.
+- A saved list of Spaces is read lossily: a Space that does not decode is skipped and never fails the saved state.
+- Not built here, left to (b): the rules for rename, delete and move-here, and their checks.

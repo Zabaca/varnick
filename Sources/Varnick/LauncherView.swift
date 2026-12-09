@@ -148,6 +148,9 @@ struct LauncherView: View {
             case .command:
                 Theme.hairline.frame(height: 1)
                 commandList
+            case .spaces:
+                Theme.hairline.frame(height: 1)
+                spaceList
             case .search:
                 Theme.hairline.frame(height: 1)
                 if !model.results.isEmpty { searchResults } else if model.searchText.isEmpty { searchHint } else { emptyState }
@@ -367,14 +370,34 @@ struct LauncherView: View {
         }
     }
 
+    /// `:` Spaces matching what's typed, and a last row to make one; ↩ switches to the highlighted one or makes it, ⇥ completes its name.
+    private var spaceList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(model.spaceRows.enumerated()), id: \.offset) { i, row in
+                Group {
+                    switch row {
+                    case .space(let id):
+                        if let space = model.spaces.first(where: { $0.id == id }) {
+                            SpaceRow(space: space, line: model.spaceLine(space), current: id == model.currentSpaceID, selected: i == model.commandSelection)
+                        }
+                    case .new(let name):
+                        NewSpaceRow(name: name, selected: i == model.commandSelection)
+                    }
+                }
+                .onTapGesture { model.commandSelection = i; model.runSpace() }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
     private var searchBar: some View {
         HStack(spacing: 12) {
-            // Claude's sparkle where typing asks Claude; the magnifier under `?` and `!`.
+            // Claude's sparkle where typing asks Claude; the magnifier under `?`, `!` and `:`.
             let asks = model.mode == .sessions || model.mode == .prompt
             Image(systemName: asks ? "sparkle" : "magnifyingglass")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(asks ? AnyShapeStyle(Theme.sourceColor("claude")) : AnyShapeStyle(.tertiary))
-            TextField("Ask Claude Code…   ? search   ! commands", text: $model.query)
+            TextField("Ask Claude Code…   ? search   ! commands   : Spaces", text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 19, weight: .regular))
                 .focused($focused)
@@ -382,6 +405,10 @@ struct LauncherView: View {
                 .onKeyPress(.downArrow) { model.move(1); return .handled }
                 .onKeyPress(.escape) { model.escapeSearch(); return .handled }
                 .onKeyPress(.tab) {
+                    if model.mode == .spaces {
+                        model.completeSpace()
+                        return .handled
+                    }
                     guard !model.suggestions.isEmpty else { return .ignored }
                     model.completeSuggestion()
                     return .handled
@@ -390,6 +417,7 @@ struct LauncherView: View {
                     switch model.mode {
                     case .prompt: model.submitPrompt()
                     case .command: model.runCommand()
+                    case .spaces: model.runSpace()
                     case .search, .sessions:
                         if press.modifiers.contains(.command) { model.copySelectedURL() } else { model.openSelected() }
                     }
