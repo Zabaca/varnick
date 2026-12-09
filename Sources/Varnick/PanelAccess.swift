@@ -22,7 +22,7 @@ enum PanelRefusal: Error {
     case problemsRemoved
     /// The arguments are not ones the tool takes.
     case bad(String)
-    /// An edit that changed nothing, with the reason: the tree's own refusal, or the user's caret being in the way.
+    /// A call that changed nothing, with the reason (`find_open` on a result with no tab to open).
     case refused(String)
     /// `keys` sent nothing, with the reason.
     case keysRefused(String)
@@ -78,7 +78,7 @@ enum PanelRefusal: Error {
         case .gone: "gone"
         case .problemsRemoved: "problems removed"
         case .bad: "bad arguments"
-        case .refused: "edit refused"
+        case .refused: "refused"
         case .keysRefused: "keys refused"
         case .keysStopped: "keys stopped"
         case .notDone(let kind, _): "not done: " + kind.word

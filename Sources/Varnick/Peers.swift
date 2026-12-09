@@ -1074,6 +1074,11 @@ final class PeerManager: ObservableObject {
         if head.op == nil, PeerJSON.decode(RemovedTaskRequestHead.self, from: line)?.tasks != nil {
             return PeerJSON.line(ScreenReply(text: "Tasks were removed from Varnick, so there is no task tool now. Restart this session to drop the tools from its list.", isError: true))
         }
+        // An `outline_append` request from a session still on an MCP server of a build that had the Outline (removed 2026-12-08): answered plainly for the same
+        // reason, as a `ScreenReply` that server can read. Told apart by its `outlineAppend` key.
+        if head.op == nil, PeerJSON.decode(RemovedOutlineAppendRequestHead.self, from: line)?.outlineAppend != nil {
+            return PeerJSON.line(ScreenReply(text: "The Outline was removed from Varnick, so there is no outline_append tool now. Restart this session to drop the tool from its list.", isError: true))
+        }
         // A voice session's search request (option 09 of `listening-never-answers`) is told apart the same way, by its own key.
         if head.op == nil, PeerJSON.decode(VoiceSearchRequestHead.self, from: line)?.search != nil {
             return await VoiceSearchAccess.shared.answer(line)
@@ -1190,6 +1195,11 @@ final class PeerManager: ObservableObject {
         Task { await refresh(from.id, confirming: true) }
         return true
     }
+}
+
+/// Just the `outlineAppend` key of an outline-append request an older MCP server may still send (`PeerManager.handle`).
+private struct RemovedOutlineAppendRequestHead: Decodable {
+    var outlineAppend: Int?
 }
 
 /// Just the `tasks` key of a task request an older MCP server may still send (`PeerManager.handle`).
