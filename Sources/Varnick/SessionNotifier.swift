@@ -148,6 +148,7 @@ final class SessionNotifier: ObservableObject {
         clearMacAsks()
         for id in deletions { clearDeletion(id) }
         for id in watchNotices { clearWatchNotice(id) }
+        for id in recordingNotices { clearRecordingNotice(id) }
         for notice in notices { clear(notice.id) }
     }
 
@@ -270,6 +271,24 @@ final class SessionNotifier: ObservableObject {
         clear(id)
     }
 
+    // MARK: A screen recording that stopped on its own
+
+    /// The notices of screen recordings that stopped on their own (`ScreenRecorder`), by a fresh id each: a menu line with a sound, cleared by choosing it, and
+    /// not behind the Notifications switches, as nothing else would tell the user. This Mac only, and not kept across a restart.
+    private(set) var recordingNotices: Set<UUID> = []
+
+    func raiseRecordingNotice(_ line: String) {
+        let id = UUID()
+        recordingNotices.insert(id)
+        notices.insert(Notice(id: id, kind: .message(line), runLine: line), at: 0)
+        play(.message(line))
+    }
+
+    func clearRecordingNotice(_ id: UUID) {
+        guard recordingNotices.remove(id) != nil else { return }
+        clear(id)
+    }
+
     /// One sound per notice; several in the same moment don't stack, but a louder one replaces a softer.
     private func play(_ kind: NoticeKind) {
         if Date().timeIntervalSince(lastSound) <= 0.5 {
@@ -301,7 +320,7 @@ final class SessionNotifier: ObservableObject {
         guard !notices.isEmpty else { return }
         let switches = Settings.shared.noticeSwitches
         let kept = notices.filter { notice in
-            if deletions.contains(notice.id) || watchNotices.contains(notice.id) { return true }
+            if deletions.contains(notice.id) || watchNotices.contains(notice.id) || recordingNotices.contains(notice.id) { return true }
             // A notice with no pane stands until it is chosen.
             if notice.runLine != nil { return switches.allows(notice.kind) }
             // The notice of a run nobody opened outlives its ended process: choosing it resumes the conversation.
