@@ -396,8 +396,10 @@ final class PanelAccess {
         case "pane":
             let target = try self.target(value, caller: caller)
             opensTab = true
-            if let tab = model.tabs.first(where: { $0.id == target || $0.sessions.contains { $0.id == target } }), !model.surface(of: tab).isPanel {
-                windowTab = tab
+            if let tab = model.tabs.first(where: { $0.id == target || $0.sessions.contains { $0.id == target } }) {
+                // A tab on a Space that isn't showing is the user's to bring up: no tool switches Space.
+                if let name = model.otherSpaceName(of: tab) { throw PanelRefusal.bad(LauncherModel.otherSpaceRefusal(name)) }
+                if !model.surface(of: tab).isPanel { windowTab = tab }
             }
             // A card's id is its tab's (ADR 0032): the tab comes up with its most urgent session focused. A session's is its pane's.
             if model.tabs.contains(where: { $0.id == target }) {
@@ -478,6 +480,8 @@ final class PanelAccess {
     private func panelText(_ model: LauncherModel, caller: UUID) -> String {
         let window = panelWindow
         var lines = ["Panel: " + [window?.isVisible == true ? "visible" : "hidden", window?.isKeyWindow == true ? "key" : "not key",].joined(separator: ", ")]
+        // The Space on screen (option 06 of `tabs-tied-to-one-window`): the panel is in none and shows over every one; no tool switches Space.
+        lines.append("Space: \(model.currentSpace.name) (the current one; the panel shows over every Space). Spaces: " + model.spaces.map(\.name).joined(separator: ", "))
         // The base view, then what lies over it.
         var focus: String
         var listsCaller = false
@@ -536,7 +540,8 @@ final class PanelAccess {
         for surface in model.windowSurfaces {
             let place = surface.window?.screen.map(\.localizedName) ?? "no display"
             let tab = surface.shown.map { "\"\($0.name ?? $0.focused.label)\" (\(id(for: $0.focused.id, caller: caller)))" } ?? "no tab"
-            lines.append("Tab window on \(place): \(tab)" + (surface.window?.isKeyWindow == true ? ", key" : ""))
+            let space = surface.space == model.currentSpaceID ? "" : " on the Space \(model.spaceName(of: surface)), which isn't showing"
+            lines.append("Tab window on \(place) (Space \(model.spaceName(of: surface))): \(tab)" + (surface.window?.isKeyWindow == true ? ", key" : "") + space)
         }
         lines.append("Focus: " + (window?.isKeyWindow == true || model.overlayHasKeyboard ? focus : "none now, the panel is not key (it would be \(focus))"))
         return lines.joined(separator: "\n")
@@ -548,6 +553,7 @@ final class PanelAccess {
         case .prompt: "a prompt for a new session"
         case .search: "a ? search"
         case .command: "a ! command list"
+        case .spaces: "a : Spaces list"
         }
     }
 

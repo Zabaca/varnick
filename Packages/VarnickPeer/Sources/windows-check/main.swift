@@ -1,7 +1,7 @@
 import Foundation
 import VarnickPeer
 
-// `make check-windows`: the pure rules of tab windows (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of
+// `make check-windows`: the pure rules of tab windows and of Spaces (`Spaces`, option 06, slice (a): what a switch orders and who has the keyboard, a closed window's heir, the `:` list, names, the ⌃⌥ digits, a new Space's display and the saved fallbacks) (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of
 // `tabs-tied-to-one-window`, slice 1) over made-up displays, with no Varnick and no screen: where a window goes when its display is gone and back and where a new one opens, what a tab dropped at a point does, where the launcher's and the board's overlays go, which window and pane a focus key reaches, and which tabs a strip lists, where a new tab lands, which tab a window shows after one goes and whether a window is a new, empty one. Neither Varnick nor this package has a test target; this is how `check-first-run` works. One `error:` line a failed case, exit 1 if there was any.
 
 var failures = 0
@@ -267,6 +267,89 @@ let boardSmall = BoardOverlay.frame(over: WindowRect(x: 0, y: 0, width: 600, hei
 expect("on a display smaller than it, it is cut down to the display", boardSmall == tiny.visible, "\(boardSmall)")
 let boardCorner = BoardOverlay.frame(over: WindowRect(x: 3000, y: -100, width: 400, height: 300), size: boardSize, within: right.visible)
 expect("a window at the display's corner leaves it inside the display", boardCorner.maxX == right.visible.maxX && boardCorner.y == right.visible.y, "\(boardCorner)")
+
+// MARK: Spaces (option 06, slice (a))
+
+func sid(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))! }
+let writing = Space(id: sid(1), name: "Writing")
+let ops = Space(id: sid(2), name: "Ops")
+let opsReview = Space(id: sid(3), name: "Ops review")
+let research = Space(id: sid(4), name: "Research")
+let spaces = [writing, ops, opsReview, research]
+typealias Place = Spaces.Place<String>
+// Windows in creation order, each with its Space.
+let spaceWindows: [(id: String, space: UUID)] = [("w1", sid(1)), ("w2", sid(2)), ("w3", sid(1)), ("w4", sid(2)), ("w5", sid(2))]
+
+let toOps = Spaces.switching(to: sid(2), windows: spaceWindows, lastKeyed: Place.window("w4"))
+expect("a switch orders out every window of the other Spaces and in the windows of the new one, in creation order", toOps.out == ["w1", "w3"] && toOps.in == ["w2", "w4", "w5"], "\(toOps)")
+expect("the keyboard goes to the window last keyed there", toOps.keyboard == .window("w4"), "\(toOps)")
+let noLast = Spaces.switching(to: sid(2), windows: spaceWindows, lastKeyed: nil)
+expect("with none last keyed it goes to the Space's first window", noLast.keyboard == .window("w2"), "\(noLast)")
+let staleLast = Spaces.switching(to: sid(2), windows: spaceWindows, lastKeyed: Place.window("w1"))
+expect("a last-keyed window of another Space, or one that is gone, is not taken", staleLast.keyboard == .window("w2") && Spaces.switching(to: sid(2), windows: spaceWindows, lastKeyed: Place.window("gone")).keyboard == .window("w2"))
+let panelLast = Spaces.switching(to: sid(2), windows: spaceWindows, lastKeyed: Place.panel)
+expect("the panel, last keyed there, has the keyboard back", panelLast.keyboard == .panel, "\(panelLast)")
+let emptySpace = Spaces.switching(to: sid(3), windows: spaceWindows, lastKeyed: nil)
+expect("a Space with no window has everything ordered out and the keyboard in the panel", emptySpace.out == ["w1", "w2", "w3", "w4", "w5"] && emptySpace.in.isEmpty && emptySpace.keyboard == .panel, "\(emptySpace)")
+let noPanel = Spaces.switching(to: sid(3), windows: spaceWindows, lastKeyed: Place.panel, panelExists: false)
+expect("with no panel (slice (d)) an empty Space leaves no one the keyboard, and a last-keyed panel is not taken", noPanel.keyboard == nil && Spaces.switching(to: sid(2), windows: spaceWindows, lastKeyed: Place.panel, panelExists: false).keyboard == .window("w2"))
+
+// A closed window's heir.
+let order = ["w2", "w4", "w5"]
+expect("a closed window's tabs go to the window before it", Spaces.heir(closing: "w4", order: order, holdsTabs: true) == .window("w2") && Spaces.heir(closing: "w5", order: order, holdsTabs: true) == .window("w4"))
+expect("the first window's go to the next", Spaces.heir(closing: "w2", order: order, holdsTabs: true) == .window("w4"))
+expect("the last window of a Space sends its tabs to the panel through slice (c), and an empty one does too", Spaces.heir(closing: "w1", order: ["w1"], holdsTabs: true) == .panel && Spaces.heir(closing: "w1", order: ["w1"], holdsTabs: false) == .panel)
+expect("with no panel (slice (d)) closing the last window that holds tabs is refused", Spaces.heir(closing: "w1", order: ["w1"], holdsTabs: true, panelExists: false) == .refused)
+expect("and an empty last window may close, to a blank stage", Spaces.heir(closing: "w1", order: ["w1"], holdsTabs: false, panelExists: false) == .stage)
+expect("a window not in the order is still given a heir", Spaces.heir(closing: "x", order: order, holdsTabs: true) == .window("w2"))
+
+// The `:` list.
+func names(_ typed: String, _ among: [Space] = spaces) -> [String] {
+    Spaces.rows(for: typed, among: among).map { row in
+        switch row {
+        case .space(let id): among.first { $0.id == id }?.name ?? "?"
+        case .new(let name): "New " + name
+        }
+    }
+}
+expect("nothing typed lists every Space in order and no New row", names("") == ["Writing", "Ops", "Ops review", "Research"] && names("  ") == names(""))
+expect("the exact name, ignoring case, comes first, then names that start with it, then names that contain it", names("ops") == ["Ops", "Ops review"], "\(names("ops"))")
+expect("a name that contains the text, and does not start with it, comes after the starts-with names", names("re") == ["Research", "Ops review", "New re"], "\(names("re"))")
+expect("an exact match, in any case, leaves no New row", !names("OPS").contains { $0.hasPrefix("New") } && !names("research").contains { $0.hasPrefix("New") })
+expect("a name that is only the start of another has the New row, since no name equals it", names("res").last == "New res" && names("wri") == ["Writing", "New wri"], "\(names("res"))")
+expect("text that matches nothing is only the New row", names("travel") == ["New travel"])
+expect("the New row's name is cut to 20 characters", names("a very long name for a space") == ["New a very long name for"], "\(names("a very long name for a space"))")
+let cutTwin = [Space(id: sid(9), name: "abcdefghijklmnopqrst")]
+expect("a long text that cuts to an existing name gets no New row", names("abcdefghijklmnopqrstuvwxyz", cutTwin).isEmpty, "\(names("abcdefghijklmnopqrstuvwxyz", cutTwin))")
+expect("text is trimmed, and the cut does not end on a space", names("  Travel  ") == ["New Travel"] && Spaces.normalized("abcdefghijklmnopqrs tuvwxyz") == "abcdefghijklmnopqrs", "\(Spaces.normalized("abcdefghijklmnopqrs tuvwxyz"))")
+expect("⇥ completes to a colon and the name", Spaces.completion(of: ops) == ":Ops")
+
+// Names.
+expect("no two names are equal ignoring case", Spaces.isTaken("WRITING", among: spaces) && !Spaces.isTaken("Writing", among: spaces, except: sid(1)) && !Spaces.isTaken("Travel", among: spaces))
+expect("a new Space from the menu is Space n, with the lowest n not taken", Spaces.nextName(among: [writing]) == "Space 1" && Spaces.nextName(among: [Space(id: sid(5), name: "Space 1"), Space(id: sid(6), name: "space 3")]) == "Space 2"
+       && Spaces.nextName(among: [Space(id: sid(5), name: "Space 1"), Space(id: sid(6), name: "Space 2")]) == "Space 3")
+
+// The ⌃⌥ digits.
+expect("a digit past the last Space reaches none, and one in range reaches that Space in creation order", Spaces.space(forDigit: 5, among: spaces) == nil && Spaces.space(forDigit: 1, among: spaces) == sid(1)
+       && Spaces.space(forDigit: 4, among: spaces) == sid(4) && Spaces.space(forDigit: 0, among: spaces) == nil && Spaces.space(forDigit: 10, among: spaces) == nil)
+expect("only the digits with a Space behind them are registered, up to nine", Spaces.registeredKeys(spaceCount: 1) == [1] && Spaces.registeredKeys(spaceCount: 3) == [1, 2, 3] && Spaces.registeredKeys(spaceCount: 12) == Array(1...9) && Spaces.registeredKeys(spaceCount: 0).isEmpty)
+
+// A new Space's display.
+expect("a new Space's window fills the display of the window the launcher was asked from", Spaces.displayForNewSpace(askedFrom: "LEFT", key: "RIGHT", among: all)?.id == "LEFT")
+expect("else the key window's display", Spaces.displayForNewSpace(askedFrom: nil, key: "RIGHT", among: all)?.id == "RIGHT" && Spaces.displayForNewSpace(askedFrom: "GONE", key: "RIGHT", among: all)?.id == "RIGHT")
+expect("else the main display", Spaces.displayForNewSpace(askedFrom: nil, key: nil, among: all)?.id == "MAIN" && Spaces.displayForNewSpace(askedFrom: "GONE", key: "GONE", among: all)?.id == "MAIN")
+expect("with no main display listed, the first; with none, none", Spaces.displayForNewSpace(askedFrom: nil, key: nil, among: [left, right])?.id == "LEFT" && Spaces.displayForNewSpace(askedFrom: nil, key: nil, among: []) == nil)
+
+// Decoding the saved Spaces.
+let saved: [(id: String, space: UUID?)] = [("a", sid(2)), ("b", nil), ("c", sid(99))]
+let plain = Spaces.resolve(spaces: spaces, current: sid(2), windows: saved)
+expect("a window keeps its Space, and one with none or an unknown one takes the current Space", plain.windowSpace == ["a": sid(2), "b": sid(2), "c": sid(2)] && plain.current == sid(2) && plain.spaces == spaces, "\(plain)")
+let unknownCurrent = Spaces.resolve(spaces: spaces, current: sid(99), windows: saved)
+expect("an unknown current Space is the first, and the windows with none follow it", unknownCurrent.current == sid(1) && unknownCurrent.windowSpace["b"] == sid(1) && unknownCurrent.windowSpace["a"] == sid(2) && unknownCurrent.windowSpace["c"] == sid(1), "\(unknownCurrent)")
+expect("no current Space saved is the first", Spaces.resolve(spaces: spaces, current: nil, windows: [(id: String, space: UUID?)]()).current == sid(1))
+let older = Spaces.resolve(spaces: nil, current: nil, windows: saved, newID: { sid(50) })
+expect("with no Spaces saved there is one, Space 1, current, holding every window", older.spaces == [Space(id: sid(50), name: "Space 1")] && older.current == sid(50) && older.windowSpace == ["a": sid(50), "b": sid(50), "c": sid(50)], "\(older)")
+expect("an empty saved list is the same as none, and a repeated id is kept once", Spaces.resolve(spaces: [], current: nil, windows: saved, newID: { sid(50) }).spaces.count == 1 && Spaces.resolve(spaces: [writing, writing, ops], current: nil, windows: saved).spaces == [writing, ops])
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-windows: \(failures) of \(cases) cases failed\n".utf8))

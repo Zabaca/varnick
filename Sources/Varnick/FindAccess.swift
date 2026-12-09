@@ -176,6 +176,8 @@ extension PanelAccess {
             }
             try refuseWhileBusy(model)
             let target = model.groupedByTab([row]).first { $0.isSession } ?? row
+            // Return in the launcher on a session's behalf: a tab on a Space that isn't showing is refused, since no tool switches Space.
+            if let name = model.otherSpaceName(holding: target) { throw PanelRefusal.bad(LauncherModel.otherSpaceRefusal(name)) }
             model.sessionIsChangingView = true
             let how = model.openMatch(target)
             model.sessionIsChangingView = false

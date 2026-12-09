@@ -437,12 +437,18 @@ struct SessionStore {
         var wanted: TabWindowPlacement.Wanted
         /// The id of the tab it shows; none shows its first tab.
         var shown: UUID?
+        /// The Space it is in (option 06 of `tabs-tied-to-one-window`). Optional so older files load; none, or an id that is no saved Space, is the current Space (`Spaces.resolve`).
+        var space: UUID?
     }
 
     struct State: Codable {
         /// The tab windows, by their ids (`SavedTab.window`). Optional so older files load, and an older build ignores it: its first save drops the windows and
         /// puts every tab in the panel, and ends nothing.
         var windows: [SavedWindow]?
+        /// The Spaces in creation order, and the current one, saved apart from the windows so a Space with no window is kept. Optional so older files load (`Spaces.resolve` says
+        /// what none comes to); a build before Spaces ignores both and its first save drops them.
+        var spaces: [Space]?
+        var currentSpace: UUID?
         /// The open tabs that run on this Mac. Another machine's tabs are `hostTabs`, so a build that doesn't know them doesn't restore their file, page
         /// and Transcript panes as this Mac's own.
         var tabs: [SavedTab]?

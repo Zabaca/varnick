@@ -61,10 +61,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     var listenHotKey: HotKey?
     var voiceHotKey: HotKey?
     var recordHotKey: HotKey?
+    /// ⌃⌥1 to ⌃⌥9, one for each Space that exists (`registerSpaceHotKeys`).
+    private var spaceHotKeys: [HotKey] = []
     private static let toggleHotKeyID: UInt32 = 1
     private static let listenHotKeyID: UInt32 = 3
     private static let voiceHotKeyID: UInt32 = 4
     private static let recordHotKeyID: UInt32 = 5
+    /// The Space keys' ids come after the four in use: this and the digit.
+    private static let spaceHotKeyBase: UInt32 = 5
     var statusItem: NSStatusItem!
     private var listenItem: NSMenuItem!
     private var recordItem: NSMenuItem!
@@ -89,6 +93,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The menu bar icon's dot while a notice stands (`SessionNotifier`), and the menu's items for them, found by this tag.
     private let noticeDot = NoticeDot()
     private static let noticeItemTag = 9001
+    /// The menu's Spaces and its New Space item, rebuilt as the menu opens (`showSpaceItems`).
+    private static let spaceItemTag = 9002
     var sizeSub: AnyCancellable?
     var settingsSubs: [AnyCancellable] = []
     let embedder = Embedder()
@@ -376,6 +382,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             Settings.shared.$overrides.combineLatest(Settings.shared.$recording)
                 .receive(on: RunLoop.main)
                 .sink { [weak self] _ in self?.registerHotKey() },
+            // One key for each Space that exists, registered again when one is made or deleted. After the publisher has sent: the new list is read.
+            model.$spaces.dropFirst()
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.registerSpaceHotKeys() },
             Settings.shared.$fontSize
                 .sink { [weak self] size in self?.model.applyFontSize(size) },
             // Turning Screen access off ends the sessions' tools at once, with no restart: each call reads the switch.
@@ -499,6 +509,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         listenHotKey = nil
         voiceHotKey = nil
         recordHotKey = nil
+        registerSpaceHotKeys()
         guard settings.recording == nil else { return }
         if let combo = settings.combo(.toggleLauncher) {
             // ⌃Space conflicts with "Select previous input source" if that macOS shortcut is on.
@@ -525,6 +536,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         showListening(Listener.shared.state)
         showRecording()
+    }
+
+    /// ⌃⌥ and a digit for each Space that exists, as bound, so a key with no Space behind it stays with the app that has it. Off while recording, as the others are.
+    private func registerSpaceHotKeys() {
+        spaceHotKeys = []
+        guard Settings.shared.recording == nil else { return }
+        for digit in Spaces.registeredKeys(spaceCount: model.spaces.count) {
+            guard let action = ShortcutAction.allCases.first(where: { $0.spaceDigit == digit }), let combo = Settings.shared.combo(action) else { continue }
+            spaceHotKeys.append(HotKey(id: Self.spaceHotKeyBase + UInt32(digit), keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { [weak self] in
+                self?.goToSpace(digit: digit)
+            })
+        }
+    }
+
+    /// The Space ⌃⌥`digit` reaches. Pressed while Varnick is hidden it shows Varnick on that Space; the current Space's key brings its windows forward.
+    private func goToSpace(digit: Int) {
+        guard let id = Spaces.space(forDigit: digit, among: model.spaces) else { return }
+        goToSpace(id)
+    }
+
+    private func goToSpace(_ id: UUID) {
+        if id != model.currentSpaceID { return model.switchSpace(to: id) }
+        if panel.isVisible { bringToFront() } else { show() }
     }
 
     /// Written by the SIGTERM handler, which may call only async-signal-safe functions: `write` to this pipe is one.
@@ -730,6 +764,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         restartItem.isHidden = !BuildUpgrade.menuRestartAvailable(database: model.store.path)
         updatesItem.isHidden = !Updates.shared.isRunning
         showNoticeItems(in: menu)
+        showSpaceItems(in: menu)
         // The elapsed time and whether Screen Recording is granted are read as the menu opens.
         showRecording()
         showVoiceItem()
@@ -796,6 +831,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         separator.tag = Self.noticeItemTag
         for (index, item) in (items + [clearAll, separator]).enumerated() { menu.insertItem(item, at: index) }
     }
+
+    /// The Spaces under Show Varnick, the current one checked, and New Space, as the menu opens.
+    private func showSpaceItems(in menu: NSMenu) {
+        for item in menu.items.reversed() where item.tag == Self.spaceItemTag { menu.removeItem(item) }
+        guard let shown = menu.items.firstIndex(of: showItem) else { return }
+        var items: [NSMenuItem] = []
+        let rule = NSMenuItem.separator()
+        rule.tag = Self.spaceItemTag
+        items.append(rule)
+        for (index, space) in model.spaces.enumerated() {
+            let key = ShortcutAction.allCases.first { $0.spaceDigit == index + 1 }.flatMap { Settings.shared.combo($0) }
+            let item = NSMenuItem(title: space.name + (key.map { " (\($0.label))" } ?? ""), action: #selector(spaceChosen(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = Self.spaceItemTag
+            item.representedObject = space.id
+            item.state = space.id == model.currentSpaceID ? .on : .off
+            items.append(item)
+        }
+        let new = NSMenuItem(title: "New Space", action: #selector(newSpaceFromMenu), keyEquivalent: "")
+        new.target = self
+        new.tag = Self.spaceItemTag
+        items.append(new)
+        for (offset, item) in items.enumerated() { menu.insertItem(item, at: shown + 1 + offset) }
+    }
+
+    @objc func spaceChosen(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? UUID else { return }
+        goToSpace(id)
+    }
+
+    @objc func newSpaceFromMenu() { model.makeSpace(named: nil) }
 
     /// Clears every standing notice as choosing it would, without showing any pane or Settings.
     @objc func clearNotices() {
@@ -970,7 +1036,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func bringToFront(keying requested: TabSurface? = nil, spaceWasUp: Bool = false) {
         NSApp.activate(ignoringOtherApps: true)
         let key = model.keyTarget(requested)
-        if !spaceWasUp { for surface in model.windowSurfaces where surface !== key { surface.window?.orderFrontRegardless() } }
+        // The current Space's windows only: those of the others stay ordered out (`LauncherModel.switchSpace`).
+        if !spaceWasUp { for surface in model.currentSpaceWindows where surface !== key { surface.window?.orderFrontRegardless() } }
         if model.overlaySurface != nil, let overlay, overlay.isVisible {
             // The launcher's overlay is up (the person came back to Varnick, or a window came forward under it): the keyboard is in its field, not in a window beneath.
             if !spaceWasUp { putPanelInFront() }

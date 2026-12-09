@@ -408,3 +408,12 @@ The app only orders windows, keys them and draws.
   - The keys for (b): try (a) first.
   - The size of the Settings overlay, in (c): recommended to keep today's size, cut to the display.
   - Whether closing a Space's last empty window should delete the Space: recommended no, as the prototype does.
+
+**As built, slice (a) (2026-12-09; ADR 0057).** Where the spec was silent:
+- The panel counts as a place the keyboard was last in a Space, so a switch back to a Space whose last-keyed place was the panel returns it there.
+- A closed window's first moved tab (in the one order of all tabs) is shown in the heir, whether or not the heir already showed one; the keyboard follows when the closed window had it or tabs moved.
+- The New Space row is not offered when the name, cut to 20 characters, equals a Space's, ignoring case, so no two names can be equal through the cut.
+- ↩ on the current Space in the panel's own search closes it as esc does (hides Varnick); over an overlay it closes the overlay.
+- A hidden Space's window is labelled in the move picker by the display it wants (`wanted.displayName`), "a display" if it has none.
+- After a restart the keyboard goes to the panel, as it did; each Space's first window has it on the first switch.
+- Not built here, left to (b): `Spaces` rules for rename, delete and move-here, and their checks.

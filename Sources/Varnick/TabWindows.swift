@@ -15,6 +15,9 @@ final class TabSurface: ObservableObject {
     /// A tab window's id, saved (`SessionStore.State.windows`); nil is the panel.
     let id: UUID?
     var isPanel: Bool { id == nil }
+    /// The Space a tab window is in (option 06 of `tabs-tied-to-one-window`), saved with it; nil for the panel, which is in none through slice (c). Set when the surface is made and,
+    /// in slice (b), when a window is moved to another Space.
+    var space: UUID?
     /// The tab on screen here. Nothing sets it but `LauncherModel.activate`, the model's own surface changes (a tab moved or ended) and a restore: that is the
     /// invariant: the `didSet` below works the strip out again, so it never lags the tab on screen (where-it-breaks, Windows). The panel's nil shows its search.
     @Published var shown: ClaudeTab? { didSet { strip.refresh() } }
@@ -204,7 +207,7 @@ struct EmptyTabWindow: View {
     }
 }
 
-/// The header's button in a tab window: closes the window, and its tabs go into the panel (ends nothing).
+/// The header's button in a tab window: closes the window, and its tabs go to the previous window of its Space (ends nothing).
 struct WindowCloseButton: View {
     @ObservedObject var model: LauncherModel
     let surface: TabSurface
@@ -219,7 +222,7 @@ struct WindowCloseButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
-        .help("Close this window: its tabs go into the panel and nothing ends" + (settings.combo(.closeTabWindow).map { " (\($0.label))" } ?? ""))
+        .help("Close this window: its tabs go to the previous window of its Space and nothing ends" + (settings.combo(.closeTabWindow).map { " (\($0.label))" } ?? ""))
     }
 }
 
@@ -413,9 +416,11 @@ extension LauncherModel {
 
     // MARK: Showing a tab in its window
 
-    /// Brings a tab window forward with the keyboard, and the rest of the Space with it if it was hidden (`showSpace`).
+    /// Brings a tab window forward with the keyboard, and the rest of the Space with it if it was hidden (`showSpace`). A window of another Space switches to that Space first
+    /// (`switchSpace`): with `activate`, the one place a Space is switched to show something.
     func bringForward(_ surface: TabSurface) {
         guard surface.window != nil else { return }
+        if let space = surface.space, space != currentSpaceID { return switchSpace(to: space, keying: surface) }
         showSpace(surface, false)
     }
 
@@ -545,7 +550,7 @@ extension LauncherModel {
     }
 
     /// The id of the display `surface`'s window is on.
-    private func displayID(of surface: TabSurface) -> String? {
+    func displayID(of surface: TabSurface) -> String? {
         // The panel's window is not the surface's (`window` is a tab window's).
         let window: NSWindow? = surface.isPanel ? NSApp.windows.first(where: { $0 is LauncherPanel }) : surface.window
         return window?.screen.flatMap { Self.display(of: $0)?.id }
@@ -586,12 +591,17 @@ extension LauncherModel {
         for display in displays {
             targets.append(MoveRow(target: .newWindow(display), title: "New window on \(display.name)", detail: display.id == here ? "this display" : ""))
         }
-        for other in windowSurfaces where other !== from {
+        func showing(_ surface: TabSurface) -> String { surface.shown.map { "showing " + ($0.name ?? $0.focused.label) } ?? "empty" }
+        for other in currentSpaceWindows where other !== from {
             let screen = other.window?.screen?.localizedName ?? "a display"
-            let showing = other.shown.map { "showing " + ($0.name ?? $0.focused.label) } ?? "empty"
-            targets.append(MoveRow(target: .window(other), title: "Window on \(screen)", detail: showing))
+            targets.append(MoveRow(target: .window(other), title: "Window on \(screen)", detail: showing(other)))
         }
         if !from.isPanel { targets.append(MoveRow(target: .panel, title: "The panel", detail: "")) }
+        // The other Spaces' windows, by the display each is meant for (a window that is ordered out may report no screen); choosing one follows the tab there (`activate`).
+        for other in windowSurfaces where other.space != currentSpaceID {
+            let screen = other.wanted.displayName ?? "a display"
+            targets.append(MoveRow(target: .window(other), title: "Space \(spaceName(of: other)) · Window on \(screen)", detail: showing(other)))
+        }
         moveSelection = targets.firstIndex { row in
             if case .newWindow(let display) = row.target { return display.id == preferred }
             return false
@@ -610,11 +620,13 @@ extension LauncherModel {
         pendingSplit = nil
         let source = moveFacts(of: tab)
         if let reason = PaneMove.refusal(of: source, pane: moved.label, machine: tab.host.map { PeerManager.shared.name(of: $0) }) { return moved.showRefusal(reason) }
-        let byID = Dictionary(shownTabs.map { (ObjectIdentifier($0), $0) }, uniquingKeysWith: { first, _ in first })
+        // Within the current Space: the tabs of other Spaces' windows and those windows are left out; the panel's tabs and the panel stay (through slice (c)).
+        let inSpace = shownTabs.filter { isInCurrentSpace(surface(of: $0)) }
+        let byID = Dictionary(inSpace.map { (ObjectIdentifier($0), $0) }, uniquingKeysWith: { first, _ in first })
         let displays = Self.currentDisplays()
         let here = displayID(of: from)
         func screen(of surface: TabSurface) -> String { surface.window?.screen?.localizedName ?? "a display" }
-        let rows = PaneMove.rows(moving: source.id, tabs: shownTabs.map(moveFacts(of:)), windows: [nil] + windowSurfaces.map(\.id), keyWindow: from.id, displays: displays.map(\.id))
+        let rows = PaneMove.rows(moving: source.id, tabs: inSpace.map(moveFacts(of:)), windows: [nil] + currentSpaceWindows.map(\.id), keyWindow: from.id, displays: displays.map(\.id))
         let targets = rows.compactMap { row -> MoveRow? in
             switch row.target {
             case .tab(let id):
@@ -722,9 +734,10 @@ extension LauncherModel {
     }
 
     /// A surface for a window, with its strip and the model watching it. No window yet.
-    func makeSurface(id: UUID, wanted: TabWindowPlacement.Wanted) -> TabSurface {
+    func makeSurface(id: UUID, wanted: TabWindowPlacement.Wanted, space: UUID) -> TabSurface {
         let surface = TabSurface(id: id)
         surface.wanted = wanted
+        surface.space = space
         watch(surface)
         return surface
     }
@@ -740,10 +753,10 @@ extension LauncherModel {
         openWindow(wanted: .filling(display, among: Self.currentDisplays()))
     }
 
-    /// A new tab window where `wanted` says, shown.
+    /// A new tab window where `wanted` says, shown, in the current Space.
     @discardableResult
     func openWindow(wanted: TabWindowPlacement.Wanted) -> TabSurface {
-        let surface = makeSurface(id: UUID(), wanted: wanted)
+        let surface = makeSurface(id: UUID(), wanted: wanted, space: currentSpaceID)
         windowSurfaces.append(surface)
         makeWindow(for: surface, placing: true)
         return surface
@@ -838,7 +851,8 @@ extension LauncherModel {
         }
     }
 
-    /// Closing a window (its button, or the Close window shortcut) ends nothing: its tabs go into the panel, and the one it showed comes up there.
+    /// Closing a window (its button, or the Close window shortcut) ends nothing: its tabs go to the previous window of its Space in ⌘` order (the next if it was the first), the
+    /// panel's only from the Space's last window (`Spaces.heir`), and the first of them comes up there. The keyboard follows if the closed window had it.
     func closeWindow(_ surface: TabSurface, handingKeyboardTo heir: TabSurface? = nil) {
         guard !surface.isPanel, windowSurfaces.contains(where: { $0 === surface }) else { return }
         // The launcher's overlay over this window goes with it.
@@ -846,9 +860,14 @@ extension LauncherModel {
         // A picker over this window goes with it; the move picker also lists windows as targets, so it goes whichever window it was asked in.
         if pickerSurface === surface { pendingSplit = nil }
         pendingMove = nil
-        let shown = surface.shown
+        let moving = tabs.filter { $0.windowID == surface.id }
         let hadKey = surface.window?.isKeyWindow == true
-        for tab in tabs where tab.windowID == surface.id { tab.windowID = nil }
+        // The panel is nil: it takes the tabs of a Space's last window, and is the heir while it exists (it does through slice (c)).
+        let landing: TabSurface? = switch surface.id.map({ Spaces.heir(closing: $0, order: windows(in: surface.space).compactMap(\.id), holdsTabs: !moving.isEmpty) }) {
+        case .window(let id)?: windowSurfaces.first { $0.id == id }
+        default: nil
+        }
+        for tab in moving { tab.windowID = landing?.id }
         windowSurfaces.removeAll { $0 === surface }
         surface.window?.orderOut(nil)
         surface.window?.contentView = nil
@@ -856,10 +875,11 @@ extension LauncherModel {
         surface.window = nil
         refreshStrips()
         saveSessions()
-        if lastKeyed === surface { lastKeyed = nil }
-        if let shown { activate(shown) }
-        // A window that had the keyboard hands it to the panel, even with no tab to move: ordering it out would leave no Space window key.
-        if shown != nil || hadKey { showSpace(shown == nil ? heir ?? panelSurface : panelSurface, false) }
+        for (space, keyed) in keyedInSpace where keyed === surface { keyedInSpace[space] = nil }
+        let first = moving.first { !$0.isHiddenRun }
+        if let first { activate(first) }
+        // A window that had the keyboard hands it on, even with no tab to move: ordering it out would leave no Space window key.
+        if first != nil || hadKey { showSpace(first == nil ? heir ?? landing ?? panelSurface : landing ?? panelSurface, false) }
     }
 
     /// The key that closes the key window, when a tab window is key.
@@ -876,13 +896,17 @@ extension LauncherModel {
         // A window ⌘⇧N made and nothing yet put in is never saved (`WindowTabs.isPendingNew`).
         let kept = windowSurfaces.filter { !WindowTabs.isPendingNew(made: $0.isNew, tabs: tabs(in: $0).count) }
         return kept.isEmpty ? nil : kept.compactMap { surface in
-            surface.id.map { SessionStore.SavedWindow(id: $0, wanted: surface.wanted, shown: surface.shown?.id) }
+            surface.id.map { SessionStore.SavedWindow(id: $0, wanted: surface.wanted, shown: surface.shown?.id, space: surface.space) }
         }
     }
 
-    /// Makes the surfaces of the saved windows, before the tabs are made, so each tab finds its window (`WindowTabs.owner`).
-    func restoreWindows(_ saved: [SessionStore.SavedWindow]) {
-        windowSurfaces = saved.map { makeSurface(id: $0.id, wanted: $0.wanted) }
+    /// Makes the Spaces and the surfaces of the saved windows, before the tabs are made, so each tab finds its window (`WindowTabs.owner`). What is missing or unknown comes to the
+    /// fallbacks of `Spaces.resolve`: nothing is hidden by surprise. The window last keyed in each Space is not saved: each Space's keyboard starts on its first window.
+    func restoreWindows(_ saved: [SessionStore.SavedWindow], spaces savedSpaces: [Space]?, current: UUID?) {
+        let resolved = Spaces.resolve(spaces: savedSpaces, current: current, windows: saved.map { (id: $0.id, space: $0.space) })
+        spaces = resolved.spaces
+        currentSpaceID = resolved.current
+        windowSurfaces = saved.map { makeSurface(id: $0.id, wanted: $0.wanted, space: resolved.windowSpace[$0.id] ?? resolved.current) }
     }
 
     /// After the tabs are made: each window shows the tab it showed, else its first.

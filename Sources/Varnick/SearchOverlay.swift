@@ -130,8 +130,10 @@ extension LauncherModel {
         settleNewWindow(over, keying: heir)
     }
 
-    /// Esc: an overlay closes and the keyboard goes back to the pane that had it; the panel's own search hides the Space, as it always did.
+    /// Esc: an overlay closes and the keyboard goes back to the pane that had it; the panel's own search hides the Space, as it always did. In the `:` list the first press
+    /// only clears back to the plain prompt.
     func escapeSearch() {
+        if mode == .spaces { return clearSpaceQuery() }
         if let over = overlaySurface { closeSearchOverlay(keying: over) } else { onDismiss() }
     }
 
