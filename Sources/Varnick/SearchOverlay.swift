@@ -153,6 +153,7 @@ extension LauncherModel {
         searchTarget = surface.isStage ? nil : surface
         overlaySurface = surface
         overlayContent = .board
+        board.startFilter(on: currentSpaceID, among: spaces)
         board.appear()
         presentOverlay(surface)
     }

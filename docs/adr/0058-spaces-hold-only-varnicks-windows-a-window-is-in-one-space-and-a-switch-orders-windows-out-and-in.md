@@ -73,3 +73,28 @@ The user tried Spaces by hand on 2026-12-09 and said: "does not work delete, del
 - **⌘⌫ no longer deletes a Space in the `:` list** (decided on 2026-12-09 by the session coordinating the work, on the user's behalf and not in their words; the user may reverse it). The search field edits text with ⌘⌫ (delete to the start of the line), so the key never reached the list, which is what the user saw; and a Space now goes by itself, so the key has nothing left to do. In the list ⌘⌫ is plain text editing again. `Spaces.deletion` stays, since the automatic removal uses it (its count of tabs, which only a key could have used, is gone). Rename (⌃R) and move window here (⇧↩) stay; reading AppKit's standard key bindings found no editing command on ⌃R and the same one on ⇧↩ as on ↩, so neither should be swallowed the way ⌘⌫ was, but this is unverified by running.
 
 Where each part is kept: the guide (Spaces), where-it-breaks (Windows), and a dated note on option 06.
+
+## Amendment, 2026-12-09: the session board filters its cards by Space
+
+The user asked for the session board to be filterable by Space, looked at a prototype of four places for the filter, and chose a list down the board's left side. The board's cards are all of the tabs' sessions, which is now more than one Space's, and finding the ones of the Space you are working in was a scan. The rule is `BoardSpaces` (`Packages/VarnickPeer`, checked by `make check-windows`); the board only draws it.
+
+What the user chose:
+
+- **The list:** All, a rule, each Space in order with its ⌃⌥ digit (as it is bound now) and its count of cards (a card is a tab, as the columns' counts are), a rule, then **No Space** with its count; a dot marks the current Space. Choosing a row filters all three columns (Running, Stopped, Completed), and the columns' counts follow.
+- **A card's Space is the Space of the window its tab sits in.** A card with no tab in a window here (a paired Mac's or a headless host's tab that no tab here shows, an ended or Completed tab, an unopened run, a tab whose window does not resolve) is in **No Space**, the wording the user accepted. A tab of another machine that is open here in a window of this Mac has that window's Space.
+- **Under All each card that has a Space carries a chip with its name beside its project pill;** with one Space chosen there is no chip.
+
+What follows was decided by the lead session coordinating the work (its brief to the builder), on the user's behalf and not in their words; the user may reverse any of it:
+
+- **The board opens on the current Space each time it is opened.** The choice is not remembered between openings.
+- **The list shows only while there are two or more Spaces,** and only on the Sessions tab; with one Space the board is as it was, and Runs is unchanged.
+- **⌘[ and ⌘] step the filter while the board's Sessions tab is up,** up and down the list All, the Spaces, No Space, wrapping, and **do not switch Space** there (they still do on Runs, over the launcher and Settings, and in a window). With one Space they are not taken by the board, so they are the Space switch's, as before. The arrows keep moving between cards; the board's hint shows only ⌘[ ⌘] (the lead's call: the prototype's "↑ ↓" hint was wrong for the real board).
+- **A selected card that the filter hides** hands the selection on as a card leaving the board does (`SessionBoard.neighbour`): the next card in its column that shows, else the one before it, else the first card that shows.
+- **Opening a card keeps what it did,** including the Space switch `activate` makes for a tab on another Space.
+- **A Space deleted or renamed while the board is up:** the list follows (it keeps the Space by id, so a rename changes only its row and chips), and a filter on a deleted Space falls back to All.
+- **A step onto a row with no cards, then onto one with cards, selects the first card that shows** (the board's opening rule), so ↩, D and R are never left with nothing selected.
+
+Decided by the builder, not in the lead's brief (the brief said to say what the board shows only where Panel access already reports board state, and to add no power):
+
+- **Panel access:** `board_read` still lists every card, so a session finds the ids of sessions the user's filter hides (they are what `send` and `pane_read` take); its first line says what the list shows while the board is up. The builder proposed this and the lead accepted it at review; that no power is added was the lead's brief. `panel` naming the filter with the board is the builder's alone. The Space of a card is not reported.
+- **The board reads the Spaces afresh at ⌘[ and ⌘]** and at each tick, so a Space made or deleted between ticks does not make a key switch Space instead of stepping the list.

@@ -94,7 +94,7 @@ struct BoardPanelView: PanelAccessView {
             + "project, the Mac it runs on when that is another, the turn and how long (\"Working 12m\") of its most urgent session, a mark "
             + "when that waits on the user and its note (\"Controlled on…\"). Under each card its "
             + "Claude sessions, each with its own id (the one `pane_read` takes), title, turn, background work, mark and note, and \"this "
-            + "session\" on the caller's own. It reads the board whether it is showing or not. "
+            + "session\" on the caller's own. It reads the board whether it is showing or not, and lists every card, whatever the board's Space list is filtered to (the first line says what it shows). "
             + "Before answering with the Sessions tab it asks the paired Macs and headless hosts what is open on them, unless they were asked in the last few "
             + "seconds, and waits up to 5 seconds for them; the reply names the machines that did not answer in time, whose cards are then missing or as last "
             + "fetched. The titles and notes go to Anthropic with this session.",
@@ -134,6 +134,8 @@ struct BoardPanelView: PanelAccessView {
         model.board.refresh()
         let now = Date()
         var lines = ["Session board, Sessions tab" + (model.boardShows ? "" : " (not showing)")]
+        // The board's list of Spaces filters what the user sees; this read lists every card, so a session still finds the others' ids.
+        if model.boardShows, let shown = model.board.filterText { lines.append("The board's Space list shows \(shown); the cards below are all of them, whatever it shows") }
         for column in SessionBoard.Column.allCases {
             let cards = model.board.cards(in: column)
             lines.append("\(column.title) (\(cards.count))" + (cards.isEmpty ? ": none" : ":"))

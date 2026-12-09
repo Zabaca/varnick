@@ -1,7 +1,7 @@
 import Foundation
 import VarnickPeer
 
-// `make check-windows`: the pure rules of tab windows and of Spaces (`Spaces`, option 06, slice (a): what a switch orders and who has the keyboard, a closed window's heir, the `:` list, names, the ⌃⌥ digits, a new Space's display, the saved fallbacks and which Spaces go when their last window does) (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of
+// `make check-windows`: the session board's Space filter (`BoardSpaces`), and the pure rules of tab windows and of Spaces (`Spaces`, option 06, slice (a): what a switch orders and who has the keyboard, a closed window's heir, the `:` list, names, the ⌃⌥ digits, a new Space's display, the saved fallbacks and which Spaces go when their last window does) (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of
 // `tabs-tied-to-one-window`, slice 1) over made-up displays, with no Varnick and no screen: where a window goes when its display is gone and back and where a new one opens, what a tab dropped at a point does, where the launcher's and the board's overlays go, which window and pane a focus key reaches, and which tabs a strip lists, where a new tab lands, which tab a window shows after one goes and whether a window is a new, empty one. Neither Varnick nor this package has a test target; this is how `check-first-run` works. One `error:` line a failed case, exit 1 if there was any.
 
 var failures = 0
@@ -481,6 +481,35 @@ expect("the last window of a Space is closed when empty and refused with the rea
 expect("a window that is not the Space's last closes whatever it holds", Stage.closeRefusal(order: [windowA, windowB], closing: windowA, holdsTabs: true) == nil)
 expect("with no panel, the last window closed empty leaves a blank stage and holding tabs is refused", Spaces.heir(closing: windowA, order: [windowA], holdsTabs: false, panelExists: false) == .stage && Spaces.heir(closing: windowA, order: [windowA], holdsTabs: true, panelExists: false) == .refused)
 expect("a switch to a Space with no window gives the keyboard to nobody once the panel is gone", Spaces.switching(to: sid(1), windows: [(id: "h", space: sid(2))], lastKeyed: nil, panelExists: false).keyboard == nil)
+
+// The session board's Space filter (ADR 0058's amendment of 2026-12-09).
+typealias BF = BoardSpaces.Filter
+let boardSpaces = [writing, ops, research]
+// Cards, by the Space of the window their tab is in: two in Writing, one in Ops, none in Research, three in no window.
+let cardSpaces: [UUID?] = [sid(1), sid(1), sid(2), nil, nil, nil]
+expect("the board opens on the current Space, whichever it is", BoardSpaces.opening(current: sid(2), among: boardSpaces) == .space(sid(2)) && BoardSpaces.opening(current: sid(1), among: boardSpaces) == .space(sid(1)))
+expect("with one Space the board opens on All and shows no list", BoardSpaces.opening(current: sid(1), among: [writing]) == .all && !BoardSpaces.listShows(spaceCount: 1) && !BoardSpaces.listShows(spaceCount: 0) && BoardSpaces.listShows(spaceCount: 2))
+expect("a current Space that is not in the list opens on All", BoardSpaces.opening(current: sid(99), among: boardSpaces) == .all)
+expect("All shows every card", cardSpaces.allSatisfy { BoardSpaces.shows(.all, cardSpace: $0) })
+expect("a Space shows only its cards", BoardSpaces.count(.space(sid(1)), cardSpaces: cardSpaces) == 2 && BoardSpaces.count(.space(sid(2)), cardSpaces: cardSpaces) == 1 && BoardSpaces.count(.space(sid(4)), cardSpaces: cardSpaces) == 0)
+expect("No Space shows the cards whose tab is in no window", BoardSpaces.count(.noSpace, cardSpaces: cardSpaces) == 3 && !BoardSpaces.shows(.noSpace, cardSpace: sid(1)))
+expect("every card is in exactly one row besides All", BoardSpaces.rows(among: boardSpaces).dropFirst().map { BoardSpaces.count($0, cardSpaces: cardSpaces) }.reduce(0, +) == cardSpaces.count
+       && BoardSpaces.count(.all, cardSpaces: cardSpaces) == cardSpaces.count)
+expect("the list is All, the Spaces in order, then No Space, whether or not a row has cards", BoardSpaces.rows(among: boardSpaces) == [.all, .space(sid(1)), .space(sid(2)), .space(sid(4)), .noSpace])
+expect("a card's Space is its window's, and none for no window", BoardSpaces.cardSpace(windowSpace: sid(2), among: boardSpaces) == sid(2) && BoardSpaces.cardSpace(windowSpace: nil, among: boardSpaces) == nil)
+expect("a window in a Space that is not listed leaves its card in No Space", BoardSpaces.cardSpace(windowSpace: sid(99), among: boardSpaces) == nil)
+expect("⌘] goes down the list and ⌘[ up it", BoardSpaces.step(from: .all, by: 1, among: boardSpaces) == .space(sid(1)) && BoardSpaces.step(from: .space(sid(2)), by: 1, among: boardSpaces) == .space(sid(4))
+       && BoardSpaces.step(from: .space(sid(4)), by: 1, among: boardSpaces) == .noSpace && BoardSpaces.step(from: .space(sid(2)), by: -1, among: boardSpaces) == .space(sid(1)) && BoardSpaces.step(from: .space(sid(1)), by: -1, among: boardSpaces) == .all)
+expect("the steps wrap: ⌘] on No Space goes to All, ⌘[ on All to No Space", BoardSpaces.step(from: .noSpace, by: 1, among: boardSpaces) == .all && BoardSpaces.step(from: .all, by: -1, among: boardSpaces) == .noSpace)
+expect("with one Space, or none, the keys step nothing and are left to the Space switch", BoardSpaces.step(from: .all, by: 1, among: [writing]) == nil && BoardSpaces.step(from: .all, by: -1, among: []) == nil)
+expect("two Spaces: the list is four rows and every step moves", BoardSpaces.step(from: .all, by: 1, among: [writing, ops]) == .space(sid(1)) && BoardSpaces.rows(among: [writing, ops]).count == 4)
+expect("a chosen Space that was deleted falls back to All", BoardSpaces.resolved(.space(sid(3)), among: boardSpaces) == .all && BoardSpaces.resolved(.space(sid(2)), among: boardSpaces) == .space(sid(2)))
+expect("All and No Space are never lost to a deleted Space", BoardSpaces.resolved(.all, among: boardSpaces) == .all && BoardSpaces.resolved(.noSpace, among: boardSpaces) == .noSpace)
+expect("a Space deleted down to one makes the filter All, as the list goes", BoardSpaces.resolved(.space(sid(1)), among: [writing]) == .all && BoardSpaces.resolved(.noSpace, among: [writing]) == .all)
+expect("a step from a filter on a deleted Space starts from All", BoardSpaces.step(from: .space(sid(3)), by: 1, among: boardSpaces) == .space(sid(1)) && BoardSpaces.step(from: .space(sid(3)), by: -1, among: boardSpaces) == .noSpace)
+expect("a renamed Space is the same row: the filter is by id", BoardSpaces.resolved(.space(sid(2)), among: [writing, Space(id: sid(2), name: "Operations"), research]) == .space(sid(2)))
+expect("a chip shows only under All and only on a card with a Space", BoardSpaces.showsChip(under: .all, cardSpace: sid(1)) && !BoardSpaces.showsChip(under: .all, cardSpace: nil)
+       && !BoardSpaces.showsChip(under: .space(sid(1)), cardSpace: sid(1)) && !BoardSpaces.showsChip(under: .noSpace, cardSpace: nil))
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-windows: \(failures) of \(cases) cases failed\n".utf8))

@@ -170,6 +170,8 @@ final class SessionBoard: ObservableObject {
         var note: String?
         /// A paired Mac's open tab that no tab here shows: opening it shows its card, and Done has its host close it.
         var hasNoPane = false
+        /// The Space of the window the tab sits in; nil for a tab in no window (`BoardSpaces.cardSpace`): a paired Mac's tab that no tab here shows, an ended or Completed one, an unopened run's.
+        var space: UUID?
 
         /// The session the card sits for: the most urgent, the first in layout order among equals.
         var lead: Line {
@@ -240,6 +242,11 @@ final class SessionBoard: ObservableObject {
     /// a second press does it.
     @Published private(set) var confirming: Question?
     @Published private(set) var tab = Tab.sessions
+    /// The Spaces as the last read found them, and the current one: the list's rows and the chips' names (`refresh`).
+    @Published private(set) var spaces: [Space] = []
+    @Published private(set) var currentSpace: UUID?
+    /// The list's choice. It is set to the current Space each time the board opens (`startFilter`), never saved; `filter` is what is in force.
+    @Published private var chosen = BoardSpaces.Filter.all
     /// The Runs tab: every run of every automation, newest first.
     let runs = RunsBoard()
 
@@ -252,6 +259,77 @@ final class SessionBoard: ObservableObject {
     private var ticker: Task<Void, Never>?
 
     func cards(in column: Column) -> [Card] { cards.filter { $0.column == column } }
+
+    /// What is in force: the list's choice, All while the list is not shown or when the chosen Space has gone (`BoardSpaces.resolved`).
+    var filter: BoardSpaces.Filter { BoardSpaces.resolved(chosen, among: spaces) }
+
+    /// The cards the board shows under the filter, in tab order; a column is the ones whose `column` it is. `cards` stays whole, for `board_read` and the ids a session sends to.
+    var visibleCards: [Card] {
+        let filter = filter
+        return filter == .all ? cards : cards.filter { BoardSpaces.shows(filter, cardSpace: $0.space) }
+    }
+
+    func visibleCards(in column: Column) -> [Card] { visibleCards.filter { $0.column == column } }
+
+    /// How many cards a row of the list counts.
+    func count(_ row: BoardSpaces.Filter) -> Int { BoardSpaces.count(row, cardSpaces: cards.map(\.space)) }
+
+    /// The list shows beside the Sessions tab's columns while there are two or more Spaces.
+    var showsSpaceList: Bool { tab == .sessions && BoardSpaces.listShows(spaceCount: spaces.count) }
+
+    /// What the list has chosen, in a word for Panel access; nil while the list is not shown.
+    var filterText: String? {
+        guard showsSpaceList else { return nil }
+        switch filter {
+        case .all: return "every Space"
+        case .space(let id): return "Space " + (name(of: id) ?? "")
+        case .noSpace: return "the tabs in no Space"
+        }
+    }
+
+    func name(of space: UUID?) -> String? { spaces.first { $0.id == space }?.name }
+
+    /// The name of a Space for a chip, nil when `filter` is not All or the card has none (`BoardSpaces.showsChip`).
+    func chipName(of card: Card) -> String? {
+        BoardSpaces.showsChip(under: filter, cardSpace: card.space) ? name(of: card.space) : nil
+    }
+
+    /// The board opens on the current Space (the user's choice is not kept between openings; ADR 0058's amendment of 2026-12-09).
+    func startFilter(on current: UUID, among spaces: [Space]) {
+        self.spaces = spaces
+        currentSpace = current
+        chosen = BoardSpaces.opening(current: current, among: spaces)
+    }
+
+    /// A row of the list, clicked or stepped to. The selection moves to the card that takes its place when the selected one is filtered out, as when it leaves the board
+    /// (`neighbour`); with none selected (a row with no cards was passed through) the first card that shows, as the board's opening does.
+    func choose(_ row: BoardSpaces.Filter) {
+        let before = visibleCards
+        chosen = row
+        keepSelectionVisible(from: before)
+        if selection == nil { selection = Self.moved(nil, in: visibleCards, .down) }
+    }
+
+    /// ⌘] (1) and ⌘[ (-1) on Sessions with the list showing: the next row up or down the list. False when they are not the board's, and the Space switch takes them.
+    func stepFilter(by step: Int) -> Bool {
+        // The Spaces as they are now, not as the last tick read them.
+        syncSpaces()
+        guard tab == .sessions, let next = BoardSpaces.step(from: filter, by: step, among: spaces) else { return false }
+        choose(next)
+        return true
+    }
+
+    private func syncSpaces() {
+        guard let model else { return }
+        if spaces != model.spaces { spaces = model.spaces }
+        if currentSpace != model.currentSpaceID { currentSpace = model.currentSpaceID }
+    }
+
+    private func keepSelectionVisible(from before: [Card]) {
+        let now = visibleCards
+        guard let selection, !now.contains(where: { $0.id == selection }) else { return }
+        self.selection = Self.neighbour(of: selection, in: before, surviving: now)
+    }
 
     // MARK: Showing
 
@@ -273,8 +351,8 @@ final class SessionBoard: ObservableObject {
         model?.refreshPeerRecentForBoard()
         refresh()
         if selection == nil {
-            selection = model?.activeTab.flatMap { active in cards.first { $0.id == active.id }?.id }
-                ?? Self.moved(nil, in: cards, .down)
+            selection = model?.activeTab.flatMap { active in visibleCards.first { $0.id == active.id }?.id }
+                ?? Self.moved(nil, in: visibleCards, .down)
         }
     }
 
@@ -326,6 +404,9 @@ final class SessionBoard: ObservableObject {
     /// Completed ones. A tab of a Mac no longer paired is hidden.
     func refresh() {
         guard let model else { return }
+        // What was shown before the cards and the Spaces are read again, for the card that takes the selection's place.
+        let previous = visibleCards
+        syncSpaces()
         var next: [Card] = []
         for tab in model.shownTabs {
             if let card = card(for: tab, model) { next.append(card) }
@@ -348,11 +429,8 @@ final class SessionBoard: ObservableObject {
             .sorted { doneAt($0.element) != doneAt($1.element) ? doneAt($0.element) > doneAt($1.element) : $0.offset < $1.offset }.map(\.element)
         next = next.filter { $0.column != .completed } + completed
         if let confirming, !next.contains(where: { $0.id == confirming.id && $0.asksBeforeDone }) { self.confirming = nil }
-        let previous = cards
         if next != cards { cards = next }
-        if let selection, !next.contains(where: { $0.id == selection }) {
-            self.selection = Self.neighbour(of: selection, in: previous, surviving: next)
-        }
+        keepSelectionVisible(from: previous)
         if tab == .runs { runs.refresh() }
     }
 
@@ -381,7 +459,14 @@ final class SessionBoard: ObservableObject {
                     hostName: titled.hostName,
                     folder: titled.record.folderName,
                     lines: claude.map(line(for:)),
-                    note: model.hostAsk[tab.id]?.text)
+                    note: model.hostAsk[tab.id]?.text,
+                    space: space(of: tab, model))
+    }
+
+    /// The Space of the window a tab sits in; the stage, which is no window of one, and a window that does not resolve are no Space.
+    private func space(of tab: ClaudeTab, _ model: LauncherModel) -> UUID? {
+        let surface = model.surface(of: tab)
+        return BoardSpaces.cardSpace(windowSpace: surface.isStage ? nil : surface.space, among: spaces)
     }
 
     private func line(for pane: ClaudeSession) -> Card.Line {
@@ -439,7 +524,8 @@ final class SessionBoard: ObservableObject {
 
     /// The keys the board takes: Tab and ⇧Tab switch tabs; the Runs tab takes the rest while it shows (`RunsBoard.key`). On
     /// Sessions, ←/→ column, ↑/↓ card, ↩ opens, D, the End session key and the Mark tab done key mark done, R and the
-    /// Restart session key restart, esc cancels a question and otherwise closes. A modified ↩ is taken and does nothing; anything else goes on.
+    /// Restart session key restart, esc cancels a question and otherwise closes. With two or more Spaces ⌘[ and ⌘] (Previous and Next Space) step the Space list instead of switching
+    /// Space. A modified ↩ is taken and does nothing; anything else goes on.
     func key(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(KeyCombo.relevant)
         if Int(event.keyCode) == kVK_Tab, flags.isSubset(of: .shift) {
@@ -455,15 +541,17 @@ final class SessionBoard: ObservableObject {
         case kVK_Return, kVK_ANSI_KeypadEnter: if plain { openSelected() }
         case kVK_Escape where plain:
             if confirming != nil { confirming = nil } else { model?.closeBoard() }
-        case kVK_LeftArrow where plain: selection = Self.moved(selection, in: cards, .left)
-        case kVK_RightArrow where plain: selection = Self.moved(selection, in: cards, .right)
-        case kVK_UpArrow where plain: selection = Self.moved(selection, in: cards, .up)
-        case kVK_DownArrow where plain: selection = Self.moved(selection, in: cards, .down)
+        case kVK_LeftArrow where plain: selection = Self.moved(selection, in: visibleCards, .left)
+        case kVK_RightArrow where plain: selection = Self.moved(selection, in: visibleCards, .right)
+        case kVK_UpArrow where plain: selection = Self.moved(selection, in: visibleCards, .up)
+        case kVK_DownArrow where plain: selection = Self.moved(selection, in: visibleCards, .down)
         case kVK_ANSI_D where plain: doneSelected()
         case kVK_ANSI_R where plain: restartSelected()
         default:
-            guard let action = Settings.shared.action(for: event),
-                  action == .endPane || action == .doneSession || action == .restartSession else { return false }
+            guard let action = Settings.shared.action(for: event) else { return false }
+            // Previous Space and Next Space step the list while it shows; with one Space, or on Runs, they are the Space switch's, as before.
+            if action == .previousSpace || action == .nextSpace { return stepFilter(by: action == .nextSpace ? 1 : -1) }
+            guard action == .endPane || action == .doneSession || action == .restartSession else { return false }
             // With no card selected, nothing: the key is still taken, never let through to the tab.
             if action == .restartSession { restartSelected() } else { doneSelected() }
         }
@@ -623,16 +711,22 @@ struct SessionBoardView: View {
 
             switch board.tab {
             case .sessions:
-                // The times count from the clock, so they redraw each second without the board publishing.
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    HStack(alignment: .top, spacing: 8) {
-                        ForEach(SessionBoard.Column.allCases) { column in
-                            BoardColumn(board: board, column: column, now: context.date)
-                        }
+                HStack(alignment: .top, spacing: 0) {
+                    if board.showsSpaceList {
+                        BoardSpaceList(board: board)
+                        Theme.hairline.frame(width: 1)
                     }
-                    .padding(6)
+                    // The times count from the clock, so they redraw each second without the board publishing.
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        HStack(alignment: .top, spacing: 8) {
+                            ForEach(SessionBoard.Column.allCases) { column in
+                                BoardColumn(board: board, column: column, now: context.date)
+                            }
+                        }
+                        .padding(6)
+                    }
+                    .frame(maxHeight: .infinity, alignment: .top)
                 }
-                .frame(maxHeight: .infinity, alignment: .top)
             case .runs:
                 RunsBoardView(board: board.runs)
             }
@@ -658,7 +752,7 @@ private struct BoardColumn: View {
     @State private var targeted = false
 
     var body: some View {
-        let cards = board.cards(in: column)
+        let cards = board.visibleCards(in: column)
         let needing = cards.filter { card in card.closed == nil && card.lines.contains { $0.turn == .permission } }.count
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 7) {
@@ -693,7 +787,7 @@ private struct BoardColumn: View {
                                     .strokeBorder(Theme.hairline, style: StrokeStyle(lineWidth: 1, dash: [4])))
                         }
                         ForEach(cards) { card in
-                            BoardCardView(card: card, now: now, selected: board.selection == card.id,
+                            BoardCardView(card: card, now: now, selected: board.selection == card.id, spaceName: board.chipName(of: card),
                                           confirming: board.confirming?.id == card.id ? board.confirming?.kind : nil,
                                           done: { board.done(card.id) }, restart: { board.restart(card.id) }, keep: board.keep)
                                 .id(card.id)
@@ -737,6 +831,8 @@ private struct BoardCardView: View {
     let card: SessionBoard.Card
     let now: Date
     let selected: Bool
+    /// The name of the card's Space, when the board shows every Space (`SessionBoard.chipName`).
+    let spaceName: String?
     /// The card asks whether to end a working session, or whether to restart it.
     let confirming: SessionQuestionKind?
     /// End it.
@@ -748,8 +844,11 @@ private struct BoardCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(card.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-            if !card.pills.words.isEmpty {
-                HStack(spacing: 6) { SessionPillBadges(pills: card.pills, hostName: card.hostName) }
+            if !card.pills.words.isEmpty || spaceName != nil {
+                HStack(spacing: 6) {
+                    SessionPillBadges(pills: card.pills, hostName: card.hostName)
+                    if let spaceName { WordBadge(text: spaceName, tint: Theme.sourceColor("transcript")).lineLimit(1).truncationMode(.tail) }
+                }
             }
             HStack(spacing: 6) {
                 if card.pills.project == nil {
@@ -812,6 +911,68 @@ private struct BoardCardView: View {
     private func lineText(_ line: SessionBoard.Card.Line) -> String {
         let text = card.closed == nil ? line.turnText(at: now) : ""
         return line.note.map { text.isEmpty ? $0 : text + " · " + $0 } ?? text
+    }
+}
+
+/// The list down the Sessions tab's left side (shown from two Spaces): `BoardSpaces.rows`, so the order drawn is the order checked: All, each Space with its digit key and its count,
+/// then No Space; a dot marks the current Space. A row filters the three columns (`SessionBoard.choose`); ⌘[ and ⌘] step it.
+private struct BoardSpaceList: View {
+    @ObservedObject var board: SessionBoard
+
+    static let width: CGFloat = 196
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Spaces").font(.system(size: 11.5)).foregroundStyle(.secondary).padding(.leading, 8).padding(.bottom, 4)
+            ForEach(BoardSpaces.rows(among: board.spaces), id: \.self) { row in
+                if row == .noSpace { rule }
+                line(row)
+                if row == .all { rule }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                Text("Step").foregroundStyle(.secondary)
+                ShortcutHint(label: "", action: .previousSpace)
+                ShortcutHint(label: "", action: .nextSpace)
+            }
+            .font(.system(size: 11.5))
+            .padding(.leading, 8)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 10)
+        .frame(width: Self.width)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var rule: some View { Theme.hairline.frame(height: 1).padding(.vertical, 4).padding(.horizontal, 4) }
+
+    private func line(_ row: BoardSpaces.Filter) -> some View {
+        let on = board.filter == row
+        var title = "All"
+        var digit: ShortcutAction?
+        var current = false
+        switch row {
+        case .all: break
+        case .noSpace: title = "No Space"
+        case .space(let id):
+            title = board.name(of: id) ?? ""
+            current = id == board.currentSpace
+            digit = board.spaces.firstIndex { $0.id == id }.flatMap { index in ShortcutAction.allCases.first { $0.spaceDigit == index + 1 } }
+        }
+        return Button { board.choose(row) } label: {
+            HStack(spacing: 6) {
+                Circle().fill(current ? Theme.sourceColor("transcript") : .clear).frame(width: 6, height: 6)
+                Text(title).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 2)
+                if let digit { ShortcutHint(label: "", action: digit) }
+                Text("\(board.count(row))").foregroundStyle(.secondary).monospacedDigit()
+            }
+            .font(.system(size: 11.5, weight: on ? .medium : .regular))
+            .foregroundStyle(on ? Color.primary : Color.secondary)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(on ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 

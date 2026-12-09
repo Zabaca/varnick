@@ -453,7 +453,7 @@ final class PanelAccess {
         // The session board, Settings, Resources and the cards are overlays too (a card is told below, by which one it is).
         if let over = model.overlaySurface, model.overlayContent != .card {
             var what: String = switch model.overlayContent {
-            case .board: "the session board" + (model.board.tab == .sessions ? ", Sessions tab" : ", Runs tab")
+            case .board: "the session board" + (model.board.tab == .sessions ? ", Sessions tab" + (model.board.filterText.map { " showing " + $0 } ?? "") : ", Runs tab")
             case .settings: "Settings"
             case .resources: "Resources"
             case .launcher, .card: "the launcher (the search: \(Self.modeText(model.mode)); the field is \(model.query.isEmpty ? "empty" : "not empty"))"
