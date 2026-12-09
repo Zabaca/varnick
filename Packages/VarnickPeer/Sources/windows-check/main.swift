@@ -336,6 +336,16 @@ expect("a digit past the last Space reaches none, and one in range reaches that 
 expect("only the digits with a Space behind them are registered, up to nine", Spaces.registeredKeys(spaceCount: 2) == [1, 2] && Spaces.registeredKeys(spaceCount: 3) == [1, 2, 3] && Spaces.registeredKeys(spaceCount: 12) == Array(1...9))
 expect("with one Space (or none) no digit is registered, so the keys stay with the apps that have them", Spaces.registeredKeys(spaceCount: 1).isEmpty && Spaces.registeredKeys(spaceCount: 0).isEmpty)
 
+// ⌘[ and ⌘]: the Space before or after the current one, wrapping.
+expect("⌘] goes to the next Space in order and ⌘[ to the one before", Spaces.neighbour(of: sid(1), by: 1, among: spaces) == sid(2) && Spaces.neighbour(of: sid(3), by: -1, among: spaces) == sid(2)
+       && Spaces.neighbour(of: sid(2), by: 1, among: spaces) == sid(3))
+expect("⌘] on the last Space wraps to the first, and ⌘[ on the first to the last", Spaces.neighbour(of: spaces[spaces.count - 1].id, by: 1, among: spaces) == sid(1)
+       && Spaces.neighbour(of: sid(1), by: -1, among: spaces) == spaces[spaces.count - 1].id)
+expect("two Spaces: each key goes to the other", Spaces.neighbour(of: sid(1), by: 1, among: [spaces[0], spaces[1]]) == sid(2) && Spaces.neighbour(of: sid(1), by: -1, among: [spaces[0], spaces[1]]) == sid(2))
+expect("one Space, or none: the keys go nowhere and are not taken", Spaces.neighbour(of: sid(1), by: 1, among: [spaces[0]]) == nil && Spaces.neighbour(of: sid(1), by: -1, among: [spaces[0]]) == nil
+       && Spaces.neighbour(of: sid(1), by: 1, among: []) == nil)
+expect("a current Space not in the list goes to the first forward and the last back", Spaces.neighbour(of: sid(99), by: 1, among: spaces) == sid(1) && Spaces.neighbour(of: sid(99), by: -1, among: spaces) == spaces[spaces.count - 1].id)
+
 // What is the `:` list and what is a prompt.
 for typed in [":", ":w", ":Writing", ":Ops review", ":Space 1", ":a very long name for", ":é", ":日本語", ":2"] {
     expect("\(typed) is the Spaces list", Spaces.isQuery(typed))

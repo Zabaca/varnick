@@ -90,6 +90,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     case webAddress, webReload
     case fontBigger, fontSmaller, fontReset
     case goToSpace1, goToSpace2, goToSpace3, goToSpace4, goToSpace5, goToSpace6, goToSpace7, goToSpace8, goToSpace9
+    case previousSpace, nextSpace
 
     var id: String { rawValue }
 
@@ -115,7 +116,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     var isSwap: Bool { self == .swapLeft || self == .swapDown || self == .swapUp || self == .swapRight }
 
     /// A default added after users bound keys: it takes no key a user already gave another action (`Settings.combo`).
-    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .recordCall || self == .maximizePane || self == .movePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow || spaceDigit != nil }
+    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .recordCall || self == .maximizePane || self == .movePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow || self == .previousSpace || self == .nextSpace || spaceDigit != nil }
 
     var title: String {
         switch self {
@@ -160,6 +161,8 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .fontReset: "Default text size"
         case .goToSpace1, .goToSpace2, .goToSpace3, .goToSpace4, .goToSpace5, .goToSpace6, .goToSpace7, .goToSpace8, .goToSpace9:
             "Go to Space \(spaceDigit ?? 0) (anywhere; the Spaces in order, while there are two or more)"
+        case .previousSpace: "Previous Space (in a Varnick window; wraps; while there are two or more)"
+        case .nextSpace: "Next Space (in a Varnick window; wraps; while there are two or more)"
         }
     }
 
@@ -172,7 +175,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
              .swapLeft, .swapDown, .swapUp, .swapRight, .maximizePane, .movePane: "Splits"
         case .webAddress, .webReload: "Web"
         case .fontBigger, .fontSmaller, .fontReset: "Terminal"
-        case .goToSpace1, .goToSpace2, .goToSpace3, .goToSpace4, .goToSpace5, .goToSpace6, .goToSpace7, .goToSpace8, .goToSpace9: "Spaces"
+        case .goToSpace1, .goToSpace2, .goToSpace3, .goToSpace4, .goToSpace5, .goToSpace6, .goToSpace7, .goToSpace8, .goToSpace9, .previousSpace, .nextSpace: "Spaces"
         }
     }
 
@@ -227,6 +230,8 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .goToSpace7: KeyCombo(keyCode: kVK_ANSI_7, [.control, .option])
         case .goToSpace8: KeyCombo(keyCode: kVK_ANSI_8, [.control, .option])
         case .goToSpace9: KeyCombo(keyCode: kVK_ANSI_9, [.control, .option])
+        case .previousSpace: KeyCombo(keyCode: kVK_ANSI_LeftBracket, .command)
+        case .nextSpace: KeyCombo(keyCode: kVK_ANSI_RightBracket, .command)
         }
     }
 }
