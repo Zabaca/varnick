@@ -63,7 +63,7 @@ The scratch skill gains a section. When the user asks for a way to write to the 
 - **Guests all look alike:** one label for every guest (`shared-page-cant-tell-guests-apart`).
 - **A guest's note still starts a turn** in a waiting session, at most 10 a minute from one app.
 - **Panes started before the build** must restart once to receive app messages. An app server started before the build has no command in its environment until its pane runs the app again.
-- **Scratch's update waits until no pane runs Scratch.** The catalog skips refreshing an app any pane runs, so the user's installed Scratch gets its route at the first launch with no Scratch pane open.
+- **Scratch's update no longer waits for its panes** (changed 2026-12-09; `custom-apps-must-be-written-first`, option 01). The catalog replaces the installed copy at launch under open panes, but a running Scratch server keeps its old code, so a pane gets the route when it is next closed and opened.
 
 ## User Stories
 

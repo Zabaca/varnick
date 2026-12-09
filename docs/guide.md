@@ -569,8 +569,10 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
     pick it, frozen to the lockfile that shipped with the app. Offline, the pane shows Bun's error, and reload (⌘R) tries again.
   - **Off** moves the copy to the Trash and removes the skill link if it is Varnick's. It is refused while a pane
     runs the app. The app's data is kept, so turning it on again finds it.
-  - **A newer release** refreshes an installed app at launch, when no pane runs it. One that is open waits for a
-    launch where none is.
+  - **A newer release** replaces an installed app at launch, panes open or not. An open pane keeps its running
+    server, which serves the new files from then on (a page picks them up when it reloads) and gets the new server
+    code when you close the pane and open it again. If the update changed the app's packages, a running server may
+    fail to load some of its own files until a pane of the app is next opened.
 - **Your own.** Ask Claude in a session to make a custom app: the `custom-apps` skill, which Varnick links into
   `~/.claude/skills`, tells it how. The last line of Settings › Apps has a button that shows your apps folder.
 - **Where apps live.** In `~/.varnick/custom-apps/` for every project, or `<project>/.varnick/custom-apps/` for

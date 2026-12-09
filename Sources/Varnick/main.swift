@@ -145,9 +145,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // `NSRunningApplication` answers from any thread.
         Zmx.showsAsApp = { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular }
         model.cleanUpAfterLastRun()
-        // Catalog apps whose release changed, once the saved tabs say which apps panes run. Not when they didn't load: last run's
-        // app servers may still be running in zmx with no restored pane to show for them, as the sweep above also assumes.
-        if !model.savedStateFailed { AppCatalog.refreshAtLaunch(running: model.openAppFolders()) }
+        // Catalog apps whose release changed, once the saved tabs say how many panes run each (for the log line only: a swap goes under
+        // open panes since 2026-12-09, so tabs that didn't load don't hold it back).
+        AppCatalog.refreshAtLaunch(panes: model.openAppPanes())
         PeerManager.shared.model = model
         PeerManager.shared.onRemoved = { [weak self] in Task { await self?.syncHistory() } }
         PeerManager.shared.start()

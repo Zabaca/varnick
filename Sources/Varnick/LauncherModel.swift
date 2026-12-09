@@ -2653,10 +2653,10 @@ final class LauncherModel: ObservableObject {
         Zmx.sweep(keeping: Set(owning.map(\.id)), sparing: Set(PeerManager.shared.peers.map(\.id) + PeerManager.shared.devices.map(\.id)))
     }
 
-    /// Folder names of the apps that open panes run, a restored pane not yet shown included. A project's app counts as a user's of the
-    /// same name, which errs on the safe side for turning a catalog app off or refreshing it.
-    func openAppFolders() -> Set<String> {
-        Set(tabs.flatMap(\.sessions).filter { !$0.isOnPeer }.compactMap(\.record.app))
+    /// How many open panes run each app, by folder name, a restored pane not yet shown included. A project's app counts as a user's of
+    /// the same name, which errs on the safe side for turning a catalog app off, and over-counts at a refresh's log line.
+    func openAppPanes() -> [String: Int] {
+        tabs.flatMap(\.sessions).filter { !$0.isOnPeer }.compactMap(\.record.app).reduce(into: [:]) { $0[$1, default: 0] += 1 }
     }
 
     // MARK: Restart Varnick (status menu)

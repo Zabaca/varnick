@@ -16,8 +16,8 @@ enum AppCatalog {
         var skills: URL
         /// Moves a folder to the Trash and returns where it went. Varnick never deletes an app folder.
         var trash: @Sendable (URL) throws -> URL?
-        /// Folder names of the apps that open panes run, restored panes not yet shown included.
-        var running: Set<String>
+        /// How many open panes run each app, by folder name, restored panes not yet shown included; an app no pane runs is not in it.
+        var panes: [String: Int]
     }
 
     /// An app as the catalog (or its installed copy) describes it.
@@ -82,9 +82,10 @@ enum AppCatalog {
     }
 
     enum Refresh: Equatable {
-        case updated
-        /// A pane runs it; the next launch tries again.
-        case waiting
+        /// `panes` is how many open panes run the app: their servers go on running and serve the new files from the same path.
+        /// `packagesDropped` is that the old `node_modules` was not carried across (the lockfile or `package.json` changed), so
+        /// until a pane of the app starts and installs, those servers have no packages at their path.
+        case updated(panes: Int, packagesDropped: Bool)
         case failed(String)
     }
 
@@ -165,7 +166,7 @@ enum AppCatalog {
         guard isValid(folderName: folderName) else { return .notInstalled }
         let target = places.apps.appendingPathComponent(folderName)
         guard state(of: target, folderName: folderName) == .on else { return .notInstalled }
-        if places.running.contains(folderName) { return .panesOpen }
+        if places.panes[folderName] != nil { return .panesOpen }
         let linked = skillIsLinked(folderName, places)
         do { _ = try places.trash(target) } catch { return .failed(error.localizedDescription) }
         if linked { try? FileManager.default.removeItem(at: skillLink(folderName, places)) }
@@ -174,9 +175,10 @@ enum AppCatalog {
 
     // MARK: Refreshing
 
-    /// For each installed app whose catalog entry differs from the copy: a new copy replaces it, unless a pane runs the app.
+    /// For each installed app whose catalog entry differs from the copy: a new copy replaces it, panes open or not (decided
+    /// 2026-12-09, option 01 of `custom-apps-must-be-written-first`: a server a pane runs keeps running and serves the new files).
     /// An installed app the catalog no longer has stays. Run at launch, off the main thread. A failure is kept, in memory, until the
-    /// app is updated or no longer differs, for its row (`Row.refreshFailure`); a waiting update keeps the failure before it.
+    /// app is updated or no longer differs, for its row (`Row.refreshFailure`).
     static func refresh(_ places: Places) -> [String: Refresh] {
         lock.lock(); defer { lock.unlock() }
         var results: [String: Refresh] = [:]
@@ -187,11 +189,10 @@ enum AppCatalog {
                 refreshFailures.set(nil, for: entry.folderName)
                 continue
             }
-            let result = places.running.contains(entry.folderName) ? Refresh.waiting : replace(entry, places)
+            let result = replace(entry, places)
             switch result {
             case .updated: refreshFailures.set(nil, for: entry.folderName)
             case .failed(let reason): refreshFailures.set(reason, for: entry.folderName)
-            case .waiting: break
             }
             results[entry.folderName] = result
         }
@@ -220,14 +221,19 @@ enum AppCatalog {
         let target = places.apps.appendingPathComponent(entry.folderName)
         let fm = FileManager.default
         clearStaging(entry.folderName, in: places.apps)
+        var packagesDropped = false
         do {
             let staging = try stage(entry, in: places.apps)
-            // The packages stay when nothing that decides them changed, so the next pick fetches nothing.
+            // The packages stay when nothing that decides them changed, so the next pick fetches nothing. When they can't, a server a
+            // pane runs has none at its path until a pane of the app starts, which installs (`ClaudeSession.appScript`): kept
+            // anyway, the next start would find a `node_modules` and skip the install. Checked 2026-12-09 (where-it-breaks, Catalog apps).
             var carried = false
             let modules = target.appendingPathComponent("node_modules"), kept = staging.appendingPathComponent("node_modules")
-            if exists(modules), sameBytes(target, staging, "bun.lock"), sameBytes(target, staging, "package.json") {
+            let hadModules = exists(modules)
+            if hadModules, sameBytes(target, staging, "bun.lock"), sameBytes(target, staging, "package.json") {
                 carried = rename(modules.path, kept.path) == 0
             }
+            packagesDropped = hadModules && !carried
             func undo(_ reason: String, restored: Bool) -> Refresh {
                 if carried, restored { _ = rename(kept.path, modules.path) }
                 try? fm.removeItem(at: staging)
@@ -250,7 +256,7 @@ enum AppCatalog {
         } else if skillIsLinked(entry.folderName, places) {
             try? fm.removeItem(at: skillLink(entry.folderName, places))
         }
-        return .updated
+        return .updated(panes: places.panes[entry.folderName] ?? 0, packagesDropped: packagesDropped)
     }
 
     // MARK: Skill link

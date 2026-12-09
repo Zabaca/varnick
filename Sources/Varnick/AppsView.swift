@@ -3,7 +3,7 @@ import SwiftUI
 
 extension AppCatalog.Places {
     /// This Mac's: the release's catalog (the resource folder, so a checkout build and the app read one path), the user's apps and skills.
-    static func live(running: Set<String>) -> AppCatalog.Places {
+    static func live(panes: [String: Int]) -> AppCatalog.Places {
         let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
         return AppCatalog.Places(
             catalog: ResourceFolder.current.folder.appendingPathComponent("apps", isDirectory: true),
@@ -14,18 +14,22 @@ extension AppCatalog.Places {
                 try FileManager.default.trashItem(at: url, resultingItemURL: &result)
                 return result as URL?
             },
-            running: running)
+            panes: panes)
     }
 }
 
 extension AppCatalog {
-    /// Launch: refreshes the installed apps whose catalog entry changed, off the main thread, once the saved tabs are restored.
-    static func refreshAtLaunch(running: Set<String>) {
+    /// Launch: refreshes the installed apps whose catalog entry changed, off the main thread, once the saved tabs are restored. Open panes
+    /// don't hold it back; the log line says how many were open, as a count and nothing else about them.
+    static func refreshAtLaunch(panes: [String: Int]) {
         Task.detached(priority: .utility) {
-            for (name, outcome) in refresh(.live(running: running)) {
+            for (name, outcome) in refresh(.live(panes: panes)) {
                 switch outcome {
-                case .updated: NSLog("Varnick: updated the catalog app \(name)")
-                case .waiting: NSLog("Varnick: the catalog app \(name) has an update that waits for its panes to close")
+                case .updated(let open, let packagesDropped):
+                    var line = "Varnick: updated the catalog app \(name)"
+                    if open > 0 { line += " under \(open) open pane\(open == 1 ? "" : "s"), which keep their servers and serve the new files" }
+                    if open > 0, packagesDropped { line += "; its packages changed, so those servers have none until a pane of the app starts and installs them" }
+                    NSLog("%@", line)
                 case .failed(let reason): NSLog("Varnick: updating the catalog app \(name) failed: \(reason)")
                 }
             }
@@ -36,9 +40,8 @@ extension AppCatalog {
 /// Settings › Apps: one switch per app. The rows are read from disk each time the section shows and after each change. Reading, and a
 /// switch's copy or move to the Trash, run off the main thread (a catalog app's folder can hold many files); the row's switch waits.
 struct AppsSettingsView: View {
-    let openAppFolders: () -> Set<String>
+    let openAppPanes: () -> [String: Int]
     @State private var rows: [AppCatalog.Row] = []
-    @State private var running: Set<String> = []
     /// What the last try on an app was refused or failed for, by app; cleared by the next change to it.
     @State private var messages: [String: String] = [:]
     /// Apps whose switch is being worked on.
@@ -76,13 +79,11 @@ struct AppsSettingsView: View {
     }
 
     private func reload() {
-        let running = openAppFolders()
         generation += 1
         let mine = generation
         Task { @MainActor in
-            let read = await Task.detached(priority: .userInitiated) { AppCatalog.rows(.live(running: running)) }.value
+            let read = await Task.detached(priority: .userInitiated) { AppCatalog.rows(.live(panes: [:])) }.value
             guard mine == generation else { return }
-            self.running = running
             rows = read
         }
     }
@@ -100,8 +101,7 @@ struct AppsSettingsView: View {
         if let failure = row.refreshFailure {
             notes.append(("The last update failed: \(failure). It tries again at the next launch.", true))
         } else if row.updatePending {
-            notes.append((running.contains(name) ? "A newer version waits for its panes to close, and installs at the next launch after."
-                                                 : "A newer version installs at the next launch.", false))
+            notes.append(("A newer version installs at the next launch.", false))
         }
         if row.skillNotLinked { notes.append(("Its skill isn't linked: something else is at ~/.claude/skills/\(name).", true)) }
         return notes
@@ -112,10 +112,10 @@ struct AppsSettingsView: View {
         guard !busy.contains(name) else { return }
         messages[name] = nil
         busy.insert(name)
-        let running = openAppFolders()
+        let panes = openAppPanes()
         Task { @MainActor in
             let result = await Task.detached(priority: .userInitiated) { () -> AppCatalog.Change in
-                let places = AppCatalog.Places.live(running: running)
+                let places = AppCatalog.Places.live(panes: panes)
                 return on ? AppCatalog.turnOn(name, places) : AppCatalog.turnOff(name, places)
             }.value
             switch result {
@@ -131,7 +131,7 @@ struct AppsSettingsView: View {
 
     /// Makes the folder first when nothing has been installed or made yet, so there is something to show.
     private func showAppsFolder() {
-        let folder = AppCatalog.Places.live(running: []).apps
+        let folder = AppCatalog.Places.live(panes: [:]).apps
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSWorkspace.shared.open(folder)
     }
