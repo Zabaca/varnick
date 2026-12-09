@@ -610,8 +610,8 @@ extension LauncherModel {
         pendingMove = MovePicker(tab: tab, targets: targets)
     }
 
-    /// The picker over the key window's focused pane (Move pane): every other tab of this Mac, a new tab in each window and a new window on each display, as `PaneMove.rows` lists
-    /// them. A pane that can't be moved says why on itself and opens nothing.
+    /// The picker over the key window's focused pane (Move pane): every other tab of the machine the pane runs on, a new tab in each window and a new window on each display, as `PaneMove.rows`
+    /// lists them. A pane that can't be moved says why on itself and opens nothing.
     func askMovePane() {
         guard showsTerminal, let tab = activeTab else { return }
         let moved = tab.focused

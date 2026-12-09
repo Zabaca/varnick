@@ -268,6 +268,50 @@ expect("it is a Mac's alone: a listed device is refused it", PeerProtocol.isMacs
 expect("an older build doesn't know the operation, so it answers Unknown request and reads no field of it", PeerJSON.decode(PeerRequest.self, from: "{\"v\":35,\"op\":\"movePaneNext\"}") == nil)
 expect("and the request needed no protocol bump", PeerProtocol.version == 35 && !PeerProtocol.answersAnyVersion(.movePane))
 
+// MARK: A headless host's records
+
+let sIDa = "aaaaaaaa-1111-0000-0000-00000000000a", tIDb = "bbbbbbbb-1111-0000-0000-00000000000b"
+let rA = "aaaaaaaa-2222-0000-0000-00000000000a", rB = "bbbbbbbb-2222-0000-0000-00000000000b", rC = "cccccccc-2222-0000-0000-00000000000c", rD = "dddddddd-2222-0000-0000-00000000000d", rGone = "eeeeeeee-2222-0000-0000-00000000000e"
+func hostRecords(apart: Set<String> = []) -> [PaneMove.HostRecord] {
+    [PaneMove.HostRecord(id: rA, tab: sIDa, origin: "Mac-B", open: true, apart: apart.contains(rA)),
+     PaneMove.HostRecord(id: rB, tab: sIDa, origin: "Mac-B", open: true),
+     PaneMove.HostRecord(id: rC, tab: tIDb, origin: nil, open: true, apart: apart.contains(rC)),
+     PaneMove.HostRecord(id: rD, tab: tIDb, origin: nil, open: true),
+     PaneMove.HostRecord(id: rGone, tab: sIDa, origin: "Mac-B", open: false)]
+}
+func hostTabs(sourcePanes: Layout) -> [PaneMove.HostTab] { [PaneMove.HostTab(id: sIDa, layout: sourcePanes), PaneMove.HostTab(id: tIDb, layout: split(row, 0.5, leaf(rC), leaf(rD)))] }
+let sTwo = split(row, 0.5, leaf(rA), leaf(rB)), sOne = leaf(rA)
+func rehomed(_ pane: String, _ source: Layout, _ plan: PeerMoveAsk.Plan, apart: Set<String> = [], records: [PaneMove.HostRecord]? = nil) -> PaneMove.Rehomed {
+    PaneMove.rehome(pane, from: PaneMove.HostTab(id: sIDa, layout: source), plan: plan, among: hostTabs(sourcePanes: source), records: records ?? hostRecords(apart: apart), newTab: "cccccccc-3333-0000-0000-00000000000c")
+}
+let joinPlan = PeerMoveAsk.Plan.join(tab: tIDb, place: .beside(rC, axis: row, first: false))
+if case .done(let made) = rehomed(rB, sTwo, joinPlan) {
+    expect("a pane joining a tab names it, and the source keeps its other pane", made.records.first { $0.id == rB }?.tab == tIDb && made.source == leaf(rA) && made.target.id == tIDb && made.target.layout.panes.contains(rB))
+    expect("it takes the tab's origin, here none", made.records.first { $0.id == rB }?.origin == nil && made.records.first { $0.id == rA }?.origin == "Mac-B")
+    expect("the source's ended record stays with it while the source has an open pane", made.records.first { $0.id == rGone }?.tab == sIDa)
+} else { expect("a move into another tab is made", false) }
+if case .done(let made) = rehomed(rA, sOne, joinPlan, records: hostRecords().filter { $0.id != rB }) {
+    expect("a tab whose last open pane left is no tab", made.source == nil)
+    expect("its ended records go to the tab the pane joined, so Recent lists no tab that ended nothing and Reopen starts no pane the user closed", made.records.first { $0.id == rGone }?.tab == tIDb && made.records.first { $0.id == rA }?.tab == tIDb)
+    expect("no record names the emptied tab", !made.records.contains { $0.tab == sIDa })
+} else { expect("the last pane of a tab can move out", false) }
+if case .done(let made) = rehomed(rB, sTwo, .newTab) {
+    expect("a tab of its own names the new id, keeps the pane's origin and leaves the source's ended record in the source", made.records.first { $0.id == rB }?.tab == "cccccccc-3333-0000-0000-00000000000c"
+           && made.records.first { $0.id == rB }?.origin == "Mac-B" && made.records.first { $0.id == rGone }?.tab == sIDa && made.source == leaf(rA) && made.target.layout == leaf(rB))
+} else { expect("a pane of a tab of several can have a tab of its own", false) }
+expect("a pane alone in its tab can't be given a tab of its own", rehomed(rA, sOne, .newTab) == .refused)
+if case .done(let made) = rehomed(rB, sTwo, .join(tab: tIDb, place: .swap(with: rC))) {
+    expect("a swap trades the two panes' tabs, each taking the origin of the tab it joined, and nothing closes",
+           made.records.first { $0.id == rB }?.tab == tIDb && made.records.first { $0.id == rC }?.tab == sIDa && made.records.first { $0.id == rC }?.origin == "Mac-B" && made.source != nil)
+} else { expect("a swap across tabs is made", false) }
+expect("a run nobody opened or a test's receiver in the source takes part in no move", rehomed(rB, sTwo, joinPlan, apart: [rA]) == .apart && rehomed(rB, sTwo, .newTab, apart: [rA]) == .apart)
+expect("nor does one in the target", rehomed(rB, sTwo, joinPlan, apart: [rC]) == .apart)
+expect("but one in a tab the move doesn't touch is no reason", { if case .done = rehomed(rB, sTwo, .newTab, apart: [rC]) { true } else { false } }())
+expect("a pane that isn't in the source, an ended one, a tab that isn't open and the source itself are refused",
+       rehomed(rD, sTwo, joinPlan) == .noPane && rehomed(rGone, sTwo, joinPlan) == .noPane && rehomed(rB, sTwo, .join(tab: "ffffffff-1111-0000-0000-00000000000f", place: .band(axis: row, first: false))) == .noTab
+       && rehomed(rB, sTwo, .join(tab: sIDa, place: .band(axis: row, first: false))) == .noTab)
+expect("a place naming a pane the target hasn't is refused", rehomed(rB, sTwo, .join(tab: tIDb, place: .beside(rA, axis: row, first: false))) == .refused)
+
 if failures > 0 {
     FileHandle.standardError.write(Data("check-move: \(failures) of \(cases) cases failed\n".utf8))
     exit(1)

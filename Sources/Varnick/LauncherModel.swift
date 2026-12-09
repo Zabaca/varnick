@@ -3518,14 +3518,17 @@ final class LauncherModel: ObservableObject {
 
     /// Shows a tab where it is: in its tab window (one with none is given one: `home(_:)`), which comes forward with the keyboard in the tab's focused pane unless `bringing` is off (the
     /// tab on screen that ended, a session's `show`). The one way to show a tab: nothing may set a surface's `shown` any other way (where-it-breaks, Windows).
-    /// It closes the overlay over it (the launcher, the board, Settings, Resources), unless the tab only became the one underneath (`keepingBoard`: the tab on screen ended).
-    func activate(_ tab: ClaudeTab, keepingBoard: Bool = false, bringing: Bool = true) {
+    /// It closes the overlay over it (the launcher, the board, Settings, Resources), unless the tab only became the one underneath (`keepingBoard`: the tab on screen ended). `keepingPickers`
+    /// leaves the pickers, the strip's list and the keyboard as they are (a neighbour showing because another machine's move emptied its tab).
+    func activate(_ tab: ClaudeTab, keepingBoard: Bool = false, bringing: Bool = true, keepingPickers: Bool = false) {
         // A run nobody had opened is an ordinary tab from the moment it is shown.
         if tab.isHiddenRun { runOpened(tab) }
-        pendingSplit = nil
-        pendingMove = nil
+        if !keepingPickers {
+            pendingSplit = nil
+            pendingMove = nil
+        }
         let home = self.home(tab)
-        home.strip.closeList()
+        if !keepingPickers { home.strip.closeList() }
         // A tab picked in an overlay shows where it lives: the overlay closes below, the keyboard going to that window.
         home.shown = tab
         // A tab in a window of another Space switches there first (the overlay closes with the switch), then comes forward where it is. A session's `show` never does: it is refused.
@@ -3533,7 +3536,7 @@ final class LauncherModel: ObservableObject {
         if bringing, !keepingBoard, !sessionIsChangingView { closeSearchOverlay(keying: home) }
         // A session's `show` never takes the keyboard (`sessionIsChangingView`).
         if bringing, !sessionIsChangingView { bringForward(home) }
-        tab.focus(tab.focused)
+        if !keepingPickers { tab.focus(tab.focused) }
         // Another machine's tab is brought up to date as it is shown, and then every few seconds while it shows.
         if tab.host != nil { Task { await followShownHostTab() } }
     }

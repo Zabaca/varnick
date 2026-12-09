@@ -399,9 +399,8 @@ extension HeadlessPeerHost {
 
     // MARK: movePane
 
-    /// `movePane` (option 01 of `panes-cant-leave-their-tab`, slice 3): the machine in control of both tabs moves a pane to another tab, or into a tab of its own. The records name their new
-    /// tabs and both layouts are written in one step (`moveRecord`); the moved pane's zmx session takes its new tab's origin, as a Mac host's does. A request met twice answers as the first
-    /// did. A Mac host's equivalent is `LauncherModel.hostMovePane`.
+    /// `movePane` (option 01 of `panes-cant-leave-their-tab`, slice 3): the machine in control of both tabs moves a pane to another tab or into a tab of its own (`moveRecord`), and its zmx
+    /// session takes the new tab's origin. A request met twice answers as the first did.
     private func movePane(_ request: PeerRequest, by: String) -> PeerReply {
         guard let source = request.tab?.lowercased(), UUID(uuidString: source) != nil, let pane = request.pane?.lowercased(), UUID(uuidString: pane) != nil,
               let plan = request.move?.plan else {
@@ -437,6 +436,7 @@ extension HeadlessPeerHost {
             case .noTab: return .failure("That tab isn't open on \(name)")
             case .noPane: return .failure("That pane isn't in that tab on \(name) any more")
             case .refused: return .failure("That tab's layout couldn't take the pane. Nothing was moved.")
+            case .apart: return .failure("This tab can't take part in a move right now: it is closing, or it isn't one to rearrange.")
             }
         } catch {
             return stateFailure(error)

@@ -203,68 +203,49 @@ extension StateFolder {
         }
     }
 
-    /// What `movePane` made of a move.
+    /// What `moveRecord` made of a move.
     enum Moved {
         /// Made. `tab` is the id of the tab made for the pane, when one was; `origins` is each record whose origin changed with its new one, for the caller to write on its zmx session.
         case done(tab: String?, origins: [(id: String, origin: String?)])
-        /// The source or the target isn't an open tab.
-        case noTab
-        /// The pane isn't in the source tab.
-        case noPane
-        /// The layouts can't hold the move (the place names a pane the target hasn't, a tab that holds only the pane asked for a tab of its own).
-        case refused
+        case noTab, noPane, refused
+        /// A tab it touches is a run nobody opened or a test's receiver.
+        case apart
     }
 
-    /// Moves the record `pane` out of the tab `source` into another tab (beside, along or in place of a pane of it, as `PaneMove.arrange` places it: a swap trades the two panes' tabs) or
-    /// into a tab of its own, in one step under the lock: the records name their new tabs, both tabs' layouts are written, and a tab left with no record is no tab. The moved record takes the
-    /// target's origin (`PaneMove.origin`), as a Mac host's pane does. A Mac host's equivalent is `LauncherModel.hostMovePane`. Ids are written lowercase.
+    /// Moves a record to another tab or a tab of its own (`PaneMove.rehome` decides) in one step under the lock. A Mac host's equivalent is `LauncherModel.hostMovePane`.
     func moveRecord(_ pane: String, from source: String, to plan: PeerMoveAsk.Plan, newTab: String = UUID().uuidString.lowercased()) throws -> Moved {
         try locked(exclusive: true) {
             var sessions = try readSessions()
             var tabs = try readTabs()
             guard let from = HeadlessTabs.record(of: source, sessions: sessions, tabs: tabs) else { return .noTab }
-            guard from.layout.panes.contains(pane), let moved = sessions.firstIndex(where: { $0.id == pane }) else { return .noPane }
-            var target: HeadlessTab
-            var left: PeerLayout?
-            var traded: Int?
-            switch plan {
-            case .newTab:
-                guard from.layout.panes.count > 1 else { return .refused }
-                target = HeadlessTab(id: newTab, layout: .leaf(pane), name: nil, origin: sessions[moved].origin)
-                left = from.layout.removing(pane)
-            case .join(let into, let place):
-                guard into != source, let joined = HeadlessTabs.record(of: into, sessions: sessions, tabs: tabs) else { return .noTab }
-                guard let arranged = PaneMove.arrange(pane, from: from.layout, into: joined.layout, at: place) else { return .refused }
-                target = joined
-                target.layout = arranged.target
-                left = arranged.source
-                if case .swap(let with) = place { traded = sessions.firstIndex { $0.id == with.lowercased() } }
+            var open: [PaneMove.HostTab] = []
+            for id in Set(sessions.filter { $0.ended == nil }.map(\.tabID)) {
+                if let tab = HeadlessTabs.record(of: id, sessions: sessions, tabs: tabs) { open.append(PaneMove.HostTab(id: id, layout: tab.layout)) }
             }
-            // The origin of a tab is that of its first pane, and a pane taking a tab's takes it (`PaneMove.origin`): the other panes of the target, in layout order, for the moved one; the
-            // source's, for the one traded into it. A tab of its own keeps the pane's.
-            func origin(of ids: [String]) -> [String?] { ids.compactMap { id in sessions.first { $0.id == id } }.map(\.origin) }
-            var origins: [(id: String, origin: String?)] = []
-            if case .join = plan {
-                let tradedID = traded.map { sessions[$0].id }
-                let wanted = PaneMove.origin(of: sessions[moved].origin, joining: origin(of: target.layout.panes.filter { $0 != pane && $0 != tradedID }))
-                if PaneMove.relabels(from: sessions[moved].origin, to: wanted) { origins.append((pane, wanted)) }
-                sessions[moved].origin = wanted
-                if let traded {
-                    let next = PaneMove.origin(of: sessions[traded].origin, joining: origin(of: (left?.panes ?? []).filter { $0 != sessions[traded].id }))
-                    if PaneMove.relabels(from: sessions[traded].origin, to: next) { origins.append((sessions[traded].id, next)) }
-                    sessions[traded].origin = next
+            var joined: HeadlessTab?
+            if case .join(let into, _) = plan { joined = HeadlessTabs.record(of: into.lowercased(), sessions: sessions, tabs: tabs) }
+            let before = sessions.map { PaneMove.HostRecord(id: $0.id, tab: $0.tabID, origin: $0.origin, open: $0.ended == nil, apart: $0.runUnopened == true || $0.messageTest == true) }
+            switch PaneMove.rehome(pane, from: PaneMove.HostTab(id: source, layout: from.layout), plan: plan, among: open, records: before, newTab: newTab) {
+            case .noTab: return .noTab
+            case .noPane: return .noPane
+            case .refused: return .refused
+            case .apart: return .apart
+            case .done(let made):
+                var origins: [(id: String, origin: String?)] = []
+                for (index, record) in made.records.enumerated() where record != before[index] {
+                    if PaneMove.relabels(from: before[index].origin, to: record.origin) { origins.append((record.id, record.origin)) }
+                    sessions[index].origin = record.origin
+                    // A record is a tab of its own under its id when it names none. The name a moved record carried was its old tab's.
+                    sessions[index].tab = record.id == record.tab ? nil : record.tab
+                    if record.tab != before[index].tab, record.open { sessions[index].tabName = nil }
                 }
+                tabs.removeAll { $0.id == source || $0.id == made.target.id }
+                tabs.append(HeadlessTab(id: made.target.id, layout: made.target.layout, name: joined?.name, origin: joined?.origin ?? sessions.first { $0.id == pane }?.origin))
+                if let layout = made.source { tabs.append(HeadlessTab(id: source, layout: layout, name: from.name, origin: from.origin)) }
+                try writeSessions(sessions)
+                try writeTabs(tabs)
+                return .done(tab: { if case .newTab = plan { made.target.id } else { nil } }(), origins: origins)
             }
-            // A record is a tab of its own under its id when it names none; the name it carried was its old tab's.
-            func join(_ index: Int, to tab: String) { sessions[index].tab = sessions[index].id == tab ? nil : tab; sessions[index].tabName = nil }
-            join(moved, to: target.id)
-            if let traded { join(traded, to: source) }
-            tabs.removeAll { $0.id == source || $0.id == target.id }
-            tabs.append(target)
-            if let left { tabs.append(HeadlessTab(id: source, layout: left, name: from.name, origin: from.origin)) }
-            try writeSessions(sessions)
-            try writeTabs(tabs)
-            return .done(tab: { if case .newTab = plan { target.id } else { nil } }(), origins: origins)
         }
     }
 

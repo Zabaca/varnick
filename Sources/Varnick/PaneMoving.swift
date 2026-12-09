@@ -32,8 +32,7 @@ extension LauncherModel {
         if let reason = performMove(moved, from: source, to: target, below: below, askedBy: nil) { moved.showRefusal(reason) }
     }
 
-    /// `movePane`, returning the refusal instead of showing it, for a host answering a peer's request (`peer`, whom the control check was made for): the move is then made without bringing
-    /// anything forward or cancelling what this Mac's own user has open. A peer's request joins a tab (`.place`); the tab of its own it may ask for is `standAlone`'s.
+    /// `movePane`, returning the refusal, for a host answering a peer (`peer`, whom the control check was made for): nothing is brought forward or closed here. Joins a tab only; a tab of its own is `standAlone`'s.
     func performMove(_ moved: ClaudeSession, from source: ClaudeTab, to target: MoveTarget, below: Bool, askedBy peer: String?) -> String? {
         guard tabs.contains(where: { $0 === source }), source.contains(moved) else { return nil }
         switch target {
@@ -60,15 +59,16 @@ extension LauncherModel {
         if let reason = moveRefusal(of: moved, from: source, into: other, askedBy: peer) { return reason }
         // A pane of another machine's tab is that machine's to move: it makes the move, and this Mac's view takes it once the machine has answered.
         if source.host != nil {
-            moveOnHost(moved, from: source, into: other, at: place) { [self] _ in join(moved, from: source, into: other, at: place, askedBy: nil) == nil }
+            moveOnHost(moved, from: source, into: other, at: place) { [self] _, quietly in join(moved, from: source, into: other, at: place, askedBy: nil, quietly: quietly) == nil }
             return nil
         }
         return join(moved, from: source, into: other, at: place, askedBy: peer)
     }
 
     /// The pane joins `target` at `place`, and `source` closes if that was its last pane. The picker's place is beside the target's focused pane, or below it. At the centre of one of
-    /// the target's panes (`.swap`) the two panes trade tabs and places, and neither tab closes. Returns why it couldn't be made, with both tabs as they were.
-    func join(_ moved: ClaudeSession, from source: ClaudeTab, into target: ClaudeTab, at place: PaneMove.Place, askedBy peer: String?) -> String? {
+    /// the target's panes (`.swap`) the two panes trade tabs and places, and neither tab closes. Returns why it couldn't be made, with both tabs as they were. `quietly` shows nothing
+    /// (the host's answer came late). A paired Mac's tabs keep no history here: it is that Mac's.
+    func join(_ moved: ClaudeSession, from source: ClaudeTab, into target: ClaudeTab, at place: PaneMove.Place, askedBy peer: String?, quietly: Bool = false) -> String? {
         let movedID = moved.id.uuidString.lowercased()
         var sessions = target.sessionsByID, sourceSessions = source.sessionsByID
         sessions[movedID] = moved
@@ -123,20 +123,20 @@ extension LauncherModel {
         if peer == nil { target.select(moved) }
         // The conversation is the target's now, and a tab left with nothing hands over what it held, after the target's own (not newest first overall). What the cap of 50 drops is in
         // no tab's history: the source goes with it, and search's `session_tabs` keeps naming that tab.
-        if moved.isClaude { hold(moved.record.conversationID, title: moved.record.title, folder: moved.record.directory, in: target) }
-        if let traded, traded.isClaude { hold(traded.record.conversationID, title: traded.record.title, folder: traded.record.directory, in: source) }
-        if emptied {
+        let kept = source.host == nil
+        if kept, moved.isClaude { hold(moved.record.conversationID, title: moved.record.title, folder: moved.record.directory, in: target) }
+        if kept, let traded, traded.isClaude { hold(traded.record.conversationID, title: traded.record.title, folder: traded.record.directory, in: source) }
+        if emptied, kept {
             target.history = TabHistory.appending(target.history, source.history)
             for held in source.history where target.history.contains(where: { $0.conversation == held.conversation }) { claim(held.conversation, for: target.id) }
-            dropMovedOutTab(source)
         }
-        settleMove(of: moved, into: target, origin: (oldOrigin, origin), bringing: peer == nil, alongside: traded.map { (pane: $0, tab: source, origin: tradedOrigin) })
+        if emptied { dropMovedOutTab(source, quietly: peer != nil || quietly) }
+        settleMove(of: moved, into: target, origin: (oldOrigin, origin), bringing: peer == nil && !quietly, alongside: traded.map { (pane: $0, tab: source, origin: tradedOrigin) })
         return nil
     }
 
-    /// The pane becomes a tab of its own in the window `surface` gives (a window made for it, when that is what was asked): the tab itself moves when it is the pane's only one. Its origin
-    /// stays as it was, the way a tab moving keeps its own: a tab of its own has no pane to take one from (`PaneMove.origin`). A drop on a strip puts it at `gap` among all the tabs
-    /// (`moveTab`), which a tab already holding only this pane takes too. For a host answering a peer there is no window to name: the tab lands by the landing rule.
+    /// The pane becomes a tab of its own in the window `surface` gives: the tab itself moves when it is the pane's only one. Its origin stays as it was (`PaneMove.origin`). A drop on a strip
+    /// puts it at `gap` among all the tabs (`moveTab`).
     private func moveToTabOfItsOwn(_ moved: ClaudeSession, from source: ClaudeTab, atGap gap: Int? = nil, in surface: @escaping () -> TabSurface) -> String? {
         if let reason = moveRefusal(of: moved, from: source, into: nil) { return reason }
         guard source.sessions.count > 1 else {
@@ -147,9 +147,9 @@ extension LauncherModel {
         }
         guard source.host == nil else {
             // Another machine's tab: that machine makes the tab, and this Mac shows it in the window asked for once it has.
-            moveOnHost(moved, from: source, into: nil, at: nil) { [self] reply in
+            moveOnHost(moved, from: source, into: nil, at: nil) { [self] reply, quietly in
                 guard let id = reply.tab.flatMap(UUID.init(uuidString:)), !tabs.contains(where: { $0.id == id }) else { return false }
-                standAlone(moved, from: source, in: surface(), atGap: gap, id: id, inControl: source.inControl)
+                standAlone(moved, from: source, in: surface(), atGap: gap, id: id, inControl: source.inControl, quietly: quietly)
                 return true
             }
             return nil
@@ -158,10 +158,9 @@ extension LauncherModel {
         return nil
     }
 
-    /// `moved` leaves `source` and is a tab of its own: in `surface`, or with none (a host answering a peer, whose windows are its own) by the landing rule, shown only if its window had
-    /// nothing to show. `id` is the id a host gave a tab it made, for the view of it here.
+    /// `moved` leaves `source` and is a tab of its own: in `surface`, or with none (a host answering a peer) by the landing rule. `id` is the id the host gave the tab, for the view of it here.
     @discardableResult
-    func standAlone(_ moved: ClaudeSession, from source: ClaudeTab, in surface: TabSurface?, atGap gap: Int? = nil, id: UUID? = nil, inControl: Bool = false) -> ClaudeTab {
+    func standAlone(_ moved: ClaudeSession, from source: ClaudeTab, in surface: TabSurface?, atGap gap: Int? = nil, id: UUID? = nil, inControl: Bool = false, quietly: Bool = false) -> ClaudeTab {
         if let surface {
             pendingSplit = nil
             surface.strip.closeList()
@@ -172,6 +171,8 @@ extension LauncherModel {
         _ = source.remove(moved, focusing: false)
         let tab = makeTab(PaneNode(session: moved), id: id, focused: moved)
         tab.inControl = inControl
+        // A listing asked before the host made the tab doesn't list it, and mustn't be read as the host closing it.
+        if id != nil { layoutActedAt[tab.id] = Date() }
         if let surface {
             tab.windowID = WindowTabs.landing(surface.id, windows: windowIDs)
             // A window ⌘⇧N made and not yet filled is an ordinary window with a tab in it.
@@ -181,7 +182,7 @@ extension LauncherModel {
         } else {
             appendUnaimed(tab)
         }
-        settleMove(of: moved, into: tab, origin: nil, bringing: surface != nil)
+        settleMove(of: moved, into: tab, origin: nil, bringing: surface != nil && !quietly)
         return tab
     }
 
@@ -193,30 +194,29 @@ extension LauncherModel {
     }
 
     /// A tab whose last pane moved to another tab goes: it ended nothing, so it is in no Recent, ended card or Completed. Nothing points at it, and its window shows the neighbour
-    /// the strip gives, else nothing (an empty window; the panel's search). Its history was handed over by the caller.
-    func dropMovedOutTab(_ tab: ClaudeTab) {
+    /// the strip gives, else nothing (an empty window; the panel's search). Its history was handed over by the caller. `quietly` leaves open what this Mac's user has open.
+    func dropMovedOutTab(_ tab: ClaudeTab, quietly: Bool = false) {
         let home = surface(of: tab)
-        home.strip.closeList()
+        if !quietly { home.strip.closeList() }
         if renamingTab === tab { renamingTab = nil }
         // The neighbour in the strip it leaves, worked out before the tab goes (`WindowTabs.shown`), shown the one way, without taking the keyboard.
         let listing = home.strip.tabs
         let next = listing.firstIndex { $0 === tab }.flatMap { WindowTabs.shown(afterRemoving: $0, from: listing) }
         if home.shown === tab {
-            if let next { activate(next, keepingBoard: true, bringing: false) } else { home.shown = nil }
+            if let next { activate(next, keepingBoard: true, bringing: false, keepingPickers: quietly) } else { home.shown = nil }
         }
         closing[tab.id] = nil
         tabs.removeAll { $0 === tab }
         sessionSelection = min(sessionSelection, max(0, shownTabs.count - 1))
     }
 
-    /// After a move: strips, one save, search's tab of the conversations that moved, the target shown with the pane focused (`bringing`; a host answering a peer shows nothing and takes
-    /// no keyboard), the zmx label, and a look a moment later that the pane's view came across.
+    /// After a move: strips, one save, search's tab of the conversations that moved, the target shown with the pane focused (`bringing`), the zmx label, and a look that the view came across.
     private func settleMove(of moved: ClaudeSession, into target: ClaudeTab, origin: (old: String?, new: String?)?, bringing: Bool,
                             alongside traded: (pane: ClaudeSession, tab: ClaudeTab, origin: (old: String?, new: String?)?)? = nil) {
         refreshStrips()
         saveSessions()
         // At once, as a rename or a close writes them, so a tab closed before the next sync still groups its conversations.
-        for tab in [target] + (traded.map { [$0.tab] } ?? []) {
+        for tab in [target] + (traded.map { [$0.tab] } ?? []) where tab.host == nil {
             HistorySync.keepTabs(SessionTabs.entries(of: tab.id, name: tab.name, history: tab.history, records: tab.root.layout.records), databasePath: store.path)
         }
         if bringing { activate(target) }
