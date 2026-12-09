@@ -214,11 +214,7 @@ final class LauncherModel: ObservableObject {
     /// The session board replaces the panel's content the way Settings does (⌘⇧B, `!kanban`); Settings shows over it.
     @Published private(set) var showingBoard = false
     let board = SessionBoard()
-    /// The outline replaces the panel's content the same way (⌘⇧Y, `!outline`); never together with the board, and Settings shows over it.
-    @Published private(set) var showingOutline = false
-    let outline = Outline()
-    private var outlineSwitch: AnyCancellable?
-    /// Resources replaces the panel's content the same way (⌘⇧M, `!resources`); never with the board or the outline, and Settings shows over it.
+    /// Resources replaces the panel's content the same way (⌘⇧M, `!resources`); never with the board, and Settings shows over it.
     @Published private(set) var showingResources = false
     let resources = Resources()
     /// Settings › Resources has a model of its own (`Resources.inSettings`).
@@ -383,7 +379,6 @@ final class LauncherModel: ObservableObject {
     static let restartListLineHeight: CGFloat = 16
     static let restartListMaxHeight: CGFloat = 110
     static let boardHeight: CGFloat = 600
-    static let outlineHeight: CGFloat = 600
     static let resourcesHeight: CGFloat = 600
     static let sessionRowHeight: CGFloat = 44
     static let sessionHeaderHeight: CGFloat = 30
@@ -415,11 +410,6 @@ final class LauncherModel: ObservableObject {
         self.embeddingServer = embeddingServer
         self.textGeneration = TextGeneration(local: textGenerator, server: textGenerationServer, claude: claudeCode)
         board.model = self
-        outline.model = self
-        // Turning the Outline off while it shows (Settings opens over it) closes it. The publisher sends before the value is stored.
-        outlineSwitch = Settings.shared.$outlineOn.removeDuplicates().sink { [weak self] on in
-            if !on { self?.hideOutline() }
-        }
         resources.model = self
         settingsResources.model = self
         watch(panelSurface)
@@ -439,7 +429,6 @@ final class LauncherModel: ObservableObject {
     var panelHeight: CGFloat {
         if showingSettings { return Self.settingsHeight }
         if showingBoard { return Self.boardHeight }
-        if showingOutline { return Self.outlineHeight }
         if showingResources { return Self.resourcesHeight }
         if panelTab != nil { return Self.claudeHeaderHeight + 1 + Self.claudeTerminalHeight }
         // A card needs more than a bare search field or a short list has. The Quit card is shaped and sized as the Restart card: its list is a heading and a line a session.
@@ -477,8 +466,8 @@ final class LauncherModel: ObservableObject {
         }
     }
 
-    /// A full-panel view (Settings, the board, the outline, Resources) is over the tabs. A new one is added here, and calls `willCoverTabs` as it opens.
-    var coversTabs: Bool { showingSettings || showingBoard || showingOutline || showingResources }
+    /// A full-panel view (Settings, the board, Resources) is over the tabs. A new one is added here, and calls `willCoverTabs` as it opens.
+    var coversTabs: Bool { showingSettings || showingBoard || showingResources }
 
     /// A full-panel view is about to cover the tabs: the lists under the strip close.
     func willCoverTabs() {
@@ -532,7 +521,7 @@ final class LauncherModel: ObservableObject {
                 return name.contains(typed) ? 2 : nil
             }.min()
         }
-        return LauncherCommand.available.enumerated()
+        return LauncherCommand.allCases.enumerated()
             .compactMap { i, command in rank(command).map { (rank: $0, i: i, command: command) } }
             .sorted { ($0.rank, $0.i) < ($1.rank, $1.i) }
             .map(\.command)
@@ -1260,16 +1249,16 @@ final class LauncherModel: ObservableObject {
     }
 
     /// A command as ↩ on its row runs it and as a session's `show` runs it (`PanelAccess`); `show` leaves the query alone and passes
-    /// `focusing` false when the panel lacks the keyboard, so the outline shows with no caret.
+    /// `focusing` false when the panel lacks the keyboard.
     func run(_ command: LauncherCommand, clearingQuery: Bool = true, focusing: Bool = true) {
-        // The board, the outline and Resources are the panel's: from the launcher's overlay the keyboard goes there. `!listen` and `!record` leave the launcher up, and `!transcript` opens
+        // The board and Resources are the panel's: from the launcher's overlay the keyboard goes there. `!listen` and `!record` leave the launcher up, and `!transcript` opens
         // a tab, which closes it (`activate`).
         // `!kanban` typed in the launcher's overlay is the board's key (`toggleBoard(from:)`).
         if command == .kanban, let over = overlaySurface {
             if clearingQuery { query = "" }
             return toggleBoard(from: over)
         }
-        if [.kanban, .outline, .resources].contains(command) { closeSearchOverlay(keying: panelSurface) }
+        if [.kanban, .resources].contains(command) { closeSearchOverlay(keying: panelSurface) }
         switch command {
         case .listen: Listener.shared.toggle()
         case .record: ScreenRecorder.shared.toggle()
@@ -1277,9 +1266,6 @@ final class LauncherModel: ObservableObject {
         case .kanban:
             if clearingQuery { query = "" }
             showBoard(.sessions)
-        case .outline:
-            if clearingQuery { query = "" }
-            showOutline(focusing: focusing)
         case .resources:
             if clearingQuery { query = "" }
             showResources()
@@ -1405,7 +1391,7 @@ final class LauncherModel: ObservableObject {
                 // A resume on the host later passes it again, as a local resume does.
                 record.skipPermissions = start.skipPermissions
                 // Opens at once unless the prompt moved on while the host was starting it.
-                let waiting = self.query == typed && !self.boardShows && !self.showingOutline && !self.showingResources
+                let waiting = self.query == typed && !self.boardShows && !self.showingResources
                 // The tab here is the host's tab for it, under the host's id (ADR 0032).
                 let tab = self.addTab(PaneNode(session: self.makeSession(record, resuming: false, query: typed)),
                                       id: reply.tab.flatMap(UUID.init(uuidString:)), show: waiting)
@@ -3516,7 +3502,7 @@ final class LauncherModel: ObservableObject {
 
     /// Shows a tab where it is: in the panel, or in its tab window, which comes forward with the keyboard in the tab's focused pane unless `bringing` is off (the
     /// tab on screen that ended, a session's `show`). The one way to show a tab: nothing may set a surface's `shown` any other way (where-it-breaks, Windows).
-    /// In the panel, it closes the board or the outline over it, unless the tab only became the one underneath (`keepingBoard`: the tab on screen ended).
+    /// In the panel, it closes the board or Resources over it, unless the tab only became the one underneath (`keepingBoard`: the tab on screen ended).
     func activate(_ tab: ClaudeTab, keepingBoard: Bool = false, bringing: Bool = true) {
         // A run nobody had opened is an ordinary tab from the moment it is shown.
         if tab.isHiddenRun { runOpened(tab) }
@@ -3533,13 +3519,12 @@ final class LauncherModel: ObservableObject {
             }
             if !keepingBoard {
                 hideBoard()
-                hideOutline()
                 hideResources()
             }
             panelSurface.shown = tab
             // The launcher's overlay is done once the person shows a tab (not one that took the place of a tab that ended): the keyboard goes to its window.
             if bringing, !keepingBoard, !sessionIsChangingView { closeSearchOverlay(keying: home) }
-            // A tab under the board, the outline or Settings isn't on screen: a card of it must not take the keys.
+            // A tab under the board, Resources or Settings isn't on screen: a card of it must not take the keys.
             if panelShowsTerminal { tab.focus(tab.focused) }
         } else {
             home.shown = tab
@@ -3590,14 +3575,12 @@ final class LauncherModel: ObservableObject {
         Settings.shared.recording = nil
         showingSettings.toggle()
         guard !showingSettings, !showingBoard, !showingResources else { return }
-        // The outline needs a first responder of its own: the caret goes back into its bullet.
-        if showingOutline { return outline.restoreCaret() }
         focusShown()
     }
 
-    /// The search field takes focus, or the caret goes back into its bullet while the outline shows over the search.
+    /// The search field takes focus.
     func focusSearchField() {
-        if showingOutline { outline.restoreCaret() } else { focusToken += 1 }
+        focusToken += 1
         if panelTab == nil, !coversTabs { startSummaryTicker() }
     }
 
@@ -3626,7 +3609,6 @@ final class LauncherModel: ObservableObject {
     func showBoard(_ tab: SessionBoard.Tab? = nil) {
         pendingSplit = nil
         willCoverTabs()
-        hideOutline()
         hideResources()
         if let tab { board.show(tab) }
         guard !showingBoard else { return }
@@ -3650,45 +3632,6 @@ final class LauncherModel: ObservableObject {
         board.close()
     }
 
-    /// ⌘⇧Y: the outline in place of the current view; again (or esc) goes back. From Settings it closes Settings and shows the outline.
-    func toggleOutline() {
-        guard Settings.shared.outlineOn else { return }
-        pendingSplit = nil
-        if showingSettings {
-            showingSettings = false
-            // Settings opened over the outline: its views are new, so the caret goes back in.
-            return showingOutline ? outline.restoreCaret() : showOutline()
-        }
-        if showingOutline { closeOutline() } else { showOutline() }
-    }
-
-    /// The board and the outline never show together: showing either closes the other. `focusing` false shows it without placing the caret in
-    /// a bullet, which is what a session's `show` does unless the panel already has the keyboard.
-    func showOutline(focusing: Bool = true) {
-        guard Settings.shared.outlineOn else { return }
-        pendingSplit = nil
-        willCoverTabs()
-        hideBoard()
-        hideResources()
-        guard !showingOutline else { return }
-        showingOutline = true
-        outline.appear(focusing: focusing)
-    }
-
-    /// Back to the tab underneath, focused, or to search with focus in the field.
-    func closeOutline() {
-        guard showingOutline else { return }
-        hideOutline()
-        focusShown()
-    }
-
-    /// Closes the outline without moving focus, for a caller that is about to focus a pane or the search itself.
-    func hideOutline() {
-        guard showingOutline else { return }
-        showingOutline = false
-        outline.close()
-    }
-
     /// ⌘⇧M: Resources in place of the current view; again (or esc) goes back. From Settings it closes Settings and shows Resources.
     func toggleResources() {
         pendingSplit = nil
@@ -3699,12 +3642,11 @@ final class LauncherModel: ObservableObject {
         if showingResources { closeResources() } else { showResources() }
     }
 
-    /// Resources, the board and the outline never show together: showing any closes the others.
+    /// Resources and the board never show together: showing either closes the other.
     func showResources() {
         pendingSplit = nil
         willCoverTabs()
         hideBoard()
-        hideOutline()
         guard !showingResources else { return }
         showingResources = true
         // A hidden panel reads nothing; `panelDidShow` calls it when the panel comes up.
@@ -4417,7 +4359,7 @@ extension PeerRecentTab {
 
 /// A `!` command; its name is what's typed after `!`. Run by `LauncherModel.runCommand`.
 enum LauncherCommand: String, CaseIterable, Identifiable {
-    case listen, record, transcript, kanban, outline, resources
+    case listen, record, transcript, kanban, resources
 
     var id: String { rawValue }
 
@@ -4426,20 +4368,14 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         switch self {
         case .listen: "it turns on the microphone"
         case .record: "it records the screen"
-        case .transcript, .kanban, .outline, .resources: nil
+        case .transcript, .kanban, .resources: nil
         }
     }
 
-    /// The commands `!` lists and matches: `!outline` only with its switch on (Settings › Experimental).
-    @MainActor static var available: [LauncherCommand] {
-        allCases.filter { $0 != .outline || Settings.shared.outlineOn }
-    }
-
-    /// What matches it after `!`: `!tabs` is another name for `!kanban` and `!wf` for `!outline`, so both find the one row.
+    /// What matches it after `!`: `!tabs` is another name for `!kanban`, so both find the one row.
     var names: [String] {
         switch self {
         case .kanban: [rawValue, "tabs"]
-        case .outline: [rawValue, "wf"]
         case .resources: [rawValue, "memory"]
         case .listen, .record, .transcript: [rawValue]
         }
@@ -4451,7 +4387,6 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         case .record: "record.circle"
         case .transcript: "text.alignleft"
         case .kanban: "rectangle.split.3x1"
-        case .outline: "list.bullet.indent"
         case .resources: "memorychip"
         }
     }
@@ -4463,7 +4398,6 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         case .record: ScreenRecorder.shared.rowTitle
         case .transcript: "Show transcript"
         case .kanban: "Show session board"
-        case .outline: "Show outline"
         case .resources: "Show Resources"
         }
     }
@@ -4474,7 +4408,6 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         case .record: ScreenRecorder.shared.rowDetail
         case .transcript: "Today's transcript in a tab, following new lines"
         case .kanban: "Claude sessions by turn: Running, Stopped, Completed (also !tabs)"
-        case .outline: "Your bullets, kept on this Mac and shown on its Phone page (also !wf)"
         case .resources: "Memory by tab, pane and helper (also !memory)"
         }
     }
@@ -4484,7 +4417,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         switch self {
         case .listen: Listener.shared.state.needsAttention
         case .record: ScreenRecorder.shared.needsAttention
-        case .transcript, .kanban, .outline, .resources: false
+        case .transcript, .kanban, .resources: false
         }
     }
 }

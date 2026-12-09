@@ -358,7 +358,7 @@ extension LauncherModel {
     var panelStrip: TabStrip { panelSurface.strip }
     /// The panel's session (the focused pane of its tab on screen).
     var panelSession: ClaudeSession? { panelTab?.focused }
-    /// The panel shows a tab (not Settings, the board, the outline or Resources over it).
+    /// The panel shows a tab (not Settings, the board or Resources over it).
     var panelShowsTerminal: Bool { panelTab != nil && !coversTabs }
 
     var windowIDs: Set<UUID> { Set(windowSurfaces.compactMap(\.id)) }
@@ -399,7 +399,7 @@ extension LauncherModel {
         for surface in surfaces { surface.strip.refresh() }
     }
 
-    /// A strip's tab on screen: a surface shows tabs when it is up and nothing covers them (the panel's Settings, board, outline or Resources).
+    /// A strip's tab on screen: a surface shows tabs when it is up and nothing covers them (the panel's Settings, board or Resources).
     func showsTabs(on surface: TabSurface) -> Bool {
         if surface.isPanel { return panelShowsTerminal && SessionBoard.panelIsVisible }
         return surface.shown != nil && surface.window?.isVisible == true

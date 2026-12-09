@@ -336,7 +336,7 @@ Panel access has no switch (ADR 0031's amendment of 2026-10-17 says which sessio
 Varnick pane can, with no setting to refuse it, through Varnick itself (ADR 0031):
 
 - **read the screen of any terminal pane, secrets included,** other sessions' and shells' too, which goes to Anthropic with the session;
-- **read the session board and, with the Outline on, your Outline,** and change the Outline without asking;
+- **read the session board and what the panel shows;**
 - **change what the panel shows and press keys in it,** while it is open and you are not typing in it;
 - **search your Claude sessions, browsing history and bookmarks, read other sessions' prompts and Claude's text, and open what they find,** which goes to Anthropic with the session (below);
 - **open panes beside its own:** a terminal, a Claude session that draws on your Claude subscription, a custom app whose code runs outside
@@ -352,7 +352,7 @@ Varnick pane can, with no setting to refuse it, through Varnick itself (ADR 0031
   a click, a key, a pane you added or focused, or a take over on the phone or another Mac makes it yours, and so does reopening it. It is refused while a session in it works, has background work or waits on you.
 
 The same holds in a tab that the phone or another Mac is driving: a session there can read every terminal screen, the board, and what this
-Mac's panel shows, including, when the Outline shows, its zoom path, its filter and the start of the bullet the caret is in, search and read sessions, and open panes in the tab for that machine. It
+Mac's panel shows, search and read sessions, and open panes in the tab for that machine. It
 cannot press keys, change what the panel shows or open a found result beside its own pane for that machine, and a plain `find_open` there still opens on this Mac's screen (a tab brought up or reopened, or a page in the default browser) where that user is not looking.
 
 What they read goes to Anthropic with the session and stays
@@ -377,26 +377,12 @@ It reads no window through Accessibility and needs no permission. Varnick's log 
 text. Reading a pane's screen resizes, writes to and focuses nothing in it. What a terminal shows can't be kept from a
 session: keep a secret off a screen while a session is running.
 
-They can also read **your Outline** (`outline_read`, only while Settings › Experimental › Outline is on), which is otherwise kept in a file on this Mac, and shown on that Mac's Phone page to your listed devices ([Your Outline, on the Phone page](#your-outline-on-the-phone-page)):
-every bullet's text and note and whether it is completed, collapsed or a mirror, from Home or from a bullet down, or the
-rows as you see them with your zoom, filter and caret. All of it goes to Anthropic with the session and stays in its
-transcript on this Mac. The read loads `outline.json` as showing the Outline would and never writes it, and a file
-Varnick can't read is refused. Varnick's log holds a count of lines, never a bullet's text or a filter word. If you
-don't want your bullets sent to Anthropic, leave the Outline off.
-
-A session can also change your Outline (`outline_act`) without asking: add bullets, edit a bullet's text or note, complete,
-delete, move, indent, outdent, collapse or mirror one. Each change goes through the Outline's own edits and is one step of
-your undo (⌘Z), and an edit to the bullet you are typing in goes in as if typed, your caret kept at its place in your text. Varnick's log holds the action and a count
-of lines, never a bullet's text. With Settings › Experimental › Outline off, `outline_act` is refused, even for an edit already
-under way.
-
-A session can also change what the panel shows (`show`): the search, the board, the Outline, a pane's tab, or a
-`!` command (`!transcript`, `!kanban`, `!outline`), the same changes your keys make. It never shows, hides or pins the
+A session can also change what the panel shows (`show`): the search, the board, a pane's tab, or a
+`!` command (`!transcript`, `!kanban`), the same changes your keys make. It never shows, hides or pins the
 panel, never takes the keyboard from the app you are in, never turns on Listening (`!listen` is refused), and is
-refused while Settings or a dialog of Varnick's shows and for two seconds after a key you pressed in the panel. Showing the
-Outline (`view: outline` or `!outline`) is refused while the Outline switch in Settings › Experimental is off.
+refused while Settings or a dialog of Varnick's shows and for two seconds after a key you pressed in the panel.
 
-A session can also press keys in the panel (`keys`): text and key combos for the search, the session board or your Outline, sent inside Varnick
+A session can also press keys in the panel (`keys`): text and key combos for the search or the session board, sent inside Varnick
 to the panel's own key handling, as your keys go. Nothing is sent to another app and no permission is used. It works only while
 the panel is open with the keyboard, never opens it, and stops at once when you type in it. It never presses the keys that end,
 mark done or restart a session, Varnick's shortcuts that work anywhere, quit, paste, or Return where it would start a Claude
@@ -480,16 +466,6 @@ What an app does beyond that is its own business, and each catalog app's row say
 ### Peers and the Phone page
 
 They talk to the hosts and devices you list, over SSH and Tailscale (below).
-
-### Your Outline, on the Phone page
-
-With Settings › Experimental › Outline on at a Mac, that Mac's Phone page (Settings › Serve the phone page) has an **Outline** button that shows your bullets and notes on your phone and lets you change them. This is the one place your Outline's text leaves the Mac for another device (ADR 0046):
-
-- **It goes only to a device you listed on that Mac, over the tailnet.** The path is Varnick on that Mac, its relay, the page's server, `tailscale serve` and the phone's browser. A Mac you paired is refused, and a headless host has no Outline. With the page in loopback mode (below), any program on that Mac can also ask, as it can already drive your sessions there.
-- **The phone holds it in the page's memory while the view shows, and nowhere else.** The page's worker caches nothing and every reply is `no-store`. No bullet, note or text you typed goes into the page's storage, a push or a notification, the address (it holds ids, not text) or a log; the server's log line is the method, the path, the status, the device and the time, and Varnick's holds the kind of request, its outcome and counts. The only thing the page stores is whether you turned Show completed on. Closing the view, or the page, drops it; anyone who can see your phone's screen can see it, and so can its app switcher's picture.
-- **The phone can change and delete your Outline, without the Mac asking.** Adding, editing text or a note, completing, deleting, moving, indenting and outdenting go through the Outline's own edits: each is one step of your undo (⌘Z at the Mac takes it back), and an edit to the bullet you are typing in goes in as if typed, your caret kept. The phone has no undo of its own; it asks before deleting a bullet that has others nested under it. A save over a bullet or note you changed at the Mac after the phone read it is refused, and the phone keeps what it typed beside the Mac's version for you to choose. Zooming, collapsing and Show completed on the phone belong to the phone and are never saved to your file.
-- **An automation you allowed can add bullets too,** without reading yours (Automations act while you are away, below).
-- **Turn the Outline off, or the page, to stop it.** With the Outline off the Mac refuses every request in the Outline's words, and nothing is read or changed. List only devices you control.
 
 ### Your automations, on the Phone page
 
@@ -577,7 +553,7 @@ Peers pair over SSH, with your own keys (ADR 0007). The boundary is:
   matching `Origin`, and websockets are checked against it.
 - **Installing it as an app keeps no session content on the phone.** The page's service worker answers a page load that failed
   on the network with a note naming the host, and nothing else: it caches no reply, and every other request goes to the host as
-  before. Every reply is still `no-store`. The only things the page stores on the phone (localStorage, per host) are whether you dismissed the install offer; what New session remembers (the last project and agent started, each project's agent, and the host's list of project folders, which the page shows before the host answers); and, once you set them, whether the Outline shows completed bullets (`outline.completed`) and whether Voice mode's Car mode is on (`voice.carMode`).
+  before. Every reply is still `no-store`. The only things the page stores on the phone (localStorage, per host) are whether you dismissed the install offer; what New session remembers (the last project and agent started, each project's agent, and the host's list of project folders, which the page shows before the host answers); and, once you set it, whether Voice mode's Car mode is on (`voice.carMode`).
   The manifest, the icons and the worker are served only to a listed device, like every file of the page.
 - **Notifications go through Apple's or Google's push service,** the only request the page server makes outside the tailnet, and
   only after you turn them on in the page, for that host. A push carries ids and the kind of notice (done, needs permission, an
@@ -600,7 +576,7 @@ Peers pair over SSH, with your own keys (ADR 0007). The boundary is:
   its own Remote Control mobile pushes, and Varnick's decide alone.
 - **A listed device can do most of what a Mac peer can:** list sessions, start one in a project the host lists,
   take over and type in a terminal, and mark any tab of the host Done, which closes every pane of it (terminals and dev servers
-  included), whoever controls it or started it. On a Mac they also read and change its Outline (above). Not the search sync, upgrades or restarts. List only devices you control.
+  included), whoever controls it or started it. Not the search sync, upgrades or restarts. List only devices you control.
 
 **Known weakness: loopback mode.** The server listens either on a Unix socket in a folder only your account can
 enter (socket mode), or on `127.0.0.1:18444` (loopback mode). In loopback mode any process on the Mac, other
@@ -703,19 +679,6 @@ CLAUDE.md; to hold a run to its list, keep broad allow rules out of those files.
   runs inherits Varnick's Accessibility and Screen Recording (see Screen permissions reach every pane, above). With permission
   checks skipped that covers every command; with Ask or Allowed tools only it covers the commands you allowed. The editor says so.
   A headless host has no screen and no macOS grants, so an automation kept there reaches only what its account can; it suits one that allows broad shell use, and with permission checks skipped every command a run tries is allowed, as the host's own user, with nobody there to answer. A run there follows the host's own Skip permissions unless the automation says otherwise.
-- **A run can file a bullet in your Outline if you name the tool, and read nothing of it.** An automation whose allowed tools hold
-  `mcp__varnick__outline_append` gives its run `outline_append(heading, text, note?)`: it adds one last bullet under the top-level bullet of that
-  name, made at the end if absent (a heading of 1 to 80 characters and 320 bytes, a text of 1 to 300 and 1,200 bytes, a note of up to 20,000 bytes). It reads
-  nothing of your Outline and its answer carries no text of it, only the new bullet's id and whether the heading was made. That one bit does tell the
-  run, so Anthropic, whether a top-level bullet of a name it guessed exists (and a refusal says if it is marked done); nothing else of your Outline
-  goes to Anthropic through it. The bullets it writes are stored in your
-  outline file on this Mac like any other, shown on a listed device's Phone page (ADR 0046), and one ⌘Z takes one back. A run that read something
-  hostile can be steered into writing text of the attacker's choosing there; the bounds limit its size, not its words. It is refused while the
-  Outline is off or its file can't be read (ADR 0030), and the voice session and a headless host's run never have it (ADR 0040's
-  amendment of 2026-10-29). **A Claude session you start can save an automation whose allowed tools name this rule** (`automation_create` and
-  `automation_edit` take `allowed_tools`), which makes a recurring, unattended writer to your Outline with no approval step of Varnick's; the mark on the
-  automation names the rules the session set and stays until you open its editor, switch it or press Seen. Taking the rule out stops future runs
-  only (ADR 0040's amendment).
 - **A listed device can make and edit automations too,** from the Phone page, but not set Skip (Your automations, on the Phone page, above).
 - **What steers a run can steer it:** a file in the folder, a page it reads, a prompt that quotes either. A run is as exposed as
   a session you leave unattended with the same permissions.

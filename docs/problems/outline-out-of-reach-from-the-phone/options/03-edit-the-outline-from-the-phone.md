@@ -2,7 +2,8 @@
 problem: outline-out-of-reach-from-the-phone
 title: Edit a Mac's Outline from its Phone page
 summary: Accepted by the user on 2026-10-20 (relayed by the coordinator). Option 01's view, editable as the Outline is on the Mac. Tapping a bullet puts the caret in it. Enter splits the bullet at the caret by the tree's own rule, and ⌫ in an empty bullet deletes it. A row of keys above the keyboard, like the terminal's, indents, outdents, moves, completes, opens the note and deletes. Text is saved when the user leaves the bullet, uses a key, pauses or leaves the page, never letter by letter. Every edit goes through the Outline's edit for callers outside the panel, as Panel access's edits do: one step on the Mac's undo stack, with the Mac's caret respected. A text save is refused if the bullet changed on the Mac since the phone read it, and what the phone typed is kept. Mirrors show, and editing one edits every placement. Placing new mirrors, selecting several bullets and undo stay on the Mac. It adds two relay requests, in one protocol bump.
-status: shipped
+status: abandoned
+reason: removed at the user's request, "deprecate outline, i no longer want [it] in varnick" (the user, 2026-12-08): the Outline, its Phone page view and its session tools are gone.
 ---
 
 ## Solution

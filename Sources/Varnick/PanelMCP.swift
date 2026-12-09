@@ -125,23 +125,23 @@ enum PanelMCP {
             + "shows, for a moment after the user pressed a key in the panel, and, with the panel hidden, for a pane or a command that "
             + "opens a tab, or while a tab shows.",
         properties: [
-            "view": ["type": "string", "enum": ["search", "board", "outline"],
-                     "description": "Show the search, the session board or the Outline (also !wf; only while the Outline switch is on). Showing the Outline puts the caret in a bullet only if the panel already has the keyboard."],
+            "view": ["type": "string", "enum": ["search", "board"],
+                     "description": "Show the search or the session board."],
             "pane": ["type": "string", "description": "A pane's id from panel or board_read (s1…): shows its tab with that pane focused (a tab with a maximized pane shows its whole split again first). A card's id from board_read shows its tab, with its most urgent session focused."],
-            "command": ["type": "string", "description": "A ! command's name, run as pressing Return on its row does: \(commands) (kanban is also tabs, outline is also wf, resources is also memory). Not listen or record: they turn on the microphone and record the screen."],
+            "command": ["type": "string", "description": "A ! command's name, run as pressing Return on its row does: \(commands) (kanban is also tabs, resources is also memory). Not listen or record: they turn on the microphone and record the screen."],
         ]))
 
     private static let keys = tool("keys", PanelToolSpec(
         summary: "Types `text`, then presses `keys` in order, into the view Varnick's panel shows, as the user's own keys go: through the panel's "
             + "key monitor and the view's key handler, inside Varnick (nothing reaches another app). It works only while the panel is up with the "
-            + "keyboard, which it never brings about, the view on screen is the search, the session board or the Outline, and the user has not pressed a key "
+            + "keyboard, which it never brings about, the view on screen is the search or the session board, and the user has not pressed a key "
             + "in the panel for \(Int(PanelAccess.typingQuiet.components.seconds)) seconds; each key is checked as it comes, so the call can stop partway (the reply says how far it got). Refused before anything is "
             + "sent: the keys that end, mark done or restart a session, Varnick's own shortcuts, a new terminal, Settings, quit, paste, and ⌃ with a letter (a control character). "
             + "Refused by the view as it stands when the key comes: in the search, ↩ on a prompt (it starts a session), on !listen or !record, on a ? result "
             + "or on a closed tab or a paired Mac's tab to open, and esc (it hides the panel); on the board, D and R, and ↩ on a card that is not a pane open here. "
             + "Never with a tab, Resources, Settings, the Restart Varnick card or the split picker showing. Text is at most \(ScreenKeys.maxCharacters) "
             + "characters with no line break or tab; keys are at most \(ScreenKeys.maxKeys), such as Return, Tab, shift+Tab, cmd+z, Down. It "
-            + "reports what it sent, never what happened: read `panel`, `board_read` or `outline_read` with `as_shown` afterwards.",
+            + "reports what it sent, never what happened: read `panel` or `board_read` afterwards.",
         properties: [
             "text": ["type": "string", "description": "What to type, at most \(ScreenKeys.maxCharacters) characters, no line breaks or tabs."],
             "keys": ["type": "array", "items": ["type": "string"],
@@ -151,8 +151,8 @@ enum PanelMCP {
     private static let panel = tool("panel", PanelToolSpec(
         summary: "Says what Varnick's panel shows now, and where the keyboard focus is. Whether the panel is visible and key; what it "
             + "shows: the search (its mode, and whether its field is empty, never its text), a tab with its panes (each with an id such as s1, "
-            + "its kind and title, which has focus and which is this session; when the user has maximized one, the tab says so and marks that pane \"maximized\" and the others \"hidden\": they are out of sight but run on, and show with a hidden pane's id brings the split back), the session board with its tab and selected card, the Outline with its zoom, filter and caret, Settings, "
+            + "its kind and title, which has focus and which is this session; when the user has maximized one, the tab says so and marks that pane \"maximized\" and the others \"hidden\": they are out of sight but run on, and show with a hidden pane's id brings the split back), the session board with its tab and selected card, Settings, "
             + "and the Restart Varnick card or the split picker over any of them. A pane's id stays the same for as long as this session lives, and show, board_read and pane_read use the same ids. "
-            + "When this session's own pane is not among the panes listed (the Outline, the board, the search or another tab shows), a line like \"This session: s1 (in the tab ...)\" gives its id, so it can show pane: back, and the panes of this session's own tab follow it in the same form (id, kind, title, this session, and \"opened by this session\" on the ones it opened with pane_open, which pane_close takes), none of another tab's. A tab another Mac or the phone controls is listed this way too, and so are the panes opened before a Varnick restart, whose ids start again.",
+            + "When this session's own pane is not among the panes listed (the board, the search or another tab shows), a line like \"This session: s1 (in the tab ...)\" gives its id, so it can show pane: back, and the panes of this session's own tab follow it in the same form (id, kind, title, this session, and \"opened by this session\" on the ones it opened with pane_open, which pane_close takes), none of another tab's. A tab another Mac or the phone controls is listed this way too, and so are the panes opened before a Varnick restart, whose ids start again.",
         properties: [:]))
 }
