@@ -20,7 +20,7 @@ enum Theme {
     static let caution = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .systemOrange : NSColor(red: 0.65, green: 0.30, blue: 0, alpha: 1)
     })
-    /// The ground of a column beside a tab's panes: the file tree and the projects column.
+    /// The ground of a column beside a tab's panes: the file tree.
     static let sidebar = Color(nsColor: NSColor(white: 0.12, alpha: 1))
     /// A word the outline's filter found.
     static let highlight = Color.yellow.opacity(0.35)

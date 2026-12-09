@@ -2,7 +2,7 @@ import AppKit
 import Carbon
 import SwiftUI
 
-/// A list that opens under the tab strip from a chip: the hidden tabs' (`TabStrip.hiddenList`) and the projects' (`TabStrip.projectList`).
+/// A list that opens under the tab strip from a chip: the hidden tabs' (`TabStrip.hiddenList`).
 /// It is an overlay on the Claude pane, so the keyboard never leaves the focused pane; `key` takes ↑ ↓ ↩ and esc while it is open.
 @MainActor
 final class StripList: ObservableObject {

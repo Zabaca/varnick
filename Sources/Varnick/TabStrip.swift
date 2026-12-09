@@ -169,11 +169,10 @@ enum TabMetrics {
 @MainActor
 final class TabStrip: ObservableObject {
     weak var model: LauncherModel? { didSet { lists.forEach { $0.model = model } } }
-    /// The panel or tab window this strip is the header of: the panel's lists the tabs in no window (and its project choice filters them), a window's lists its own.
+    /// The panel or tab window this strip is the header of: the panel's lists the tabs in no window, a window's lists its own.
     weak var surface: TabSurface? { didSet { lists.forEach { $0.surface = surface } } }
-    /// The tabs the +N chip hides, and the projects (`TabProjects`). At most one is open.
+    /// The tabs the +N chip hides.
     let hiddenList = StripList(name: "list of hidden tabs")
-    let projectList = StripList(name: "list of projects")
     @Published private(set) var layout = TabFit.Result.empty
     /// The view that lies under the strip's tabs (`StripFrameProbe`): where they are on screen is asked of it when a tab is dropped (`screenRect`), not worked out from SwiftUI's
     /// coordinates.
@@ -186,7 +185,7 @@ final class TabStrip: ObservableObject {
         guard let view = probe, let window = view.window else { return nil }
         return window.convertToScreen(view.convert(view.bounds, to: nil))
     }
-    /// The tabs the strip lays out, in its order: those of the chosen project (`TabProjects`), or all. The run, the drops and the list all
+    /// The tabs the strip lays out, in its order: the panel's tabs (those in no window) or a window's own. The run, the drops and the list all
     /// count within this array. Set by `refresh`.
     @Published private(set) var tabs: [ClaudeTab] = []
 
@@ -207,15 +206,9 @@ final class TabStrip: ObservableObject {
             guard let hidden = self?.hiddenTabs, hidden.indices.contains(index) else { return }
             self?.model?.activate(hidden[index].tab)
         }
-        // The projects column is the panel's: a window's strip never opens that list.
-        projectList.count = { [weak self] in self?.model?.tabProjects.orderedRows.count ?? 0 }
-        projectList.choose = { [weak self] index in
-            guard let rows = self?.model?.tabProjects.orderedRows, rows.indices.contains(index) else { return }
-            self?.model?.tabProjects.choose(rows[index])
-        }
     }
 
-    var lists: [StripList] { [hiddenList, projectList] }
+    var lists: [StripList] { [hiddenList] }
 
     /// The list that is open, if one is: Panel access refuses while it is.
     var openList: StripList? { lists.first { $0.isOpen } }
@@ -240,13 +233,7 @@ final class TabStrip: ObservableObject {
     func refresh(mode: TabOverflow? = nil) {
         guard let model, let surface else { return }
         surface.refreshTitle()
-        let tabs: [ClaudeTab]
-        if surface.isPanel {
-            model.tabProjects.rebuild()
-            tabs = model.panelTabs.filter { model.tabProjects.includes($0) }
-        } else {
-            tabs = model.tabs(in: surface)
-        }
+        let tabs = model.tabs(in: surface)
         if !tabs.elementsEqual(self.tabs, by: ===) { self.tabs = tabs }
         let items = tabs.map { tab -> TabFit.Item in
             if model.renamingTab === tab { return TabFit.Item(natural: TabMetrics.renameWidth, rigid: true) }
@@ -266,12 +253,12 @@ final class TabStrip: ObservableObject {
         } else if hiddenList.selection >= next.hidden {
             hiddenList.selection = next.hidden - 1
         }
-        // The turns are read for the +N chip's mark and for the projects' marks, while a tab shows.
+        // The turns are read for the +N chip's mark while a tab shows.
         if needsMarks, model.showsTabs(on: surface) { model.startSummaryTicker(reading: false) }
     }
 
-    /// Whether the turns of the tabs not in view are read: some tabs are hidden, or the projects column or its list needs the marks (the panel's).
-    var needsMarks: Bool { layout.hidden > 0 || (surface?.isPanel == true && model?.tabProjects.needsMarks == true) }
+    /// Whether the turns of the tabs not in view are read: some tabs are hidden.
+    var needsMarks: Bool { layout.hidden > 0 }
 
     /// A tab is about to move in the strip's order (a drop): the run stays where it is by place.
     func keepRunByIndex() { keepsRunByIndex = true }
