@@ -74,9 +74,33 @@ enum Theme {
 
 struct LauncherView: View {
     @ObservedObject var model: LauncherModel
+    /// The launcher's overlay (`SearchOverlay`): only the search, in a window of its own over a window's tabs.
+    var overlay = false
     @FocusState private var focused: Bool
 
     var body: some View {
+        if overlay { overlayBody } else { panelBody }
+    }
+
+    private var overlayBody: some View {
+        searchContent
+            // The window's height is what the list wants, cut at the display's edge (`SearchOverlay.height`); the ground fills it.
+            .frame(width: LauncherModel.panelWidth, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background {
+                ZStack {
+                    VisualEffect()
+                    Color(nsColor: .windowBackgroundColor).opacity(0.72)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+            }
+    }
+
+    private var panelBody: some View {
         Group {
             if model.showingSettings {
                 SettingsView(embedder: model.baseEmbedder, localReranker: model.localReranker, textGenerator: model.textGenerator,
@@ -90,15 +114,15 @@ struct LauncherView: View {
                 OutlineView(outline: model.outline) { model.closeOutline() }
             } else if model.showingResources {
                 ResourcesView(resources: model.resources) { model.closeResources() }
-            } else if let tab = model.activeTab {
-                ClaudePane(model: model, tab: tab)
+            } else if let tab = model.panelTab {
+                ClaudePane(model: model, tab: tab, surface: model.panelSurface)
             } else {
                 searchContent
             }
         }
         // Search is fixed-size; the terminal fills whatever size the window is given.
-        .frame(width: model.showsTerminal ? nil : LauncherModel.panelWidth,
-               height: model.showsTerminal ? nil : model.panelHeight, alignment: .top)
+        .frame(width: model.panelShowsTerminal ? nil : LauncherModel.panelWidth,
+               height: model.panelShowsTerminal ? nil : model.panelHeight, alignment: .top)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background {
             ZStack {
@@ -111,10 +135,7 @@ struct LauncherView: View {
             if model.askingQuit { QuitCard(model: model) }
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
-        }
+        .overlay { KeyEdge(surface: model.panelSurface) }
     }
 
     private var searchContent: some View {
@@ -181,10 +202,14 @@ struct LauncherView: View {
     /// focus synchronously is dropped.
     private func focusSearch() {
         DispatchQueue.main.async {
-            if let panel = NSApp.windows.first(where: { $0 is LauncherPanel }), panel.isVisible {
-                // Not while another app is the active one: a pinned panel taking the key window would take the keyboard from it.
-                if NSApp.isActive { panel.makeKey() }
-                panel.makeFirstResponder(nil)
+            // The panel's search stands down while an overlay is up: making the panel key would take the keyboard from the overlay, which then closes (`groupWindowBecameKey`).
+            if !overlay, model.overlaySurface != nil { return }
+            // The overlay's own window for the overlay's search, the panel's for the panel's: the other is not where this field is.
+            let home = NSApp.windows.first(where: { overlay ? $0 is SearchOverlayWindow : $0 is LauncherPanel })
+            if let home, home.isVisible {
+                // Not while another app is the active one: the panel, which stays up there, taking the key window would take the keyboard from it.
+                if NSApp.isActive { home.makeKey() }
+                home.makeFirstResponder(nil)
             }
             focused = true
         }
@@ -363,7 +388,7 @@ struct LauncherView: View {
                 .focused($focused)
                 .onKeyPress(.upArrow) { model.move(-1); return .handled }
                 .onKeyPress(.downArrow) { model.move(1); return .handled }
-                .onKeyPress(.escape) { model.onDismiss(); return .handled }
+                .onKeyPress(.escape) { model.escapeSearch(); return .handled }
                 .onKeyPress(.tab) {
                     guard !model.suggestions.isEmpty else { return .ignored }
                     model.completeSuggestion()
@@ -381,7 +406,6 @@ struct LauncherView: View {
             if model.semanticStatus == .pending || model.rerankStatus == .pending {
                 ProgressView().controlSize(.small)
             }
-            PinButton(model: model)
         }
         .padding(.horizontal, Theme.gutter + 2)
         .frame(height: LauncherModel.searchHeight)
@@ -823,25 +847,6 @@ struct KeyHint: View {
     }
 }
 
-/// Header toggle for pin mode: the panel stays open when focus leaves. Fits the existing
-/// chrome rows, so it changes no height.
-struct PinButton: View {
-    @ObservedObject var model: LauncherModel
-    @ObservedObject private var settings = Settings.shared
-
-    var body: some View {
-        Button { model.onTogglePin() } label: {
-            Image(systemName: model.pinned ? "pin.fill" : "pin")
-                .font(.system(size: 11, weight: .semibold))
-                .frame(width: 22, height: 22)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(model.pinned ? Color.accentColor : Color.secondary)
-        .help("\(model.pinned ? "Unpin" : "Pin") Varnick (\(settings.combo(.pinLauncher)?.label ?? "no shortcut"))")
-    }
-}
-
 /// Wrapping horizontal layout for tag chips.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
@@ -1202,12 +1207,12 @@ struct RecentTabRow: View {
 
 /// Drags the panel from empty chrome (search bar margins, footer, Claude header).
 /// SwiftUI content doesn't pass clicks to isMovableByWindowBackground, so do it by hand.
-/// Double-click puts the panel back in its default spot.
+/// Double-click puts the panel back in its default spot; a tab window is placed by its wish and stays where the user put it.
 struct WindowDragArea: NSViewRepresentable {
     final class DragView: NSView {
         override func mouseDown(with event: NSEvent) {
             if event.clickCount == 2 {
-                (NSApp.delegate as? AppDelegate)?.resetPanelPosition()
+                if window is LauncherPanel { (NSApp.delegate as? AppDelegate)?.resetPanelPosition() }
             } else {
                 window?.performDrag(with: event)
             }

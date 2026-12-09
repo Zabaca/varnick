@@ -207,6 +207,21 @@ It is only how the tab looks: it works in a tab another Mac or the phone control
 Rebind the key in Settings › Shortcuts (⌘↩ is left alone because pages use it to submit). A session's `panel` call says which pane is
 maximized and which are hidden.
 
+## Windows
+
+A tab can live in a window of its own, on any display. The panel and these **tab windows** are one group, so a second or third display holds tabs while the panel stays the launcher. Someone with one display never needs them.
+
+- **The group floats and moves together.** The panel and every tab window float above other apps' windows, and the show/hide shortcut shows and hides all of them. The panel is always one level above the tab windows, so a window never buries it. There is no pin: clicking into another app hides nothing. Only the show/hide shortcut, esc in the panel's own search, a result opened in the browser or a card answered with the panel not yours hides the group.
+- **A tab in a window.** Drag a tab out of its strip and let go away from every strip: it gets a window of its own where you let go, on that display. Let go over another window's strip and it moves there. **⌘⌥N** (Move tab to a window) opens a list instead: a new window on each display, another window, or the panel. A window comes back on its display after a restart, and one whose display is unplugged waits on the main display until it returns. Nothing ends when a tab moves: its terminals and pages keep running.
+- **⌘⇧N** opens a new, empty window on a display other than the one you are on (the same display when you have one), filling it, with the launcher over it: what you start or open lands there. Esc, or any other way of closing the launcher without starting something, closes the window again, and the keyboard goes back where you were. An empty window is never saved.
+- **Each window has its own strip.** ⌘⇧[ and ⌘⇧] step through the tabs of the window you are in, and every tab key acts on that window's tab. The search, the board, Recent and the Phone page still cover every tab, and showing a tab from any of them brings its window forward.
+- **The launcher and the board are overlays.** While the panel shows a tab, ⌘N (or a strip's +) brings the search up in a window of its own over the window you pressed it in, in the panel or a tab window, so nothing is hidden; with no tab in the panel it is the panel's own search, aimed at that window. ⌘⇧N always uses the overlay. ⌘⇧B brings the session board up the same way, centred on the window, over any tab window and over the panel while it shows a tab. A tab you start from the launcher opens in that window; a tab you open from the board comes forward where it lives. Esc, ⌘⇧B again, a click on a window beneath or a tab opened closes it; ⌘N over the board swaps it for the launcher and back. With no tab in the panel (or Settings, the outline or Resources over it), the board is the panel's own, as before. Settings, the outline and Resources always open in the panel, and the key gives it the keyboard.
+- **Moving between windows.** **⌘`** and **⌘⇧`** go to the next and previous window (the panel first, then each tab window in the order they were made). ⌘⇧H, ⌘⇧J, ⌘⇧K and ⌘⇧L move to the pane that way and, with none further, into the nearest window that lies wholly past that edge, on the pane at its facing edge nearest the one you left. A window with no tab counts as one pane, going out and coming in.
+- **The window with the keyboard is marked.** Its edge is drawn in the accent colour, its selected tab is tinted and bold, and the other windows are quiet; ⌘` and the crossing keys flash a wider band along the new window's edge (none with Reduce Motion). Clicking into another app takes the keyboard from the group, so every window is drawn quiet then.
+- **Closing a window ends nothing:** its tabs go into the panel. The button at the right of its header does it, and so does **⌘W** (End session) in a window with no tab, which shows "No tabs in this window" and how to fill it. Settings › Shortcuts also has Close tab window, unbound, which closes the key window whatever it shows.
+
+New window, Move tab to a window, Close tab window and Next and Previous window can be rebound in Settings › Shortcuts (Tabs). Windows are not yet grouped into named desks.
+
 ## Peers
 
 Varnick on one Mac can pair with Varnick on another Mac, and with a headless host, over SSH with your own
@@ -423,7 +438,7 @@ ask before it closes, brings the tab up, which closes Settings. ⌘⇧M while Se
 
 **Panel access** has no switch: Claude sessions in Varnick's panes have tools for Varnick itself, from the same `varnick` MCP server
 (which sessions: ADR 0031's amendment of 2026-10-17). `panel` says
-whether the panel is visible, key and pinned, what it shows (the search and its mode, never what is typed in it; a
+whether the panel is visible and key, each tab window with its display and the tab it shows, what the panel shows (the search and its mode, never what is typed in it; a
 tab and its panes, with this session marked and the focused pane; the session board and its selected card;
 the Outline, with its zoom, filter and caret; Resources, by name only; Settings) and what has the keyboard. `board_read` gives the session
 board's cards, one per tab with its sessions listed under it, by column (Running, Stopped, Completed) as the board
@@ -511,10 +526,10 @@ behind the app in front. With `place`, the result opens beside the session's own
 never sent to TypeSafe or judged for relevance, so a page your `?` search would lift can sit lower here.
 
 `show` changes what the panel shows, through the same functions its keys and `!` commands use: `view` search,
-board or outline, `pane` an id from `panel` or `board_read` (shows that pane's tab with the pane focused), or `command` the name of a `!` command (`transcript`, `kanban`, `outline`, `resources`).
-It never shows, hides or pins the panel: with the panel hidden, what it showed is there the next time you open it.
+board or outline, `pane` an id from `panel` or `board_read` (shows that pane's tab with the pane focused; a tab in a tab window is shown there, and the keyboard stays where it is), or `command` the name of a `!` command (`transcript`, `kanban`, `outline`, `resources`).
+It never shows or hides the panel: with the panel hidden, what it showed is there the next time you open it.
 It never runs `!listen`, which turns on the microphone. It never takes the keyboard from the app you are in, never clears what you typed in the search, and is refused while
-Settings, the Restart Varnick card or the split picker shows, for two seconds after you press a key in the panel,
+Settings, the Restart Varnick card, the split picker or the move picker shows, while the launcher or the session board is up over a window, for two seconds after you press a key in the panel,
 and, with the panel hidden, for a pane's tab or while a terminal is on screen. Showing the Outline puts the caret in a
 bullet only if the panel already has the keyboard. The tools work through
 Varnick's own state, so they need no permission, no Accessibility and no Screen Recording. What a session reads goes to

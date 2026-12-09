@@ -708,8 +708,8 @@ final class ScreenAccess {
         return app
     }
 
-    /// Activates the app and raises the window, then waits for it to be frontmost and settle. Varnick's panel hides as it does when
-    /// the user clicks elsewhere, unless it is pinned: a pinned one that covers the click's point still refuses it.
+    /// Activates the app and raises the window, then waits for it to be frontmost and settle. Varnick's panel and tab windows stay up
+    /// behind it, and one that covers the click's point still refuses it (`varnickCovers`).
     static func bringForward(_ app: NSRunningApplication, raising window: AXReference?) async throws {
         let pid = app.processIdentifier
         let deadline = ContinuousClock.now.advanced(by: frontWait)
@@ -739,7 +739,7 @@ final class ScreenAccess {
     }
 
     /// Whether a visible window of Varnick's own covers the point (Accessibility coordinates), the arrow's panel not counted: it covers
-    /// the whole display and ignores the mouse. Any frame counts, whatever is above it: a pinned panel under another window still refuses.
+    /// the whole display and ignores the mouse. Any frame counts, whatever is above it: Varnick's windows under another window still refuse.
     static func varnickCovers(_ point: CGPoint) -> Bool {
         let appKit = ScreenGeometry.accessibility(point, mainDisplayHeight: ScreenGeometry.mainDisplayHeight)
         return NSApplication.shared.windows.contains {

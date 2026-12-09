@@ -8,11 +8,43 @@ final class TabDrag: ObservableObject {
     @Published var dragged: ClaudeTab?
     /// Gap it would drop into: 0 is before the first tab, `tabs.count` after the last.
     @Published var gap: Int?
-    /// Tab frames in the container's `space`, reported by each tab.
-    var frames: [UUID: CGRect] = [:]
+    /// Tab frames in their container's `space`, reported by each tab, kept by container: the panel's strip and each tab window's are all on screen, and one reporting must not
+    /// replace what another has.
+    private var containers: [UUID: [UUID: CGRect]] = [:]
+    var frames: [UUID: CGRect] { containers.values.reduce(into: [:]) { $0.merge($1) { _, new in new } } }
+
+    func setFrames(_ new: [UUID: CGRect], in container: UUID) {
+        for other in containers.keys where other != container { containers[other] = containers[other]?.filter { new[$0.key] == nil } }
+        containers[container] = new
+    }
     /// Header only: the width of the strip, which the drop bar stays inside.
     var viewportWidth: CGFloat = .infinity
     private var dragEnded = Date.distantPast
+    /// Esc: the drag goes on to its end and does nothing (as `PaneDrag.cancel`).
+    private(set) var cancelled = false
+    /// What follows the pointer once a header tab is dragged out of its strip (`TabDragOut.swift`), and the strip a drop would go into.
+    let ghost = TabDragGhost()
+    private weak var highlighted: TabStrip?
+
+    var isActive: Bool { dragged != nil && !cancelled }
+
+    /// The strip a drop would go into is drawn as one (nil: none), and the ghost says what the drop does (nil: hidden).
+    func point(at strip: TabStrip?, ghost words: (title: String, hint: String)?, near mouse: NSPoint) {
+        if highlighted !== strip {
+            highlighted?.isDropTarget = false
+            strip?.isDropTarget = true
+            highlighted = strip
+        }
+        if let words { ghost.show(title: words.title, hint: words.hint, near: mouse) } else { ghost.hide() }
+    }
+
+    func cancel() {
+        guard isActive else { return }
+        cancelled = true
+        gap = nil
+        dragged = nil
+        point(at: nil, ghost: nil, near: .zero)
+    }
 
     /// What a drop can reach along `axis`, in the container's space.
     func visible(_ axis: Axis) -> ClosedRange<CGFloat> {
@@ -39,6 +71,8 @@ final class TabDrag: ObservableObject {
     func ended() {
         dragged = nil
         gap = nil
+        cancelled = false
+        point(at: nil, ghost: nil, near: .zero)
         dragEnded = Date()
     }
 
@@ -59,9 +93,10 @@ extension View {
     /// Makes a tab draggable along `axis`; its container needs `tabDropMarker`. A plain click
     /// still reaches the tab, since the drag only starts after a few points of movement.
     /// The gap is counted among `tabs` (the model's, unless the strip lays out a part), and `place` turns it into one among all the tabs.
+    /// `detachingFrom` is the surface of a header strip: the tab can also be dragged out of it, into another window or into one of its own (`TabDragOut.swift`).
     func reorderable(_ tab: ClaudeTab, among tabs: [ClaudeTab]? = nil, in model: LauncherModel, axis: Axis, place: @escaping (Int) -> Int = { $0 },
-                     enabled: Bool = true) -> some View {
-        modifier(ReorderableTab(tab: tab, among: tabs ?? model.tabs, model: model, drag: model.tabDrag, axis: axis, place: place, enabled: enabled))
+                     enabled: Bool = true, detachingFrom: TabSurface? = nil) -> some View {
+        modifier(ReorderableTab(tab: tab, among: tabs ?? model.tabs, model: model, drag: model.tabDrag, axis: axis, place: place, enabled: enabled, detachingFrom: detachingFrom))
     }
 
     /// Container of draggable tabs: shows where the dragged tab will land.
@@ -79,6 +114,7 @@ private struct ReorderableTab: ViewModifier {
     let axis: Axis
     let place: (Int) -> Int
     let enabled: Bool
+    let detachingFrom: TabSurface?
 
     func body(content: Content) -> some View {
         content
@@ -90,14 +126,20 @@ private struct ReorderableTab: ViewModifier {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 6, coordinateSpace: .named(TabDrag.space))
                     .onChanged { value in
+                        guard !drag.cancelled else { return }
                         let range = drag.visible(axis)
                         let raw = axis == .horizontal ? value.location.x : value.location.y
                         let at = min(max(raw, range.lowerBound), range.upperBound)
                         drag.dragged = tab
                         let point = axis == .horizontal ? CGPoint(x: at, y: value.location.y) : CGPoint(x: 0, y: at)
                         drag.gap = drag.gap(at: point, in: among, axis: axis)
+                        // Away from its own strip the drop is not a reorder: no bar, and what the drop does is shown by the ghost.
+                        if let from = detachingFrom, model.tabDragMoved(tab, from: from) != .ownStrip { drag.gap = nil }
                     }
                     .onEnded { _ in
+                        if drag.cancelled { return drag.ended() }
+                        // Dropped outside its own strip: into another window, or a window of its own. A drop that does neither is the reorder below.
+                        if let from = detachingFrom, model.dropTab(tab, from: from) { return drag.ended() }
                         // A drop that changes nothing among the tabs shown changes nothing: `place` could land it elsewhere in a filtered strip.
                         if let gap = drag.gap, let from = among.firstIndex(where: { $0 === tab }), gap != from, gap != from + 1 {
                             model.moveTab(tab, toGap: place(gap))
@@ -113,6 +155,8 @@ private struct ReorderableTab: ViewModifier {
 
 private struct TabDropMarker: ViewModifier {
     @ObservedObject var drag: TabDrag
+    /// Which container's frames these are (`TabDrag.setFrames`).
+    @State private var container = UUID()
     /// The tabs in the container, which begin at `base` among all the tabs (`drag.gap` counts all of them).
     let tabs: [ClaudeTab]
     let base: Int
@@ -144,7 +188,7 @@ private struct TabDropMarker: ViewModifier {
     func body(content: Content) -> some View {
         content
             .coordinateSpace(name: TabDrag.space)
-            .onPreferenceChange(TabFrames.self) { drag.frames = $0 }
+            .onPreferenceChange(TabFrames.self) { drag.setFrames($0, in: container) }
             .overlay(alignment: axis == .horizontal ? .topLeading : .top) {
                 if let position {
                     Group {

@@ -9,6 +9,8 @@ final class StripList: ObservableObject {
     /// What Panel access calls it when it refuses because of it.
     let name: String
     weak var model: LauncherModel?
+    /// The panel or tab window whose strip this list is under.
+    weak var surface: TabSurface?
     @Published private(set) var isOpen = false
     /// The highlighted row.
     @Published var selection = 0
@@ -28,7 +30,7 @@ final class StripList: ObservableObject {
     func toggle(selecting index: Int = 0) {
         if isOpen { return close(refocus: true) }
         guard let model else { return }
-        model.strip.closeList()
+        surface?.strip.closeList()
         selection = index
         isOpen = true
         model.startSummaryTicker()
@@ -38,7 +40,7 @@ final class StripList: ObservableObject {
     func close(refocus: Bool = false) {
         guard isOpen else { return }
         isOpen = false
-        if refocus, let tab = model?.activeTab, model?.showsTerminal == true { tab.focus(tab.focused) }
+        if refocus, let surface, let tab = surface.shown, model?.showsTabs(on: surface) == true { tab.focus(tab.focused) }
     }
 
     /// Chooses a row and closes the list.

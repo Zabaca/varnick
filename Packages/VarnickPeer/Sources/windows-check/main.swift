@@ -1,0 +1,275 @@
+import Foundation
+import VarnickPeer
+
+// `make check-windows`: the pure rules of tab windows (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of
+// `tabs-tied-to-one-window`, slice 1) over made-up displays, with no Varnick and no screen: where a window goes when its display is gone and back and where a new one opens, what a tab dropped at a point does, where the launcher's and the board's overlays go, which window and pane a focus key reaches, and which tabs a strip lists, where a new tab lands, which tab a window shows after one goes and whether a window is a new, empty one. Neither Varnick nor this package has a test target; this is how `check-first-run` works. One `error:` line a failed case, exit 1 if there was any.
+
+var failures = 0
+var cases = 0
+
+func expect(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+    cases += 1
+    guard !ok else { return }
+    failures += 1
+    FileHandle.standardError.write(Data("error: check-windows: \(name)\(detail().isEmpty ? "" : ": " + detail())\n".utf8))
+}
+
+typealias P = TabWindowPlacement
+
+let main = P.Display(id: "MAIN", name: "Laptop panel", visible: WindowRect(x: 0, y: 25, width: 1400, height: 800), isMain: true)
+let left = P.Display(id: "LEFT", name: "Example Monitor 27", visible: WindowRect(x: -1920, y: 0, width: 1920, height: 1000), isMain: false)
+let right = P.Display(id: "RIGHT", name: "Example Monitor 27", visible: WindowRect(x: 1400, y: -100, width: 1920, height: 1000), isMain: false)
+let all = [main, left, right]
+
+/// Shares are fractions, so a frame comes back to within rounding.
+func near(_ a: WindowRect, _ b: WindowRect) -> Bool {
+    abs(a.x - b.x) < 1e-6 && abs(a.y - b.y) < 1e-6 && abs(a.width - b.width) < 1e-6 && abs(a.height - b.height) < 1e-6
+}
+
+func inside(_ frame: WindowRect?, _ display: P.Display) -> Bool {
+    guard let frame else { return false }
+    return frame.x >= display.visible.x && frame.maxX <= display.visible.maxX && frame.y >= display.visible.y && frame.maxY <= display.visible.maxY
+}
+
+// MARK: A window on its own display
+
+let fill = P.Wanted.filling(left, among: all)
+let onLeft = P.place(fill, among: all)
+expect("a new window fills its display's visible area", onLeft?.frame == left.visible && onLeft?.displayID == "LEFT" && onLeft?.onHome == true, "\(String(describing: onLeft))")
+
+let half = P.Wanted(displayID: "RIGHT", displayName: right.name, nameCount: 2, x: 0.5, y: 0.25, width: 0.5, height: 0.5)
+let onRight = P.place(half, among: all)
+expect("a share of the visible area is that share of it", onRight?.frame == WindowRect(x: 1400 + 960, y: -100 + 250, width: 960, height: 500), "\(String(describing: onRight))")
+
+// MARK: A display that is gone
+
+let without = [main, right]
+let waiting = P.place(fill, among: without)
+expect("a window whose display is gone goes to the main display", waiting?.displayID == "MAIN" && waiting?.onHome == false, "\(String(describing: waiting))")
+expect("and is cut down to fit it", waiting?.frame.width == 1400 && waiting?.frame.height == 800, "\(String(describing: waiting))")
+expect("and lies inside it", inside(waiting?.frame, main), "\(String(describing: waiting))")
+
+let small = P.Wanted(displayID: "LEFT", displayName: left.name, nameCount: 2, x: 0.1, y: 0.1, width: 0.25, height: 0.25)
+let first = P.place(small, among: without, stepped: 0)
+let second = P.place(small, among: without, stepped: 1)
+let third = P.place(small, among: without, stepped: 2)
+expect("windows waiting on the main display are stepped down and right", second.map { $0.frame.x - (first?.frame.x ?? 0) } == P.step && second.map { (first?.frame.y ?? 0) - $0.frame.y } == P.step,
+       "\(String(describing: first)) \(String(describing: second))")
+expect("each step is the same", third.map { $0.frame.x - (second?.frame.x ?? 0) } == P.step)
+let farStep = P.place(small, among: without, stepped: 200)
+expect("a long run of steps stays on the display", inside(farStep?.frame, main), "\(String(describing: farStep))")
+
+// MARK: The display comes back
+
+let back = P.place(fill, among: all)
+expect("with its display back the window goes back to it, exactly as before", back == onLeft, "\(String(describing: back))")
+let movedBack = P.place(small, among: all, stepped: 3)
+expect("and is no longer stepped", movedBack?.onHome == true && movedBack?.frame.x == -1920 + 0.1 * 1920, "\(String(describing: movedBack))")
+
+// MARK: Telling displays apart
+
+let renamed = P.Wanted(displayID: "OLD-UUID", displayName: "Laptop panel")
+expect("a display whose UUID changed is found by its name when one display has it", P.home(of: renamed, among: all)?.id == "MAIN")
+let twins = P.Wanted(displayID: "OLD-UUID", displayName: "Example Monitor 27")
+expect("two displays with one name are not told apart by it", P.home(of: twins, among: all) == nil)
+let twinOfTheGone = P.Wanted(displayID: "LEFT", displayName: "Example Monitor 27", nameCount: 2)
+expect("a name that two monitors had is no home once one is gone, though one now has it", P.home(of: twinOfTheGone, among: [main, right]) == nil)
+let aloneThen = P.Wanted(displayID: "OLD-UUID", displayName: "Example Monitor 27", nameCount: 1)
+expect("a name that one monitor had and one has is its home", P.home(of: aloneThen, among: [main, right])?.id == "RIGHT")
+expect("but a UUID tells them apart", P.home(of: P.Wanted(displayID: "RIGHT", displayName: "Example Monitor 27"), among: all)?.id == "RIGHT")
+expect("no display at all places nothing", P.place(fill, among: []) == nil)
+let onlyOne = P.place(fill, among: [left])
+expect("with no main display flagged the first stands in", onlyOne?.displayID == "LEFT")
+
+// MARK: A frame on screen is a wish again
+
+let dragged = WindowRect(x: 1400 + 100, y: 50, width: 1000, height: 600)
+let wish = P.wanted(for: dragged, among: all)
+expect("a frame is a wish on the display it overlaps most", wish?.displayID == "RIGHT", "\(String(describing: wish))")
+expect("and placing the wish gives the frame back", wish.flatMap { P.place($0, among: all) }.map { near($0.frame, dragged) } == true, "\(String(describing: wish.flatMap { P.place($0, among: all) }))")
+let straddling = WindowRect(x: 1400 - 200, y: 100, width: 1000, height: 500)
+expect("a window half on two displays belongs to the one with more of it", P.wanted(for: straddling, among: all)?.displayID == "RIGHT")
+expect("and the other way", P.wanted(for: WindowRect(x: 1400 - 800, y: 100, width: 1000, height: 500), among: all)?.displayID == "MAIN")
+
+// MARK: Which tabs a strip lists
+
+let w1 = UUID(), w2 = UUID(), gone = UUID()
+let tabs: [(id: Int, window: UUID?)] = [(1, nil), (2, w1), (3, w2), (4, w1), (5, gone), (6, nil)]
+let known: Set<UUID> = [w1, w2]
+expect("the panel's strip lists the tabs in no window, in the one order", WindowTabs.listed(tabs, in: nil, windows: known) == [1, 5, 6])
+expect("a tab whose window is gone is the panel's", WindowTabs.listed(tabs, in: nil, windows: known).contains(5))
+expect("a window's strip lists its own tabs", WindowTabs.listed(tabs, in: w1, windows: known) == [2, 4] && WindowTabs.listed(tabs, in: w2, windows: known) == [3])
+expect("no tab is in two strips", (WindowTabs.listed(tabs, in: nil, windows: known) + WindowTabs.listed(tabs, in: w1, windows: known) + WindowTabs.listed(tabs, in: w2, windows: known)).sorted() == [1, 2, 3, 4, 5, 6])
+expect("with no windows every tab is the panel's", WindowTabs.listed(tabs, in: nil, windows: []) == [1, 2, 3, 4, 5, 6])
+
+// MARK: Where a new tab lands
+
+expect("a tab for a window that exists lands there", WindowTabs.landing(w1, windows: known) == w1)
+expect("a tab for the panel lands there", WindowTabs.landing(nil, windows: known) == nil)
+expect("a tab for a window that is gone lands in the panel", WindowTabs.landing(gone, windows: known) == nil)
+
+// MARK: What a window shows after a tab goes
+
+expect("the tab that takes its place is shown", WindowTabs.shown(afterRemoving: 1, from: ["a", "b", "c"]) == "c")
+expect("the last tab going leaves the one before", WindowTabs.shown(afterRemoving: 2, from: ["a", "b", "c"]) == "b")
+expect("the only tab going leaves none", WindowTabs.shown(afterRemoving: 0, from: ["a"]) == nil)
+expect("a tab not in the listing changes nothing", WindowTabs.shown(afterRemoving: 5, from: ["a", "b"]) == "b")
+
+// MARK: A tab dragged out of a strip
+
+let ownStrip = WindowRect(x: 100, y: 700, width: 800, height: 24)
+let otherStrip = WindowRect(x: 1500, y: 600, width: 600, height: 24)
+let strips: [(id: String, rect: WindowRect)] = [(id: "panel", rect: ownStrip), (id: "win", rect: otherStrip)]
+let panelWindow = WindowRect(x: 50, y: 100, width: 900, height: 640)
+let otherWindow = WindowRect(x: 1450, y: 300, width: 800, height: 400)
+func drop(_ x: Double, _ y: Double, from own: String = "panel", strips list: [(id: String, rect: WindowRect)] = strips) -> TabDrop<String> {
+    TabDrop.at((x: x, y: y), strips: list, own: own, ownWindow: own == "win" ? otherWindow : panelWindow)
+}
+expect("a drop over its own strip reorders", drop(400, 710) == .ownStrip)
+expect("a pointer a little off its own strip still reorders", drop(400, 700 - 10) == .ownStrip && drop(400, 724 + 10) == .ownStrip && drop(95, 710) == .ownStrip)
+expect("a pointer well off its strip but in its window still reorders (one display has nowhere else)", drop(400, 500) == .ownStrip && drop(400, 120) == .ownStrip)
+expect("a pointer outside its window makes a window", drop(400, 60) == .newWindow && drop(990, 400) == .newWindow, "\(drop(400, 60))")
+expect("a drop over another strip moves the tab there", drop(1700, 612) == .strip("win"))
+expect("another strip has no slop: a drop beside it, outside the window, makes a window", drop(1700, 600 - 5) == .newWindow)
+expect("from the other strip, the first is the target", drop(400, 710, from: "win") == .strip("panel") && drop(1700, 612, from: "win") == .ownStrip)
+expect("with the one strip, any drop outside the window makes a window", drop(5000, 5000, strips: [(id: "panel", rect: ownStrip)]) == .newWindow)
+expect("a drop over two strips goes to the front window's", drop(500, 710, from: "c", strips: [(id: "a", rect: ownStrip), (id: "b", rect: ownStrip), (id: "c", rect: otherStrip)]) == .strip("a"))
+
+let dropOnRight = P.dropped(at: (x: 2400, y: 300), among: all)
+let droppedFrame = dropOnRight.flatMap { P.place($0, among: all) }
+expect("a window made by a drop is on the display it was dropped on", droppedFrame?.displayID == "RIGHT" && droppedFrame?.onHome == true, "\(String(describing: droppedFrame))")
+expect("it has the default size", droppedFrame.map { near($0.frame, WindowRect(x: 2400 - 450, y: -100, width: 900, height: 640)) } == true, "\(String(describing: droppedFrame))")
+expect("it lies inside the display", inside(droppedFrame?.frame, right), "\(String(describing: droppedFrame))")
+let atEdge = P.dropped(at: (x: 1410, y: -95), among: all).flatMap { P.place($0, among: all) }
+expect("a drop at a display's corner is pulled inside it", inside(atEdge?.frame, right) && atEdge?.displayID == "RIGHT", "\(String(describing: atEdge))")
+let offScreen = P.dropped(at: (x: 9000, y: 9000), among: all).flatMap { P.place($0, among: all) }
+expect("a drop past every display lands on the nearest", offScreen?.displayID == "RIGHT" && inside(offScreen?.frame, right), "\(String(describing: offScreen))")
+let tiny = P.Display(id: "TINY", name: "Tiny", visible: WindowRect(x: 0, y: 0, width: 600, height: 400), isMain: true)
+let onTiny = P.dropped(at: (x: 300, y: 200), among: [tiny]).flatMap { P.place($0, among: [tiny]) }
+expect("on a small display the window is four fifths of it, and inside it", onTiny.map { near($0.frame, WindowRect(x: 60, y: 0, width: 480, height: 320)) } == true && inside(onTiny?.frame, tiny), "\(String(describing: onTiny))")
+expect("with no display there is no wish", P.dropped(at: (x: 0, y: 0), among: []) == nil)
+
+// MARK: The launcher as an overlay
+
+let overWindow = WindowRect(x: 1500, y: 200, width: 900, height: 640)
+let overlayAt = SearchOverlay.topLeft(over: overWindow, width: 760, field: 56, reserve: 484, within: right.visible)
+expect("the overlay is centred across the window", abs(overlayAt.x - (1500 + (900 - 760) / 2)) < 1e-6, "\(overlayAt)")
+expect("its search field is centred down the window", abs(overlayAt.top - (200 + 320 + 28)) < 1e-6, "\(overlayAt)")
+let overNarrow = SearchOverlay.topLeft(over: WindowRect(x: 1500, y: 200, width: 480, height: 640), width: 760, field: 56, reserve: 484, within: right.visible)
+expect("over a window narrower than it, it spills over both sides but not off the display", abs(overNarrow.x - right.visible.x) < 1e-6, "\(overNarrow)")
+let overNarrowInside = SearchOverlay.topLeft(over: WindowRect(x: 2000, y: 200, width: 480, height: 640), width: 760, field: 56, reserve: 484, within: right.visible)
+expect("with room beside it, it spills evenly", abs(overNarrowInside.x - (2000 - 140)) < 1e-6, "\(overNarrowInside)")
+let overLow = SearchOverlay.topLeft(over: WindowRect(x: 1500, y: -100, width: 900, height: 300), width: 760, field: 56, reserve: 484, within: right.visible)
+expect("over a low window its room is kept on the display: moved up", abs(overLow.top - (-100 + 484)) < 1e-6, "\(overLow)")
+let overHigh = SearchOverlay.topLeft(over: WindowRect(x: 1500, y: 600, width: 900, height: 600), width: 760, field: 56, reserve: 484, within: right.visible)
+expect("over a high window it stays under the display's top", abs(overHigh.top - right.visible.maxY) < 1e-6, "\(overHigh)")
+let overEdge = SearchOverlay.topLeft(over: WindowRect(x: 3000, y: 200, width: 300, height: 300), width: 760, field: 56, reserve: 484, within: right.visible)
+expect("over a window at the display's edge it stays on the display", abs(overEdge.x - (right.visible.maxX - 760)) < 1e-6, "\(overEdge)")
+let overFar = SearchOverlay.topLeft(over: WindowRect(x: 1400, y: 0, width: 300, height: 300), width: 760, field: 56, reserve: 484, within: right.visible)
+expect("or at its other edge", abs(overFar.x - right.visible.x) < 1e-6, "\(overFar)")
+let overTiny = SearchOverlay.topLeft(over: WindowRect(x: 0, y: 0, width: 300, height: 200), width: 760, field: 56, reserve: 484, within: tiny.visible)
+expect("on a display smaller than the launcher, the top-left corner wins", abs(overTiny.x) < 1e-6 && abs(overTiny.top - 400) < 1e-6, "\(overTiny)")
+
+let tallList = SearchOverlay.topLeft(over: WindowRect(x: 1500, y: -100, width: 900, height: 300), width: 760, field: 56, reserve: 609, within: right.visible)
+expect("room is kept for a tab list taller than a search's results", abs(tallList.top - (-100 + 609)) < 1e-6, "\(tallList)")
+expect("a list that fits keeps the height it wants", SearchOverlay.height(wanted: 609, top: 509, within: right.visible) == 609)
+expect("a list that would pass the display's bottom edge is cut at it", SearchOverlay.height(wanted: 800, top: 509, within: right.visible) == 609)
+// MARK: The keyboard between windows
+
+expect("the next window follows in order", WindowFocus.cycle(from: "a", by: 1, in: ["a", "b", "c"]) == "b")
+expect("the last wraps to the first", WindowFocus.cycle(from: "c", by: 1, in: ["a", "b", "c"]) == "a")
+expect("the previous of the first wraps to the last", WindowFocus.cycle(from: "a", by: -1, in: ["a", "b", "c"]) == "c")
+expect("the previous steps back", WindowFocus.cycle(from: "c", by: -1, in: ["a", "b", "c"]) == "b")
+expect("with one window there is nowhere to go", WindowFocus.cycle(from: "a", by: 1, in: ["a"]) == nil && WindowFocus.cycle(from: "a", by: 1, in: [String]()) == nil)
+expect("a window not in the order goes to the first forward and the last back", WindowFocus.cycle(from: "x", by: 1, in: ["a", "b"]) == "a" && WindowFocus.cycle(from: "x", by: -1, in: ["a", "b"]) == "b")
+
+let fp = WindowRect(x: 100, y: 100, width: 760, height: 600)       // the panel, on the main display
+let fa = WindowRect(x: 1500, y: 200, width: 900, height: 640)      // a window on the right display
+let fb = WindowRect(x: -1800, y: 100, width: 900, height: 640)     // a window on the left display
+let fc = WindowRect(x: 1500, y: -100, width: 400, height: 150)     // a small window under it, past the panel's right edge
+let group: [(id: String, frame: WindowRect)] = [(id: "P", frame: fp), (id: "A", frame: fa), (id: "B", frame: fb), (id: "C", frame: fc)]
+func focusWindow(_ from: String, _ direction: WindowFocus.Direction, among list: [(id: String, frame: WindowRect)] = group) -> String? {
+    WindowFocus.window(from: from, direction, among: list)
+}
+expect("right of the panel is the window across the displays nearest in height", focusWindow("P", .right) == "A", "\(String(describing: focusWindow("P", .right)))")
+expect("left of the panel is the window on the left display", focusWindow("P", .left) == "B")
+expect("down from the panel is the window under it", focusWindow("P", .down) == "C")
+expect("a window that overlaps the panel in height is not above it, even off to the side", focusWindow("P", .up) == nil, "\(String(describing: focusWindow("P", .up)))")
+expect("down from a window is the one in line under it", focusWindow("A", .down) == "C")
+let fd = WindowRect(x: 1000, y: -100, width: 300, height: 150)     // nearer to A's left, but under A's height
+expect("left from a window prefers one in line to a nearer one off to the side", focusWindow("A", .left, among: [(id: "A", frame: fa), (id: "P", frame: fp), (id: "D", frame: fd)]) == "P")
+expect("left from a window skips one that overlaps it across", focusWindow("A", .left) == "P" && focusWindow("A", .left, among: [(id: "A", frame: fa), (id: "C", frame: fc)]) == nil)
+expect("with no window that way there is none", focusWindow("A", .right) == nil && focusWindow("B", .left) == nil && focusWindow("C", .down) == nil)
+expect("a window not in the group has none", focusWindow("Z", .right) == nil)
+expect("a window on top of another is in no direction from it", focusWindow("P", .right, among: [(id: "P", frame: fp), (id: "Q", frame: fp)]) == nil)
+expect("a window beyond is found when it is the only one that way", focusWindow("B", .right, among: [(id: "B", frame: fb), (id: "A", frame: fa)]) == "A")
+
+// A window above the panel, a few points off to one side, is up and not left or right; one the panel lies inside is in no direction from it, nor it from the panel.
+let fr = WindowRect(x: 340, y: 120, width: 760, height: 600)
+let fu = WindowRect(x: 100, y: 900, width: 1400, height: 800)
+let above: [(id: String, frame: WindowRect)] = [(id: "R", frame: fr), (id: "U", frame: fu)]
+expect("a window above is up from the panel", focusWindow("R", .up, among: above) == "U")
+expect("and not right or left of it, though its middle is off to the side", focusWindow("R", .right, among: above) == nil && focusWindow("R", .left, among: above) == nil, "\(String(describing: focusWindow("R", .right, among: above)))")
+expect("the panel is down from it, and not to its sides", focusWindow("U", .down, among: above) == "R" && focusWindow("U", .left, among: above) == nil && focusWindow("U", .right, among: above) == nil)
+let ft = WindowRect(x: 0, y: 0, width: 1440, height: 875)
+let inside: [(id: String, frame: WindowRect)] = [(id: "R", frame: fr), (id: "T", frame: ft)]
+expect("a panel inside a window is in no direction from it", WindowFocus.Direction.allCases.allSatisfy { focusWindow("R", $0, among: inside) == nil })
+expect("nor is the window in any direction from the panel", WindowFocus.Direction.allCases.allSatisfy { focusWindow("T", $0, among: inside) == nil })
+expect("windows that only touch edge to edge are in that direction", focusWindow("R", .right, among: [(id: "R", frame: fr), (id: "N", frame: WindowRect(x: 1100, y: 120, width: 300, height: 600))]) == "N")
+
+// A tab window's panes in its unit square (y down): one on the left, two stacked on the right.
+let paneL = WindowRect(x: 0, y: 0, width: 0.5, height: 1)
+let paneRT = WindowRect(x: 0.5, y: 0, width: 0.5, height: 0.5)
+let paneRB = WindowRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5)
+let panes: [(id: String, rect: WindowRect)] = [(id: "L", rect: paneL), (id: "RT", rect: paneRT), (id: "RB", rect: paneRB)]
+func landing(_ direction: WindowFocus.Direction, _ along: Double) -> String? { WindowFocus.pane(entering: direction, near: along, in: fa, panes: panes) }
+expect("moving right lands on the pane at the left edge", landing(.right, 700) == "L" && landing(.right, 100) == "L")
+expect("moving left lands on the upper right pane when the pane left was high", landing(.left, 700) == "RT")
+expect("moving left lands on the lower right pane when the pane left was low", landing(.left, 300) == "RB")
+expect("moving left from the middle ties to the first", landing(.left, 520) == "RT")
+expect("moving down lands on the pane at the top edge nearest in x", landing(.down, 1800) == "L" && landing(.down, 2100) == "RT")
+expect("moving up lands on the pane at the bottom edge nearest in x", landing(.up, 2200) == "RB" && landing(.up, 1600) == "L")
+expect("a window with no panes has none to land on", WindowFocus.pane(entering: .right, near: 0, in: fa, panes: [(id: String, rect: WindowRect)]()) == nil)
+expect("a single pane is landed on from every side", WindowFocus.pane(entering: .down, near: 0, in: fa, panes: [(id: "only", rect: WindowRect(x: 0, y: 0, width: 1, height: 1))]) == "only")
+
+// ⌘⇧N: a new window opens on the first display other than the one the person is on, else the only one; the move picker preselects the same.
+expect("a new window opens on another display than the current one", P.displayForNewWindow(avoiding: "MAIN", among: all)?.id == "LEFT")
+expect("from the first listed it is the next, from another the first", P.displayForNewWindow(avoiding: "LEFT", among: all)?.id == "MAIN" && P.displayForNewWindow(avoiding: "RIGHT", among: all)?.id == "MAIN")
+expect("with one display it is that one", P.displayForNewWindow(avoiding: "MAIN", among: [main])?.id == "MAIN")
+expect("with an unknown current it is the first", P.displayForNewWindow(avoiding: nil, among: all)?.id == "MAIN" && P.displayForNewWindow(avoiding: "GONE", among: all)?.id == "MAIN")
+expect("with no display there is none", P.displayForNewWindow(avoiding: "MAIN", among: []) == nil)
+
+// A window made by ⌘⇧N is pending (closed with the launcher, never saved) only while it holds no tab.
+expect("a new window with no tab is pending", WindowTabs.isPendingNew(made: true, tabs: 0))
+expect("a new window with a tab is an ordinary window", !WindowTabs.isPendingNew(made: true, tabs: 1))
+expect("an ordinary window left empty is not pending", !WindowTabs.isPendingNew(made: false, tabs: 0))
+
+// A window with no pane is a window like another to cross to and from: the whole window stands for the pane left, and none is landed on in it.
+let emptyFrame = WindowRect(x: 100, y: 200, width: 800, height: 600)
+expect("leaving a window with no pane, the middle of the window across the way is where the key leaves from",
+       WindowFocus.along(.right, leaving: emptyFrame, pane: nil) == 500 && WindowFocus.along(.left, leaving: emptyFrame, pane: nil) == 500
+       && WindowFocus.along(.up, leaving: emptyFrame, pane: nil) == 500 && WindowFocus.along(.down, leaving: emptyFrame, pane: nil) == 500)
+expect("it is the same as a pane that fills the window", WindowFocus.along(.right, leaving: emptyFrame, pane: WindowRect(x: 0, y: 0, width: 1, height: 1)) == 500)
+expect("a pane of a window is the middle of that pane", WindowFocus.along(.right, leaving: emptyFrame, pane: paneRT) == 650 && WindowFocus.along(.down, leaving: emptyFrame, pane: paneRT) == 700)
+expect("entering a window with panes from a window with none lands on the pane at the facing edge nearest the middle",
+       WindowFocus.pane(entering: .left, near: WindowFocus.along(.left, leaving: emptyFrame, pane: nil), in: fa, panes: panes) == "RB")
+expect("a window with no panes has none to land on, and is still found as the window that way",
+       WindowFocus.pane(entering: .right, near: 0, in: fb, panes: [(id: String, rect: WindowRect)]()) == nil
+       && focusWindow("A", .right, among: [(id: "A", frame: fa), (id: "E", frame: WindowRect(x: 3000, y: 100, width: 500, height: 500))]) == "E")
+
+// The board's overlay: centred on the window it was asked in, cut down to its display, and kept on it.
+let boardSize = (width: 760.0, height: 600.0)
+let boardOver = BoardOverlay.frame(over: WindowRect(x: 1500, y: 200, width: 900, height: 640), size: boardSize, within: right.visible)
+expect("the board is centred on the window it was asked in", boardOver == WindowRect(x: 1570, y: 220, width: 760, height: 600), "\(boardOver)")
+let boardNarrow = BoardOverlay.frame(over: WindowRect(x: 1400, y: 300, width: 480, height: 300), size: boardSize, within: right.visible)
+expect("a window narrower than it centres it, and the display's edge holds it in", boardNarrow.x >= right.visible.x && boardNarrow.maxX <= right.visible.maxX && boardNarrow.y >= right.visible.y && boardNarrow.maxY <= right.visible.maxY, "\(boardNarrow)")
+let boardSmall = BoardOverlay.frame(over: WindowRect(x: 0, y: 0, width: 600, height: 400), size: boardSize, within: tiny.visible)
+expect("on a display smaller than it, it is cut down to the display", boardSmall == tiny.visible, "\(boardSmall)")
+let boardCorner = BoardOverlay.frame(over: WindowRect(x: 3000, y: -100, width: 400, height: 300), size: boardSize, within: right.visible)
+expect("a window at the display's corner leaves it inside the display", boardCorner.maxX == right.visible.maxX && boardCorner.y == right.visible.y, "\(boardCorner)")
+
+if failures > 0 {
+    FileHandle.standardError.write(Data("check-windows: \(failures) of \(cases) cases failed\n".utf8))
+    exit(1)
+}
+print("check-windows: \(cases) cases passed")

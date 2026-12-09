@@ -294,7 +294,7 @@ extension LauncherModel {
         // A tab here that the host stopped listing is not this function's: its panes find out by themselves.
         guard changed else { return }
         saveSessions()
-        strip.refresh()
+        refreshStrips()
         objectWillChange.send()
     }
 

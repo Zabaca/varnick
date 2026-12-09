@@ -122,7 +122,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
+.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-windows check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -352,6 +352,11 @@ check-update:
 # given from the app's own environment, the line on the empty panel, when Open at login warns, and what Settings > Peers says of an installed copy.
 check-first-run:
 	@swift run --package-path Packages/VarnickPeer first-run-check
+
+# The pure rules of tab windows (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of tabs-tied-to-one-window,
+# slice 1) over made-up displays, with no Varnick and no screen: where a window goes when its display is gone and back and where a new one opens, what a tab dropped at a point does, where the launcher's and the board's overlays go, which window and pane a focus key reaches, and which tabs a strip lists, where a new tab lands, which tab a window shows after one goes and whether a window is a new, empty one. Built the same way as check-slots.
+check-windows:
+	@swift run --package-path Packages/VarnickPeer windows-check
 
 # Offline: Sparkle's licence text is carried as LICENSES/Sparkle-LICENSE.txt, byte for byte the pinned release's LICENSE, and the notices name Sparkle. `app-guard` runs it;
 # the fetch (`$(SPARKLE_STAMP)`) compares the tarball's own LICENSE with the file.

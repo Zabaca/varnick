@@ -322,7 +322,7 @@ extension LauncherModel {
         }
         guard changed else { return }
         saveSessions()
-        strip.refresh()
+        refreshStrips()
         objectWillChange.send()
     }
 
@@ -347,7 +347,7 @@ extension LauncherModel {
             taskRuns.markOpened(pane: pane.id)
         }
         saveSessions()
-        strip.refresh()
+        refreshStrips()
         objectWillChange.send()
     }
 

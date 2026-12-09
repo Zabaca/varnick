@@ -39,12 +39,12 @@ extension PanelAccess {
         try refuseUnlessDone(tab, model, caller: caller, callerTab: callerTab, control: control, machine: machine)
 
         // Nothing is awaited from here: the board's Done, which closes every pane and puts the tab in Completed and Recent.
-        let showing = SessionBoard.panelIsVisible && model.activeTab === tab && model.showsTerminal
+        let showing = model.isShownInVisibleWindow(tab)
         let place = tab.claudeSessions.first.map { (Project.root(of: $0.record.directory) as NSString).lastPathComponent }
         model.markDone(tab.id)
 
         var text = "Marked done the tab" + (place.map { " in \($0)" } ?? "") + " (\(id(for: target, caller: caller.id))): its panes are closing and it goes to Completed, where the user can reopen it."
-        if showing { text += " The user had it on screen, so the panel moved on to another tab." }
+        if showing { text += " The user had it on screen, so its window moved on to another tab." }
         if let controller {
             text += " This session's tab is controlled by \(PeerManager.shared.name(of: controller)); the tab that was ended is this Mac's own."
         }

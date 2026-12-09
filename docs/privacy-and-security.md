@@ -343,9 +343,9 @@ Mac's panel shows, including, when the Outline shows, its zoom path, its filter 
 cannot press keys, change what the panel shows or open a found result beside its own pane for that machine, and a plain `find_open` there still opens on this Mac's screen (a tab brought up or reopened, or a page in the default browser) where that user is not looking.
 
 What they read goes to Anthropic with the session and stays
-in its transcript on this Mac: whether the panel is visible, key and pinned; what it shows, with the names and kinds of
+in its transcript on this Mac: whether the panel is visible and key; what it shows, with the names and kinds of
 the tab and panes in it (the session board's selected card, Settings, or the Restart Varnick or Quit card when one is up; a session can't answer either card);
-and which of those has the keyboard. They can also read **the session board** (`board_read`): for every session
+and which of those has the keyboard, and each tab window, by the display it is on and the name and kind of the tab it shows. Each of Varnick's windows is titled with the name of the tab it shows ("Varnick" when none), which no window draws; any app you have given Accessibility or Screen Recording, and a screen-share window picker, can read it. They can also read **the session board** (`board_read`): for every session
 it lists, on this Mac or a paired one, the title (which can be a prompt's first line or a name you gave it), the
 folder, the Mac, the turn and how long, any background work and the card's note. Before it answers, the read asks each
 paired Mac and headless host what is open on it (the same request Varnick's own panel makes, over the same link), unless
@@ -775,7 +775,7 @@ Screen access (ADR 0023) gives the sessions started or restarted while it is on 
   A session can type into a password field there, as ADR 0021 accepted for reading. Varnick can't tell a password
   you meant to give from one a session found in a file or a page, and what a session types goes to Anthropic with
   its context, so you type it yourself.
-- **Some combos are refused:** Varnick's own shortcuts that work anywhere (show or hide, pin, Listening), and macOS's
+- **Some combos are refused:** Varnick's own shortcuts that work anywhere (show or hide, Listening), and macOS's
   log out, lock screen and Force Quit. Every other combo goes to the app in front as if you pressed it, ⌘Q and ⌘W
   included. A click or drag on the menu bar can still reach Apple menu › Lock Screen or Log Out.
 - **Typing stops** when you turn the switch off, bring up Varnick's panel, or another app comes forward.

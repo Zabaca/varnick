@@ -58,9 +58,10 @@ extension LauncherModel {
         return layout?.addingMissing(listing.panes.map(\.id).filter(known.contains))
     }
 
-    /// The tab a paired Mac lists, open here in the host's layout and not shown. One already open here under its id is brought up to date instead.
+    /// The tab a paired Mac lists, open here in the host's layout and not shown, in `surface` (the window the launcher was brought up for: `searchTarget`) else the panel.
+    /// One already open here under its id is brought up to date instead.
     @discardableResult
-    func openHostTab(_ listing: PeerTab, on peer: Peer) -> ClaudeTab? {
+    func openHostTab(_ listing: PeerTab, on peer: Peer, in surface: TabSurface? = nil) -> ClaudeTab? {
         guard let id = UUID(uuidString: listing.tab) else { return nil }
         if let open = tabs.first(where: { $0.id == id && $0.host == peer.id }) {
             applyHostTab(listing, to: open, on: peer, sentAt: Date())
@@ -73,7 +74,7 @@ extension LauncherModel {
         guard let layout = hostLayout(listing, known: Set(sessions.keys)), let root = PaneNode.build(layout, sessions: sessions) else { return nil }
         // Rows the session list had for its Claude panes are gone at once, before the next listing says they are open here.
         dropPeerRows(Set(listing.panes.compactMap(\.session)), on: peer.id)
-        let tab = addTab(root, focused: root.leaves.first { $0.runsInZmx }, name: listing.name, id: id, show: false)
+        let tab = addTab(root, focused: root.leaves.first { $0.runsInZmx }, name: listing.name, id: id, show: false, in: surface)
         tab.inControl = Zmx.sameID(listing.control, PeerIdentity.id)
         tab.showsFiles = listing.showsFiles == true
         return tab
@@ -81,14 +82,14 @@ extension LauncherModel {
 
     /// ↩ on a paired Mac's tab in the session list: it opens here whole, on its cards, and shows.
     func openPeerTab(_ tab: PeerOpenTab) {
-        guard openHostTab(tab.listing, on: tab.peer) != nil else { return }
+        guard openHostTab(tab.listing, on: tab.peer, in: searchTarget) != nil else { return }
         showTab(tab.id)
     }
 
     /// ↩ on a board card of a paired Mac's tab that no tab here shows, with `pane` focused when it is one of the tab's.
     func openPeerTab(_ id: UUID, focusing pane: UUID? = nil) {
         guard let tab = boardPeerTabs.first(where: { $0.id == id }) else { return showTab(id, focusing: pane) }
-        guard openHostTab(tab.listing, on: tab.peer) != nil else { return }
+        guard openHostTab(tab.listing, on: tab.peer, in: searchTarget) != nil else { return }
         showTab(id, focusing: pane)
     }
 
@@ -102,7 +103,7 @@ extension LauncherModel {
             return
         }
         guard let listing = peerTabs[row.peer.id]?.first(where: { $0.panes.contains { $0.session == row.info.session } }),
-              let tab = openHostTab(listing, on: row.peer) else { return }
+              let tab = openHostTab(listing, on: row.peer, in: searchTarget) else { return }
         showTab(tab.id, focusing: pane)
     }
 
@@ -201,14 +202,21 @@ extension LauncherModel {
         for session in tab.sessions where !session.runsInZmx { session.hostRemoved() }
     }
 
-    /// Asks the host of the tab on screen for its tabs, when it is another machine's: about every 5 s while it shows, and as it is shown.
+    /// Asks the host of each tab on screen for its tabs, when it is another machine's: about every 5 s while it shows, and as it is shown. A tab on screen is the
+    /// panel's or any visible tab window's (`isShownInVisibleWindow`), one ask a host.
     func followShownHostTab() async {
-        guard showsTerminal, SessionBoard.panelIsVisible, let host = activeTab?.host else { return }
-        let sentAt = Date()
-        guard let found = await PeerManager.shared.tabs(on: host) else { return }
-        updatePeerTabs(found, for: host, sentAt: sentAt)
-        // The host's tree is read again with the tab's listing, since Claude edits files there while it shows.
-        if let tab = activeTab, tab.host == host, tab.showsFiles { tab.files.refreshRemote(tab.focused.record.directory, RemoteTree(host: host, tab: tab.id)) }
+        let onScreen = surfaces.compactMap(\.shown).filter { $0.host != nil && isShownInVisibleWindow($0) }
+        var hosts: [String] = []
+        for host in onScreen.compactMap(\.host) where !hosts.contains(host) { hosts.append(host) }
+        for host in hosts {
+            let sentAt = Date()
+            guard let found = await PeerManager.shared.tabs(on: host) else { continue }
+            updatePeerTabs(found, for: host, sentAt: sentAt)
+            // The host's tree is read again with the tab's listing, since Claude edits files there while it shows.
+            for tab in onScreen where tab.host == host && tab.showsFiles {
+                tab.files.refreshRemote(tab.focused.record.directory, RemoteTree(host: host, tab: tab.id))
+            }
+        }
     }
 
     // MARK: Changing the layout from here

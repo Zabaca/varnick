@@ -33,8 +33,9 @@ final class LauncherModel: ObservableObject {
     @Published var tabs: [ClaudeTab] = [] {
         didSet {
             rebuildRecent()
-            strip.refresh()
-            strip.watch(tabs)
+            reconcileWindows(from: oldValue)
+            refreshStrips()
+            for surface in surfaces { surface.strip.watch(tabs) }
         }
     }
     /// This Mac's automations, their Runs (a file of its own, option 01 of `work-cant-be-saved-or-chained`) and the runner that fires them
@@ -48,14 +49,57 @@ final class LauncherModel: ObservableObject {
     var shownTabs: [ClaudeTab] { tabs.filter { !$0.isHiddenRun } }
     /// Where a tab being dragged in the header or the Tabs list will land.
     let tabDrag = TabDrag()
-    /// The header's tab strip: which tabs it shows, and the list of those it doesn't.
-    let strip = TabStrip()
-    /// The projects column, and the project the strip is filtered to (⌘⇧P, ⌃⌘[ and ⌃⌘]).
+    /// The panel as what shows a tab: the tab it shows (nil shows search: tabs are listed there when the query is empty) and the header's strip, which says which tabs
+    /// it shows and lists those it doesn't. A tab window is a surface of its own (`TabWindows.swift`); "the tab on screen" is read in one of three meanings
+    /// (where-it-breaks, Windows): the panel's (`panelTab`), the key window's (`activeTab`) or any visible window's (`isShownInVisibleWindow`).
+    let panelSurface = TabSurface(id: nil)
+    /// The tab windows, in the order they were made. Their surfaces own their windows.
+    @Published var windowSurfaces: [TabSurface] = []
+    /// The projects column, and the project the panel's strip is filtered to (⌘⇧P, ⌃⌘[ and ⌃⌘]).
     let tabProjects = TabProjects()
-    /// Tab on screen; nil shows search (tabs are listed there when the query is empty).
-    @Published var activeTab: ClaudeTab? { didSet { strip.refresh() } }
-    /// Focused pane of the tab on screen.
+    /// The tab on screen in the key window: what every shortcut acts on. nil shows the panel's search while the panel is key.
+    var activeTab: ClaudeTab? { keySurface.shown }
+    /// Focused pane of the tab on screen in the key window.
     var activeSession: ClaudeSession? { activeTab?.focused }
+    /// The tab window the panel's search was brought up for (⌘N or + in that window): a tab started from it opens there. Cleared when the panel is shown or hidden
+    /// any other way, and when a tab has opened.
+    var searchTarget: TabSurface?
+    /// The window the launcher is up over as an overlay (`openSearchOverlay`); nil when it is not, and always nil while the panel's own search shows.
+    var overlaySurface: TabSurface?
+    /// What the overlay holds. One at a time: each replaces the other (`openBoardOverlay`, `openSearchOverlay`).
+    enum OverlayContent { case launcher, board }
+    var overlayContent = OverlayContent.launcher
+    /// The overlay is up and holds the session board.
+    var overlayBoard: Bool { overlaySurface != nil && overlayContent == .board }
+    /// The board is on screen, in the panel or as the overlay: what keeps its cards read.
+    var boardShows: Bool { showingBoard || overlayBoard }
+    /// Put the overlay's window (the launcher's or the board's, by `overlayContent`) up over a surface, and take it down, the keyboard going to the surface given. Set by the delegate.
+    var presentOverlay: (_ over: TabSurface) -> Void = { _ in }
+    var dismissOverlay: (_ keying: TabSurface?) -> Void = { _ in }
+    /// The move picker (Move tab to a window) over the key window's tab, and its highlighted row.
+    @Published var pendingMove: MovePicker? {
+        didSet { if pendingMove == nil, pendingSplit == nil { pickerSurface = nil } }
+    }
+    @Published var moveSelection = 0
+    /// The surface a picker (the split picker or the move picker) was opened on: only that one draws it.
+    @Published var pickerSurface: TabSurface?
+    /// Shows the group, the panel and every tab window together, with the keyboard in `keying` (nil: the window that had it last). `forWindowSearch` is the panel's search for a tab
+    /// window's ⌘N (it keeps `searchTarget`). Set by the delegate.
+    var showGroup: (_ keying: TabSurface?, _ forWindowSearch: Bool) -> Void = { _, _ in }
+    /// The window of the group that last had the keyboard: where a show puts it back (nil: the panel).
+    var lastKeyed: TabSurface?
+    var surfaceWatches: [AnyCancellable] = []
+    /// Set while the model places a window, so the move it makes is not the user's (`frameChanged`).
+    var placingWindows = false
+    /// The displays are being reconfigured (`displaysAreChanging`): the moves AppKit makes then are not the user's.
+    var displaysChanging = false
+    var displaysChangingEnd: Task<Void, Never>?
+    var windowSave: Task<Void, Never>?
+    lazy var windowDelegate: TabWindowDelegate = {
+        let delegate = TabWindowDelegate()
+        delegate.model = self
+        return delegate
+    }()
     /// Closed tabs, Done or not, newest first, at most `SessionStore.recentLimit`; Return on one opens it whole (`openRecent`). A tab open
     /// here again is dropped (`rebuildRecent`).
     @Published var recent: [TabRecord] = [] { didSet { rebuildRecent() } }
@@ -116,7 +160,7 @@ final class LauncherModel: ObservableObject {
     @Published var projects: [Project] = [] {
         didSet {
             if mode == .prompt { loadAgents(); promptWordsResolved() }
-            strip.refresh()   // a tab's project may change
+            panelStrip.refresh()   // a tab's project may change
         }
     }
     /// Highlighted suggestion while a `^host`, `#project` or `@agent` word is being typed.
@@ -130,7 +174,7 @@ final class LauncherModel: ObservableObject {
         // A project that just resolved changes the folder whose agents the prompt wants. Only the named
         // peer's list matters: a row's ask of another peer leaves the prompt alone.
         didSet {
-            if peerProjects != oldValue { strip.refresh() }   // a tab on that Mac may change its project
+            if peerProjects != oldValue { panelStrip.refresh() }   // a tab on that Mac may change its project
             guard mode == .prompt, let id = claudePeer?.id, peerProjects[id] != oldValue[id] else { return }
             loadPeerLists()
             promptWordsResolved()
@@ -146,6 +190,7 @@ final class LauncherModel: ObservableObject {
                 pickerAsksAddress = false
                 pickerAddress = ""
                 pickerAppsTask?.cancel()
+                if pendingMove == nil { pickerSurface = nil }
             }
         }
     }
@@ -157,7 +202,7 @@ final class LauncherModel: ObservableObject {
     /// What the picker offers: the built-ins, then the custom apps found when it opened.
     @Published private(set) var pickerItems = PickerItem.items(apps: [])
     /// Tab whose name is being edited in the header (⌘⇧R).
-    @Published var renamingTab: ClaudeTab? { didSet { strip.refresh() } }
+    @Published var renamingTab: ClaudeTab? { didSet { refreshStrips() } }
     /// Settings view replaces whatever the panel showed (⌘,).
     @Published var showingSettings = false
     /// The session board replaces the panel's content the way Settings does (⌘⇧B, `!kanban`); Settings shows over it.
@@ -235,9 +280,6 @@ final class LauncherModel: ObservableObject {
                         openHere: { [weak self] in self?.openHere ?? [] })
     }
     var onDismiss: () -> Void = {}
-    /// The panel stays open when focus leaves. In memory only: off at each launch.
-    @Published var pinned = false
-    var onTogglePin: () -> Void = {}
 
     private var semanticTask: Task<Void, Never>?
     private let sessionStore = SessionStore()
@@ -374,7 +416,7 @@ final class LauncherModel: ObservableObject {
         }
         resources.model = self
         settingsResources.model = self
-        strip.model = self
+        watch(panelSurface)
         tabProjects.model = self
         restoreSessions()
         // Scanned before the first prompt so `#name` resolves straight away, and again when
@@ -394,7 +436,7 @@ final class LauncherModel: ObservableObject {
         if showingBoard { return Self.boardHeight }
         if showingOutline { return Self.outlineHeight }
         if showingResources { return Self.resourcesHeight }
-        if activeTab != nil { return Self.claudeHeaderHeight + 1 + Self.claudeTerminalHeight }
+        if panelTab != nil { return Self.claudeHeaderHeight + 1 + Self.claudeTerminalHeight }
         // A card needs more than a bare search field or a short list has. The Quit card is shaped and sized as the Restart card: its list is a heading and a line a session.
         guard askingRestart || askingQuit else { return searchPanelHeight }
         let lines = CGFloat((askingQuit ? quitLines.count : restartImpact().ends.count) + 1)
@@ -406,7 +448,7 @@ final class LauncherModel: ObservableObject {
         results.reduce(0) { $0 + ($1.isTab ? Self.tabRowHeight : Self.sessionRowHeight) }
     }
 
-    private var searchPanelHeight: CGFloat {
+    var searchPanelHeight: CGFloat {
         switch mode {
         case .prompt:
             let prompt = Self.searchHeight + 1 + Self.promptHeight
@@ -432,10 +474,17 @@ final class LauncherModel: ObservableObject {
     var coversTabs: Bool { showingSettings || showingBoard || showingOutline || showingResources }
 
     /// A full-panel view is about to cover the tabs: the lists under the strip close.
-    func willCoverTabs() { strip.closeList() }
+    func willCoverTabs() {
+        // The launcher's overlay is over the tabs: the full-panel view takes its place, and the keyboard goes where that view's opener puts it.
+        closeSearchOverlay()
+        panelStrip.closeList()
+        // The move picker over the panel's tab goes with the tab.
+        if pendingMove != nil, pickerSurface === panelSurface { pendingMove = nil }
+    }
 
-    /// Terminal tabs on screen: the panel takes the user's own size and position.
-    var showsTerminal: Bool { activeTab != nil && !coversTabs }
+    /// A tab on screen in the key window, with nothing over it: what the shortcuts act on (the tab shortcuts do nothing while the board covers the panel's tab).
+    /// The panel's own, which takes the user's size and position, is `panelShowsTerminal`.
+    var showsTerminal: Bool { keySurface.isPanel ? panelShowsTerminal : keySurface.shown != nil }
 
     /// What the panel does with a query, read from its first character alone: a `?` or `!` after a space, or
     /// anywhere later, is part of a message.
@@ -652,7 +701,7 @@ final class LauncherModel: ObservableObject {
     var showsSessionList: Bool { query.isEmpty && !(shownTabs.isEmpty && allRecent.isEmpty && peerOpenRows.isEmpty) }
 
     /// The empty panel (a bare search field, nothing listed) says how to open it until the global hotkey has been used once, so a stranger who
-    /// has only the menu bar icon and a panel that hides when it loses focus learns both (`FirstRun.hint`). It is gone for good after the
+    /// has only the menu bar icon learns the shortcut (`FirstRun.hint`). It is gone for good after the
     /// first press of the hotkey; the menu bar icon never ends it. Any session, recent tab or typed text shows the usual panel instead.
     var showsFirstRunHint: Bool { mode == .sessions && !showsSessionList && !Settings.shared.hotkeyUsed }
 
@@ -1171,7 +1220,7 @@ final class LauncherModel: ObservableObject {
         }
         guard let url = URL(string: r.url) else { return }
         NSWorkspace.shared.open(url)
-        if !pinned { onDismiss() }
+        onDismiss()
     }
 
     /// ⌘↩: nothing on a session or a tab, which have no link.
@@ -1179,7 +1228,7 @@ final class LauncherModel: ObservableObject {
         guard let r = selected, !r.isSession, !r.isTab else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(r.url, forType: .string)
-        if !pinned { onDismiss() }
+        onDismiss()
     }
 
     func reset() {
@@ -1201,6 +1250,14 @@ final class LauncherModel: ObservableObject {
     /// A command as ↩ on its row runs it and as a session's `show` runs it (`PanelAccess`); `show` leaves the query alone and passes
     /// `focusing` false when the panel lacks the keyboard, so the outline shows with no caret.
     func run(_ command: LauncherCommand, clearingQuery: Bool = true, focusing: Bool = true) {
+        // The board, the outline and Resources are the panel's: from the launcher's overlay the keyboard goes there. `!listen` leaves the launcher up, and `!transcript` opens
+        // a tab, which closes it (`activate`).
+        // `!kanban` typed in the launcher's overlay is the board's key (`toggleBoard(from:)`).
+        if command == .kanban, let over = overlaySurface {
+            if clearingQuery { query = "" }
+            return toggleBoard(from: over)
+        }
+        if [.kanban, .outline, .resources].contains(command) { closeSearchOverlay(keying: panelSurface) }
         switch command {
         case .listen: Listener.shared.toggle()
         case .transcript: openTranscript()
@@ -1335,7 +1392,7 @@ final class LauncherModel: ObservableObject {
                 // A resume on the host later passes it again, as a local resume does.
                 record.skipPermissions = start.skipPermissions
                 // Opens at once unless the prompt moved on while the host was starting it.
-                let waiting = self.query == typed && !self.showingBoard && !self.showingOutline && !self.showingResources
+                let waiting = self.query == typed && !self.boardShows && !self.showingOutline && !self.showingResources
                 // The tab here is the host's tab for it, under the host's id (ADR 0032).
                 let tab = self.addTab(PaneNode(session: self.makeSession(record, resuming: false, query: typed)),
                                       id: reply.tab.flatMap(UUID.init(uuidString:)), show: waiting)
@@ -1359,7 +1416,7 @@ final class LauncherModel: ObservableObject {
 
     /// `minInterval` skips the ask when one started that recently: the list shows again whenever a
     /// session ends or the user goes back to search, and each ask is an ssh call to every peer.
-    private func refreshPeerOpenSessions(minInterval: TimeInterval = 0) {
+    func refreshPeerOpenSessions(minInterval: TimeInterval = 0) {
         guard Date().timeIntervalSince(peerOpenSessionsAskedAt) >= minInterval else { return }
         let sentAt = Date()
         peerOpenSessionsAskedAt = sentAt
@@ -1368,7 +1425,7 @@ final class LauncherModel: ObservableObject {
         let asked = Set(peers.map(\.id))
         for id in peerOpenSessions.keys where !asked.contains(id) { updatePeerTabs(nil, for: id) }
         // With the board showing a silent Mac is dropped after `boardAskTimeout`, not the usual 15 s.
-        let timeout: TimeInterval? = showingBoard ? Self.boardAskTimeout : nil
+        let timeout: TimeInterval? = boardShows ? Self.boardAskTimeout : nil
         peerOpenSessionsGeneration += 1
         let generation = peerOpenSessionsGeneration
         peerOpenSessionsRunning = true
@@ -1413,7 +1470,7 @@ final class LauncherModel: ObservableObject {
 
     /// Each reachable paired Mac's Recent, off the main actor. One that doesn't answer keeps what it
     /// last sent: its sessions are still there to resume once it is back.
-    private func refreshPeerRecent(minInterval: TimeInterval = 0, only hosts: Set<String>? = nil) {
+    func refreshPeerRecent(minInterval: TimeInterval = 0, only hosts: Set<String>? = nil) {
         if hosts == nil {
             guard Date().timeIntervalSince(peerRecentAskedAt) >= minInterval else { return }
             peerRecentAskedAt = Date()
@@ -1446,7 +1503,7 @@ final class LauncherModel: ObservableObject {
         }
         if takeInRecentMarks(found, from: id, sentAt: sentAt) {
             saveSessions()
-            if showingBoard { board.refresh() }
+            if boardShows { board.refresh() }
         }
         endRememberedTabs(on: id)
     }
@@ -1628,7 +1685,7 @@ final class LauncherModel: ObservableObject {
                 self.completed[at].hostHoldsDone = true
                 self.saveSessions()
             }
-            if self.showingBoard { self.board.refresh() }
+            if self.boardShows { self.board.refresh() }
         }
     }
 
@@ -1702,7 +1759,7 @@ final class LauncherModel: ObservableObject {
         }
         guard changed else { return }
         saveSessions()
-        if showingBoard { board.refresh() }
+        if boardShows { board.refresh() }
     }
 
     /// A tab waiting for `host`'s Recent (`addClosed`) asks it every 5 s for the minute `hasUnresolvedSessions` covers, even when no listing is being
@@ -1852,7 +1909,7 @@ final class LauncherModel: ObservableObject {
             // one is asked again alone, with each answer while the minute lasts (every 5 s while the board shows).
             if hasUnresolvedSessions(on: id), peerRecentTasks[id] == nil { refreshPeerRecent(only: [id]) }
         }
-        if showingBoard { board.refresh() }
+        if boardShows { board.refresh() }
         sessionSelection = highlighted.flatMap(sessionRowIndex(of:)) ?? min(sessionSelection, max(0, sessionListCount - 1))
         loadProjectsForRows()
     }
@@ -2013,14 +2070,15 @@ final class LauncherModel: ObservableObject {
         let directory = showsTerminal ? activeSession?.record.directory : nil
         var record = Self.newRecord(prompt: "", directory: directory ?? HomeFolder.madeAndTrusted())
         record.shell = true
-        addTab(PaneNode(session: makeSession(record, resuming: false, query: "")))
+        // In the window the key is pressed in (the panel's own when that is the panel).
+        addTab(PaneNode(session: makeSession(record, resuming: false, query: "")), in: keySurface)
     }
 
     /// ⌘⇧R: edit the tab's name in the header.
     func beginRename() {
         // Only the machine in control of a tab renames it: refused here before anything is typed.
         if let tab = activeTab, let reason = layoutLockReason(of: tab) { return tab.focused.showRefusal(reason) }
-        strip.closeList()
+        keySurface.strip.closeList()
         renamingTab = activeTab
     }
 
@@ -2094,7 +2152,9 @@ final class LauncherModel: ObservableObject {
         }
         // Each one halves the page's pane beside it, so past the minimum there is no room for another. The tab's width less the column, the tree
         // and the panes' 2 pt of padding (`ClaudePane`) is what the panes share.
-        let panes = tabProjects.paneWidth - (tabProjects.showsColumn(for: tab) ? TabProjects.columnWidth + 1 : 0) - (tab.showsFiles ? FileTreeView.width + 1 : 0) - 2
+        let home = surface(of: tab)
+        let panes = (home.isPanel ? tabProjects.paneWidth : home.paneWidth) - (home.isPanel && tabProjects.showsColumn(for: tab) ? TabProjects.columnWidth + 1 : 0)
+            - (tab.showsFiles ? FileTreeView.width + 1 : 0) - 2
         if let leaf = tab.root.leaf(for: opener), (leaf.width(in: panes) - PaneView.divider) / 2 < PaneView.minPane.width {
             opener.showRefusal("A page tried to open another window, but there is no room beside it: close a pane first.")
             return page.close()
@@ -2105,7 +2165,7 @@ final class LauncherModel: ObservableObject {
         session.adopt(page, openedBy: opener)
         tab.add(session, beside: opener, .sideBySide)
         // The keyboard moves only from the page's own pane while the tab is on screen: a page a session drives must not take what the user types.
-        if tab.focused === opener, SessionBoard.panelIsVisible, activeTab === tab, showsTerminal { tab.focus(session) }
+        if tab.focused === opener, isShownInVisibleWindow(tab) { tab.focus(session) }
         saveSessions()
     }
 
@@ -2165,7 +2225,8 @@ final class LauncherModel: ObservableObject {
     /// Reads the custom apps from disk each time, for the focused pane's project.
     func askSplit(_ axis: SplitAxis) {
         guard showsTerminal, let tab = activeTab else { return }
-        strip.closeList()
+        keySurface.strip.closeList()
+        pendingMove = nil
         let focused = tab.focused
         if let reason = layoutLockReason(of: tab) { return focused.showRefusal(reason) }
         if let host = tab.host {
@@ -2176,6 +2237,7 @@ final class LauncherModel: ObservableObject {
             pickerItems = PickerItem.items(apps: CustomApp.available(from: focused.record.directory))
         }
         pickerSelection = pickerItems.firstIndex { $0.kind == .terminal } ?? 0
+        pickerSurface = keySurface
         pendingSplit = axis
     }
 
@@ -2240,9 +2302,10 @@ final class LauncherModel: ObservableObject {
         return true
     }
 
-    /// ⌘⇧H/J/K/L: focus the pane to the left / below / above / right.
+    /// ⌘⇧H/J/K/L: focus the pane to the left / below / above / right; with none that way in the window, the nearest window's (`focusAcrossWindows`).
     func moveFocus(_ direction: PaneDirection) {
-        guard let tab = activeTab, let next = tab.neighbor(direction) else { return }
+        guard let tab = activeTab else { return }
+        guard let next = tab.neighbor(direction) else { focusAcrossWindows(direction); return }
         tab.focus(next)
     }
 
@@ -2278,19 +2341,21 @@ final class LauncherModel: ObservableObject {
         return true
     }
 
-    /// The mouse in the panel, for the active tab's dividers (`DividerGrab`): nil when a divider's zone took the event. Nothing is taken while the tabs
-    /// are covered, the split picker, the Restart card, the Quit card or a list under the strip shows: they sit over the panes.
+    /// The mouse in a window of Varnick's (the window the event is for, key or not), for the dividers of the tab on screen there (`DividerGrab`): nil when a divider's
+    /// zone took the event. Nothing is taken while the tabs are covered, a picker, the Restart card, the Quit card or a list under the strip shows: they sit over the panes.
     func grabDivider(_ event: NSEvent) -> NSEvent? {
-        guard showsTerminal, pendingSplit == nil, !askingRestart, !askingQuit, strip.openList == nil, let tab = activeTab else {
-            activeTab?.dividers.release()
+        guard let surface = surface(for: event.window) else { return event }
+        guard surface.isPanel ? panelShowsTerminal : surface.shown != nil, pendingSplit == nil, pendingMove == nil, !askingRestart, !askingQuit,
+              surface.strip.openList == nil, let tab = surface.shown else {
+            surface.shown?.dividers.release()
             return event
         }
         return tab.dividers.handle(event)
     }
 
-    /// A click in a pane's terminal focuses that pane.
-    func focusPane(showing view: NSView) {
-        guard let tab = activeTab, let session = tab.sessions.first(where: { $0.content === view }) else { return }
+    /// A click in a pane's terminal focuses that pane, in the tab on screen in the window the click is in (which may not be key yet: the click makes it key).
+    func focusPane(showing view: NSView, in surface: TabSurface) {
+        guard surface.isPanel ? panelShowsTerminal : true, let tab = surface.shown, let session = tab.sessions.first(where: { $0.content === view }) else { return }
         tab.focus(session, clicked: true)
         userTook(session)
     }
@@ -2299,12 +2364,15 @@ final class LauncherModel: ObservableObject {
         SessionRecord(id: UUID(), prompt: prompt, title: "", directory: directory, startedAt: Date(), lastUsed: Date())
     }
 
-    /// A new tab. `id` is the id another machine keeps it under, for a tab that shows its sessions; `awaitsHostTab` is for one told it later.
+    /// A new tab. `id` is the id another machine keeps it under, for a tab that shows its sessions; `awaitsHostTab` is for one told it later. It lands in `surface`
+    /// (a `tab_open`'s: the caller's window), else, shown, in the window the panel's search was brought up for (`searchTarget`), else in the panel (`WindowTabs.landing`).
     @discardableResult
     func addTab(_ root: PaneNode, focused: ClaudeSession? = nil, name: String? = nil, id: UUID? = nil, awaitsHostTab: Bool = false,
-                        show: Bool = true) -> ClaudeTab {
+                        show: Bool = true, in surface: TabSurface? = nil) -> ClaudeTab {
         let tab = makeTab(root, id: id, focused: focused, name: name)
         tab.awaitsHostTab = awaitsHostTab
+        tab.windowID = WindowTabs.landing((surface ?? (show ? searchTarget : nil))?.id, windows: windowIDs)
+        if show { searchTarget = nil }
         tabs.append(tab)
         if show { activate(tab) }
         saveSessions()
@@ -2362,7 +2430,7 @@ final class LauncherModel: ObservableObject {
             self.openPageWindow(page, from: opener)
         }
         session.onLabelChange = { [weak self] in
-            self?.strip.refresh()
+            self?.refreshStrips()
             self?.saveSessions()
         }
         // A pane of another machine's tab closes alone only for the machine in control of the tab.
@@ -2498,7 +2566,7 @@ final class LauncherModel: ObservableObject {
         }
         guard changed else { return }
         saveSessions()
-        if showingBoard { board.refresh() }
+        if boardShows { board.refresh() }
     }
 
     private func node(_ layout: PaneLayout) -> PaneNode {
@@ -2519,6 +2587,8 @@ final class LauncherModel: ObservableObject {
         let loaded = sessionStore.load()
         savedStateFailed = loaded == nil
         let state = loaded ?? SessionStore.State()
+        // The windows first, so each tab finds its own (a tab naming a window that isn't saved is the panel's).
+        restoreWindows(state.windows ?? [])
         tabs = state.openTabs.compactMap { saved in
             guard let layout = saved.layout.pruned(\.restorable) else { return nil }
             let root = node(layout)
@@ -2526,8 +2596,10 @@ final class LauncherModel: ObservableObject {
                               history: saved.history ?? [])
             tab.showsFiles = saved.showsFiles ?? false
             tab.inControl = saved.inControl ?? false
+            tab.windowID = WindowTabs.owner(of: saved.window, windows: windowIDs)
             return tab
         }
+        restoreShownTabs(state.windows ?? [])
         // Before Recent, whose change drops what is open here from Completed. A file saved before marks were the tab's has them as
         // one-pane tabs under the record's id (`State.completedList`).
         completed = state.completedList.filter(\.resumable)
@@ -2592,6 +2664,8 @@ final class LauncherModel: ObservableObject {
         // An update waiting is installed by a quit, and a restart that opens a second copy and then exits would let the installer swap the bundle under it: while one waits, a
         // restart is the update's own question.
         if Updates.shared.updateWaiting, let ask = askUpdateRestart { return ask() }
+        // The card is the panel's, and takes every key there: the launcher's overlay goes, the keyboard to the panel.
+        closeSearchOverlay(keying: panelSurface)
         restartNote = nil
         restartBuildNote = BuildUpgrade.shared.newerBuildNote()
         askingRestart = true
@@ -2813,6 +2887,7 @@ final class LauncherModel: ObservableObject {
         // Another machine's tabs are saved apart from this Mac's own, with the order of all of them, so an older build restores none of their panes.
         let hosted = tabs.filter { $0.host != nil }
         sessionStore.save(.init(
+            windows: savedWindows,
             tabs: tabs.filter { $0.host == nil }.map(\.saved),
             hostTabs: hosted.isEmpty ? nil : hosted.map(\.saved),
             tabOrder: hosted.isEmpty ? nil : tabs.map(\.id),
@@ -2836,7 +2911,7 @@ final class LauncherModel: ObservableObject {
                 sessionSelection = min(sessionSelection, max(0, shownTabs.count - 1))
             }
             saveSessions()
-            strip.refresh()
+            refreshStrips()
             return
         }
         // A run nobody opened ends into its automation's run list: not Recent, not an ended card, not Completed.
@@ -2849,6 +2924,9 @@ final class LauncherModel: ObservableObject {
             return
         }
         let held = closing[tab.id]
+        // Where the tab is shown, read before it goes: a window's own tab follows the list of tabs (`reconcileWindows`), the panel's only the ends below.
+        let home = surface(of: tab)
+        let wasShown = home.shown === tab
         // Keep it resumable unless it never got a message (shells can't be resumed).
         var record = session.snapshot
         // The name ⌘⇧R gave a one-pane tab is the card's, as on the running card (`SessionBoard.card(for:in:_:)`).
@@ -2894,16 +2972,16 @@ final class LauncherModel: ObservableObject {
         }
         // Other panes remain: focus moves to a neighbour, if the tab is on screen to take it. A pane closed alone marks nothing and
         // leaves no ended card: the tab stays.
-        if tab.remove(session, focusing: showsTerminal && activeTab === tab) {
+        if tab.remove(session, focusing: wasShown && (home.isPanel ? panelShowsTerminal : true)) {
             // Claude from the split picker with no Claude Code installed: the pane is gone at once, so the pane that takes its place says the line,
             // for longer than a refusal shows since it names a page to go to. Only in the tab on screen, and not while the tab is closing. The
             // shell's answer is shown whenever it comes while that pane is still in the tab on screen, even after the first line has timed out.
-            if place(lastPane: false) == .pane, held == nil, activeTab === tab {
+            if place(lastPane: false) == .pane, held == nil, wasShown {
                 let neighbour = tab.focused
                 sayQuickExit(of: session, code: code, show: { [weak neighbour] in neighbour?.showRefusal($0, seconds: 15) },
                              followsAnswer: { [weak self, weak tab, weak neighbour] _ in
                                  guard let self, let tab, let neighbour else { return false }
-                                 return self.activeTab === tab && tab.contains(neighbour)
+                                 return self.surface(of: tab).shown === tab && tab.contains(neighbour)
                              })
             }
             return
@@ -2911,7 +2989,7 @@ final class LauncherModel: ObservableObject {
 
         // The last pane is out: the tab goes to Completed, or is an ended card when it held a Claude pane.
         closing[tab.id] = nil
-        let inStrip = strip.tabs
+        let inStrip = home.strip.tabs
         tabs.remove(at: index)
         let closed = going ?? ClosingTab(saved: .init(id: tab.id, layout: .leaf(record), focused: record.id, name: tab.name,
                                                       showsFiles: tab.showsFiles ? true : nil),
@@ -2934,22 +3012,28 @@ final class LauncherModel: ObservableObject {
                                  databasePath: store.path)
         }
         sessionSelection = min(sessionSelection, max(0, shownTabs.count - 1))
-        guard activeTab === tab else { return }   // a background tab ended
+        guard wasShown else { return }   // a background tab ended
+        // A tab window already shows the tab that took its place, or is empty (`reconcileWindows`); the keyboard goes to it if the window has it.
+        guard home.isPanel else {
+            if let next = home.shown, home.window?.isKeyWindow == true { next.focus(next.focused) }
+            return
+        }
 
         if place(lastPane: true) == .prompt {
-            // Died on startup: keep the prompt so it can be retried, and say why.
-            activeTab = nil
+            // Died on startup: keep the prompt so it can be retried, and say why. The panel's search is the launcher now, so the launcher's overlay goes (it clears the query, set below).
+            closeLauncherOverlay()
+            panelSurface.shown = nil
             // On the prompt the line stays until something else takes its place, so the shell's answer changes it only while it still shows.
             sayQuickExit(of: session, code: code, show: { [weak self] in self?.claudeError = $0 },
                          followsAnswer: { [weak self] first in self?.claudeError == first })
             query = prompt
             focusSearchField()
-        } else if !shownTabs.isEmpty {
-            // Like closing a tab: show the neighbour in the strip, or in all the tabs shown when the chosen project ended with this one. Never a
-            // run nobody opened: showing it would open it.
+        } else if !panelTabs.isEmpty {
+            // Like closing a tab: show the neighbour in the strip, or in all the panel's tabs shown when the chosen project ended with this one. Never a
+            // run nobody opened: showing it would open it, and never a tab in a window: the panel shows its own.
             let rest = inStrip.filter { $0 !== tab }
             let at = inStrip.firstIndex { $0 === tab } ?? 0
-            let shown = shownTabs
+            let shown = panelTabs
             activate(rest.isEmpty ? shown[min(index, shown.count - 1)] : rest[min(at, rest.count - 1)], keepingBoard: true)
         } else {
             showSearch()
@@ -3065,7 +3149,7 @@ final class LauncherModel: ObservableObject {
     /// An ended card, added once the last pane is out of its tab and only from the exit handler, never with Done.
     private func addEnded(_ record: TabRecord) {
         Self.put(record, first: &ended)
-        if showingBoard { board.refresh() }
+        if boardShows { board.refresh() }
     }
 
     /// Called once the last pane is out of the tab, so the rebuild doesn't take it for an open one.
@@ -3076,7 +3160,7 @@ final class LauncherModel: ObservableObject {
         done.completedAt = record.completedAt ?? Date()
         if done.host != nil { noteActed(on: done.id) }
         insertCompleted(done)
-        if showingBoard { board.refresh() }
+        if boardShows { board.refresh() }
     }
 
     /// A Done on another Mac's tab, once this Mac's Completed has it: its host is told, unless it marked it itself.
@@ -3124,12 +3208,12 @@ final class LauncherModel: ObservableObject {
         if case .inFlight = hostAsk[id] { return "A Done on that tab is already under way. Nothing was ended." }
         let name = PeerManager.shared.name(of: host)
         hostAsk[id] = .inFlight("Marking done on \(name)…")
-        if showingBoard { board.refresh() }
+        if boardShows { board.refresh() }
         noteActed(on: id)
         let refusal = await PeerManager.shared.done(tab: id, on: host, mark: true, unlessBusy: true)
         if refusal == nil { noteActed(on: id) }
         hostAsk[id] = nil
-        if showingBoard { board.refresh() }
+        if boardShows { board.refresh() }
         if let refusal { return refusal }
         // The host's sessions went with the tab, so a pane here may have closed already: it waits for the host's Recent, which has the mark.
         guard let copy = tabs.first(where: { $0.id == id && $0.host == host }) else {
@@ -3145,14 +3229,14 @@ final class LauncherModel: ObservableObject {
     private func askHostDone(_ id: UUID, on host: String, from pane: ClaudeSession? = nil) async -> Bool {
         let name = PeerManager.shared.name(of: host)
         hostAsk[id] = .inFlight("Marking done on \(name)…")
-        if showingBoard { board.refresh() }
+        if boardShows { board.refresh() }
         noteActed(on: id)
         let refusal = await PeerManager.shared.done(tab: id, on: host, mark: true)
         // Asked before the host answered, a listing can't know of the close.
         if refusal == nil { noteActed(on: id) }
         guard let refusal else {
             hostAsk[id] = nil
-            if showingBoard { board.refresh() }
+            if boardShows { board.refresh() }
             return true
         }
         let text = "Couldn't mark done on \(name): \(refusal)"
@@ -3164,11 +3248,11 @@ final class LauncherModel: ObservableObject {
     /// Says why a request about tab `id` failed, on its row or card, for `seconds`, unless another request about the tab began meanwhile.
     private func showFailure(_ text: String, of id: UUID, for seconds: Double) async {
         hostAsk[id] = .failed(text)
-        if showingBoard { board.refresh() }
+        if boardShows { board.refresh() }
         try? await Task.sleep(for: .seconds(seconds))
         if case .failed = hostAsk[id] {
             hostAsk[id] = nil
-            if showingBoard { board.refresh() }
+            if boardShows { board.refresh() }
         }
     }
 
@@ -3351,6 +3435,9 @@ final class LauncherModel: ObservableObject {
         let tab = makeTab(root, id: record.id, focused: root.leaves.first { $0.id == record.focused }, name: record.name,
                           history: record.history ?? [])
         tab.showsFiles = record.showsFiles ?? false
+        // Where a new tab shown lands (`addTab`): the window the panel's search was brought up for, else the panel.
+        tab.windowID = WindowTabs.landing(searchTarget?.id, windows: windowIDs)
+        searchTarget = nil
         tabs.append(tab)
         activate(tab)
         saveSessions()
@@ -3360,8 +3447,10 @@ final class LauncherModel: ObservableObject {
     /// its terminals fresh, labelled for this Mac (`reopen`, ADR 0034), and it opens here when the host has it.
     private func reopenOnPeer(_ record: TabRecord, on host: String, keepOnFailure: Bool) {
         guard let peer = PeerManager.shared.peers.first(where: { $0.id == host }) else { return }
+        // The window the launcher was brought up for, as it is now: the reply may come after the launcher has closed (a window gone by then is the panel: `WindowTabs.landing`).
+        let target = searchTarget
         if let listing = peerTabs[host]?.first(where: { UUID(uuidString: $0.tab) == record.id }) {
-            if openHostTab(listing, on: peer) != nil { showTab(record.id) }
+            if openHostTab(listing, on: peer, in: target) != nil { showTab(record.id) }
             return
         }
         if case .inFlight = hostAsk[record.id] { return }
@@ -3384,7 +3473,7 @@ final class LauncherModel: ObservableObject {
                 let found = await PeerManager.shared.tabs(on: host)
                 if let found { self.updatePeerTabs(found, for: host, sentAt: sentAt) }
                 self.hostAsk[id] = nil
-                if let listing = self.peerTabs[host]?.first(where: { UUID(uuidString: $0.tab) == opened }), self.openHostTab(listing, on: peer) != nil {
+                if let listing = self.peerTabs[host]?.first(where: { UUID(uuidString: $0.tab) == opened }), self.openHostTab(listing, on: peer, in: target) != nil {
                     self.showTab(opened)
                 }
             }
@@ -3405,40 +3494,61 @@ final class LauncherModel: ObservableObject {
               (0...tabs.count).contains(gap) else { return }
         let shown = shownTabs
         let selected = shown.indices.contains(sessionSelection) ? shown[sessionSelection] : nil
-        strip.keepRunByIndex()
+        surface(of: tab).strip.keepRunByIndex()
         tabs.move(fromOffsets: [from], toOffset: gap)
         if let selected, let i = shownTabs.firstIndex(where: { $0 === selected }) { sessionSelection = i }
         saveSessions()
     }
 
-    /// Showing a tab closes the board or the outline over it, unless the tab only became the one underneath
-    /// (`keepingBoard`: the tab on screen ended).
-    func activate(_ tab: ClaudeTab, keepingBoard: Bool = false) {
+    /// Shows a tab where it is: in the panel, or in its tab window, which comes forward with the keyboard in the tab's focused pane unless `bringing` is off (the
+    /// tab on screen that ended, a session's `show`). The one way to show a tab: nothing may set a surface's `shown` any other way (where-it-breaks, Windows).
+    /// In the panel, it closes the board or the outline over it, unless the tab only became the one underneath (`keepingBoard`: the tab on screen ended).
+    func activate(_ tab: ClaudeTab, keepingBoard: Bool = false, bringing: Bool = true) {
         // A run nobody had opened is an ordinary tab from the moment it is shown.
         if tab.isHiddenRun { runOpened(tab) }
         pendingSplit = nil
-        strip.closeList()
-        if !keepingBoard {
-            hideBoard()
-            hideOutline()
-            hideResources()
+        pendingMove = nil
+        let home = surface(of: tab)
+        home.strip.closeList()
+        // A tab picked in an overlay shows where it lives, whatever covers the panel there.
+        let fromOverlay = overlaySurface != nil && bringing && !keepingBoard && !sessionIsChangingView
+        if home.isPanel {
+            if fromOverlay, showingSettings {
+                Settings.shared.recording = nil
+                showingSettings = false
+            }
+            if !keepingBoard {
+                hideBoard()
+                hideOutline()
+                hideResources()
+            }
+            panelSurface.shown = tab
+            // The launcher's overlay is done once the person shows a tab (not one that took the place of a tab that ended): the keyboard goes to its window.
+            if bringing, !keepingBoard, !sessionIsChangingView { closeSearchOverlay(keying: home) }
+            // A tab under the board, the outline or Settings isn't on screen: a card of it must not take the keys.
+            if panelShowsTerminal { tab.focus(tab.focused) }
+        } else {
+            home.shown = tab
+            if bringing, !keepingBoard, !sessionIsChangingView { closeSearchOverlay(keying: home) }
+            // A session's `show` never takes the keyboard (`sessionIsChangingView`).
+            if bringing, !sessionIsChangingView { bringForward(home) }
+            tab.focus(tab.focused)
         }
-        activeTab = tab
-        // A tab under the board, the outline or Settings isn't on screen: a card of it must not take the keys.
-        if showsTerminal { tab.focus(tab.focused) }
         // Another machine's tab is brought up to date as it is shown, and then every few seconds while it shows.
         if tab.host != nil { Task { await followShownHostTab() } }
     }
 
-    /// Back to search without ending anything (⌘N). A session's `show` passes `focusing: false` unless the panel already has the keyboard.
+    /// Back to the panel's search without ending anything (⌘N in the panel). A session's `show` passes `focusing: false` unless the panel already has the keyboard.
     func showSearch(focusing: Bool = true) {
+        // The panel's own search is the launcher now: the launcher's overlay beside it would be a second field on one query. The board's overlay is no field, and stays.
+        closeLauncherOverlay()
         pendingSplit = nil
-        strip.closeList()
+        panelStrip.closeList()
         startSummaryTicker()
-        if let active = activeTab, let i = shownTabs.firstIndex(where: { $0 === active }) {
+        if let active = panelTab, let i = shownTabs.firstIndex(where: { $0 === active }) {
             sessionSelection = i
         }
-        activeTab = nil
+        panelSurface.shown = nil
         reset()
         if focusing { focusSearchField() }
         refreshPeerOpenSessions(minInterval: 5)
@@ -3447,7 +3557,8 @@ final class LauncherModel: ObservableObject {
 
     /// ⌘⇧[ / ⌘⇧]: previous / next tab of the strip (the chosen project's), wrapping. From search it opens the last (or first) tab.
     func cycleSession(_ delta: Int) {
-        let tabs = strip.tabs
+        // The strip of the window the keyboard is in: ⌘⇧[ and ⌘⇧] step through that window's tabs only.
+        let tabs = keySurface.strip.tabs
         guard !tabs.isEmpty else { return }
         guard let active = activeTab, let i = tabs.firstIndex(where: { $0 === active }) else {
             activate(delta < 0 ? tabs[tabs.count - 1] : tabs[0])
@@ -3458,9 +3569,9 @@ final class LauncherModel: ObservableObject {
 
     /// ⌘⇧P: the projects column shows or hides. In a panel too narrow for it (with the file tree, if shown) the list of projects opens instead.
     func toggleProjects() {
-        guard let tab = activeTab else { return }
+        guard let tab = panelTab else { return }
         guard tabProjects.fits(showsFiles: tab.showsFiles) else { return tabProjects.toggleList() }
-        strip.closeList()
+        panelStrip.closeList()
         tabProjects.columnOn.toggle()
         if tabProjects.columnOn { startSummaryTicker() }
         tab.focus(tab.focused)
@@ -3481,14 +3592,14 @@ final class LauncherModel: ObservableObject {
     /// The search field takes focus, or the caret goes back into its bullet while the outline shows over the search.
     func focusSearchField() {
         if showingOutline { outline.restoreCaret() } else { focusToken += 1 }
-        if activeTab == nil, !coversTabs { startSummaryTicker() }
+        if panelTab == nil, !coversTabs { startSummaryTicker() }
     }
 
-    /// The tab on screen takes focus, or the search field when none shows.
+    /// The panel's tab on screen takes focus, or the search field when none shows.
     private func focusShown() {
-        if let tab = activeTab {
+        if let tab = panelTab {
             tab.focus(tab.focused)
-            if strip.needsMarks { startSummaryTicker() }
+            if panelStrip.needsMarks { startSummaryTicker() }
         } else {
             focusSearchField()
         }
@@ -3520,6 +3631,7 @@ final class LauncherModel: ObservableObject {
 
     /// Back to the tab underneath, focused, or to search with focus in the field.
     func closeBoard() {
+        if overlayBoard { return closeSearchOverlay(keying: overlaySurface) }
         guard showingBoard else { return }
         hideBoard()
         focusShown()
@@ -3638,11 +3750,13 @@ final class LauncherModel: ObservableObject {
         tabs.lazy.flatMap(\.sessions).first { $0.id == id && $0.isClaude }
     }
 
-    /// Whether the user is looking at `pane`: the panel is the key window and shows the session board's Sessions tab, or a tab (not
-    /// Settings) whose focused pane this is. A pinned panel behind another app isn't key.
+    /// Whether the user is looking at `pane`: the session board's Sessions tab is up with the keyboard (in the panel or as the overlay), or the panel shows (not under Settings) or
+    /// a key tab window shows a tab whose focused pane this is. The panel behind another app isn't key.
     func isOnScreen(_ pane: ClaudeSession) -> Bool {
+        if overlayBoard, NSApp.keyWindow is SearchOverlayWindow { return board.tab == .sessions }
+        if let window = NSApp.keyWindow as? TabWindow, window.isVisible { return window.surface?.shown?.focused === pane }
         guard SessionBoard.panelIsKey, !showingSettings else { return false }
-        return (showingBoard && board.tab == .sessions) || (showsTerminal && activeTab?.focused === pane)
+        return (showingBoard && board.tab == .sessions) || (panelShowsTerminal && panelTab?.focused === pane)
     }
 
     /// Reads the turn files of the panes on this Mac that haven't started since a restart, which a zmx session may still be running Claude for, as
@@ -3693,7 +3807,7 @@ final class LauncherModel: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             self.zmxSessions = listed
             self.refreshTabSummaries()
-            if self.showingBoard { self.board.refresh() }
+            if self.boardShows { self.board.refresh() }
         }
     }
 
@@ -3708,12 +3822,14 @@ final class LauncherModel: ObservableObject {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, let self else { return }
                 let covered = self.coversTabs
-                let searching = self.activeTab == nil && !covered
-                guard SessionBoard.panelIsVisible, !covered, searching || self.strip.needsMarks else {
+                let searching = (self.panelTab == nil || (self.overlaySurface != nil && !self.overlayBoard)) && !covered
+                let panelWants = SessionBoard.panelIsVisible && !covered && (searching || self.panelStrip.needsMarks)
+                let windowWants = self.windowSurfaces.contains { $0.window?.isVisible == true && $0.strip.needsMarks }
+                guard panelWants || windowWants else {
                     self.summaryTicker = nil
                     return
                 }
-                if !searching || self.showsSessionList { self.refreshTabSummaries() }
+                if windowWants || !searching || self.showsSessionList { self.refreshTabSummaries() }
             }
         }
     }
@@ -4225,7 +4341,7 @@ final class LauncherModel: ObservableObject {
         // Taken off a tab that has ended since: it leaves Completed, and stays in Recent.
         if !mark { completed.removeAll { $0.id == id && $0.host == nil } }
         saveSessions()
-        if showingBoard { board.refresh() }
+        if boardShows { board.refresh() }
         return .success()
     }
 

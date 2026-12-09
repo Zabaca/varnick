@@ -214,7 +214,7 @@ extension PanelAccess {
         if record.skipPermissions != false, !(Settings.shared.skipPermissions && session.record.skippedAtStart == true) { record.skipPermissions = false }
         let pane = model.addPane(record, app: nil, beside: session, in: tab, axis: place.axis, controller: controller, resuming: true)
         let where_ = controller.map { " This tab is controlled by \(PeerManager.shared.name(of: $0)), so the pane is in the tab for it and shows there within about 5 seconds." }
-            ?? (SessionBoard.panelIsVisible && model.activeTab === tab && model.showsTerminal ? "" : " It is there when the user opens the tab.")
+            ?? (model.isShownInVisibleWindow(tab) ? "" : " It is there when the user opens the tab.")
         return Answered(text: "Resumed beside this pane as \(id(for: pane.id, caller: caller)). It is not focused: focus and the panel are as they were.\(where_)",
                         action: "session " + place.rawValue + (controller == nil ? "" : " controlled"))
     }

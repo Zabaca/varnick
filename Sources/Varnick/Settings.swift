@@ -82,9 +82,9 @@ struct KeyCombo: Codable, Equatable {
 }
 
 enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
-    case toggleLauncher, pinLauncher, toggleListening, toggleVoiceMode, settings, outline, resources
+    case toggleLauncher, toggleListening, toggleVoiceMode, settings, outline, resources
     case backToSearch, newTerminalTab, renameTab, endPane, doneSession, restartSession, paste, previousTab, nextTab, toggleFiles, sessionBoard
-    case toggleProjects, previousProject, nextProject
+    case toggleProjects, previousProject, nextProject, newWindow, moveTabToWindow, closeTabWindow, nextWindow, previousWindow
     case splitSideBySide, splitStacked, focusLeft, focusDown, focusUp, focusRight
     case swapLeft, swapDown, swapUp, swapRight, maximizePane
     case webAddress, webReload
@@ -93,12 +93,12 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     var id: String { rawValue }
 
     /// Registered system-wide, so never matched against keys pressed in the panel.
-    var isGlobal: Bool { self == .toggleLauncher || self == .pinLauncher || self == .toggleListening || self == .toggleVoiceMode }
+    var isGlobal: Bool { self == .toggleLauncher || self == .toggleListening || self == .toggleVoiceMode }
 
     var isSwap: Bool { self == .swapLeft || self == .swapDown || self == .swapUp || self == .swapRight }
 
     /// A default added after users bound keys: it takes no key a user already gave another action (`Settings.combo`).
-    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .maximizePane }
+    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .maximizePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow }
 
     /// Not offered now: the Outline's shortcut while its switch is off. A hidden action keeps its binding but takes no key and counts in no conflict, so
     /// binding its keys to another action leaves it as it was.
@@ -107,7 +107,6 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .toggleLauncher: "Show / hide Varnick (anywhere)"
-        case .pinLauncher: "Pin Varnick (keep open when focus leaves)"
         case .toggleListening: "Start / stop Listening (anywhere)"
         case .toggleVoiceMode: "Start / end Voice mode (anywhere)"
         case .settings: "Settings"
@@ -116,7 +115,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .backToSearch: "Back to search / new session"
         case .newTerminalTab: "New terminal tab"
         case .renameTab: "Rename tab"
-        case .endPane: "End session (focused pane)"
+        case .endPane: "End session (focused pane; closes an empty tab window)"
         case .doneSession: "Mark tab done (from a Claude pane)"
         case .restartSession: "Restart session (focused Claude pane)"
         case .paste: "Paste text or image"
@@ -127,6 +126,11 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .toggleProjects: "Show / hide projects"
         case .previousProject: "Previous project"
         case .nextProject: "Next project"
+        case .newWindow: "New window (the launcher opens over it)"
+        case .moveTabToWindow: "Move tab to a window or back to the panel"
+        case .closeTabWindow: "Close tab window (its tabs go to the panel)"
+        case .nextWindow: "Next window (the panel, then each tab window)"
+        case .previousWindow: "Previous window"
         case .splitSideBySide: "Split side by side, choose what it holds"
         case .splitStacked: "Split top and bottom, choose what it holds"
         case .focusLeft: "Focus pane left"
@@ -148,9 +152,9 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
 
     var group: String {
         switch self {
-        case .toggleLauncher, .pinLauncher, .toggleListening, .toggleVoiceMode, .settings, .outline, .resources: "Varnick"
+        case .toggleLauncher, .toggleListening, .toggleVoiceMode, .settings, .outline, .resources: "Varnick"
         case .backToSearch, .newTerminalTab, .renameTab, .endPane, .doneSession, .restartSession, .paste, .previousTab, .nextTab, .toggleFiles, .sessionBoard,
-             .toggleProjects, .previousProject, .nextProject: "Tabs"
+             .toggleProjects, .previousProject, .nextProject, .newWindow, .moveTabToWindow, .closeTabWindow, .nextWindow, .previousWindow: "Tabs"
         case .splitSideBySide, .splitStacked, .focusLeft, .focusDown, .focusUp, .focusRight,
              .swapLeft, .swapDown, .swapUp, .swapRight, .maximizePane: "Splits"
         case .webAddress, .webReload: "Web"
@@ -158,10 +162,10 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         }
     }
 
-    var defaultCombo: KeyCombo {
+    /// nil for an action that ships unbound (Close tab window).
+    var defaultCombo: KeyCombo? {
         switch self {
         case .toggleLauncher: KeyCombo(keyCode: kVK_Space, .control)
-        case .pinLauncher: KeyCombo(keyCode: kVK_Space, [.control, .shift])
         case .toggleListening: KeyCombo(keyCode: kVK_ANSI_L, [.control, .option])
         case .toggleVoiceMode: KeyCombo(keyCode: kVK_ANSI_V, [.control, .option])
         case .settings: KeyCombo(keyCode: kVK_ANSI_Comma, .command)
@@ -181,6 +185,11 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .toggleProjects: KeyCombo(keyCode: kVK_ANSI_P, [.command, .shift])
         case .previousProject: KeyCombo(keyCode: kVK_ANSI_LeftBracket, [.command, .control])
         case .nextProject: KeyCombo(keyCode: kVK_ANSI_RightBracket, [.command, .control])
+        case .newWindow: KeyCombo(keyCode: kVK_ANSI_N, [.command, .shift])
+        case .moveTabToWindow: KeyCombo(keyCode: kVK_ANSI_N, [.command, .option])
+        case .closeTabWindow: nil
+        case .nextWindow: KeyCombo(keyCode: kVK_ANSI_Grave, .command)
+        case .previousWindow: KeyCombo(keyCode: kVK_ANSI_Grave, [.command, .shift])
         case .splitSideBySide: KeyCombo(keyCode: kVK_ANSI_E, [.command, .shift])
         case .splitStacked: KeyCombo(keyCode: kVK_ANSI_O, [.command, .shift])
         case .focusLeft: KeyCombo(keyCode: kVK_ANSI_H, [.command, .shift])
@@ -317,6 +326,9 @@ final class Settings: ObservableObject {
     @Published var answerFromWeb: Bool { didSet { defaults.set(answerFromWeb, forKey: "answerFromWeb") } }
     /// Only changed bindings are stored; nil means deliberately unbound.
     @Published private(set) var overrides: [ShortcutAction: KeyCombo?] { didSet { saveOverrides() } }
+    /// Saved bindings of the actions this build has removed (`removedShortcuts`): not used, and written back as they were, so a build that still has the action finds the key the person set.
+    private var retainedShortcuts: [String: KeyCombo?] = [:]
+    private static let removedShortcuts: Set<String> = ["pinLauncher", "bringWindowsForward"]
     /// Action waiting for its new shortcut; the next key press is captured for it.
     @Published var recording: ShortcutAction?
     /// Whether search also finds by meaning, and whether the minute sync embeds (Settings › Search); on for everyone
@@ -539,13 +551,14 @@ final class Settings: ObservableObject {
         for (plain, other) in [("splitSideBySide", "splitSideBySideOther"), ("splitStacked", "splitStackedOther")] {
             if case .some(.none) = stored[plain], case .some(.some(let combo)) = stored[other] { stored[plain] = combo }
         }
+        retainedShortcuts = stored.filter { Self.removedShortcuts.contains($0.key) }
         overrides = Dictionary(uniqueKeysWithValues: stored.compactMap { key, combo in
             ShortcutAction(rawValue: key).map { ($0, combo) }
         })
     }
 
     private func saveOverrides() {
-        let raw = Dictionary(uniqueKeysWithValues: overrides.map { ($0.key.rawValue, $0.value) })
+        let raw = retainedShortcuts.merging(Dictionary(uniqueKeysWithValues: overrides.map { ($0.key.rawValue, $0.value) })) { _, current in current }
         if let data = try? JSONEncoder().encode(raw) { defaults.set(data, forKey: "shortcuts") }
     }
 
@@ -1375,11 +1388,7 @@ struct SettingsView: View {
     /// Folder picker over the launcher; empty when cancelled.
     private func pickFolders(multiple: Bool, from start: String) -> [String] {
         let panel = NSApp.windows.compactMap { $0 as? LauncherPanel }.first
-        panel?.keepOpen = true
-        defer {
-            panel?.keepOpen = false
-            panel?.makeKeyAndOrderFront(nil)
-        }
+        defer { panel?.makeKeyAndOrderFront(nil) }
         let open = NSOpenPanel()
         open.canChooseDirectories = true
         open.canChooseFiles = false
@@ -1600,7 +1609,7 @@ struct ShortcutRow: View {
                 Button { settings.reset(action) } label: { Image(systemName: "arrow.uturn.backward") }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
-                    .help("Back to \(action.defaultCombo.label)")
+                    .help(action.defaultCombo.map { "Back to \($0.label)" } ?? "Back to unbound")
             }
             Button { settings.recording = recording ? nil : action } label: {
                 Group {

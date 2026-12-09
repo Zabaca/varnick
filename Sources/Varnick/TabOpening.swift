@@ -94,7 +94,8 @@ extension PanelAccess {
 
         // A paired Mac's start of a new tab is the sibling: the tab joins the strip without being shown, and the session starts at once.
         let session = model.makeSession(record, resuming: false, query: "")
-        model.addTab(PaneNode(session: session), show: false)
+        // In the strip of the caller's window, or the panel's when the caller is in the panel (the option's recommendation, the problem's Left to decide 7).
+        model.addTab(PaneNode(session: session), show: false, in: model.surface(of: openerTab))
         session.start()
 
         // The name Claude Code gave the session Varnick started under this id (`--session-id`), found by that id and nothing else. A caller that
@@ -261,7 +262,8 @@ extension LauncherModel {
         record.skipPermissions = open.skipPermissions
         record.openedBy = openedBy
         let session = makeSession(record, resuming: false, query: "")
-        let tab = addTab(PaneNode(session: session), id: reply.tab.flatMap(UUID.init(uuidString:)), show: false)
+        let callerTab = tabs.first { $0.sessions.contains { $0.id == openedBy } }
+        let tab = addTab(PaneNode(session: session), id: reply.tab.flatMap(UUID.init(uuidString:)), show: false, in: callerTab.map { surface(of: $0) })
         tab.inControl = true
         return session
     }

@@ -55,13 +55,15 @@ enum PanelViews {
         // A session must never answer it: ↩ would quit Varnick.
         if model.askingQuit { return NoKeys("The Quit card is showing: ask the user to answer it first") }
         if model.pendingSplit != nil { return NoKeys("The split picker is showing: ask the user to answer it first") }
+        if model.pendingMove != nil { return NoKeys("The move picker is showing: ask the user to answer it first") }
         if model.renamingTab != nil { return NoKeys("A tab is being renamed: ask the user to finish first") }
-        if let list = model.strip.openList { return NoKeys("The \(list.name) is showing: ask the user to answer it first") }
+        if let list = model.openStripList { return NoKeys("The \(list.name) is showing: ask the user to answer it first") }
+        if model.overlayBoard { return NoKeys("The session board is up over a window, for the user: ask them to close it first") }
         if model.showingSettings { return NoKeys("Settings is showing: its switches govern sessions, so a session may not press keys there") }
         if model.showingBoard { return BoardPanelView(model: model) }
         if model.showingOutline { return OutlinePanelView(model: model) }
         if model.showingResources { return NoKeys("Resources is showing: its keys close tabs, so a session may not press keys there") }
-        if model.activeTab != nil { return PanePanelView(model: model) }
+        if model.panelTab != nil { return PanePanelView(model: model) }
         return SearchPanelView(model: model)
     }
 
@@ -133,7 +135,7 @@ struct BoardPanelView: PanelAccessView {
         // One refresh, the tick's own stat of each pane's turn file. It starts no tick and no zmx check; the paired Macs were asked by `read`.
         model.board.refresh()
         let now = Date()
-        var lines = ["Session board, Sessions tab" + (model.showingBoard ? "" : " (not showing)")]
+        var lines = ["Session board, Sessions tab" + (model.boardShows ? "" : " (not showing)")]
         for column in SessionBoard.Column.allCases {
             let cards = model.board.cards(in: column)
             lines.append("\(column.title) (\(cards.count))" + (cards.isEmpty ? ": none" : ":"))

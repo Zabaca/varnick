@@ -67,11 +67,12 @@ final class TabProjects: ObservableObject {
     /// tab is gone. Runs at the start of every `TabStrip.refresh`, so it sees every tab that opens, closes or is shown, and projects that change.
     func rebuild() {
         guard let model else { return }
-        let next = Dictionary(model.shownTabs.map { ($0.viewID, row(of: $0)) }, uniquingKeysWith: { first, _ in first })
+        // The panel's tabs alone: the column and its choice are the panel's, and a tab window's strip lists all its tabs.
+        let next = Dictionary(model.panelTabs.map { ($0.viewID, row(of: $0)) }, uniquingKeysWith: { first, _ in first })
         if next != rowOf { rowOf = next }
         if anchors.count > next.count { anchors = anchors.filter { next[$0.key] != nil } }
         var chosen = choice
-        if let active = model.activeTab, let row = next[active.viewID] {
+        if let active = model.panelTab, let row = next[active.viewID] {
             lastShown[row] = active.viewID
             // Only a tab newly shown, or a project newly its own, moves the choice: a choice made just before its tab is shown stays.
             if chosen != .all, chosen != row, shown?.tab != active.viewID || shown?.row != row { chosen = row }
@@ -105,7 +106,7 @@ final class TabProjects: ObservableObject {
     func infos(marks: [UUID: String]) -> [Info] {
         guard let model else { return [] }
         return orderedRows.map { row in
-            let tabs = model.shownTabs.filter { row == .all || rowOf[$0.viewID] == row }
+            let tabs = model.panelTabs.filter { row == .all || rowOf[$0.viewID] == row }
             let waiting = tabs.filter { marks[$0.viewID] != nil }.count
             var machines: [String: Int] = [:]
             for tab in tabs { machines[PeerManager.shared.name(of: tab.host), default: 0] += 1 }
@@ -123,9 +124,9 @@ final class TabProjects: ObservableObject {
         guard let model, row != choice else { return }
         guard row != .all else {
             choice = .all
-            return model.strip.refresh()
+            return model.panelStrip.refresh()
         }
-        let inRow = model.shownTabs.filter { rowOf[$0.viewID] == row }
+        let inRow = model.panelTabs.filter { rowOf[$0.viewID] == row }
         guard let target = lastShown[row].flatMap({ id in inRow.first { $0.viewID == id } }) ?? inRow.first else { return }
         choice = row
         model.activate(target)
@@ -139,8 +140,8 @@ final class TabProjects: ObservableObject {
         guard rows.count > 1 else { return }
         let i = rows.firstIndex(of: choice) ?? 0
         choose(rows[(i + delta + rows.count) % rows.count])
-        guard choice == .all, !model.showsTerminal else { return }
-        if let tab = model.activeTab { model.activate(tab) } else { model.cycleSession(delta) }
+        guard choice == .all, !model.panelShowsTerminal else { return }
+        if let tab = model.panelTab { model.activate(tab) } else { model.cycleSession(delta) }
     }
 
     // MARK: The column
@@ -162,16 +163,16 @@ final class TabProjects: ObservableObject {
     func setPaneWidth(_ width: CGFloat) {
         let before = [fits(showsFiles: false), fits(showsFiles: true)]
         paneWidth = width
-        if before != [fits(showsFiles: false), fits(showsFiles: true)] { model?.strip.refresh() }
+        if before != [fits(showsFiles: false), fits(showsFiles: true)] { model?.panelStrip.refresh() }
     }
 
-    /// The turns are read for the rows' orange marks while the column shows on the tab on screen, or the list of projects is open.
+    /// The turns are read for the rows' orange marks while the column shows on the panel's tab on screen, or the list of projects is open.
     var needsMarks: Bool {
-        model?.strip.projectList.isOpen == true || model?.activeTab.map { showsColumn(for: $0) } == true
+        model?.panelStrip.projectList.isOpen == true || model?.panelTab.map { showsColumn(for: $0) } == true
     }
 
     /// ⌘⇧P in a panel without the room: the list of projects stands in for the column, with the chosen row highlighted.
-    func toggleList() { model?.strip.projectList.toggle(selecting: orderedRows.firstIndex(of: choice) ?? 0) }
+    func toggleList() { model?.panelStrip.projectList.toggle(selecting: orderedRows.firstIndex(of: choice) ?? 0) }
 }
 
 

@@ -57,7 +57,7 @@ A **Message** is the one notice the session raises itself: a call of the `notify
 _Avoid_: Alert, notification (macOS's banners, which options 02 and 03 of `sessions-finish-unnoticed` add on top)
 
 **Panel**:
-Varnick's one floating window, shown and hidden with its show/hide shortcut and pinnable, that shows one view at a time: the search, a **Tab** of **Pane**s, the **Session board**, the **Outline** or **Resources**, with Settings over it.
+Varnick's main floating window, shown and hidden with its show/hide shortcut together with every **Tab window**, that shows one view at a time: the search, a **Tab** of **Pane**s, the **Session board**, the **Outline** or **Resources**, with Settings over it. The search comes up as an **Overlay** over a window while the panel shows a tab (always for a new window's), and the board over any tab window and over the panel while it shows a tab, rather than replacing what is there.
 _Avoid_: Window (another app's, which **Screen access** reaches), popup
 
 **Session board**:
@@ -117,8 +117,16 @@ The custom apps that ship with Varnick, reviewed in its repository, which the us
 _Avoid_: Marketplace, store, built-in app
 
 **Tab**:
-A group of panes, split side by side or stacked, shown together in the panel. It keeps an id across launches, which is how the **Session board**, Completed and other machines name it, and belongs to one machine, its **Host**, which keeps its layout, panes and mark. A tab here that shows another machine's is a view of it, under its id, in the host's layout with every pane of it ([ADR 0034](docs/adr/0034-a-tab-lives-on-one-host-which-keeps-its-layout-panes-and-mark-and-other-devices-view-or-take-over-the-tab-whole.md)): only the machine **in control** of it changes it, and a split starts the new pane on the host; Done is the exception, which any Mac or **Device** the host lists may do ([ADR 0045](docs/adr/0045-done-from-any-listed-mac-or-device-closes-the-tab-on-its-host-whoever-controls-or-started-it.md)). The user's unit of work: Done is a tab's, and it closes every pane in it. Only a session that opened the tab with `tab_open` may mark it Done for the user, and only while the user has not used it (option 06 of `sessions-cant-start-sessions-in-other-projects`, ADR 0031's amendment of 2026-11-06); Done on any other tab stays the user's, a listed Mac's or a **Device**'s. It keeps a **Tab history**.
+A group of panes, split side by side or stacked, shown together in the panel, or in a **Tab window**. It keeps an id across launches, which is how the **Session board**, Completed and other machines name it, and belongs to one machine, its **Host**, which keeps its layout, panes and mark. A tab here that shows another machine's is a view of it, under its id, in the host's layout with every pane of it ([ADR 0034](docs/adr/0034-a-tab-lives-on-one-host-which-keeps-its-layout-panes-and-mark-and-other-devices-view-or-take-over-the-tab-whole.md)): only the machine **in control** of it changes it, and a split starts the new pane on the host; Done is the exception, which any Mac or **Device** the host lists may do ([ADR 0045](docs/adr/0045-done-from-any-listed-mac-or-device-closes-the-tab-on-its-host-whoever-controls-or-started-it.md)). The user's unit of work: Done is a tab's, and it closes every pane in it. Only a session that opened the tab with `tab_open` may mark it Done for the user, and only while the user has not used it (option 06 of `sessions-cant-start-sessions-in-other-projects`, ADR 0031's amendment of 2026-11-06); Done on any other tab stays the user's, a listed Mac's or a **Device**'s. It keeps a **Tab history**.
 _Avoid_: Workspace, window
+
+**Tab window**:
+A window of Varnick's that holds **Tab**s on any display, beside the **Panel**: borderless, floating as the panel does (one level below it) and shown and hidden with it as one group. It has a strip of its own, is placed by a display and shares of its visible area, and comes back there after a restart; one whose display is gone waits on the main display. A tab is in the panel or in one tab window; closing a window moves its tabs into the panel and ends nothing. It has no search, board, outline or Settings: those stay the panel's.
+_Avoid_: Workspace, Desk (a set of tab windows, not built)
+
+**Overlay**:
+The launcher's search, or the **Session board**, in a window of its own above every window of the group, over the window a key was pressed in, with the keyboard, so no window's tabs are hidden. One at a time; it closes on esc, a click on a window beneath, the group hiding, or a tab opened from it.
+_Avoid_: Popup, sheet
 
 **Tab history**:
 The **Session**s a **Tab** has held, newest first (the newest 50), saved with it: the ones `/clear` and `/resume` left behind and those of panes closed while it stayed open included. A session is in the Tab history of the latest tab that held it, and search shows it under that tab.

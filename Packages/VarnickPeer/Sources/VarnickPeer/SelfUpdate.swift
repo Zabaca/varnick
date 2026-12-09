@@ -277,34 +277,26 @@ public enum SelfUpdate {
     public enum NotNowAnswer: Equatable {
         /// ↩, enter or esc on the card, or its Not now button: the person is at the card, in the panel.
         case answered
-        /// The panel was hidden while the question showed (the hotkey, a click away, the pin): the person chose to leave it.
+        /// The panel was hidden while the question showed (the hotkey): the person chose to leave it.
         case panelHidden
     }
 
     public enum AfterNotNow: Equatable {
-        /// The panel stays up, pinned as it was, with the keyboard back where it was, so typing carries on in the pane that had it.
+        /// The panel stays up with the keyboard back where it was, so typing carries on in the pane that had it.
         case stayUp
         /// The panel goes, as it was never there: the question had brought it up by itself over another app.
         case hide
     }
 
     /// What the panel does once the update's question is answered no, and once the Quit card is cancelled, which follows the same rule (its Cancel, esc
-    /// or the panel hidden under it). The update's question brings the panel up and pins it so it can't vanish while it waits;
+    /// or the panel hidden under it). The update's question brings the panel up over every app, and it waits there;
     /// when the person was already in the panel (visible and key, perhaps mid-command in a terminal pane) the answer puts everything back, because hiding it
     /// sends the keys still being typed to the app behind it (a letter selects a Finder item, a ↩ renames it). A panel that was not up, or was behind another
     /// app, goes away again. A panel hidden by the person while the question showed is hidden, whatever it was. It must also be the key window when the answer
-    /// comes: a person who clicked into another app meanwhile left the pinned panel visible but not key, `resignKey` has already run, and an unpinned panel
-    /// left that way would sit over their apps with nothing to hide it.
+    /// comes: a person who clicked into another app meanwhile left the panel visible but not key, and a panel left that way would sit over their apps with nothing to
+    /// hide it, since only the person hides it.
     public static func afterNotNow(_ answer: NotNowAnswer, panelWasKey: Bool, panelIsKeyNow: Bool) -> AfterNotNow {
         answer == .answered && panelWasKey && panelIsKeyNow ? .stayUp : .hide
-    }
-
-    /// What the panel does when the keyboard leaves it while the Quit card shows (a click in another app), which cancels the card. The card's panel is
-    /// not pinned while it shows: it floats in front of every app, and a card left pinned waited behind the app the person clicked, where a later Quit
-    /// opened it again out of sight. So the panel hides with the click, as an unpinned panel always does, unless the person had pinned it before the
-    /// card: that panel stays up, pinned as it was, as it does whenever they click elsewhere, and only the card goes.
-    public static func afterQuitCardLostKeyboard(panelWasPinned: Bool) -> AfterNotNow {
-        panelWasPinned ? .stayUp : .hide
     }
 
     // MARK: The versions Sparkle's window shows

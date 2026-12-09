@@ -81,16 +81,16 @@ enum ScreenReader {
     /// what the person is looking at, and it floats over everything. The cost is one more Jev call (about 0.12 s) for a request
     /// about the app behind. Set to false to read only the app behind, as option 01 did (spoken-requests-cant-see-the-screen, 05).
     static let panelFirst = true
-    /// What the panel's window is called to Jev: its own title is empty.
+    /// What the panel's window is called to Jev, always this: its own title is the shown tab's name (`TabSurface.refreshTitle`), which is not sent.
     static let panelTitle = "Varnick"
 
-    /// Varnick itself, when its panel is the key window, visible and not wholly covered; nil when it is hidden, or pinned behind
+    /// Varnick itself, when its panel or a tab window is the key window, visible and not wholly covered; nil when it is hidden, or behind
     /// another window, and so not what the person is looking at. The read is the same as any app's (an in-process one: its
     /// Accessibility requests are answered by the main thread, which the awaiting main actor leaves free).
     @MainActor
     static func panel() -> NSRunningApplication? {
         guard panelFirst, NSApplication.shared.windows.contains(where: { window in
-            window is LauncherPanel && window.isKeyWindow && window.isVisible && window.occlusionState.contains(.visible)
+            (window is LauncherPanel || window is TabWindow || window is SearchOverlayWindow) && window.isKeyWindow && window.isVisible && window.occlusionState.contains(.visible)
         }) else { return nil }
         return NSRunningApplication.current
     }

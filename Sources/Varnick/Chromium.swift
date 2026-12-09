@@ -828,9 +828,10 @@ final class ChromiumPage: NSView {
             show(reason + (unavailableHint.map { " " + $0 } ?? ""))
             Self.showingUnavailable.add(self)
         case .running(let kit):
-            // The panel is held open across the making (`LauncherPanel.stayingOpen` has why).
+            // The panel gets the keyboard back if the making takes it (`LauncherPanel.stayingOpen` has why).
             let make = { self.attachedView(kit, url) }
-            guard let view = (window as? LauncherPanel).map({ $0.stayingOpen(make) }) ?? make() else { return }
+            // A tab window gets the keyboard back the same way (`TabWindow.stayingOpen`).
+            guard let view = (window as? LauncherPanel).map({ $0.stayingOpen(make) }) ?? (window as? TabWindow).map({ $0.stayingOpen(make) }) ?? make() else { return }
             note.isHidden = true
             self.kit = kit
             holdView(view)

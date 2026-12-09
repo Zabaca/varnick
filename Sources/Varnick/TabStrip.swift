@@ -169,10 +169,23 @@ enum TabMetrics {
 @MainActor
 final class TabStrip: ObservableObject {
     weak var model: LauncherModel? { didSet { lists.forEach { $0.model = model } } }
+    /// The panel or tab window this strip is the header of: the panel's lists the tabs in no window (and its project choice filters them), a window's lists its own.
+    weak var surface: TabSurface? { didSet { lists.forEach { $0.surface = surface } } }
     /// The tabs the +N chip hides, and the projects (`TabProjects`). At most one is open.
     let hiddenList = StripList(name: "list of hidden tabs")
     let projectList = StripList(name: "list of projects")
     @Published private(set) var layout = TabFit.Result.empty
+    /// The view that lies under the strip's tabs (`StripFrameProbe`): where they are on screen is asked of it when a tab is dropped (`screenRect`), not worked out from SwiftUI's
+    /// coordinates.
+    weak var probe: NSView?
+    /// A tab being dragged would drop into this strip: drawn as such.
+    @Published var isDropTarget = false
+
+    /// Where the strip's tabs are on screen now (AppKit's screen space), nil when it has no view in a window.
+    func screenRect() -> CGRect? {
+        guard let view = probe, let window = view.window else { return nil }
+        return window.convertToScreen(view.convert(view.bounds, to: nil))
+    }
     /// The tabs the strip lays out, in its order: those of the chosen project (`TabProjects`), or all. The run, the drops and the list all
     /// count within this array. Set by `refresh`.
     @Published private(set) var tabs: [ClaudeTab] = []
@@ -194,6 +207,7 @@ final class TabStrip: ObservableObject {
             guard let hidden = self?.hiddenTabs, hidden.indices.contains(index) else { return }
             self?.model?.activate(hidden[index].tab)
         }
+        // The projects column is the panel's: a window's strip never opens that list.
         projectList.count = { [weak self] in self?.model?.tabProjects.orderedRows.count ?? 0 }
         projectList.choose = { [weak self] index in
             guard let rows = self?.model?.tabProjects.orderedRows, rows.indices.contains(index) else { return }
@@ -224,19 +238,25 @@ final class TabStrip: ObservableObject {
 
     /// Works the run out again, when tabs open, close or move, a title, the tab on screen, the width or the mode changes.
     func refresh(mode: TabOverflow? = nil) {
-        guard let model else { return }
-        model.tabProjects.rebuild()
-        let tabs = model.shownTabs.filter { model.tabProjects.includes($0) }
+        guard let model, let surface else { return }
+        surface.refreshTitle()
+        let tabs: [ClaudeTab]
+        if surface.isPanel {
+            model.tabProjects.rebuild()
+            tabs = model.panelTabs.filter { model.tabProjects.includes($0) }
+        } else {
+            tabs = model.tabs(in: surface)
+        }
         if !tabs.elementsEqual(self.tabs, by: ===) { self.tabs = tabs }
         let items = tabs.map { tab -> TabFit.Item in
             if model.renamingTab === tab { return TabFit.Item(natural: TabMetrics.renameWidth, rigid: true) }
             return TabFit.Item(natural: TabMetrics.natural(title: tab.name ?? tab.focused.label, panes: tab.sessions.count,
-                                                           active: tab === model.activeTab))
+                                                           active: tab === surface.shown))
         }
         let byId = keepsRunByIndex ? nil : firstShown.flatMap { id in tabs.firstIndex { $0.viewID == id } }
         keepsRunByIndex = false
         let start = byId ?? min(firstIndex, max(tabs.count - 1, 0))
-        let active = model.activeTab.flatMap { shown in tabs.firstIndex { $0 === shown } }
+        let active = surface.shown.flatMap { shown in tabs.firstIndex { $0 === shown } }
         let next = TabFit.fit(items, mode: mode ?? Settings.shared.tabOverflow, room: width, start: start, active: active)
         firstIndex = next.run.lowerBound
         firstShown = tabs.indices.contains(firstIndex) ? tabs[firstIndex].viewID : nil
@@ -247,11 +267,11 @@ final class TabStrip: ObservableObject {
             hiddenList.selection = next.hidden - 1
         }
         // The turns are read for the +N chip's mark and for the projects' marks, while a tab shows.
-        if needsMarks, model.showsTerminal, SessionBoard.panelIsVisible { model.startSummaryTicker(reading: false) }
+        if needsMarks, model.showsTabs(on: surface) { model.startSummaryTicker(reading: false) }
     }
 
-    /// Whether the turns of the tabs not in view are read: some tabs are hidden, or the projects column or its list needs the marks.
-    var needsMarks: Bool { layout.hidden > 0 || model?.tabProjects.needsMarks == true }
+    /// Whether the turns of the tabs not in view are read: some tabs are hidden, or the projects column or its list needs the marks (the panel's).
+    var needsMarks: Bool { layout.hidden > 0 || (surface?.isPanel == true && model?.tabProjects.needsMarks == true) }
 
     /// A tab is about to move in the strip's order (a drop): the run stays where it is by place.
     func keepRunByIndex() { keepsRunByIndex = true }
@@ -314,6 +334,12 @@ struct TabStripView: View {
                 strip.setWidth($0)
                 model.tabDrag.viewportWidth = $0
             }
+            .background(StripFrameProbe(strip: strip))
+            .overlay {
+                if strip.isDropTarget {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2).padding(-3).allowsHitTesting(false)
+                }
+            }
             .overlay(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: TabFit.gap) {
                     ForEach(Array(layout.rows.enumerated()), id: \.offset) { r, row in
@@ -327,7 +353,7 @@ struct TabStripView: View {
                                           onTap: { model.tabDrag.tap { model.activate(t) } },
                                           onRename: { model.finishRename(t, name: $0) })
                                     .reorderable(t, among: tabs, in: model, axis: .horizontal, place: strip.fullGap,
-                                                 enabled: model.renamingTab !== t)
+                                                 enabled: model.renamingTab !== t, detachingFrom: strip.surface)
                             }
                             if r == layout.rows.count - 1 { buttons }
                         }
@@ -343,7 +369,7 @@ struct TabStripView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(ClaudePane.space)).minX } action: { chipX = $0 }
                 .opens(strip.hiddenList)
         }
-        Button { model.showSearch() } label: {
+        Button { model.askForNewTab(in: strip.surface) } label: {
             Image(systemName: "plus")
                 .font(.system(size: 11, weight: .semibold))
                 .frame(width: TabFit.plusWidth, height: 22)
@@ -382,6 +408,23 @@ struct HiddenChip: View {
         let base = "\(hidden) more tab\(hidden == 1 ? "" : "s")"
         return waiting > 0 ? "\(base), \(waiting) with a session waiting on you" : base
     }
+}
+
+/// An empty view behind the strip's tabs that says where they are: it takes no events, and the strip reads its place on screen from it (`TabStrip.screenRect`).
+struct StripFrameProbe: NSViewRepresentable {
+    let strip: TabStrip
+
+    final class ProbeView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        strip.probe = view
+        return view
+    }
+
+    func updateNSView(_ view: ProbeView, context: Context) { strip.probe = view }
 }
 
 /// The hidden tabs as the session list's tab rows: a line between those before the run and those after it, and up to `StripList.rows` rows.

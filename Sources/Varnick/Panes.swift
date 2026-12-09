@@ -391,6 +391,9 @@ final class ClaudeTab: ObservableObject {
     let files = FileTree()
     /// The conversations it has held, newest first (`TabHistory`); the model keeps it (`LauncherModel.noteHistories`) and it is saved with the tab.
     var history: [HeldConversation] = []
+    /// The tab window the tab is in (`TabSurface.id`); nil is the panel. A tab is in one window at a time, and only `LauncherModel.move` sets this once the
+    /// tab is open: the strips list tabs by it and `activate` shows a tab in its window.
+    var windowID: UUID?
     /// Layout changed (divider moved); the model saves.
     var onChange: () -> Void = {}
     /// The tab is about to close its panes (its ×, or Done): the model keeps the tab as it is.
@@ -472,7 +475,7 @@ final class ClaudeTab: ObservableObject {
     /// The tab as it is saved.
     var saved: SessionStore.SavedTab {
         SessionStore.SavedTab(id: id, layout: root.layout, focused: focused.id, name: name, showsFiles: showsFiles ? true : nil,
-                              history: history.isEmpty ? nil : history, inControl: inControl && host != nil ? true : nil)
+                              history: history.isEmpty ? nil : history, inControl: inControl && host != nil ? true : nil, window: windowID)
     }
 
     /// Done on it asks first while any Claude session in it is working or has background work (`Turn.asksBeforeDone`).
@@ -512,15 +515,22 @@ final class ClaudeTab: ObservableObject {
 
     /// `clicked` is a mouse-down in the pane, not yet delivered to it: see `ClaudeSession.focusForClick`.
     func focus(_ session: ClaudeSession, clicked: Bool) {
-        guard contains(session) else { return }
+        guard select(session) else { return }
+        if clicked { return session.focusForClick() }
+        DispatchQueue.main.async { session.focus() }
+    }
+
+    /// Makes `session` the focused pane without giving it the keyboard: for a window about to be brought forward, which focuses its tab's focused pane once. False when it is not in the tab.
+    @discardableResult
+    func select(_ session: ClaudeSession) -> Bool {
+        guard contains(session) else { return false }
         // Focus on a hidden pane would leave it invisible: the split comes back first.
         if maximized !== session { restore() }
         if focused !== session {
             focused = session
             onFocus(session)
         }
-        if clicked { return session.focusForClick() }
-        DispatchQueue.main.async { session.focus() }
+        return true
     }
 
     func split(_ axis: SplitAxis, adding new: ClaudeSession) {
@@ -678,6 +688,8 @@ struct PaneView: View {
 struct TerminalLeaf: View {
     @ObservedObject var session: ClaudeSession
     @ObservedObject var tab: ClaudeTab
+    /// The ring is the accent in the window that has the keyboard, and a light grey (the pane is dark in both appearances) in the others.
+    @Environment(\.surfaceHasKeyboard) private var keyed
     @State private var hovering = false
     /// What a web or file pane's bar takes at the pane's top: its 26 pt and the 4 pt under it (`AddressBar`, `FileBar`).
     private static let barRow: CGFloat = 30
@@ -712,7 +724,7 @@ struct TerminalLeaf: View {
         // Focus ring sits in the padding, never over the terminal itself.
         .overlay {
             if split && tab.focused === session {
-                Rectangle().strokeBorder(Color.accentColor.opacity(0.55), lineWidth: 1.5)
+                Rectangle().strokeBorder(keyed ? Color.accentColor.opacity(0.55) : Color(white: 1, opacity: 0.3), lineWidth: 1.5)
                     .allowsHitTesting(false)
             }
         }

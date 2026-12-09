@@ -2019,13 +2019,23 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         onKept()
     }
 
+    /// The window of the tab this pane is in: a tab window's, else the panel.
+    private var hostingWindow: NSWindow? {
+        if let model = PeerManager.shared.model, let tab = model.tabs.first(where: { $0.contains(self) }) {
+            let surface = model.surface(of: tab)
+            if !surface.isPanel { return surface.window }
+        }
+        return NSApp.windows.first { $0 is LauncherPanel }
+    }
+
     func focus() {
         guard !editingAddress else { return }   // the address field takes focus itself
         // A pane showing a card has no terminal to focus. Focus goes to the frozen screen's
         // container, which drops every key but ↩ (Take over), and otherwise to nobody: a neighbour
         // pane's live Claude must not get what is typed here.
         if away != nil {
-            let window = frozenContainer?.window ?? NSApp.windows.first { $0 is LauncherPanel }
+            // With no container yet (the card's view is not built), the window of the tab the pane is in: a tab window's keys must not stay with a neighbour.
+            let window = frozenContainer?.window ?? hostingWindow
             window?.makeFirstResponder(frozenContainer)
             return
         }
@@ -2216,6 +2226,8 @@ final class HostContainer: NSView {
 struct ClaudePane: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject var tab: ClaudeTab
+    /// The panel or the tab window this pane is in: its strip, and whether it has the projects column (the panel's alone).
+    @ObservedObject var surface: TabSurface
     @ObservedObject private var strip: TabStrip
     @ObservedObject private var projects: TabProjects
     @ObservedObject private var hiddenList: StripList
@@ -2226,25 +2238,28 @@ struct ClaudePane: View {
     /// The pane's own space, for the hidden tabs' list to sit under its chip.
     static let space = "claudePane"
 
-    init(model: LauncherModel, tab: ClaudeTab) {
+    init(model: LauncherModel, tab: ClaudeTab, surface: TabSurface) {
         self.model = model
         self.tab = tab
-        strip = model.strip
+        _surface = ObservedObject(wrappedValue: surface)
+        strip = surface.strip
         projects = model.tabProjects
-        hiddenList = model.strip.hiddenList
-        projectList = model.strip.projectList
+        hiddenList = surface.strip.hiddenList
+        projectList = surface.strip.projectList
     }
 
     var body: some View {
+        // The projects column and its chip belong to the panel: a tab window lists all its tabs.
+        let panel = surface.isPanel
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 // With the column out of sight, the chosen project's name opens the list of projects.
-                if projects.showsChip(for: tab) {
+                if panel, projects.showsChip(for: tab) {
                     ProjectChip(projects: projects, list: projectList)
                         .padding(.top, (LauncherModel.claudeHeaderHeight - TabFit.rowHeight) / 2 + 1)
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
-                // The strip fills what the pills and the pin leave, and reports only its width; the header's empty part drags the window.
+                // The strip fills what the pills and the close button leave, and reports only its width; the header's empty part drags the window.
                 TabStripView(model: model, strip: strip, tab: tab, chipX: $chipX)
                 MaximizedChip(tab: tab)
                 // The focused pane's pills, as in its row in the session list (`LauncherModel.pills`). With no
@@ -2253,7 +2268,7 @@ struct ClaudePane: View {
                 ForEach([pills.host ?? tab.focused.hostName.map { LauncherModel.peerPrefix + $0 },
                          pills.project ?? "#" + tab.focused.record.folderName,
                          pills.agent].compactMap { $0 }, id: \.self) { WordBadge(text: $0).layoutPriority(1) }
-                PinButton(model: model).layoutPriority(1)
+                if !panel { WindowCloseButton(model: model, surface: surface).layoutPriority(1) }
             }
             .font(.system(size: 11.5))
             .padding(.horizontal, 10)
@@ -2261,7 +2276,7 @@ struct ClaudePane: View {
             .background(WindowDragArea())
             Theme.hairline.frame(height: 1)
             HStack(spacing: 0) {
-                if projects.showsColumn(for: tab) {
+                if panel, projects.showsColumn(for: tab) {
                     ProjectsColumn(model: model, projects: projects)
                     Theme.hairline.frame(width: 1)
                 }
@@ -2270,7 +2285,11 @@ struct ClaudePane: View {
                     .padding(.leading, 2)
                     .background(Color(nsColor: NSColor(white: 0.1, alpha: 1)))
                     .overlay {
-                        if let axis = model.pendingSplit { SplitPicker(model: model, axis: axis) }
+                        // The pickers are the key window's: only the surface they were asked in shows one (`LauncherModel.pickerSurface`).
+                        if model.pickerSurface === surface {
+                            if let axis = model.pendingSplit { SplitPicker(model: model, axis: axis) }
+                            if let move = model.pendingMove { MovePickerView(model: model, picker: move) }
+                        }
                     }
                 if tab.showsFiles {
                     Theme.hairline.frame(width: 1)
@@ -2280,10 +2299,12 @@ struct ClaudePane: View {
                 }
             }
         }
+        // The strip's tabs and the focus ring are drawn in the accent while this window has the keyboard, in grey otherwise.
+        .environment(\.surfaceHasKeyboard, surface.hasKeyboard)
         .coordinateSpace(name: Self.space)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             paneWidth = $0
-            projects.setPaneWidth($0)
+            if panel { projects.setPaneWidth($0) } else { surface.paneWidth = $0 }
         }
         .overlay(alignment: .topLeading) {
             // A click outside it closes it (`TabStrip.mouseDown`, from the mouse monitor), so the click reaches what it landed on.
@@ -2291,7 +2312,7 @@ struct ClaudePane: View {
                 HiddenTabsList(model: model, strip: strip, list: hiddenList)
                     .offset(x: max(min(chipX, paneWidth - HiddenTabsList.width - 8), 8), y: strip.headerHeight - 4)
             }
-            if projectList.isOpen {
+            if panel, projectList.isOpen {
                 ProjectsList(model: model, projects: projects, list: projectList)
                     .offset(x: 8, y: strip.headerHeight - 4)
             }
@@ -2374,6 +2395,8 @@ struct SessionTab: View {
     let onTap: () -> Void
     let onClose: () -> Void
     @State private var hovering = false
+    /// While the window has the keyboard the selected tab is the accent's (a tint and an edge, where it was a faint grey fill); in the others it is the grey fill, and every tab's text is a step quieter.
+    @Environment(\.surfaceHasKeyboard) private var keyed
 
     var body: some View {
         HStack(spacing: 2) {
@@ -2387,8 +2410,11 @@ struct SessionTab: View {
         }
         .padding(.trailing, 4)
         .frame(width: width, height: 24)
-        .background(active ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .foregroundStyle(active ? .primary : .secondary)
+        .background(active ? (keyed ? Color.accentColor.opacity(0.18) : Theme.selection) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay {
+            if active, keyed { RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1) }
+        }
+        .foregroundStyle(active ? (keyed ? .primary : .secondary) : (keyed ? .secondary : .tertiary))
         .onHover { hovering = $0 }
     }
 
@@ -2396,7 +2422,7 @@ struct SessionTab: View {
             HStack(spacing: 6) {
                 Image(systemName: panes > 1 ? "rectangle.split.2x1" : Theme.sourceSymbol(session.kind))
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.sourceColor(session.kind).opacity(active ? 1 : 0.6))
+                    .foregroundStyle(Theme.sourceColor(session.kind).opacity(active ? (keyed ? 1 : 0.6) : (keyed ? 0.6 : 0.4)))
                     .frame(width: TabMetrics.iconWidth)
                 Text(name ?? session.label)
                     .font(.system(size: 12, weight: active ? .semibold : .regular))

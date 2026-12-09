@@ -119,8 +119,8 @@ enum PanelMCP {
     private static let commands = LauncherCommand.allCases.filter { $0 != .listen }.map(\.rawValue).joined(separator: ", ")
 
     private static let show = tool("show", PanelToolSpec(
-        summary: "Changes what Varnick's panel shows, the way its keys do, and never whether it shows: it does not bring the panel up, hide or "
-            + "pin it, and with the panel hidden the view is there when the user opens it. Give one of `view`, `pane` or `command`. It leaves "
+        summary: "Changes what Varnick's panel shows, the way its keys do, and never whether it shows: it does not bring the panel up or hide "
+            + "it, and with the panel hidden the view is there when the user opens it. Give one of `view`, `pane` or `command`. It leaves "
             + "what the user typed alone and never takes the keyboard. Refused while Settings, the Restart Varnick card or the split picker "
             + "shows, for a moment after the user pressed a key in the panel, and, with the panel hidden, for a pane or a command that "
             + "opens a tab, or while a tab shows.",
@@ -149,7 +149,7 @@ enum PanelMCP {
         ]))
 
     private static let panel = tool("panel", PanelToolSpec(
-        summary: "Says what Varnick's panel shows now, and where the keyboard focus is. Whether the panel is visible, key and pinned; what it "
+        summary: "Says what Varnick's panel shows now, and where the keyboard focus is. Whether the panel is visible and key; what it "
             + "shows: the search (its mode, and whether its field is empty, never its text), a tab with its panes (each with an id such as s1, "
             + "its kind and title, which has focus and which is this session; when the user has maximized one, the tab says so and marks that pane \"maximized\" and the others \"hidden\": they are out of sight but run on, and show with a hidden pane's id brings the split back), the session board with its tab and selected card, the Outline with its zoom, filter and caret, Settings, "
             + "and the Restart Varnick card or the split picker over any of them. A pane's id stays the same for as long as this session lives, and show, board_read and pane_read use the same ids. "

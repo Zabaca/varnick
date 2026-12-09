@@ -381,9 +381,12 @@ struct SessionStore {
         var history: [HeldConversation]?
         /// A tab of another machine's: this Mac was in control of it when it was saved. The host's next listing says whether it still is.
         var inControl: Bool?
+        /// The tab window the tab is in (`State.windows`); none is the panel. Optional so older files load, which put every tab in the panel; a window that
+        /// is not in `State.windows` is the panel's too (`WindowTabs.owner`).
+        var window: UUID?
 
         init(id: UUID? = nil, layout: PaneLayout, focused: UUID? = nil, name: String? = nil, showsFiles: Bool? = nil,
-             history: [HeldConversation]? = nil, inControl: Bool? = nil) {
+             history: [HeldConversation]? = nil, inControl: Bool? = nil, window: UUID? = nil) {
             self.id = id
             self.layout = layout
             self.focused = focused
@@ -391,6 +394,7 @@ struct SessionStore {
             self.showsFiles = showsFiles
             self.history = history
             self.inControl = inControl
+            self.window = window
         }
 
         /// A layout always holds a record.
@@ -421,13 +425,24 @@ struct SessionStore {
                 pieces.append(SavedTab(id: first ? resolvedID : pruned.records[0].id, layout: pruned,
                                        focused: pruned.records.contains { $0.id == focused } ? focused : nil,
                                        name: first ? name : nil, showsFiles: first ? showsFiles : nil,
-                                       history: first ? history : nil, inControl: inControl))
+                                       history: first ? history : nil, inControl: inControl, window: window))
             }
             return pieces
         }
     }
 
+    /// A tab window (option 01 of `tabs-tied-to-one-window`, slice 1) as it is saved: where it wants to be, and the tab it shows.
+    struct SavedWindow: Codable, Equatable {
+        var id: UUID
+        var wanted: TabWindowPlacement.Wanted
+        /// The id of the tab it shows; none shows its first tab.
+        var shown: UUID?
+    }
+
     struct State: Codable {
+        /// The tab windows, by their ids (`SavedTab.window`). Optional so older files load, and an older build ignores it: its first save drops the windows and
+        /// puts every tab in the panel, and ends nothing.
+        var windows: [SavedWindow]?
         /// The open tabs that run on this Mac. Another machine's tabs are `hostTabs`, so a build that doesn't know them doesn't restore their file, page
         /// and Transcript panes as this Mac's own.
         var tabs: [SavedTab]?

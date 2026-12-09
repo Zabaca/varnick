@@ -13,8 +13,8 @@ final class LauncherPanel: NSPanel {
                    backing: .buffered, defer: false)
         self.contentView = contentView
         isFloatingPanel = true
-        level = .floating
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        level = Self.floatingLevel
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         backgroundColor = .clear
         isOpaque = false
         hasShadow = true
@@ -24,35 +24,19 @@ final class LauncherPanel: NSPanel {
         // WindowDragArea drags from the chrome instead.
         isMovableByWindowBackground = false
         hidesOnDeactivate = false
+        title = "Varnick"
     }
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
-    /// Set while losing key must not hide the panel: a dialog of ours (folder picker) is up, or a page is being made (`stayingOpen`).
+    /// Set while a page is being made (`stayingOpen`): the keyboard going to its window is not the person leaving, so the Quit card is not cancelled by it (`windowDidResignKey`).
     var keepOpen = false
-    /// Pin mode: stays open when focus leaves, and sits at normal window level so other
-    /// apps can cover it.
-    var pinned = false {
-        didSet { level = pinned ? .normal : .floating }
-    }
+    /// Floating, one level above the tab windows' (`.floating`), so a tab window never covers the panel.
+    static let floatingLevel = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
     /// Floating panels report AXSystemDialog, which window managers like Rectangle move
     /// but won't resize. Present as a standard window so they do both.
     override func accessibilitySubrole() -> NSAccessibility.Subrole? { .standardWindow }
-    /// Runs when the panel hides itself on losing focus.
-    var onHide: (() -> Void)?
-    override func resignKey() {
-        super.resignKey()
-        guard !keepOpen && !pinned else { return }
-        orderOut(nil)
-        onHide?()
-        // Key going to another window of Varnick's own is the one hide the user didn't ask for, so the log names the window that took it.
-        DispatchQueue.main.async {
-            guard NSApp.isActive, let key = NSApp.keyWindow, !(key is LauncherPanel) else { return }
-            NSLog("Varnick: the panel hid because a window of Varnick's own took the keyboard (\(type(of: key)))")
-        }
-    }
-
-    /// Runs `work` with the panel kept open, and gives it the keyboard back if `work` took it (making a Chromium page does: where-it-breaks, Chromium).
-    /// Key is taken back only while Varnick is active: a pinned panel made key would come in front of the app the user is in.
+    /// Runs `work` with `keepOpen` set, and gives the panel the keyboard back if `work` took it (making a Chromium page does: where-it-breaks, Chromium).
+    /// Key is taken back only while Varnick is active: a panel made key would come in front of the app the user is in.
     func stayingOpen<T>(_ work: () -> T) -> T {
         let kept = keepOpen, wasKey = isKeyWindow
         keepOpen = true
@@ -74,11 +58,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Hey Varnick: answers spoken requests heard by Listening.
     var spoken: SpokenRequests?
     var hotKey: HotKey?
-    var pinHotKey: HotKey?
     var listenHotKey: HotKey?
     var voiceHotKey: HotKey?
     private static let toggleHotKeyID: UInt32 = 1
-    private static let pinHotKeyID: UInt32 = 2
     private static let listenHotKeyID: UInt32 = 3
     private static let voiceHotKeyID: UInt32 = 4
     var statusItem: NSStatusItem!
@@ -93,7 +75,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The reading of whether a call holds the microphone, started as the menu opens (`menuNeedsUpdate`).
     private var callRead: Task<Void, Never>?
     private var showItem: NSMenuItem!
-    private var pinItem: NSMenuItem!
     private var restartItem: NSMenuItem!
     private var updatesItem: NSMenuItem!
     /// The menu's top line while an update is to be told of, and the line under it (`showUpdateLine`; `UpdateReminder`).
@@ -206,8 +187,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // After the peer link is refreshed: the server's first request is a hello through it.
         PhonePageServer.shared.apply()
         model.onDismiss = { [weak self] in self?.hide() }
-        model.onTogglePin = { [weak self] in self?.togglePin() }
+        // The panel and the tab windows are one group: shown and hidden together. A window brought forward (a tab shown in it, a tab sent to the panel, a tab
+        // window's search) shows the group if it was hidden; one already up only changes who has the keyboard.
+        model.showGroup = { [weak self] surface, forWindowSearch in
+            guard let self else { return }
+            if self.panel.isVisible { self.bringToFront(keying: forWindowSearch ? self.model.panelSurface : surface, groupWasUp: true) } else { self.show(keying: surface, forWindowSearch: forWindowSearch) }
+        }
         model.askUpdateRestart = { [weak self] in self?.askUpdateRestart() }
+        model.watchKeyWindow()
+        model.presentOverlay = { [weak self] surface in self?.presentOverlay(over: surface) }
+        model.dismissOverlay = { [weak self] surface in self?.dismissOverlay(keying: surface) }
 
         let host = NSHostingView(rootView: LauncherView(model: model))
         host.sizingOptions = []
@@ -217,37 +206,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         host.layer?.cornerCurve = .continuous
         host.layer?.masksToBounds = true
         panel = LauncherPanel(contentView: host)
-        panel.onHide = { [weak self] in
-            self?.model.cancelRestart()
-            self?.model.answerQuit(.cancel)
-        }
         panel.delegate = self
+        model.panelSurface.refreshTitle()
         sizeSub = model.objectWillChange
             .receive(on: RunLoop.main)
-            .sink { [weak self] in self?.resizePanel() }
+            .sink { [weak self] in
+                self?.resizePanel()
+                self?.resizeOverlay()
+            }
 
         // A click in a split pane (terminal, page or file) focuses that pane.
+        // The panel and every tab window are windows of Varnick's: each event acts on the window it came in (`LauncherModel.surface(for:)`).
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            guard let self, let surface = self.model.surface(for: event.window) else { return event }
             // The hidden tabs' list closes on a click outside it; the click goes on.
-            if let self, event.window === self.panel { self.model.strip.mouseDown(event) }
-            guard let self, event.window === self.panel,
-                  var view = self.panel.contentView?.hitTest(event.locationInWindow) else { return event }
+            surface.strip.mouseDown(event)
+            guard var view = event.window?.contentView?.hitTest(event.locationInWindow) else { return event }
             // A file pane's rendered Markdown is a web view inside its FileViewer, which the walk up finds.
             while !(view is LocalProcessTerminalView || view is FileViewer || view is ChromiumPage),
                   let up = view.superview { view = up }
-            self.model.focusPane(showing: view)
+            self.model.focusPane(showing: view, in: surface)
             return event
         }
 
         // A split's divider takes the pointer within a zone around it, before the pane under it does (`DividerGrab`).
         NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
-            guard let self, event.window === self.panel else { return event }
+            guard let self, self.model.surface(for: event.window) != nil else { return event }
             return self.model.grabDivider(event)
         }
 
         // Shortcuts (Settings › Shortcuts), caught before the terminal view swallows them.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.window === self.panel else { return event }
+            guard let self else { return event }
+            guard let surface = self.model.surface(for: event.window) else {
+                // The launcher's overlay is no surface: it takes none of the shortcuts, which act on the tab beneath it. The one that brought it up only keeps it up.
+                guard event.window is SearchOverlayWindow else { return event }
+                // Typing in it is typing in the panel to Panel access (`refuseWhileBusy`).
+                PanelAccess.shared.noteKey(event)
+                // The board's own keys (its navigation, Tab, esc, D, R and the End session key) first.
+                if self.model.overlayBoard, Settings.shared.recording == nil, self.model.board.key(event) { return nil }
+                // ⌘` and ⌘⇧` do nothing there either: the launcher is closed (esc, or a click) before the keyboard moves to another window.
+                guard Settings.shared.recording == nil, let action = Settings.shared.action(for: event) else { return event }
+                switch action {
+                case .backToSearch:
+                    // ⌘N over the board swaps it for the launcher; over the launcher it only keeps it up.
+                    if self.model.overlayBoard, let over = self.model.overlaySurface { self.model.askForNewTab(in: over) } else { self.model.focusToken += 1 }
+                    return nil
+                case .sessionBoard:
+                    if let over = self.model.overlaySurface { self.model.toggleBoard(from: over) }
+                    return nil
+                case .nextWindow, .previousWindow: return nil
+                default: return event
+                }
+            }
             // Only the time of the key, so a session's `show` (Panel access) leaves the user typing here alone; what is returned for any key is unchanged.
             // A key a session's `keys` posted is told by its stamp and does not count.
             PanelAccess.shared.noteKey(event)
@@ -256,36 +267,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 settings.record(event)
                 return nil
             }
+            // The cards, Settings, the board, the outline and Resources are the panel's: a tab window has none of them, and its keys reach its own tab.
+            let inPanel = surface.isPanel
             // The Restart Varnick card takes every key, and so does the Quit card.
-            if self.model.answerRestartKey(event) { return nil }
-            if self.model.answerQuitKey(event) { return nil }
+            if inPanel, self.model.answerRestartKey(event) { return nil }
+            if inPanel, self.model.answerQuitKey(event) { return nil }
             // Esc cancels a pane being dragged by its grip (`PaneDrag`).
             if self.model.cancelPaneDrag(event) { return nil }
-            if self.model.pendingSplit != nil {
+            // And a tab being dragged out of its strip (`TabDrag`).
+            if self.model.cancelTabDrag(event) { return nil }
+            // The move picker and the split picker take every key in the window they were asked in.
+            if self.model.pendingMove != nil, self.model.pickerSurface === surface {
+                self.model.moveKey(event)
+                return nil
+            }
+            if self.model.pendingSplit != nil, self.model.pickerSurface === surface {
                 // The address of a page for another machine's tab is typed into the picker's field: its keys go there.
                 if self.model.pickerAsksAddress { return event }
                 self.model.pickerKey(event)
                 return nil
             }
             // The hidden tabs' list takes ↑ ↓ ↩ and esc while it is open: the pane under it gets none of them.
-            if self.model.showsTerminal, self.model.strip.key(event) { return nil }
+            if self.model.showsTabs(on: surface), surface.strip.key(event) { return nil }
             let mods = event.modifierFlags.intersection(KeyCombo.relevant)
-            if self.model.showingSettings, Int(event.keyCode) == kVK_Escape, mods.isEmpty {
+            if inPanel, self.model.showingSettings, Int(event.keyCode) == kVK_Escape, mods.isEmpty {
                 self.model.toggleSettings()
                 return nil
             }
             // A pane asking whether to end or restart its working session takes esc and ↩ first: they must not reach Claude.
             if self.model.answerPaneQuestion(event) { return nil }
-            // The board takes its keys, and the End session key, before the shortcuts: ⌘W never reaches the tab underneath.
-            if self.model.showingBoard, !self.model.showingSettings, self.model.board.key(event) { return nil }
-            // So does the outline, and it too takes the End session key: ⌘W never reaches the tab underneath.
-            if self.model.showingOutline, !self.model.showingSettings, self.model.outline.key(event) { return nil }
-            // And Resources: it too takes the End session key, so ⌘W closes the selected tab and never reaches the tab underneath.
-            if self.model.showingResources, !self.model.showingSettings, self.model.resources.key(event) { return nil }
-            // Settings › Resources takes the same keys, but only while that tab shows: the tab underneath gets none of them.
-            if self.model.settingsResources.isShown, self.model.settingsResources.key(event) { return nil }
+            if inPanel {
+                // The board takes its keys, and the End session key, before the shortcuts: ⌘W never reaches the tab underneath.
+                if self.model.showingBoard, !self.model.showingSettings, self.model.board.key(event) { return nil }
+                // So does the outline, and it too takes the End session key: ⌘W never reaches the tab underneath.
+                if self.model.showingOutline, !self.model.showingSettings, self.model.outline.key(event) { return nil }
+                // And Resources: it too takes the End session key, so ⌘W closes the selected tab and never reaches the tab underneath.
+                if self.model.showingResources, !self.model.showingSettings, self.model.resources.key(event) { return nil }
+                // Settings › Resources takes the same keys, but only while that tab shows: the tab underneath gets none of them.
+                if self.model.settingsResources.isShown, self.model.settingsResources.key(event) { return nil }
+            }
             // A key no shortcut takes may be the Edit menu's, which a Chromium page would keep from it.
-            guard let action = settings.action(for: event), self.perform(action) else { return ChromiumPage.giveMenuKey(event) ? nil : event }
+            guard let action = settings.action(for: event), self.perform(action, in: surface) else { return ChromiumPage.giveMenuKey(event) ? nil : event }
             return nil
         }
 
@@ -305,7 +327,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         updateLineSeparator.isHidden = true
         menu.addItem(updateLineSeparator)
         showItem = menu.addItem(withTitle: "Show Varnick", action: #selector(showFromMenu), keyEquivalent: "")
-        pinItem = menu.addItem(withTitle: "Pin Varnick", action: #selector(togglePinFromMenu), keyEquivalent: "")
         menu.addItem(.separator())
         listenItem = menu.addItem(withTitle: "Start Listening", action: #selector(toggleListening), keyEquivalent: "")
         voiceItem = menu.addItem(withTitle: "Start Voice mode", action: #selector(toggleVoiceMode), keyEquivalent: "")
@@ -368,6 +389,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         startHistorySync()
 
+        // The tab windows saved at the last quit, each on its display or waiting on the main one. Before the panel shows, so the keyboard ends in the panel.
+        model.openRestoredWindows()
         show()
     }
 
@@ -389,15 +412,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return main
     }
 
-    /// Runs a shortcut; false lets the key through (e.g. a session action with no session).
-    private func perform(_ action: ShortcutAction) -> Bool {
+    /// Runs a shortcut in the window the key was pressed in (the panel or a tab window); false lets the key through (e.g. a session action with no session).
+    /// Settings, the outline and Resources are the panel's: from a tab window the key brings the panel up on it with the keyboard, and does not toggle. The board is an overlay over the window.
+    private func perform(_ action: ShortcutAction, in surface: TabSurface) -> Bool {
         if action.isGlobal { return false }   // registered as hotkeys, not local shortcuts
         let inSession = model.showsTerminal
+        let inPanel = surface.isPanel
         switch action {
+        case .settings where !inPanel:
+            if !model.showingSettings { model.toggleSettings() }
+            show(keying: model.panelSurface)
+        case .outline where !inPanel && Settings.shared.outlineOn:
+            model.showOutline()
+            show(keying: model.panelSurface)
+        case .resources where !inPanel:
+            model.showResources()
+            show(keying: model.panelSurface)
+        case .previousProject where !inPanel, .nextProject where !inPanel, .toggleProjects where !inPanel: return false
+        case .backToSearch where !inPanel: model.askForNewTab(in: surface)
+        case .newWindow: model.newWindow()
+        case .moveTabToWindow where inSession: model.askMove()
+        case .closeTabWindow: return model.closeKeyWindow()
+        // Swallowed with only one window up, as ⌘⇧[ is with one tab: the key must not reach the pane.
+        case .nextWindow: model.focusWindow(by: 1)
+        case .previousWindow: model.focusWindow(by: -1)
         case .settings: model.toggleSettings()
-        case .backToSearch where inSession: model.showSearch()
+        case .backToSearch where inSession: model.askForNewTab(in: surface)
         case .newTerminalTab: model.newTerminalTab()
         case .renameTab where inSession: model.beginRename()
+        // A tab window with no tab has no pane to end: the key closes the window, as its close button does (the keyboard goes where closing a keyed window sends it).
+        case .endPane where !inPanel && surface.shown == nil: model.closeWindow(surface)
         case .endPane where inSession: model.endClaude()
         case .doneSession where inSession: return model.requestDoneActive()
         case .restartSession where inSession: return model.requestRestartActive()
@@ -409,7 +453,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .toggleProjects where inSession: model.toggleProjects()
         case .previousProject: model.tabProjects.cycle(-1)
         case .nextProject: model.tabProjects.cycle(1)
-        case .sessionBoard: model.toggleBoard()
+        // From a window with tabs the board is an overlay over it (`toggleBoard(from:)`), as the launcher is for ⌘N.
+        case .sessionBoard: model.toggleBoard(from: surface)
         case .outline where Settings.shared.outlineOn: model.toggleOutline()
         case .resources: model.toggleResources()
         case .splitSideBySide where inSession: model.askSplit(.sideBySide)
@@ -418,6 +463,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .focusDown where inSession: model.moveFocus(.down)
         case .focusUp where inSession: model.moveFocus(.up)
         case .focusRight where inSession: model.moveFocus(.right)
+        // No tab on screen (an empty tab window, the panel on its search, Settings or the board): the window is the pane, and the key crosses to the window that way, else goes on.
+        case .focusLeft: return model.focusAcrossWindows(.left)
+        case .focusDown: return model.focusAcrossWindows(.down)
+        case .focusUp: return model.focusAcrossWindows(.up)
+        case .focusRight: return model.focusAcrossWindows(.right)
         case .swapLeft where inSession: model.swapPane(.left)
         case .swapDown where inSession: model.swapPane(.down)
         case .swapUp where inSession: model.swapPane(.up)
@@ -437,7 +487,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func registerHotKey() {
         let settings = Settings.shared
         hotKey = nil   // unregister first: the new combo may be the same keys
-        pinHotKey = nil
         listenHotKey = nil
         voiceHotKey = nil
         guard settings.recording == nil else { return }
@@ -450,11 +499,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             showItem?.title = "Show Varnick (\(combo.label))"
         }
-        let pinCombo = settings.combo(.pinLauncher)
-        if let combo = pinCombo {
-            pinHotKey = HotKey(id: Self.pinHotKeyID, keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { [weak self] in self?.togglePin() }
-        }
-        pinItem?.title = "Pin Varnick" + (pinCombo.map { " (\($0.label))" } ?? "")
         // Unavailable (below macOS 26) is set once in `Listener.init`, so there the key is left unregistered.
         if case .unavailable = Listener.shared.state {} else if let combo = settings.combo(.toggleListening) {
             listenHotKey = HotKey(id: Self.listenHotKeyID, keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { Listener.shared.toggle() }
@@ -541,7 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func askUpdateRestart() {
         // It takes the Quit card's place when that shows: the installer's quit, or the menu's update line, came meanwhile.
         if model.askingQuit { swapCards { model.answerQuit(.cancel) } }
-        raisePanelForCard(pinned: true)
+        raisePanelForCard()
         model.askRestart(forUpdate: { [weak self] go in
             if go { self?.quit(answered: .installUpdate) } else { self?.cardAnsweredNo() }
         })
@@ -552,12 +596,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// this one is.
     private func askQuit(_ sessions: [LauncherModel.QuitSession]) {
         guard !model.askingQuit else {
-            // A click in another app cancels the card, so it should never wait without the keyboard; if it does, the second Quit brings it forward.
-            if !panel.isKeyWindow { bringToFront() }
+            // A click in another app cancels the Quit card, so it should never wait without the keyboard; if it does, the second Quit brings it forward.
+            if !panel.isKeyWindow { bringToFront(keying: model.panelSurface) }
             return
         }
         if model.askingRestart { swapCards { model.cancelRestart() } }
-        raisePanelForCard(pinned: false)
+        raisePanelForCard()
         model.askQuit(sessions, installsUpdate: Updates.shared.updateWaiting) { [weak self] answer in
             switch answer {
             case .keepRunning: self?.quit(answered: .keepRunning)
@@ -567,36 +611,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    /// Brings the panel up for a card a quit asks. The update's question comes up by itself and may wait for hours, so its panel is `pinned`: it can't
-    /// vanish when the person clicks elsewhere. The Quit card is one the person just asked for, as the menu's Restart card is, so its panel is not
-    /// pinned: it floats in front of every app (a pinned panel sits at the normal level, where it opened behind the app in front), and a click in
-    /// another app cancels the card (`windowDidResignKey`).
-    private func raisePanelForCard(pinned: Bool) {
-        // The update's question comes up by itself, perhaps while the person types in a pane: what the panel was is kept for an answer that puts it
+    /// Brings the panel up for a card a quit asks, in front of every app. The update's question comes up by itself and may wait for hours: it is not cancelled by a
+    /// click elsewhere, and so floats over every app until answered. The Quit card is one the person just asked for, as the menu's Restart card is; a click in another
+    /// app cancels it (`windowDidResignKey`).
+    private func raisePanelForCard() {
+        // The update's question comes up by itself, perhaps while the person types in a pane: whether the panel had the keyboard is kept for an answer that puts it
         // back (`cardAnsweredNo`). A second ask while a card shows keeps the first's.
-        if beforeQuestion == nil { beforeQuestion = (wasKey: panel.isVisible && panel.isKeyWindow, wasPinned: model.pinned) }
-        // Before the panel comes up, so it comes up at the floating level; the pin a person had set comes back with Cancel (`cardAnsweredNo`).
-        if !pinned { setPinned(false) }
+        // The launcher's overlay, with the keyboard in it, counts as the panel having it: it goes, and the card is the panel's.
+        if beforeQuestion == nil { beforeQuestion = (panel.isVisible && panel.isKeyWindow) || model.overlayHasKeyboard }
+        model.closeSearchOverlay()
         // A panel already up and key is left as it is: `show` would reset a typed search and move the panel.
-        if !(panel.isVisible && panel.isKeyWindow) { show() }
-        if pinned { setPinned(true) }
-        // A card is always asked in front of every app, each time it is asked. After the pin, which changes the panel's level, and for the
-        // panel `show` was not called for: one already up with the keyboard may sit behind another app's window (`putPanelInFront`).
+        if !(panel.isVisible && panel.isKeyWindow) { show(keying: model.panelSurface) }
+        // A card is always asked in front of every app, each time it is asked, for the panel `show` was not called for: one already up with the keyboard may sit
+        // behind another app's window if Varnick's activation has not taken (`putPanelInFront`).
         putPanelInFront()
     }
 
     /// The panel in front of every app's windows at its level, whether or not Varnick is the active app. `makeKeyAndOrderFront` alone gives the
-    /// panel the keyboard but leaves a pinned one, which sits at the normal level, behind the active app's window when Varnick's activation
-    /// has not taken: from the status menu the update's question got the keyboard behind Finder, where ↩ or esc answered a question nobody
-    /// could read (seen in a virtual machine, macOS 26, 2026-12-02). The keyboard is not touched here.
+    /// panel the keyboard but may leave it behind the active app's window when Varnick's activation has not taken: from the status menu the update's question got
+    /// the keyboard behind Finder, where ↩ or esc answered a question nobody could read (seen in a virtual machine, macOS 26, 2026-12-02, when the panel could be
+    /// pinned to the normal level; not seen since it only floats). The keyboard is not touched here.
     private func putPanelInFront() {
         panel.orderFrontRegardless()
     }
 
-    /// The panel as it was when a quit's card came up, while the card shows.
-    private var beforeQuestion: (wasKey: Bool, wasPinned: Bool)?
-    /// A card is being closed with the panel left to its caller (`swapCards`): another card takes its place, or the Quit card's panel stays as the
-    /// person had pinned it (`windowDidResignKey`). The card's no then does nothing to the panel.
+    /// Whether the panel had the keyboard when a quit's card came up, while the card shows.
+    private var beforeQuestion: Bool?
+    /// A card is being closed with the panel left to its caller (`swapCards`): another card takes its place, or the Quit card goes because the keyboard left
+    /// (`windowDidResignKey`). The card's no then does nothing to the panel.
     private var swappingCards = false
 
     private func swapCards(_ close: () -> Void) {
@@ -607,26 +649,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// The update's question was answered no, or the Quit card cancelled: by ↩, enter or esc (esc alone on the Quit card), or the button (the card is still
     /// on a visible panel), or by the panel being hidden (the hotkey: `hide` has already ordered it out), or, for the Quit card, by a click in another
-    /// app (`windowDidResignKey`: the panel is visible and no longer key, so it hides). What follows is `SelfUpdate.afterNotNow`: a
-    /// person who was in the panel, and still is (it is the key window now), keeps it, pinned as it was, with the keyboard back in the pane that had it,
+    /// app (`windowDidResignKey`, which cancels the card alone and so never reaches here). What follows is `SelfUpdate.afterNotNow`: a
+    /// person who was in the panel, and still is (it is the key window now), keeps it, with the keyboard back in the pane that had it,
     /// since hiding it would send the keys still being typed to the app behind; any other way, it hides as it always did.
     private func cardAnsweredNo() {
         guard !swappingCards else { return }
         let before = beforeQuestion
         beforeQuestion = nil
         let answer: SelfUpdate.NotNowAnswer = panel.isVisible ? .answered : .panelHidden
-        switch SelfUpdate.afterNotNow(answer, panelWasKey: before?.wasKey ?? false, panelIsKeyNow: panel.isKeyWindow) {
+        switch SelfUpdate.afterNotNow(answer, panelWasKey: before ?? false, panelIsKeyNow: panel.isKeyWindow) {
         case .hide:
             hide()
         case .stayUp:
-            setPinned(before?.wasPinned ?? false)
-            // The panel keeps the keyboard, so it stays where what is typed can be seen: a pinned one going back to the normal level was seen to
-            // land behind the app in front with the keyboard still on it.
+            // The panel keeps the keyboard, so it stays where what is typed can be seen.
             putPanelInFront()
             // After the card has left the view, so the pane takes the keyboard and not what the card's overlay held.
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.panel.isVisible else { return }
-                if self.model.showsTerminal, let session = self.model.activeSession { session.focus() } else { self.model.focusToken += 1 }
+                if self.model.panelShowsTerminal, let session = self.model.panelSession { session.focus() } else { self.model.focusToken += 1 }
             }
         }
     }
@@ -769,7 +809,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if model.showingSettings { model.toggleSettings() }
         // A run whose process ended is resumed, as the Runs tab does.
         if model.claudePane(id) != nil { model.showPane(id) } else if let why = model.openRun(id) { model.claudeError = why }
-        show()
+        // A tab in a tab window comes up there (`activate` brought it forward), not in the panel.
+        if let pane = model.claudePane(id), let tab = model.tabs.first(where: { $0.contains(pane) }), !model.surface(of: tab).isPanel {
+            model.notifier.clear(id)
+            return
+        }
+        show(keying: model.panelSurface)
         model.notifier.clear(id)
     }
 
@@ -777,18 +822,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func showSettings(_ section: SettingsSection) {
         UserDefaults.standard.set(section.rawValue, forKey: "settingsSection")
         if !model.showingSettings { model.toggleSettings() }
-        show()
+        show(keying: model.panelSurface)
     }
 
     /// Nothing restarts until the card is confirmed. The card takes the Quit card's place when that shows.
     @objc func restartFromMenu() {
         if model.askingQuit {
             swapCards { model.answerQuit(.cancel) }
-            // The plain Restart card keeps no record of the panel, so the pin the Quit card took off goes back now, as the person had it.
-            if let before = beforeQuestion { setPinned(before.wasPinned) }
             beforeQuestion = nil
         }
-        show()
+        show(keying: model.panelSurface)
         model.askRestart()
     }
 
@@ -796,7 +839,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc func showTranscript() {
         model.openTranscript()
-        show()
+        show(keying: model.panelSurface)
     }
 
     /// The one place the menu bar icon is drawn from: Listening's state, voice mode's and whether Varnick is busy with a request. Its description and
@@ -858,67 +901,86 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         listenItem.isEnabled = available
     }
 
-    /// A visible panel that isn't key (pinned, behind another app) comes to the front
-    /// rather than hiding.
+    // The panel and the tab windows are one group (where-it-breaks, Windows): shown and hidden together, floating, and hidden only when the person says so. "Visible" is the
+    // panel's: the tab windows are up exactly while it is, so every reader of the panel's visibility (`SessionBoard.panelIsVisible`) reads the group's.
+
+    /// Whether one of the group's windows has the keyboard.
+    private var groupHasKey: Bool {
+        guard let key = NSApp.keyWindow else { return false }
+        return key is LauncherPanel || key is TabWindow || key is SearchOverlayWindow
+    }
+
+    /// A visible group that has no key window (the person is in another app) comes to the front rather than hiding.
     func toggle() {
         if !panel.isVisible { show() }
-        else if !panel.isKeyWindow && !panel.keepOpen { bringToFront() }
+        else if !groupHasKey { bringToFront() }
         else { hide() }
     }
 
-    func show() {
+    /// Shows the panel and every tab window, each tab window where it was. The keyboard goes to `surface`, else to the window that had it when the group last hid, else
+    /// the panel.
+    func show(keying surface: TabSurface? = nil, forWindowSearch: Bool = false) {
+        // The window a search was brought up for (⌘N in a tab window) keeps its claim only for that show: any other way of showing the panel clears it.
+        // The launcher's overlay keeps the window it is over (`openSearchOverlay`) as long as it is up.
+        if !forWindowSearch, model.overlaySurface == nil { model.searchTarget = nil }
         // Running Claude sessions survive hide/show; only reset the search.
-        if model.activeSession == nil { model.reset() }
+        if model.panelSession == nil, !forWindowSearch { model.reset() }
         placePanel()
-        bringToFront()
+        bringToFront(keying: forWindowSearch ? model.panelSurface : surface)
     }
 
-    private func bringToFront() {
+    /// The whole group in front, the panel above the tab windows (by level).
+    /// `groupWasUp` is a tab shown or a window keyed in a group that is already up: only the window that takes the keyboard is raised, and the others stay as they are.
+    private func bringToFront(keying requested: TabSurface? = nil, groupWasUp: Bool = false) {
         NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
-        putPanelInFront()
-        // A tab under the board, the outline or Settings isn't on screen, so it doesn't take focus. The outline puts the caret back in its bullet.
-        if model.showsTerminal, let session = model.activeSession {
-            session.focus()
-        } else if model.showingOutline, !model.showingSettings {
-            model.outline.restoreCaret()
-        } else {
+        let key = model.keyTarget(requested)
+        if !groupWasUp { for surface in model.windowSurfaces where surface !== key { surface.window?.orderFrontRegardless() } }
+        if model.overlaySurface != nil, let overlay, overlay.isVisible {
+            // The launcher's overlay is up (the person came back to Varnick, or a window came forward under it): the keyboard is in its field, not in a window beneath.
+            if !groupWasUp { putPanelInFront() }
+            overlay.makeKeyAndOrderFront(nil)
             model.focusToken += 1
+        } else if key.isPanel {
+            panel.makeKeyAndOrderFront(nil)
+            putPanelInFront()
+            // A tab under the board, the outline or Settings isn't on screen, so it doesn't take focus. The outline puts the caret back in its bullet.
+            if model.panelShowsTerminal, let session = model.panelSession {
+                session.focus()
+            } else if model.showingOutline, !model.showingSettings {
+                model.outline.restoreCaret()
+            } else {
+                model.focusToken += 1
+            }
+        } else {
+            key.window?.makeKeyAndOrderFront(nil)
+            if !groupWasUp { putPanelInFront() }
+            if let tab = key.shown { tab.focus(tab.focused) }
         }
-        model.panelDidShow()
+        if !groupWasUp { model.panelDidShow() }
     }
 
-    /// Hiding also unpins, so the next show starts as a normal panel: what the panel was before a quit's card is forgotten first, so nothing the
-    /// card's cancel does below (`windowDidResignKey` runs inside `orderOut`) pins it again.
-    func hide() {
-        beforeQuestion = nil
-        setPinned(false)
+    /// Orders every window of the group out. Which window had the keyboard is kept: AppKit hands it to another window as one goes, which must not become the one a show
+    /// gives it back to.
+    private func orderOutGroup() {
+        let keyed = model.lastKeyed
+        // A tab being dragged ends with the group: its ghost would stay up with nothing to drop on.
+        model.tabDrag.cancel()
+        // The launcher's overlay goes with the group, and no window is given the keyboard on its way out.
+        model.closeSearchOverlay()
+        for surface in model.windowSurfaces { surface.window?.orderOut(nil) }
         panel.orderOut(nil)
+        model.lastKeyed = keyed
+    }
+
+    /// The group goes only when the person says so: the show/hide shortcut, esc in the panel's own search (not in the launcher's overlay, which esc only closes), a result opened in another app, or
+    /// a card answered with the panel not theirs (`cardAnsweredNo`). The keyboard leaving Varnick for another app hides nothing.
+    /// What the panel was before a quit's card is forgotten first, so the card's cancel (`windowDidResignKey` runs inside `orderOut`) has nothing to put back.
+    func hide() {
+        model.searchTarget = nil
+        beforeQuestion = nil
+        orderOutGroup()
         model.cancelRestart()
         model.answerQuit(.cancel)
-    }
-
-    /// Unpinning while the panel isn't key (the user is in another app) hides it, as an
-    /// unpinned panel would be.
-    func togglePin() {
-        if !panel.isVisible {
-            setPinned(true)
-            show()
-        } else if !model.pinned {
-            setPinned(true)
-        } else if panel.isKeyWindow {
-            setPinned(false)
-        } else {
-            hide()
-        }
-    }
-
-    @objc private func togglePinFromMenu() { togglePin() }
-
-    private func setPinned(_ pinned: Bool) {
-        model.pinned = pinned
-        panel.pinned = pinned
-        pinItem?.state = pinned ? .on : .off
     }
 
     // MARK: Position
@@ -935,7 +997,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func placePanel() {
         placing = true
         defer { placing = false }
-        terminalLayout = model.showsTerminal
+        terminalLayout = model.panelShowsTerminal
         if terminalLayout {
             panel.styleMask.insert(.resizable)
             panel.minSize = Self.terminalMinSize
@@ -979,32 +1041,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         placePanel()
     }
 
-    /// A pinned panel can be clicked while another app is frontmost; make Varnick the active
+    /// The panel stays up while another app is frontmost, so it can be clicked there: make Varnick the active
     /// app so the panel comes forward and the Edit menu shortcuts reach its panes.
     func windowDidBecomeKey(_ notification: Notification) {
-        if panel.pinned { NSApp.activate(ignoringOtherApps: true) }
-    }
-
-    /// A pinned panel stays up without the focus: a divider's highlight and cursor go with it (`DividerGrab`). The Quit card goes with the
-    /// keyboard too: a click in another app is Cancel, so the card is never left waiting behind another app's window. The panel then does what
-    /// `SelfUpdate.afterQuitCardLostKeyboard` says: it hides, as an unpinned panel does (`cardAnsweredNo`), unless the person had pinned it before
-    /// the card. AppKit calls this from inside `LauncherPanel.resignKey`, before that reads the pin.
-    func windowDidResignKey(_ notification: Notification) {
-        model.activeTab?.dividers.release()
-        guard notification.object as? NSWindow === panel, model.askingQuit, !panel.keepOpen, !swappingCards else { return }
-        switch SelfUpdate.afterQuitCardLostKeyboard(panelWasPinned: beforeQuestion?.wasPinned ?? false) {
-        case .hide:
-            model.answerQuit(.cancel)
-        case .stayUp:
-            // Only the card goes: the pin is back before `resignKey` reads it, and the keyboard stays with the app the person clicked.
-            beforeQuestion = nil
-            swapCards { model.answerQuit(.cancel) }
-            setPinned(true)
+        // The launcher's overlay is no window the group gives the keyboard back to: the window under it is.
+        if notification.object as? NSWindow !== overlay {
+            model.lastKeyed = model.panelSurface
+            model.groupWindowBecameKey()
         }
+        NSApp.activate(ignoringOtherApps: true)
     }
 
-    func windowDidMove(_ notification: Notification) { rememberFrame() }
-    func windowDidResize(_ notification: Notification) { rememberFrame() }
+    /// The panel stays up without the keyboard: a divider's highlight and cursor go with it (`DividerGrab`). The Quit card goes with the keyboard too: a click in
+    /// another app is Cancel, so the card is not left waiting on a panel nobody is typing in. Only the card goes; the panel and the keyboard stay as the person left them.
+    func windowDidResignKey(_ notification: Notification) {
+        if let overlay, notification.object as? NSWindow === overlay { return overlayResignedKey() }
+        model.panelTab?.dividers.release()
+        guard notification.object as? NSWindow === panel, model.askingQuit, !panel.keepOpen, !swappingCards else { return }
+        beforeQuestion = nil
+        swapCards { model.answerQuit(.cancel) }
+    }
+
+    // The panel's frame is the one remembered: the overlay, which the delegate also serves, is placed afresh each time it comes up.
+    func windowDidMove(_ notification: Notification) { if notification.object as? NSWindow === panel { rememberFrame() } }
+    func windowDidResize(_ notification: Notification) { if notification.object as? NSWindow === panel { rememberFrame() } }
 
     private func rememberFrame() {
         guard !placing, panel.isVisible else { return }
@@ -1019,7 +1079,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Switching between search and terminal swaps frames; within search, grow/shrink
     /// downward, keeping the search field where it is.
     func resizePanel() {
-        if model.showsTerminal != terminalLayout {
+        if model.panelShowsTerminal != terminalLayout {
             placePanel()
             return
         }
@@ -1033,6 +1093,96 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         frame.size.height = height
         panel.setFrame(frame, display: true)
         panel.invalidateShadow()
+    }
+
+    // MARK: The launcher's overlay
+
+    /// The launcher's overlay (`LauncherModel.openSearchOverlay`): made once and kept; it is up exactly while `model.overlaySurface` is set.
+    private var overlay: SearchOverlayWindow?
+
+    /// Brings the overlay up over `surface` with the keyboard in it: the launcher's, its top where `SearchOverlay.topLeft` puts it (it stays there: `resizeOverlay`), or the board's, centred on the window.
+    private func presentOverlay(over surface: TabSurface) {
+        let window: SearchOverlayWindow
+        if let overlay { window = overlay } else {
+            window = SearchOverlayWindow()
+            window.delegate = self
+            overlay = window
+        }
+        // A new view each time: its `onAppear` puts the keyboard in the field, and a view left in the hidden window would answer the model's changes meanwhile.
+        let host = NSHostingView(rootView: model.overlayBoard ? AnyView(BoardOverlayView(model: model)) : AnyView(LauncherView(model: model, overlay: true)))
+        host.sizingOptions = []
+        host.wantsLayer = true
+        host.layer?.cornerRadius = Theme.corner
+        host.layer?.cornerCurve = .continuous
+        host.layer?.masksToBounds = true
+        window.contentView = host
+        let under: NSWindow? = surface.isPanel ? panel : surface.window
+        let screen = under?.screen ?? NSScreen.main
+        if model.overlayBoard {
+            // The board: its own size, centred on the window it was asked in, cut down to that window's display (`BoardOverlay.frame`).
+            var frame = NSRect(x: window.frame.minX, y: window.frame.minY, width: LauncherModel.panelWidth, height: LauncherModel.boardHeight)
+            if let under, let screen {
+                frame = CGRect(BoardOverlay.frame(over: WindowRect(under.frame), size: (Double(LauncherModel.panelWidth), Double(LauncherModel.boardHeight)),
+                                                  within: WindowRect(screen.visibleFrame)))
+            }
+            window.setFrame(frame, display: true)
+            window.invalidateShadow()
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        var top = NSPoint(x: window.frame.minX, y: window.frame.maxY)
+        var height = model.searchPanelHeight
+        if let under, let screen {
+            // The list shown first (the tabs, recent sessions) can be taller than a search's results: room is kept for the taller.
+            let place = SearchOverlay.topLeft(over: WindowRect(under.frame), width: LauncherModel.panelWidth, field: LauncherModel.searchHeight,
+                                              reserve: max(LauncherModel.overlayReserve, height), within: WindowRect(screen.visibleFrame))
+            top = NSPoint(x: place.x, y: place.top)
+            height = SearchOverlay.height(wanted: height, top: place.top, within: WindowRect(screen.visibleFrame))
+        }
+        window.setFrame(NSRect(x: top.x, y: top.y - height, width: LauncherModel.panelWidth, height: height), display: true)
+        window.invalidateShadow()
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Takes the overlay down. The keyboard goes to `surface`'s window and its tab's pane if the overlay had it; nil leaves it to whoever shows next.
+    private func dismissOverlay(keying surface: TabSurface?) {
+        guard let overlay, overlay.isVisible else { return }
+        let hadKey = overlay.isKeyWindow
+        overlay.orderOut(nil)
+        // The search view goes a turn later: this may run inside one of its own key handlers.
+        DispatchQueue.main.async { [weak overlay] in
+            if let overlay, !overlay.isVisible { overlay.contentView = NSView() }
+        }
+        guard hadKey, let surface else { return }
+        let window: NSWindow? = surface.isPanel ? panel : surface.window
+        guard let window, window.isVisible else { return }
+        window.makeKey()
+        if let tab = surface.shown, !surface.isPanel || model.panelShowsTerminal { tab.focus(tab.focused) }
+    }
+
+    /// Follows the search's height down, its top where it was put.
+    private func resizeOverlay() {
+        guard let overlay, overlay.isVisible, model.overlaySurface != nil, !model.overlayBoard else { return }
+        var frame = overlay.frame
+        var height = model.searchPanelHeight
+        if let screen = overlay.screen ?? NSScreen.main {
+            height = SearchOverlay.height(wanted: height, top: frame.maxY, within: WindowRect(screen.visibleFrame))
+        }
+        guard frame.height != height else { return }
+        frame.origin.y += frame.height - height
+        frame.size.height = height
+        overlay.setFrame(frame, display: true)
+        overlay.invalidateShadow()
+    }
+
+    /// The overlay lost the keyboard: to another window of the group (a click beneath) it closes, to another app it stays, as the panel does. Settled a turn later, when the new key window is known.
+    private func overlayResignedKey() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.model.overlaySurface != nil, self.overlay?.isKeyWindow != true, self.groupHasKey else { return }
+            self.model.closeSearchOverlay()
+        }
     }
 }
 

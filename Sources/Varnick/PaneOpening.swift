@@ -123,7 +123,7 @@ extension PanelAccess {
 
         let pane = model.addPane(record, app: app, beside: caller, in: tab, axis: place.axis, controller: controller)
         let where_ = controller.map { " This tab is controlled by \(PeerManager.shared.name(of: $0)), so the pane is in the tab for it and shows there within about 5 seconds." }
-            ?? (SessionBoard.panelIsVisible && model.activeTab === tab && model.showsTerminal ? "" : " It is there when the user opens the tab.")
+            ?? (model.isShownInVisibleWindow(tab) ? "" : " It is there when the user opens the tab.")
         var later = ""
         let showsPage = kind == .page || kind == .app
         if showsPage, pane.chromiumPage != nil, let told = ChromiumEngine.sessionNote {
@@ -201,7 +201,7 @@ extension LauncherModel {
         if session.runsInZmx { session.startedFor = controller }
         tab.add(session, beside: caller, axis)
         saveSessions()
-        if controller == nil, SessionBoard.panelIsVisible, activeTab === tab, showsTerminal {
+        if controller == nil, isShownInVisibleWindow(tab) {
             Task { [weak session] in
                 try? await Task.sleep(for: .seconds(1))
                 session?.start()

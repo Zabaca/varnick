@@ -196,11 +196,8 @@ expect("the Quit card: any other key is used up and chooses nothing", [kSpace, k
 expect("the Quit card: a key with a modifier chooses nothing", [kEscape, kReturn, kEnter, kSpace, kR, kY].allSatisfy { quitKey($0, mods: true) == .ignore })
 expect("the Quit card's Cancel puts the panel back as Not now does", SelfUpdate.afterNotNow(.answered, panelWasKey: true, panelIsKeyNow: true) == .stayUp
        && SelfUpdate.afterNotNow(.answered, panelWasKey: false, panelIsKeyNow: true) == .hide && SelfUpdate.afterNotNow(.panelHidden, panelWasKey: true, panelIsKeyNow: false) == .hide)
-// A click in another app cancels the Quit card (the card is not pinned, so it is never left waiting behind that app's window).
-expect("the Quit card cancelled by a click in another app: the panel hides, whether or not the person was in it",
-       SelfUpdate.afterQuitCardLostKeyboard(panelWasPinned: false) == .hide
-       && SelfUpdate.afterNotNow(.answered, panelWasKey: true, panelIsKeyNow: false) == .hide && SelfUpdate.afterNotNow(.answered, panelWasKey: false, panelIsKeyNow: false) == .hide)
-expect("the Quit card cancelled by a click in another app: a panel the person had pinned stays up", SelfUpdate.afterQuitCardLostKeyboard(panelWasPinned: true) == .stayUp)
+expect("an answer given with the panel not key hides it, whether or not the person was in it: nothing else would",
+       SelfUpdate.afterNotNow(.answered, panelWasKey: true, panelIsKeyNow: false) == .hide && SelfUpdate.afterNotNow(.answered, panelWasKey: false, panelIsKeyNow: false) == .hide)
 
 // MARK: What the panel does after Not now
 
