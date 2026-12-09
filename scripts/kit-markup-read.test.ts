@@ -110,7 +110,7 @@ const read = (stand: ReturnType<typeof standIn>, options: { scroll?: boolean; cl
 describe("what the script says to a page", () => {
   test("only reads and pictures: no input, no focus, no new target, whatever it does", async () => {
     const stand = standIn(pageWith([stroke(), note()], {}, { x: 100, y: 1500, w: 400, h: 200 }));
-    await read(stand, { scroll: true });
+    await read(stand);
     expect([...new Set(stand.commands.map((c) => c.method))].sort()).toEqual(["Page.captureScreenshot", "Runtime.evaluate"]);
     for (const { method } of stand.commands) expect(method).not.toMatch(/^Input\.|focus|bringToFront|createTarget|activate/i);
     // It never asks for a capture beyond the viewport, which came back blank in the pane.
@@ -169,9 +169,28 @@ describe("what it pictures", () => {
     expect(page.text).toContain("--clip-origin screen");
   });
 
+  test("the unverified-clip-origin note is printed once however many pictures were taken of a scrolled page", async () => {
+    const base = pageWith([stroke({ element: "a#0" }), stroke({ id: 3, element: "b#0" })]);
+    const layer = base.layer!;
+    base.layer = (scroll, drawing) => ({
+      ...(layer(scroll, drawing) as any),
+      elements: [
+        { key: "a#0", name: "a", index: 0, label: "a", present: true, box: { x: 100, y: 1500, w: 400, h: 200 } },
+        { key: "b#0", name: "b", index: 0, label: "b", present: true, box: { x: 100, y: 2500, w: 400, h: 200 } },
+      ],
+    });
+    const stand = standIn(base);
+    const round = await read(stand);
+    expect(round.pictures).toEqual(["a.png", "b.png"]);
+    expect(round.scrolls).toBe(2);
+    expect(round.text.split("not verified in the pane")).toHaveLength(2);
+    expect(round.text).toContain("2 pictures were taken of a scrolled page");
+    expect(round.text).toContain("put back at 0,0");
+  });
+
   test("an element off screen is scrolled into view once, pictured, and the scroll put back", async () => {
     const stand = standIn(pageWith([stroke({ region: { x: 140, y: 1520, w: 120, h: 20 } }), note({ region: { x: 400, y: 1620, w: 90, h: 30 } })], { scrollY: 120 }, { x: 100, y: 1500, w: 400, h: 200 }));
-    const round = await read(stand, { scroll: true });
+    const round = await read(stand);
     expect(stand.scrolls).toHaveLength(2);
     expect(stand.scrolls[1]).toBe(120);
     expect(stand.page.scrollY).toBe(120);
@@ -184,27 +203,50 @@ describe("what it pictures", () => {
     expect(round.text).toContain("put back at 0,120");
   });
 
-  test("with no scroll asked for, it pictures nothing off screen, scrolls nothing and says what it missed", async () => {
+  test("scrolling is the default: an off-screen element is pictured by scrolling to it, and the text says the page was scrolled", async () => {
     const stand = standIn(pageWith([stroke(), note()], {}, { x: 100, y: 1500, w: 400, h: 200 }));
     const round = await read(stand);
+    expect(stand.scrolls).toHaveLength(2);
+    expect(round.pictures).toEqual(["cover.png"]);
+    expect(round.text).toContain("scrolled the page once to picture it");
+    expect(round.text).not.toContain("--no-scroll");
+  });
+
+  test("with --no-scroll it pictures nothing off screen, scrolls nothing and says what it missed", async () => {
+    const stand = standIn(pageWith([stroke(), note()], {}, { x: 100, y: 1500, w: 400, h: 200 }));
+    const round = await read(stand, { scroll: false });
     expect(stand.scrolls).toEqual([]);
     expect(stand.clips).toEqual([]);
     expect(round.pictures).toEqual([]);
+    expect(round.scrolls).toBe(0);
     expect(round.text).toContain("off screen, so not pictured");
-    expect(round.text).toContain("--scroll");
+    expect(round.text).toContain("--no-scroll");
   });
 
-  test("an element part on screen is pictured as far as it shows, and the rest is said to be missed", async () => {
+  test("an element part on screen is scrolled to by default, and pictured as far as it shows with --no-scroll, the rest said to be missed", async () => {
+    const scrolled = standIn(pageWith([stroke(), note()], { scrollY: 200 }, { x: 100, y: 90, w: 400, h: 200 }));
+    await read(scrolled);
+    expect(scrolled.scrolls).toHaveLength(2);
+    expect(scrolled.page.scrollY).toBe(200);
     const stand = standIn(pageWith([stroke(), note()], { scrollY: 200 }, { x: 100, y: 90, w: 400, h: 200 }));
-    const round = await read(stand);
+    const round = await read(stand, { scroll: false });
+    expect(stand.scrolls).toEqual([]);
     expect(stand.clips[0]).toMatchObject({ x: 100, y: 0, width: 400, height: 90 });
     expect(round.text).toContain("leaves out");
+  });
+
+  test("--no-scroll leaves a page the user had scrolled where it was, and pictures what shows", async () => {
+    const stand = standIn(pageWith([stroke(), note()], { scrollY: 50 }));
+    const round = await read(stand, { scroll: false });
+    expect(stand.scrolls).toEqual([]);
+    expect(round.pictures).toEqual(["cover.png"]);
+    expect(stand.page.scrollY).toBe(50);
   });
 
   test("nothing scrolls while the user is drawing or writing a note, and the text says so", async () => {
     for (const state of [{ drawing: true }, { typing: true }]) {
       const stand = standIn(pageWith([stroke(), note()], state, { x: 100, y: 1500, w: 400, h: 200 }));
-      const round = await read(stand, { scroll: true });
+      const round = await read(stand);
       expect(stand.scrolls).toEqual([]);
       expect(stand.clips).toEqual([]);
       expect(round.text).toContain("not scrolled to, since the user is");
@@ -219,21 +261,21 @@ describe("what it pictures", () => {
     expect(picture.h).toBeLessThanOrEqual(800);
     expect(picture.y + picture.h / 2).toBeCloseTo((500 + 2560) / 2, 0);
     const stand = standIn(pageWith(marks, { scrollY: 0 }, tall));
-    const round = await read(stand, { scroll: true });
+    const round = await read(stand);
     expect(round.pictures).toEqual(["cover.png"]);
     expect(stand.scrolls).toHaveLength(2);
     expect(stand.page.scrollY).toBe(0);
     expect(round.text).toContain("the picture leaves out stroke 1, note 1");
     // A mark the one picture does hold is not listed as left out.
     const near = standIn(pageWith([stroke({ region: { x: 100, y: 1200, w: 200, h: 100 } }), note({ region: { x: 300, y: 1500, w: 150, h: 60 } })], {}, tall));
-    expect((await read(near, { scroll: true })).text).not.toContain("leaves out");
+    expect((await read(near)).text).not.toContain("leaves out");
   });
 
   test("a marked element is scrolled to at most once, for as many marks as it holds", async () => {
     const tall = { x: 0, y: 0, w: 1000, h: 3000 };
     const marks = Array.from({ length: 6 }, (_, i) => stroke({ id: i + 1, region: { x: 100, y: 300 + i * 400, w: 200, h: 100 } }));
     const stand = standIn(pageWith(marks, { scrollY: 10 }, tall));
-    await read(stand, { scroll: true });
+    await read(stand);
     // One scroll to the element's picture, and one to put the page back.
     expect(stand.scrolls).toHaveLength(2);
     expect(stand.clips).toHaveLength(1);
@@ -242,14 +284,14 @@ describe("what it pictures", () => {
   test("before it puts the page back it waits while the user draws, and goes on once they stop", async () => {
     const stand = standIn(pageWith([stroke(), note()], { scrollY: 120, busyAfterScroll: 3 }, { x: 100, y: 1500, w: 400, h: 200 }));
     // The picture's own reads are the busy ones: the user started to draw as the page scrolled.
-    const round = await read(stand, { scroll: true });
+    const round = await read(stand);
     expect(stand.scrolls.at(-1)).toBe(120);
     expect(round.text).toContain("put back at 0,120");
   });
 
   test("a user who is still drawing leaves the page where it is, and the text says where", async () => {
     const stand = standIn(pageWith([stroke(), note()], { scrollY: 120, busyAfterScroll: 1000 }, { x: 100, y: 1500, w: 400, h: 200 }));
-    const round = await read(stand, { scroll: true });
+    const round = await read(stand);
     expect(stand.scrolls).toHaveLength(1);
     expect(stand.page.scrollY).not.toBe(120);
     expect(round.text).toContain(`left scrolled at 0,${stand.page.scrollY}`);
@@ -603,5 +645,49 @@ describe("what snapshot it reads", () => {
     const a = area();
     await expect(readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0 })).rejects.toThrow("no markup layer");
     expect(existsSync(a.out)).toBe(false);
+  });
+});
+
+describe("the command line: scrolling is the default, --no-scroll turns it off, --scroll changes nothing", () => {
+  const script = join(import.meta.dir, "../apps/scratch/skill/read-marks.ts");
+  const run = async (flags: string[]) => {
+    const a = area();
+    const stand = standIn(pageWith([stroke(), note()], {}, { x: 100, y: 1500, w: 400, h: 200 }));
+    const proc = Bun.spawn(["bun", script, a.dir, stand.url, "--out", a.out, ...flags], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    return { out, err, code, stand };
+  };
+
+  test("with no flag the page is scrolled to and put back", async () => {
+    const r = await run([]);
+    expect(r.code).toBe(0);
+    expect(r.stand.scrolls).toHaveLength(2);
+    expect(r.out).toContain("scrolled the page once to picture it");
+  });
+
+  test("--scroll is accepted and behaves as the default", async () => {
+    const r = await run(["--scroll"]);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe("");
+    expect(r.stand.scrolls).toHaveLength(2);
+    expect(r.out).toContain("scrolled the page once to picture it");
+  });
+
+  test("--no-scroll scrolls nothing and lists what it missed", async () => {
+    const r = await run(["--no-scroll"]);
+    expect(r.code).toBe(0);
+    expect(r.stand.scrolls).toEqual([]);
+    expect(r.out).toContain("off screen, so not pictured");
+  });
+
+  test("both flags together: --no-scroll wins", async () => {
+    const r = await run(["--scroll", "--no-scroll"]);
+    expect(r.stand.scrolls).toEqual([]);
+  });
+
+  test("a flag it does not know is still a usage error", async () => {
+    const r = await run(["--scrolling"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("[--no-scroll]");
   });
 });
