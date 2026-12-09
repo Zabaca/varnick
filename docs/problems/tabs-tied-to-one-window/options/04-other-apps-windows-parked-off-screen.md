@@ -55,7 +55,7 @@ Working names as in option 01: **Space** and **tab window**. Builds on option 01
 
 ## Testing Decisions
 
-- **`make check-Spaces`,** as in option 03, plus the put-back at launch from a saved list.
+- **`make check-spaces`,** as in option 03, plus the put-back at launch from a saved list.
 - **The user runs every hand check;** a builder never moves the user's windows.
 - **By hand, after the user restarts Varnick:**
   - two Chrome windows on two Spaces, switched;

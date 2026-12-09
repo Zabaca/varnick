@@ -145,7 +145,7 @@ These are the user's to answer. Each option says what it does with them, and its
    - ⌘⇧N to move the tab on screen to a window;
    - ⌃⌥W to bring Varnick's windows forward;
    - ⌃⌥1 to ⌃⌥9 for the Spaces.
-9. **Does the panel belong to a Space?** For instance, each Space could remember its own panel tab. Recommended: no; the panel and its tabs show over every Space.
+9. **Does the panel belong to a Space?** For instance, each Space could remember its own panel tab. Recommended when this was written: no; the panel and its tabs show over every Space. Open since 2026-12-08: today's one Space includes the panel, and the user's direction for slice 2 is that each Space has its own tabs and no main window (option 01).
 
 ## Overlap with other problems
 

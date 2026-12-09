@@ -65,7 +65,7 @@ Names: **tab window** and **Space**, both settled and in `CONTEXT.md`. The user 
 
 ### Slice 2: Spaces
 
-**A Space is a named set of tab windows,** each on its display with its tabs. There is always a current Space. The first is made from the windows open when slice 2 arrives.
+**A Space, in slice 2 as first designed, is a named set of tab windows,** each on its display with its tabs (the panel left out: see the note two paragraphs down). There is always a current Space. The first is made from the windows open when slice 2 arrives.
 
 **Switching Space** hides the current Space's windows and shows the new Space's on their displays. The keyboard goes to the window last used there.
 - Nothing ends. The hidden Spaces' sessions run on, raise their notices and stay in the board, search, Recent and the phone.
@@ -73,7 +73,7 @@ Names: **tab window** and **Space**, both settled and in `CONTEXT.md`. The user 
   - its global key (proposed ⌃⌥1 to ⌃⌥9, in the Spaces' order);
   - the menu bar menu, which lists the Spaces with the current one checked;
   - a row per Space under `!` in the panel.
-- The current Space's key, pressed again, brings its windows forward (the show/hide shortcut does that for the whole Space since 2026-12-08, so this is the Space's own part only).
+- The current Space's key, pressed again, brings its windows forward (the show/hide shortcut brings every window forward since 2026-12-08, so with several Spaces this would cover the current Space's windows only).
 
 **The panel and its tabs belong to no Space.** They show over every Space. (This is slice 2 as first designed. Today's one Space includes the panel, and the panel's role in slice 2 is open: see the entry of 2026-12-08 on the prototype, above.)
 

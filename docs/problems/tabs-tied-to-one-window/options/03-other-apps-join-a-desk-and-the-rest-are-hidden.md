@@ -68,7 +68,7 @@ Working names as in option 01: **Space** and **tab window**. Builds on option 01
 
 ## Testing Decisions
 
-- **`make check-Spaces`** for the switch's plan and for finding a window again.
+- **`make check-spaces`** for the switch's plan and for finding a window again.
 - **The user runs the hand checks.** A builder never hides, moves or raises the user's windows without the user's go-ahead (agents don't drive the user's screen).
 - **By hand, after the user restarts Varnick:**
   - two Spaces, each with a Chrome window and an editor window; switching hides the editor of the other Space and places this Space's windows;
