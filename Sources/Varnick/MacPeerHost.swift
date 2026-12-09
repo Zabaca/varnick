@@ -36,8 +36,9 @@ struct MacPeerHost: PeerHost {
 
     func forward(_ op: PeerOp, line: String) -> PeerForwarded {
         // A start waits for the session to exist, so it gets longer than a lookup; so does a restart of a pane, which ends the session first.
-        guard let answer = PeerSocket.request(line, timeout: op == .reopen ? 60 : op == .start || op == .resume || op == .restartPane || op == .phoneAutomations || op == .openTab ? 25 : op == .sendMessage ? 15 : 10) else {
-            return .reply(.failure("Varnick isn't running on \(name)"))
+        guard let answer = PeerSocket.request(line, timeout: op == .reopen ? 60 : op == .start || op == .resume || op == .restartPane || op == .phoneAutomations || op == .openTab ? 25 : op == .movePane ? 20 : op == .sendMessage ? 15 : 10) else {
+            // A move reads the labels of both tabs' sessions, which a busy app can take long over: its asker must not read that as the app being off.
+            return .reply(.failure(op == .movePane ? PeerClient.timedOutMessage : "Varnick isn't running on \(name)"))
         }
         return .line(answer)
     }

@@ -254,9 +254,11 @@ enum PeerClient {
         }
     }
 
+    static let timedOutMessage = "Didn't answer in time"
+
     static func failure(_ result: ProcessResult) -> String {
         if result.cancelled { return "Cancelled" }
-        if result.timedOut { return "Didn't answer in time" }
+        if result.timedOut { return timedOutMessage }
         let text = result.error.lowercased()
         if text.contains("permission denied") { return "SSH refused the login (Permission denied)" }
         if text.contains("host identification has changed") { return "Its SSH host key changed; ssh refused" }
@@ -864,6 +866,14 @@ final class PeerManager: ObservableObject {
         }
     }
 
+    /// A pane of a host's tab moves to another of its tabs or into a tab of its own, in control of both (`movePane`; no protocol bump). The host answers with the new tab's id when it made one.
+    /// Not asked again on a failure: a request that timed out may still be done there.
+    func movePane(_ pane: UUID, in tab: UUID, _ ask: PeerMoveAsk, on host: String) async -> Result<PeerReply, Refusal> {
+        var request = tabRequest(.movePane, tab: tab, pane: pane)
+        request.move = ask
+        return await send(request, to: host, timeout: 30)
+    }
+
     /// A file pane's text, read by its host (`file`): the host finds the pane in its tabs and refuses a path outside the tab's folders, a
     /// file that is too large and one that isn't text. The failure is the line to show in the pane.
     func fileText(pane id: UUID, on host: String) async -> Result<String, Refusal> {
@@ -969,6 +979,9 @@ final class PeerManager: ObservableObject {
 
     /// Whether a refusal is an older relay's answer to a request it does not know: the host needs the upgrade.
     nonisolated static func unknownRequest(_ refusal: Refusal) -> Bool { refusal.message == "Unknown request" }
+
+    /// Whether a refusal is no answer in time (`PeerClient.failure`, and the app of a Mac that was too slow for the relay: `MacPeerHost.forward`): what was asked may still have been done.
+    nonisolated static func timedOut(_ refusal: Refusal) -> Bool { refusal.message == PeerClient.timedOutMessage }
 
     /// Collects the messages a headless host's sessions have for this Mac (`collectMessages`), handing over the receipts for the last ones. The host holds the request
     /// up to `HostMessages.hold` seconds and answers empty if nothing came; the deadline is longer, since a request past it closes the shared connection.
@@ -1120,19 +1133,20 @@ final class PeerManager: ObservableObject {
             }
             guard let model else { return starting }
             return PeerJSON.line(await model.hostOpenTab(request, by: by))
-        case .start, .resume, .end, .arrange, .reopen, .restartPane, .done:
+        case .start, .resume, .end, .arrange, .movePane, .reopen, .restartPane, .done:
             guard let model else { return starting }
             // These change what runs here, so only for a Mac in the list, or a device (read from the file the relay reads, so a hand edit
-            // counts at once), except `arrange`, which a Mac alone may send. A `done` is a device's too (ADR 0045). The id goes into a zmx label, so it
+            // counts at once), except `arrange` and `movePane`, which a Mac alone may send (`PeerProtocol.isMacsOnly`). A `done` is a device's too (ADR 0045). The id goes into a zmx label, so it
             // has to be a UUID.
             guard let by = request.by, UUID(uuidString: by) != nil,
-                  peers.contains(where: { Zmx.sameID($0.id, by) }) || (request.op != .arrange && MacPeerHost().listsDevice(by)) else {
+                  peers.contains(where: { Zmx.sameID($0.id, by) }) || (!PeerProtocol.isMacsOnly(request.op) && MacPeerHost().listsDevice(by)) else {
                 return PeerJSON.line(PeerReply.unlisted("\(PeerIdentity.name ?? "That Mac") doesn't list the Mac or device that asked"))
             }
             switch request.op {
             case .start: return PeerJSON.line(await model.hostStart(request, by: by))
             case .resume: return PeerJSON.line(await model.hostResumeConversation(request, by: by))
             case .arrange: return PeerJSON.line(await model.hostArrange(request, by: by))
+            case .movePane: return PeerJSON.line(await model.hostMovePane(request, by: by))
             case .reopen: return PeerJSON.line(await model.hostReopen(request, by: by))
             case .restartPane: return PeerJSON.line(await model.hostRestartPane(request, by: by))
             case .done: return PeerJSON.line(await model.hostDone(request))

@@ -128,8 +128,8 @@ expect("a source that isn't there lists nothing", PaneMove.rows(moving: 99, tabs
 // MARK: Why a pane can't be moved
 
 expect("a pane of this Mac's tab can", PaneMove.refusal(of: tab(1, nil), pane: "Claude", machine: nil) == nil)
-let remote = PaneMove.refusal(of: tab(1, nil, host: "peer-id"), pane: "build", machine: "Mac-B")
-expect("a pane of another machine's tab is refused with a sentence naming the Mac and the way out", remote?.contains("Mac-B") == true && remote?.contains("Move tab") == true, "\(String(describing: remote))")
+expect("so can a pane of another machine's tab (slice 3): the machine it runs on is no reason", PaneMove.refusal(of: tab(1, nil, host: "peer-id"), pane: "build", machine: "Mac-B") == nil)
+expect("and its lock is read the same way: a tab this Mac doesn't control, or one a move is on its way for, says why", PaneMove.refusal(of: tab(1, nil, host: "peer-id", lock: "Take over to change this tab."), pane: "build", machine: "Mac-B") == "Take over to change this tab.")
 expect("a locked tab says its own reason", PaneMove.refusal(of: tab(1, nil, lock: "Take over to change this tab."), pane: "x", machine: nil) == "Take over to change this tab.")
 expect("a tab closing says so", PaneMove.refusal(of: tab(1, nil, unavailable: true), pane: "x", machine: nil)?.isEmpty == false)
 
@@ -142,8 +142,11 @@ func joins(_ from: PaneMove.TabFacts<Int>, _ into: PaneMove.TabFacts<Int>) -> St
 expect("a pane of this Mac joins another of this Mac's tabs", joins(tab(1, nil), tab(2, w1)) == nil)
 let acrossMachines = joins(tab(1, nil), tab(2, w1, host: "peer-id"))
 expect("it can't join another machine's tab, and the sentence says it runs on this Mac and where a drop does work", acrossMachines == "Claude runs on this Mac: it can join only this Mac's tabs. Drop it on a strip to give it a tab of its own.", "\(String(describing: acrossMachines))")
-expect("a pane of another machine's tab is refused before the target is looked at", joins(tab(1, nil, host: "peer-id"), tab(2, w1))?.contains("Mac-B") == true)
-expect("so is one that goes to a tab of the same other machine, until slice 3", joins(tab(1, nil, host: "peer-id"), tab(2, w1, host: "peer-id")) != nil)
+let hostPaneHere = joins(tab(1, nil, host: "peer-id"), tab(2, w1))
+expect("a pane of another machine's tab can't join one of this Mac's: the sentence names the Mac it runs on and where a drop does work", hostPaneHere == "Claude runs on Mac-B: it can join only Mac-B's tabs. Drop it on a strip to give it a tab of its own.", "\(String(describing: hostPaneHere))")
+expect("one that goes to a tab of the same other machine can (slice 3)", joins(tab(1, nil, host: "peer-id"), tab(2, w1, host: "peer-id")) == nil)
+expect("a pane of one machine can't join a tab of a third", joins(tab(1, nil, host: "peer-id"), tab(2, w1, host: "other-id"))?.contains("only Mac-B's tabs") == true)
+expect("a locked tab of the other machine says why, as one of this Mac's does", joins(tab(1, nil, host: "peer-id"), tab(2, w1, host: "peer-id", lock: "Take over to change this tab.")) == "Take over to change this tab.")
 expect("a locked target says why", joins(tab(1, nil), tab(2, w1, lock: "Take over to change this tab.")) == "Take over to change this tab.")
 expect("a locked source says why, whatever the target", joins(tab(1, nil, lock: "Take over to change this tab."), tab(2, w1)) == "Take over to change this tab.")
 expect("a target that is closing takes nothing", joins(tab(1, nil), tab(2, w1, unavailable: true)) != nil)
@@ -231,6 +234,83 @@ let toUnopenedSwap = [PaneMove.HostMove(pane: a, from: "T1", to: "T9"), PaneMove
 expect("a tab that gives its only pane to a tab not open here and takes one stays; the one that only gives goes",
        PaneMove.hostEmptied(open: [(tab: "T1", panes: [a], others: 0), (tab: "T2", panes: [c], others: 0)], moves: toUnopenedSwap) == ["T2"])
 expect("a tab no move leaves is never emptied", PaneMove.hostEmptied(open: [(tab: "T2", panes: [], others: 0)], moves: oneWay).isEmpty)
+
+// MARK: What a viewing Mac asks a host
+
+let hostTab = "11111111-0000-0000-0000-000000000001"
+func wired(_ ask: PeerMoveAsk) -> PeerMoveAsk? { PeerJSON.decode(PeerMoveAsk.self, from: PeerJSON.line(ask)) }
+let places: [PaneMove.Place] = [.beside(b, axis: row, first: false), .beside(c.uppercased(), axis: col, first: true), .band(axis: col, first: false), .band(axis: row, first: true), .swap(with: d)]
+for place in places {
+    let back = wired(PeerMoveAsk(into: hostTab, place: place))?.plan
+    let lowered: PaneMove.Place = switch place {
+    case .beside(let pane, let axis, let first): .beside(pane.lowercased(), axis: axis, first: first)
+    case .band, .swap: place
+    }
+    expect("an ask for a tab and a place survives the wire and reads back as the place: \(place)", back == .join(tab: hostTab, place: lowered), "\(String(describing: back))")
+}
+expect("an ask with no tab is a tab of its own, and survives the wire", wired(PeerMoveAsk(into: nil, place: nil))?.plan == .newTab)
+expect("a tab and no place is no plan", PeerMoveAsk(into: hostTab, place: nil).plan == nil)
+expect("a place and no tab is no plan", PeerMoveAsk(into: nil, place: .band(axis: row, first: false)).plan == nil)
+expect("a tab that isn't an id is no plan", PeerMoveAsk(into: "tab", place: .band(axis: row, first: false)).plan == nil)
+expect("a place that names a pane that isn't an id is no plan", PeerMoveAsk(into: hostTab, place: .swap(with: "pane")).plan == nil && PeerMoveAsk(into: hostTab, place: .beside("pane", axis: row, first: false)).plan == nil)
+expect("an axis the layouts don't have is no plan", PeerMoveAsk(into: hostTab, place: .band(axis: "diagonal", first: false)).plan == nil && PeerMoveAsk(into: hostTab, place: .beside(b, axis: "", first: false)).plan == nil)
+expect("a place the build doesn't know is no plan", PeerJSON.decode(PeerMoveAsk.self, from: "{\"into\":\"\(hostTab)\",\"place\":\"corner\"}")?.plan == nil)
+expect("a pane already in the tab it was to join, or alone when it was to be a tab of its own, is where the ask put it",
+       PaneMove.alreadyMoved(into: hostTab.uppercased(), now: hostTab, panes: 3) && PaneMove.alreadyMoved(into: nil, now: a, panes: 1))
+expect("one in another tab, or in a tab of several when it was to be alone, is not", !PaneMove.alreadyMoved(into: hostTab, now: a, panes: 1) && !PaneMove.alreadyMoved(into: nil, now: a, panes: 2))
+var moveRequest = PeerRequest(.movePane)
+moveRequest.tab = a
+moveRequest.pane = b
+moveRequest.move = PeerMoveAsk(into: hostTab, place: .band(axis: row, first: true))
+let decodedMove = PeerJSON.decode(PeerRequest.self, from: PeerJSON.line(moveRequest))
+expect("a move request carries its ask", decodedMove?.op == .movePane && decodedMove?.move == moveRequest.move && decodedMove?.tab == a && decodedMove?.pane == b)
+expect("it is a Mac's alone: a listed device is refused it", PeerProtocol.isMacsOnly(.movePane))
+expect("an older build doesn't know the operation, so it answers Unknown request and reads no field of it", PeerJSON.decode(PeerRequest.self, from: "{\"v\":35,\"op\":\"movePaneNext\"}") == nil)
+expect("and the request needed no protocol bump", PeerProtocol.version == 35 && !PeerProtocol.answersAnyVersion(.movePane))
+
+// MARK: A headless host's records
+
+let sIDa = "aaaaaaaa-1111-0000-0000-00000000000a", tIDb = "bbbbbbbb-1111-0000-0000-00000000000b"
+let rA = "aaaaaaaa-2222-0000-0000-00000000000a", rB = "bbbbbbbb-2222-0000-0000-00000000000b", rC = "cccccccc-2222-0000-0000-00000000000c", rD = "dddddddd-2222-0000-0000-00000000000d", rGone = "eeeeeeee-2222-0000-0000-00000000000e"
+func hostRecords(apart: Set<String> = []) -> [PaneMove.HostRecord] {
+    [PaneMove.HostRecord(id: rA, tab: sIDa, origin: "Mac-B", open: true, apart: apart.contains(rA)),
+     PaneMove.HostRecord(id: rB, tab: sIDa, origin: "Mac-B", open: true),
+     PaneMove.HostRecord(id: rC, tab: tIDb, origin: nil, open: true, apart: apart.contains(rC)),
+     PaneMove.HostRecord(id: rD, tab: tIDb, origin: nil, open: true),
+     PaneMove.HostRecord(id: rGone, tab: sIDa, origin: "Mac-B", open: false)]
+}
+func hostTabs(sourcePanes: Layout) -> [PaneMove.HostTab] { [PaneMove.HostTab(id: sIDa, layout: sourcePanes), PaneMove.HostTab(id: tIDb, layout: split(row, 0.5, leaf(rC), leaf(rD)))] }
+let sTwo = split(row, 0.5, leaf(rA), leaf(rB)), sOne = leaf(rA)
+func rehomed(_ pane: String, _ source: Layout, _ plan: PeerMoveAsk.Plan, apart: Set<String> = [], records: [PaneMove.HostRecord]? = nil) -> PaneMove.Rehomed {
+    PaneMove.rehome(pane, from: PaneMove.HostTab(id: sIDa, layout: source), plan: plan, among: hostTabs(sourcePanes: source), records: records ?? hostRecords(apart: apart), newTab: "cccccccc-3333-0000-0000-00000000000c")
+}
+let joinPlan = PeerMoveAsk.Plan.join(tab: tIDb, place: .beside(rC, axis: row, first: false))
+if case .done(let made) = rehomed(rB, sTwo, joinPlan) {
+    expect("a pane joining a tab names it, and the source keeps its other pane", made.records.first { $0.id == rB }?.tab == tIDb && made.source == leaf(rA) && made.target.id == tIDb && made.target.layout.panes.contains(rB))
+    expect("it takes the tab's origin, here none", made.records.first { $0.id == rB }?.origin == nil && made.records.first { $0.id == rA }?.origin == "Mac-B")
+    expect("the source's ended record stays with it while the source has an open pane", made.records.first { $0.id == rGone }?.tab == sIDa)
+} else { expect("a move into another tab is made", false) }
+if case .done(let made) = rehomed(rA, sOne, joinPlan, records: hostRecords().filter { $0.id != rB }) {
+    expect("a tab whose last open pane left is no tab", made.source == nil)
+    expect("its ended records go to the tab the pane joined, so Recent lists no tab that ended nothing and Reopen starts no pane the user closed", made.records.first { $0.id == rGone }?.tab == tIDb && made.records.first { $0.id == rA }?.tab == tIDb)
+    expect("no record names the emptied tab", !made.records.contains { $0.tab == sIDa })
+} else { expect("the last pane of a tab can move out", false) }
+if case .done(let made) = rehomed(rB, sTwo, .newTab) {
+    expect("a tab of its own names the new id, keeps the pane's origin and leaves the source's ended record in the source", made.records.first { $0.id == rB }?.tab == "cccccccc-3333-0000-0000-00000000000c"
+           && made.records.first { $0.id == rB }?.origin == "Mac-B" && made.records.first { $0.id == rGone }?.tab == sIDa && made.source == leaf(rA) && made.target.layout == leaf(rB))
+} else { expect("a pane of a tab of several can have a tab of its own", false) }
+expect("a pane alone in its tab can't be given a tab of its own", rehomed(rA, sOne, .newTab) == .refused)
+if case .done(let made) = rehomed(rB, sTwo, .join(tab: tIDb, place: .swap(with: rC))) {
+    expect("a swap trades the two panes' tabs, each taking the origin of the tab it joined, and nothing closes",
+           made.records.first { $0.id == rB }?.tab == tIDb && made.records.first { $0.id == rC }?.tab == sIDa && made.records.first { $0.id == rC }?.origin == "Mac-B" && made.source != nil)
+} else { expect("a swap across tabs is made", false) }
+expect("a run nobody opened or a test's receiver in the source takes part in no move", rehomed(rB, sTwo, joinPlan, apart: [rA]) == .apart && rehomed(rB, sTwo, .newTab, apart: [rA]) == .apart)
+expect("nor does one in the target", rehomed(rB, sTwo, joinPlan, apart: [rC]) == .apart)
+expect("but one in a tab the move doesn't touch is no reason", { if case .done = rehomed(rB, sTwo, .newTab, apart: [rC]) { true } else { false } }())
+expect("a pane that isn't in the source, an ended one, a tab that isn't open and the source itself are refused",
+       rehomed(rD, sTwo, joinPlan) == .noPane && rehomed(rGone, sTwo, joinPlan) == .noPane && rehomed(rB, sTwo, .join(tab: "ffffffff-1111-0000-0000-00000000000f", place: .band(axis: row, first: false))) == .noTab
+       && rehomed(rB, sTwo, .join(tab: sIDa, place: .band(axis: row, first: false))) == .noTab)
+expect("a place naming a pane the target hasn't is refused", rehomed(rB, sTwo, .join(tab: tIDb, place: .beside(rA, axis: row, first: false))) == .refused)
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-move: \(failures) of \(cases) cases failed\n".utf8))

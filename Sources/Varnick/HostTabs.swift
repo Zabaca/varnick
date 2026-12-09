@@ -277,6 +277,7 @@ extension LauncherModel {
     /// does. On the host that is locked while a card shows another machine in control; elsewhere, a tab with nothing to take is the host's.
     func layoutLockReason(of tab: ClaudeTab) -> String? {
         guard let host = tab.host else { return tab.sessions.contains(where: \.isHeldElsewhere) ? "Take over to change this tab." : nil }
+        if movingOnHost.contains(tab.id) { return "A move of a pane of this tab is on its way to \(PeerManager.shared.name(of: host)): wait for it." }
         if tab.inControl { return nil }
         return tab.sessions.contains(where: \.runsInZmx) ? "Take over to change this tab." : "Only \(PeerManager.shared.name(of: host)) changes this tab."
     }

@@ -1,8 +1,8 @@
 import Foundation
 
 // The pure rules of moving a pane to another tab (option 01 of `panes-cant-leave-their-tab`), which `make check-move` covers: the picker's rows and refusals, where the pane lands
-// and what the source is left with, the origin it takes, what is under a pane dragged out of its tab, and which panes a Mac viewing a host's tabs finds moved.
-// `LauncherModel.movePane` does the moving.
+// and what the source is left with, the origin it takes, what is under a pane dragged out of its tab, which panes a Mac viewing a host's tabs finds moved, and what a viewing Mac
+// asks a host to do (`PeerMoveAsk`). `LauncherModel.movePane` does the moving.
 
 public enum PaneMove {
     // MARK: What the picker lists
@@ -67,20 +67,22 @@ public enum PaneMove {
         return rows
     }
 
-    /// Why the pane of `source` can't be moved at all, or nil. A pane of another machine's tab can't be (slice 3), and the sentence says which way is open; `machine` is that Mac's name.
+    /// Why the pane of `source` can't be moved at all, or nil: its tab can't take part, or its layout is locked (another machine controls it, or a move of it is on its way to its host).
+    /// A pane of another machine's tab moves like any other, through that machine (slice 3), so its host is no reason; `machine` is the pane's machine, nil for this Mac.
     public static func refusal<ID: Hashable>(of source: TabFacts<ID>, pane: String, machine: String?) -> String? {
         if source.unavailable { return "This tab can't take part in a move right now: it is closing, or it isn't one to rearrange." }
-        if source.host != nil {
-            return "\(pane) runs on \(machine ?? "another machine"): its panes can't be moved to another tab yet. Move tab moves the whole tab."
-        }
         return source.lock
     }
 
-    /// Why `pane` of `source` can't join the tab `target`, or nil: it can't be moved at all (`refusal(of:pane:machine:)`), the tab runs on another machine (a pane joins only tabs of
-    /// the machine it runs on), or the tab can't take a pane. The one reading the picker's choice, a drop and the drag's ghost share, so they can't disagree.
+    /// Why `pane` of `source` can't join the tab `target`, or nil: it can't be moved at all (`refusal(of:pane:machine:)`), the tab runs on another machine than the pane does (a pane joins
+    /// only tabs of the machine it runs on; `machine` and `targetMachine` are the names, nil for this Mac), or the tab can't take a pane. The one reading the picker's choice, a drop and
+    /// the drag's ghost share, so they can't disagree.
     public static func refusal<ID: Hashable>(of source: TabFacts<ID>, pane: String, machine: String?, joining target: TabFacts<ID>, targetMachine: String?) -> String? {
         if let reason = refusal(of: source, pane: pane, machine: machine) { return reason }
-        guard target.host == source.host else { return "\(pane) runs on this Mac: it can join only this Mac's tabs. Drop it on a strip to give it a tab of its own." }
+        guard target.host == source.host else {
+            let home = machine ?? "this Mac"
+            return "\(pane) runs on \(home): it can join only \(home)'s tabs. Drop it on a strip to give it a tab of its own."
+        }
         return refusal(of: target, pane: pane, machine: targetMachine)
     }
 
@@ -240,6 +242,166 @@ public enum PaneMove {
             let staying = tab.panes.filter { pane in !leaving.contains { $0.pane.lowercased() == pane.lowercased() } }
             return staying.count + tab.others + arriving.count == 0 ? tab.tab : nil
         }
+    }
+}
+
+// MARK: What a viewing Mac asks a host
+
+/// What `movePane` asks of a host: the tab the pane joins (`into`; nil: a tab of its own) and where in it. The host works the layouts out from its own tabs, not the asker's.
+public struct PeerMoveAsk: Codable, Equatable, Sendable {
+    public var into: String?
+    /// `beside`, `band` or `swap`.
+    public var place: String?
+    /// `beside` and `swap`: the pane of `into` the place is relative to.
+    public var pane: String?
+    /// `beside` and `band`: `sideBySide` or `stacked`, and whether the moved pane comes first.
+    public var axis: String?
+    public var first: Bool?
+
+    public init(into: String?, place: PaneMove.Place?) {
+        self.into = into?.lowercased()
+        switch place {
+        case nil: break
+        case .beside(let pane, let axis, let first): (self.place, self.pane, self.axis, self.first) = ("beside", pane.lowercased(), axis, first)
+        case .band(let axis, let first): (self.place, self.axis, self.first) = ("band", axis, first)
+        case .swap(let with): (self.place, self.pane) = ("swap", with.lowercased())
+        }
+    }
+
+    /// What the host does: a tab of its own for the pane, or the pane joining a tab at a place.
+    public enum Plan: Equatable {
+        case newTab
+        case join(tab: String, place: PaneMove.Place)
+    }
+
+    /// The plan, nil when the ask names a place it can't read, or a tab with none (a host refuses it).
+    public var plan: Plan? {
+        guard let into else { return place == nil ? .newTab : nil }
+        guard UUID(uuidString: into) != nil, let place else { return nil }
+        func known(_ axis: String?) -> String? { axis == PeerLayout.sideBySide || axis == PeerLayout.stacked ? axis : nil }
+        switch place {
+        case "beside":
+            guard let pane, UUID(uuidString: pane) != nil, let axis = known(axis) else { return nil }
+            return .join(tab: into.lowercased(), place: .beside(pane, axis: axis, first: first ?? false))
+        case "band":
+            guard let axis = known(axis) else { return nil }
+            return .join(tab: into.lowercased(), place: .band(axis: axis, first: first ?? false))
+        case "swap":
+            guard let pane, UUID(uuidString: pane) != nil else { return nil }
+            return .join(tab: into.lowercased(), place: .swap(with: pane))
+        default:
+            return nil
+        }
+    }
+}
+
+extension PaneMove {
+    /// Whether a pane found in the tab `tab` (holding `panes`) is where an ask would put it: in the tab it was to join, or alone in its tab. A request met twice answers as the first did; a
+    /// pane that was alone for another reason answers the same, which is what was asked.
+    public static func alreadyMoved(into: String?, now tab: String, panes: Int) -> Bool {
+        if let into { return into.lowercased() == tab.lowercased() }
+        return panes == 1
+    }
+}
+
+// MARK: A headless host's records
+
+extension PaneMove {
+    /// What a headless host's record says that a move reads.
+    public struct HostRecord: Equatable {
+        public var id: String
+        /// The tab it is in.
+        public var tab: String
+        public var origin: String?
+        /// Not ended.
+        public var open: Bool
+        /// A run nobody opened, or a test's receiver: its tab takes no part in a move.
+        public var apart: Bool
+
+        public init(id: String, tab: String, origin: String?, open: Bool, apart: Bool = false) {
+            self.id = id
+            self.tab = tab
+            self.origin = origin
+            self.open = open
+            self.apart = apart
+        }
+    }
+
+    /// An open tab of a headless host and how it is laid out.
+    public struct HostTab: Equatable {
+        public var id: String
+        public var layout: PeerLayout
+
+        public init(id: String, layout: PeerLayout) {
+            self.id = id
+            self.layout = layout
+        }
+    }
+
+    /// What a move left a headless host with.
+    public struct Rehoming: Equatable {
+        /// Every record, in the order it came, with the tab and origin it has now.
+        public var records: [HostRecord]
+        /// The source tab's layout after; nil when its last open pane left, and the tab is no tab.
+        public var source: PeerLayout?
+        /// The target tab, the new one's id when the pane got a tab of its own.
+        public var target: HostTab
+    }
+
+    public enum Rehomed: Equatable {
+        case done(Rehoming)
+        /// The source or the target isn't an open tab.
+        case noTab
+        /// The pane isn't in the source tab.
+        case noPane
+        /// The layouts can't hold the move.
+        case refused
+        /// A tab it touches is a run nobody opened or a test's receiver.
+        case apart
+    }
+
+    /// The move of `pane` out of `source` into another of the open `tabs` or a tab of its own (`newTab` is its id), over the host's `records`, worked out before anything is written. The pane
+    /// takes the origin of the tab it joins. A tab left with no open pane is no tab, and its ended records go to the tab the pane joined (else Recent would list a tab that ended nothing, and
+    /// Reopen start panes the user closed); a tab of its own leaves them in the source.
+    public static func rehome(_ pane: String, from source: HostTab, plan: PeerMoveAsk.Plan, among tabs: [HostTab], records: [HostRecord], newTab: String) -> Rehomed {
+        let pane = pane.lowercased(), sourceID = source.id.lowercased()
+        let source = HostTab(id: sourceID, layout: source.layout.lowercased())
+        guard source.layout.panes.contains(pane), records.contains(where: { $0.id == pane && $0.open }) else { return .noPane }
+        var target: HostTab
+        var left: PeerLayout?
+        var traded: String?
+        switch plan {
+        case .newTab:
+            guard source.layout.panes.count > 1 else { return .refused }
+            target = HostTab(id: newTab, layout: .leaf(pane))
+            left = source.layout.removing(pane)
+        case .join(let into, let place):
+            guard into.lowercased() != sourceID, let joined = tabs.first(where: { $0.id.lowercased() == into.lowercased() }) else { return .noTab }
+            guard let arranged = arrange(pane, from: source.layout, into: joined.layout, at: place) else { return .refused }
+            target = HostTab(id: joined.id.lowercased(), layout: arranged.target)
+            left = arranged.source
+            if case .swap(let with) = place { traded = with.lowercased() }
+        }
+        let touched = Set([sourceID, target.id])
+        guard !records.contains(where: { $0.open && $0.apart && touched.contains($0.tab.lowercased()) }) else { return .apart }
+        var records = records
+        func origins(of ids: [String]) -> [String?] { ids.compactMap { id in records.first { $0.id == id } }.map(\.origin) }
+        if case .join = plan {
+            let others = target.layout.panes.filter { $0 != pane && $0 != traded }
+            let wanted = origin(of: records.first { $0.id == pane }?.origin, joining: origins(of: others))
+            var next: String?
+            if let traded { next = origin(of: records.first { $0.id == traded }?.origin, joining: origins(of: (left?.panes ?? []).filter { $0 != traded })) }
+            for index in records.indices {
+                if records[index].id == pane { records[index].origin = wanted }
+                if records[index].id == traded { records[index].origin = next }
+            }
+        }
+        for index in records.indices {
+            if records[index].id == pane { records[index].tab = target.id }
+            else if records[index].id == traded { records[index].tab = sourceID }
+            else if left == nil, !records[index].open, records[index].tab.lowercased() == sourceID { records[index].tab = target.id }
+        }
+        return .done(Rehoming(records: records, source: left, target: target))
     }
 }
 

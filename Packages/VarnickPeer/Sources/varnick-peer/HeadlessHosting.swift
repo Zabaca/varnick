@@ -1,9 +1,9 @@
 import Foundation
 import VarnickPeer
 
-// What a headless host does for the requests its app does on a Mac: `start`, `resume`, `end`, `arrange`, `projects`,
+// What a headless host does for the requests its app does on a Mac: `start`, `resume`, `end`, `arrange`, `movePane`, `projects`,
 // `agents`, and the tab lists. The Mac's equivalents are `LauncherModel.hostStart`, `hostResume`,
-// `hostResumeConversation`, `hostEnd`, `hostArrange`, `hostProjects` and `hostAgents`, `PeerFollow.fill`,
+// `hostResumeConversation`, `hostEnd`, `hostArrange`, `hostMovePane`, `hostProjects` and `hostAgents`, `PeerFollow.fill`,
 // `PeerOpenTabs.list` and `PeerRecentTabs.list`. Every request that reads the records reconciles them
 // with zmx first (`StateFolder.reconcile`). Nothing here ends a session by itself, or starts one unasked.
 
@@ -25,6 +25,7 @@ extension HeadlessPeerHost {
         case .restartPane: return .reply(restartPane(request, by: by))
         case .done: return .reply(done(request, by: by))
         case .arrange: return .reply(arrange(request, by: by))
+        case .movePane: return .reply(movePane(request, by: by))
         case .reopen: return .reply(reopen(request, by: by))
         case .projects: return .reply(projects())
         case .agents: return .reply(agents(folder: request.folder))
@@ -390,6 +391,52 @@ extension HeadlessPeerHost {
             case .done: return .success()
             case .noTab: return .failure("That tab isn't open on \(self.name)")
             case .refused: return .failure("That layout doesn't hold the tab's panes")
+            }
+        } catch {
+            return stateFailure(error)
+        }
+    }
+
+    // MARK: movePane
+
+    /// `movePane` (option 01 of `panes-cant-leave-their-tab`, slice 3): the machine in control of both tabs moves a pane to another tab or into a tab of its own (`moveRecord`), and its zmx
+    /// session takes the new tab's origin. A request met twice answers as the first did.
+    private func movePane(_ request: PeerRequest, by: String) -> PeerReply {
+        guard let source = request.tab?.lowercased(), UUID(uuidString: source) != nil, let pane = request.pane?.lowercased(), UUID(uuidString: pane) != nil,
+              let plan = request.move?.plan else {
+            return .failure("The request needs a tab, a pane and where it goes")
+        }
+        state.reconcile()
+        do {
+            let found = try state.snapshot()
+            if let now = found.sessions.first(where: { $0.id == pane && $0.ended == nil })?.tabID {
+                let panes = HeadlessTabs.record(of: now, sessions: found.sessions, tabs: found.tabs)?.layout.panes.count ?? 0
+                if PaneMove.alreadyMoved(into: request.move?.into, now: now, panes: panes), now != source || request.move?.into == nil {
+                    var reply = PeerReply.success()
+                    if request.move?.into == nil { reply.tab = now }
+                    return reply
+                }
+                if now != source { return .failure("That pane isn't in that tab on \(name) any more") }
+            }
+        } catch {
+            return stateFailure(error)
+        }
+        if let denied = controlled(tab: source, by: by) { return denied }
+        if case .join(let into, _) = plan, let denied = controlled(tab: into, by: by) { return denied }
+        do {
+            switch try state.moveRecord(pane, from: source, to: plan) {
+            case .done(let tab, let origins):
+                for (id, origin) in origins {
+                    guard let uuid = UUID(uuidString: id), Zmx.labels(of: Zmx.sessionName(uuid)) != nil, !Zmx.setOrigin(Zmx.sessionName(uuid), to: origin) else { continue }
+                    FileHandle.standardError.write(Data("varnick-peer: zmx wouldn't relabel session \(id) with the origin of the tab it moved to\n".utf8))
+                }
+                var reply = PeerReply.success()
+                reply.tab = tab
+                return reply
+            case .noTab: return .failure("That tab isn't open on \(name)")
+            case .noPane: return .failure("That pane isn't in that tab on \(name) any more")
+            case .refused: return .failure("That tab's layout couldn't take the pane. Nothing was moved.")
+            case .apart: return .failure("This tab can't take part in a move right now: it is closing, or it isn't one to rearrange.")
             }
         } catch {
             return stateFailure(error)

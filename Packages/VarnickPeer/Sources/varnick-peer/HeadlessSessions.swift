@@ -203,6 +203,52 @@ extension StateFolder {
         }
     }
 
+    /// What `moveRecord` made of a move.
+    enum Moved {
+        /// Made. `tab` is the id of the tab made for the pane, when one was; `origins` is each record whose origin changed with its new one, for the caller to write on its zmx session.
+        case done(tab: String?, origins: [(id: String, origin: String?)])
+        case noTab, noPane, refused
+        /// A tab it touches is a run nobody opened or a test's receiver.
+        case apart
+    }
+
+    /// Moves a record to another tab or a tab of its own (`PaneMove.rehome` decides) in one step under the lock. A Mac host's equivalent is `LauncherModel.hostMovePane`.
+    func moveRecord(_ pane: String, from source: String, to plan: PeerMoveAsk.Plan, newTab: String = UUID().uuidString.lowercased()) throws -> Moved {
+        try locked(exclusive: true) {
+            var sessions = try readSessions()
+            var tabs = try readTabs()
+            guard let from = HeadlessTabs.record(of: source, sessions: sessions, tabs: tabs) else { return .noTab }
+            var open: [PaneMove.HostTab] = []
+            for id in Set(sessions.filter { $0.ended == nil }.map(\.tabID)) {
+                if let tab = HeadlessTabs.record(of: id, sessions: sessions, tabs: tabs) { open.append(PaneMove.HostTab(id: id, layout: tab.layout)) }
+            }
+            var joined: HeadlessTab?
+            if case .join(let into, _) = plan { joined = HeadlessTabs.record(of: into.lowercased(), sessions: sessions, tabs: tabs) }
+            let before = sessions.map { PaneMove.HostRecord(id: $0.id, tab: $0.tabID, origin: $0.origin, open: $0.ended == nil, apart: $0.runUnopened == true || $0.messageTest == true) }
+            switch PaneMove.rehome(pane, from: PaneMove.HostTab(id: source, layout: from.layout), plan: plan, among: open, records: before, newTab: newTab) {
+            case .noTab: return .noTab
+            case .noPane: return .noPane
+            case .refused: return .refused
+            case .apart: return .apart
+            case .done(let made):
+                var origins: [(id: String, origin: String?)] = []
+                for (index, record) in made.records.enumerated() where record != before[index] {
+                    if PaneMove.relabels(from: before[index].origin, to: record.origin) { origins.append((record.id, record.origin)) }
+                    sessions[index].origin = record.origin
+                    // A record is a tab of its own under its id when it names none. The name a moved record carried was its old tab's.
+                    sessions[index].tab = record.id == record.tab ? nil : record.tab
+                    if record.tab != before[index].tab, record.open { sessions[index].tabName = nil }
+                }
+                tabs.removeAll { $0.id == source || $0.id == made.target.id }
+                tabs.append(HeadlessTab(id: made.target.id, layout: made.target.layout, name: joined?.name, origin: joined?.origin ?? sessions.first { $0.id == pane }?.origin))
+                if let layout = made.source { tabs.append(HeadlessTab(id: source, layout: layout, name: from.name, origin: from.origin)) }
+                try writeSessions(sessions)
+                try writeTabs(tabs)
+                return .done(tab: { if case .newTab = plan { made.target.id } else { nil } }(), origins: origins)
+            }
+        }
+    }
+
     /// Changes the record with this id, and writes only if the change altered it. False when there is none.
     @discardableResult
     func update(_ id: String, _ change: (inout HeadlessSession) -> Void) throws -> Bool {
