@@ -13,11 +13,12 @@ public enum Stage {
     }
 
     /// Where a tab lands. `wanted` is the window that was aimed at (the window the launcher was brought up from, or the opener's: it may be in a hidden Space, where the tab waits
-    /// unshown); when no such window exists (`all`), the current Space's key window `key`, else that Space's first window (`inSpace`, in creation order), else a new window.
-    public static func landing<W: Hashable>(wanted: W?, all: [W], key: W?, inSpace: [W]) -> Landing<W> {
+    /// unshown); when no such window exists (`all`), the current Space's key window `key`, else that Space's first window (`inSpace`, in creation order), else a new window. A window in
+    /// `pending` (⌘⇧N made it for the launcher and it is still empty) takes only a tab aimed at it: any other tab would end its being new under the launcher, so the rest pass it by.
+    public static func landing<W: Hashable>(wanted: W?, all: [W], key: W?, inSpace: [W], pending: Set<W> = []) -> Landing<W> {
         if let wanted, all.contains(wanted) { return .window(wanted) }
-        if let key, inSpace.contains(key) { return .window(key) }
-        if let first = inSpace.first { return .window(first) }
+        if let key, inSpace.contains(key), !pending.contains(key) { return .window(key) }
+        if let first = inSpace.first(where: { !pending.contains($0) }) { return .window(first) }
         return .newWindow
     }
 

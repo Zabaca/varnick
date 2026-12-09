@@ -956,7 +956,8 @@ extension LauncherModel {
     func landingWindow(wanted: TabSurface?, quietly: Bool = false) -> TabSurface {
         let all = windowSurfaces.compactMap(\.id)
         let key = keySurface.id.flatMap { id in currentSpaceWindows.contains { $0.id == id } ? id : nil }
-        switch Stage.landing(wanted: wanted?.id, all: all, key: key, inSpace: currentSpaceWindows.compactMap(\.id)) {
+        let pending = Set(currentSpaceWindows.filter { WindowTabs.isPendingNew(made: $0.isNew, tabs: tabs(in: $0).count) }.compactMap(\.id))
+        switch Stage.landing(wanted: wanted?.id, all: all, key: key, inSpace: currentSpaceWindows.compactMap(\.id), pending: pending) {
         case .window(let id): return windowSurfaces.first { $0.id == id } ?? stageSurface
         case .newWindow:
             let displays = Self.currentDisplays()

@@ -418,6 +418,10 @@ expect("a tab aimed at a window that exists lands there, even in a hidden Space"
 expect("a tab nobody aimed lands in the current Space's key window", Stage.landing(wanted: nil, all: ["a", "b", "h"], key: "b", inSpace: ["a", "b"]) == .window("b"))
 expect("a tab aimed at a window that is gone lands as one nobody aimed", Stage.landing(wanted: "gone", all: ["a", "b"], key: "b", inSpace: ["a", "b"]) == .window("b"))
 expect("with no key window in the Space it lands in the Space's first window", Stage.landing(wanted: nil, all: ["a", "b", "h"], key: "h", inSpace: ["a", "b"]) == .window("a") && Stage.landing(wanted: nil, all: ["a", "b"], key: nil, inSpace: ["b", "a"]) == .window("b"))
+expect("a window ⌘⇧N made and left empty takes only a tab aimed at it", Stage.landing(wanted: "n", all: ["a", "n"], key: "n", inSpace: ["a", "n"], pending: ["n"]) == .window("n")
+    && Stage.landing(wanted: nil, all: ["a", "n"], key: "n", inSpace: ["a", "n"], pending: ["n"]) == .window("a")
+    && Stage.landing(wanted: nil, all: ["n", "a"], key: nil, inSpace: ["n", "a"], pending: ["n"]) == .window("a")
+    && Stage.landing(wanted: nil, all: ["n"], key: "n", inSpace: ["n"], pending: ["n"]) == .newWindow)
 expect("with no window in the Space a window is made, though other Spaces have some", Stage.landing(wanted: nil, all: ["h"], key: nil, inSpace: [String]()) == .newWindow && Stage.landing(wanted: nil as String?, all: [String](), key: nil, inSpace: [String]()) == .newWindow)
 
 let windowA = sid(70), windowB = sid(71)

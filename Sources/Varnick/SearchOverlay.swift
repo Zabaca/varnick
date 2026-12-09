@@ -245,6 +245,13 @@ extension LauncherModel {
         // Closed for good over the stage (the caller keying the stage, as esc and the view's own close do; a swap or a switch names nobody): with no window Varnick has nothing left to
         // show, so it hides, and the show shortcut brings the launcher up again. A card's answer decides for itself (`AppDelegate.cardAnsweredNo`).
         if over.isStage, surface?.isStage == true, content != .card, Stage.hidesWhenClosed(windowsInSpace: currentSpaceWindows.count), VarnickShown.isUp, !cardIsUp { onDismiss() }
+        // Windows made quietly while Varnick was shown but not active wait unseen: with none of the Space's visible, closing the stage's launcher would leave Varnick shown with
+        // nothing on screen. They come in, and one has the keyboard.
+        else if over.isStage, surface?.isStage == true, content != .card, !cardIsUp, VarnickShown.isUp,
+                !currentSpaceWindows.isEmpty, !currentSpaceWindows.contains(where: { $0.window?.isVisible == true }) {
+            for window in currentSpaceWindows { window.window?.orderFront(nil) }
+            showSpace(nil)
+        }
     }
 
     /// Esc: an overlay closes and the keyboard goes back to the pane that had it; closed over the stage it hides Varnick. In the `:` list the first press only clears back to the
