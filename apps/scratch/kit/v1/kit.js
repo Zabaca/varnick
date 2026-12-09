@@ -220,9 +220,10 @@
       s.marks = s.marks.filter(worded);
       s.last = (s.last || []).filter(worded);
       s.cleared = (s.cleared || []).filter(worded);
-      // A round that was sent leaves the page when it next loads, and is kept as the last round.
-      const sent = s.marks.filter((m) => m.r < s.round);
-      if (sent.length) { s.last = sent; s.marks = s.marks.filter((m) => m.r >= s.round); s.cleared = []; }
+      // A round that was sent leaves the page when it next loads, and is kept as the last round, whether its marks were cleared since or not (an Undo must not bring them back).
+      const kept = (m) => m.r >= s.round;
+      const sent = [...s.cleared, ...s.marks].filter((m) => !kept(m));
+      if (sent.length) { s.last = sent; s.marks = s.marks.filter(kept); s.cleared = s.cleared.filter(kept); }
       stores.set(name, s);
       if (sent.length || before !== s.marks.length + s.last.length + s.cleared.length) save(s);
       return s;
@@ -541,16 +542,18 @@
         return x;
       });
       b.undo = button("Undo", "Take back the last mark", "undo", undo);
-      // A press ends where the pointer is let go, on the button or off it, or cancelled; the click that follows a release on the button comes before the timer, so a later Undo, from the keyboard, is a new one.
-      b.undo.addEventListener("pointerdown", () => {
+      // A press ends at its own click, or at the next pointerdown or keydown anywhere (a press let go off the button has no click), so an Undo from the keyboard later is a new one. No timer: a tap's
+      // blur and click may come a task after its pointerup.
+      b.undo.addEventListener("pointerdown", (start) => {
         const mine = (pressing = { removed: false });
-        const over = () => {
-          doc.removeEventListener("pointerup", over, true);
-          doc.removeEventListener("pointercancel", over, true);
-          setTimeout(() => { if (pressing === mine) pressing = null; }, 0);
+        const over = (e) => {
+          if (e === start) return;
+          doc.removeEventListener("pointerdown", over, true);
+          doc.removeEventListener("keydown", over, true);
+          if (pressing === mine) pressing = null;
         };
-        doc.addEventListener("pointerup", over, true);
-        doc.addEventListener("pointercancel", over, true);
+        doc.addEventListener("pointerdown", over, true);
+        doc.addEventListener("keydown", over, true);
       });
       b.clear = button("Clear", "Remove every mark; Undo brings them back", "clear", clear);
       b.hide = button("Hide", "Hide or show the marks", "hide", () => set({ hide: !ui.hide }));

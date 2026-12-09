@@ -47,8 +47,8 @@ export const galleryFiles = { pieces: "gallery.json", examples: "examples.jsx" }
 
 const scriptReader = new Bun.Transpiler({ loader: "js" });
 
-/** A classic script as the transpiler reads it, which has no comments (and no code that does nothing, such as a string on a line of its own): a path is named in it only where the script uses it. */
-export const withoutComments = (script: string): string => scriptReader.transformSync(script);
+/** A classic script as the transpiler writes it: its comments are gone, and so is code that cannot run (an `if (false)` body, a string statement that is no directive, which only the first of a body is), so a path counts only where the script could use it. */
+const withoutComments = (script: string): string => scriptReader.transformSync(script);
 
 /** The files of a version its script loads by path (the markup layer's stylesheet), sorted: a page's script fetches them, so a version that loses one breaks its pages. */
 export const filesNamedBy = (script: string): string[] =>

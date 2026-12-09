@@ -584,38 +584,60 @@ describe("Undo and Clear", () => {
     expect(page.snapshot().marks).toEqual([]);
   });
 
-  test("a press on Undo that is let go off the button, or cancelled, does not swallow a later Undo from the keyboard", async () => {
-    const letGo = (page: ReturnType<typeof load>, type: string) => (page.doc.listeners[type] ?? []).slice().forEach((f) => f({}));
-    for (const type of ["pointerup", "pointercancel"]) {
+  describe("the press on Undo that blurs an empty note", () => {
+    // A stroke, then an empty note open, then the press: what each order of events leaves.
+    const pressed = () => {
       const page = load({ build: figure() });
       draw(page, [[150, 100], [250, 150]]);
       page.press("note");
       over(page).dispatch("pointerdown", at(300, 200));
       page.frame();
-      const field = page.doc.active!;
-      page.find("undo")[0].dispatch("pointerdown");
-      field.blur();
-      letGo(page, type);
-      await new Promise((r) => setTimeout(r, 0));
-      // No click came: the press is over, and the Undo from the keyboard is its own.
-      page.press("undo");
-      expect(page.snapshot().marks).toEqual([]);
-    }
-  });
+      return { page, field: page.doc.active!, undo: page.find("undo")[0] };
+    };
+    const every = (page: ReturnType<typeof load>, type: string, event: object = {}) => (page.doc.listeners[type] ?? []).slice().forEach((f) => f(event));
+    const kinds = (page: ReturnType<typeof load>) => page.snapshot().marks.map((m: any) => m.kind);
 
-  test("a release on the button is followed by its click, which is still the same press", async () => {
-    const page = load({ build: figure() });
-    draw(page, [[150, 100], [250, 150]]);
-    page.press("note");
-    over(page).dispatch("pointerdown", at(300, 200));
-    page.frame();
-    const field = page.doc.active!;
-    page.find("undo")[0].dispatch("pointerdown");
-    field.blur();
-    (page.doc.listeners.pointerup ?? []).slice().forEach((f) => f({}));
-    page.press("undo");
-    expect(page.snapshot().marks.map((m: any) => m.kind)).toEqual(["stroke"]);
-    await new Promise((r) => setTimeout(r, 0));
+    test("a mouse press: pointerdown, pointerup, blur and click in one task take back the note only", () => {
+      const { page, field, undo } = pressed();
+      undo.dispatch("pointerdown");
+      every(page, "pointerup");
+      field.blur();
+      page.press("undo");
+      expect(kinds(page)).toEqual(["stroke"]);
+    });
+
+    test("a tap: a task boundary between the pointerup and the blur and click does not make it two Undos", async () => {
+      const { page, field, undo } = pressed();
+      undo.dispatch("pointerdown");
+      every(page, "pointerup");
+      await new Promise((r) => setTimeout(r, 0));
+      field.blur();
+      page.press("undo");
+      expect(kinds(page)).toEqual(["stroke"]);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    test("a press let go off the button, or cancelled, has no click: a keyboard Undo after a key is its own", async () => {
+      for (const type of ["pointerup", "pointercancel"]) {
+        const { page, field, undo } = pressed();
+        undo.dispatch("pointerdown");
+        field.blur();
+        every(page, type);
+        await new Promise((r) => setTimeout(r, 0));
+        every(page, "keydown", { key: "Enter" });
+        page.press("undo");
+        expect(kinds(page)).toEqual([]);
+      }
+    });
+
+    test("a press that has no click is over at the next pointerdown anywhere", () => {
+      const { page, field, undo } = pressed();
+      undo.dispatch("pointerdown");
+      field.blur();
+      every(page, "pointerdown");
+      page.press("undo");
+      expect(kinds(page)).toEqual([]);
+    });
   });
 
   test("Undo pressed while a note with words is open takes back that note, once", () => {
@@ -803,6 +825,23 @@ describe("Send and rounds", () => {
     again.press("last");
     expect(again.find("svg")[0].querySelectorAll("path").filter((p) => p.attrs["data-last"])).toHaveLength(1);
     expect(again.find("pin").some((p) => p.attrs["data-last"] === "true")).toBe(true);
+  });
+
+  test("a round that was sent and then cleared is still the last round after the reload, and Undo does not bring it back live", async () => {
+    const page = load({ build: figure() });
+    draw(page, [[150, 100], [250, 150]]);
+    note(page, 300, 200, "swap the picture");
+    await page.press("send");
+    await new Promise((r) => setTimeout(r, 0));
+    page.press("clear");
+    expect(page.snapshot().marks).toEqual([]);
+    const again = load({ storage: page.storage, session: page.session, build: figure() });
+    expect(again.snapshot().last.map((m: any) => m.kind)).toEqual(["stroke", "note"]);
+    expect(again.snapshot().marks).toEqual([]);
+    expect(again.find("undo")[0].disabled).toBe(true);
+    again.press("undo");
+    expect(again.snapshot().marks).toEqual([]);
+    expect(stored(again).cleared).toEqual([]);
   });
 
   test("a Send that was not taken (no session) leaves the round open", async () => {
