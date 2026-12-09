@@ -2,7 +2,8 @@
 problem: closed-panes-leave-their-processes-running
 title: Resources lists what ended panes left running, with a Stop
 summary: Resources gets a group, "Left by ended panes", of the processes that still carry the name of a pane's zmx session that no longer runs, with their memory and age, a Stop on each and a Stop all. Varnick ends none of them by itself. It covers what option 01 cannot reach, and the backlog from before it.
-status: proposed
+status: rejected
+reason: The user chose option 03 on 2026-12-08 (relayed by the lead), in his words "end now auto": what ended panes left running is ended without him looking at a list. He was told what option 03 costs before choosing (it will sometimes end a shared helper, a tunnel, or an app a session launched and he still uses).
 ---
 
 ## Solution

@@ -2,7 +2,7 @@
 problem: closed-panes-leave-their-processes-running
 title: Varnick ends by itself whatever still names an ended pane
 summary: When a pane ends, and at every launch, Varnick ends without asking every process that carries the name of a pane's zmx session that no longer runs, except zmx's own and what ignores hangup. Nothing for the user to look at, and it ends some things that were meant to stay.
-status: proposed
+status: accepted
 ---
 
 ## Solution
@@ -36,4 +36,4 @@ Builds on option 01. The same processes option 02 lists are ended instead of lis
 
 ## Further Notes
 
-- Not recommended. Option 02 gives the same reach with the choice left to the user; this one can be chosen later, once the list has shown for a while what it would end.
+- Written as not recommended: option 02 gave the same reach with the choice left to the user. The user chose this one on 2026-12-08 ("end now auto", relayed by the lead), after being told in plain words what it costs: it will sometimes end a shared helper, a tunnel, or an app a session launched and he still uses, as 16 of the 64 in the cleanup by hand were.
