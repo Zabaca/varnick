@@ -310,6 +310,10 @@ final class PanelAccess {
     private func show(_ args: PanelArguments, _ model: LauncherModel, caller: UUID) throws -> (String, String) {
         let given = ["pane", "command"].filter { !(args[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
         guard given.count == 1, let kind = given.first, let value = args[kind]?.trimmingCharacters(in: .whitespaces) else {
+            // An older MCP server still offers `view`: say it is gone, and why, rather than the generic line.
+            if given.isEmpty, !(args["view"] ?? "").trimmingCharacters(in: .whitespaces).isEmpty {
+                throw PanelRefusal.bad("`view` was removed: the search and the session board are overlays that take the keyboard, so a session cannot open them (read the board with board_read). Give one of pane or command")
+            }
             throw PanelRefusal.bad("Give one of pane or command")
         }
         let visible = VarnickShown.isUp

@@ -186,7 +186,7 @@ struct TabWindowView: View {
         .overlay(alignment: .bottom) {
             if let note = surface.note {
                 Text(note)
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .padding(.horizontal, 12).padding(.vertical, 7)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
@@ -736,16 +736,16 @@ extension LauncherModel {
 
     /// A new tab window filling `display`, shown.
     @discardableResult
-    func openWindow(on display: TabWindowPlacement.Display) -> TabSurface {
-        openWindow(wanted: .filling(display, among: Self.currentDisplays()))
+    func openWindow(on display: TabWindowPlacement.Display, quietly: Bool = false) -> TabSurface {
+        openWindow(wanted: .filling(display, among: Self.currentDisplays()), quietly: quietly)
     }
 
     /// A new tab window where `wanted` says, shown, in the current Space.
     @discardableResult
-    func openWindow(wanted: TabWindowPlacement.Wanted) -> TabSurface {
+    func openWindow(wanted: TabWindowPlacement.Wanted, quietly: Bool = false) -> TabSurface {
         let surface = makeSurface(id: UUID(), wanted: wanted, space: currentSpaceID)
         windowSurfaces.append(surface)
-        makeWindow(for: surface, placing: true)
+        makeWindow(for: surface, placing: true, quietly: quietly)
         return surface
     }
 
@@ -763,7 +763,7 @@ extension LauncherModel {
         }
     }
 
-    private func makeWindow(for surface: TabSurface, placing: Bool) {
+    private func makeWindow(for surface: TabSurface, placing: Bool, quietly: Bool = false) {
         let host = NSHostingView(rootView: TabWindowView(model: self, surface: surface))
         host.sizingOptions = []
         // Round the real window surface so corners and shadow match the SwiftUI shape, as the panel's do.
@@ -777,8 +777,9 @@ extension LauncherModel {
         surface.window = window
         if placing { placeWindow(surface, stepped: windowSurfaces.filter { $0 !== surface && $0.displaced }.count) }
         // A window made by the user comes up with the Space they are in; a restored one is shown by the launch's show. One made while Varnick is hidden (a tab nobody aimed, with no
-        // window to land in) waits for the next show.
-        if placing, VarnickShown.isUp { window.orderFront(nil) }
+        // window to land in) waits for the next show. `quietly` is a window made for a tab the person did not ask for (a paired Mac's, a session's): it is ordered in only while
+        // Varnick is the active app, or it would come up over the app the person is working in, though the Space is up.
+        if placing, VarnickShown.isUp, !quietly || NSApp.isActive { window.orderFront(nil) }
     }
 
     /// The frame the surface's wish comes to now (`TabWindowPlacement.place`), set without taking it for the user's move.
@@ -874,7 +875,7 @@ extension LauncherModel {
         let first = moving.first { !$0.isHiddenRun }
         if let first { activate(first) }
         // Nothing left in the Space to show: Varnick hides, as closing the launcher over the stage does.
-        if inCurrent, currentSpaceWindows.isEmpty {
+        if inCurrent, Stage.hidesWhenClosed(windowsInSpace: currentSpaceWindows.count) {
             if VarnickShown.isUp { onDismiss() }
             return
         }
@@ -952,7 +953,7 @@ extension LauncherModel {
 
     /// The window a tab nobody aimed lands in (`Stage.landing`): the one aimed at (the window the launcher was brought up from, or the opener's, which may be in another Space, where
     /// the tab waits), else the current Space's key window, else its first, else a new one on the main display. A tab made for a run nobody has opened takes none until it is shown.
-    func landingWindow(wanted: TabSurface?) -> TabSurface {
+    func landingWindow(wanted: TabSurface?, quietly: Bool = false) -> TabSurface {
         let all = windowSurfaces.compactMap(\.id)
         let key = keySurface.id.flatMap { id in currentSpaceWindows.contains { $0.id == id } ? id : nil }
         switch Stage.landing(wanted: wanted?.id, all: all, key: key, inSpace: currentSpaceWindows.compactMap(\.id)) {
@@ -961,10 +962,25 @@ extension LauncherModel {
             let displays = Self.currentDisplays()
             guard let main = displays.first(where: \.isMain) ?? displays.first else {
                 // No display to fill (none is listed): a window with no wish, which `replaceWindows` places when one comes.
-                return openWindow(wanted: TabWindowPlacement.Wanted(displayID: nil, displayName: nil))
+                return openWindow(wanted: TabWindowPlacement.Wanted(displayID: nil, displayName: nil), quietly: quietly)
             }
-            return openWindow(on: main)
+            return openWindow(on: main, quietly: quietly)
         }
+    }
+
+    /// A tab the person did not ask for and that is not shown (a paired Mac's start, open, resume or reopen here): in a window by the landing rule, appended, and shown in that window
+    /// only if the window had no tab on screen. Brings nothing forward and takes no activation (`quietly`). The one place such a tab gets its window: every path that makes a tab
+    /// but `addTab` and the user's own reopen goes through here, so no tab but an unopened run (`ClaudeTab.isHiddenRun`) is ever in no window.
+    func appendUnaimed(_ tab: ClaudeTab) {
+        tab.windowID = tab.isHiddenRun ? nil : landingWindow(wanted: nil, quietly: true).id
+        tabs.append(tab)
+        showIfAlone(tab)
+    }
+
+    /// A window with nothing on screen shows the tab that landed in it.
+    func showIfAlone(_ tab: ClaudeTab) {
+        let surface = surface(of: tab)
+        if !surface.isStage, surface.shown == nil { surface.shown = tab }
     }
 
     /// The window `tab` is in, given one when it has none (a run nobody had opened, now shown): by the landing rule.

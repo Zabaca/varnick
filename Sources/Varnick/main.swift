@@ -978,7 +978,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // An overlay is up (the person came back to Varnick, or a window came forward under it): the keyboard is in it, not in a window beneath.
             overlay.makeKeyAndOrderFront(nil)
             model.focusToken += 1
-        } else if key.isStage {
+        } else if Stage.showBrings(windowsInSpace: model.currentSpaceWindows.count) == .launcher {
             // No window in the Space: the launcher over the main display. It never makes a second one over a card.
             if launcher, !model.cardIsUp { model.openSearchOverlay(over: model.stageSurface) }
         } else {

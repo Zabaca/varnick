@@ -129,13 +129,12 @@ Anything else leaves only when you turn it on:
   others use or that runs programs you don't trust ([details](docs/privacy-and-security.md#the-phone-page)).
 - **A model server** you name gets your searches, your prompts and the text it embeds, and nothing goes past it.
 
-Claude sessions in Varnick's panes can also, with no switch, read what Varnick's own panel shows: whether it is open, which tab, pane or
-board is in it, which has the keyboard, the session board's cards (every session's title, folder, turn and
-note), the text on the screen of any terminal pane, other sessions' and shells' too, whatever it shows, and can switch the panel to the search, the
-board or a pane. They can press keys in the panel while it is open and you are not typing in
+Claude sessions in Varnick's panes can also, with no switch, read what Varnick shows: whether it is up, which tab and pane each window shows, what is over it (the launcher, the
+board, Settings, Resources or a card), which has the keyboard, the session board's cards (every session's title, folder, turn and
+note), the text on the screen of any terminal pane, other sessions' and shells' too, whatever it shows, and can show a pane's tab or run a command that opens a tab (not the search or the board, which take the keyboard). They can press keys in the launcher or the board while Varnick has the keyboard and you are not typing in
 it, but never the ones that end, mark done or restart a session, start one, quit or paste. They can also open a pane beside their own and close
 the ones they opened, and a session that reads a page pane is given an address with which it can drive every page in Varnick, logged in as you are
-(it has no password and stays up for 30 minutes after the last read, so any program on this Mac can use it meanwhile). They can search your Claude sessions, browsing history and bookmarks as the panel does, read another session's prompts and
+(it has no password and stays up for 30 minutes after the last read, so any program on this Mac can use it meanwhile). They can search your Claude sessions, browsing history and bookmarks as the launcher does, read another session's prompts and
 Claude's replies (never tool output), and open what they find as Return does. What they read, history addresses included, goes to Anthropic
 with the session. It needs no permission.
 

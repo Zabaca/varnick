@@ -12,6 +12,9 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
 - **Your Claude Code transcripts.** It reads every transcript under `~/.claude/projects`, to list your sessions
   and make your prompts searchable, and keeps the last thing Claude wrote after each prompt (cut at 1,000
   characters), which only the search by meaning reads.
+- **A copy of a saved-tabs file Varnick could not read.** If `sessions.json` (your open tabs and their prompts) cannot be decoded at launch, Varnick starts with none open and first keeps a copy
+  beside it, `sessions.unreadable-<date>-<time>.json` in `~/Library/Application Support/Varnick/`, with the same contents (prompts included), so a later save cannot lose them. Nothing sends or
+  prunes it; delete it by hand when you no longer need it.
 - **What you say and hear, while Listening is on.** It records the microphone and the Mac's system audio and
   writes what it transcribes, on this Mac, to the day's transcript file, and copies that text, never the sound, to
   the Macs you paired (see [Paired Macs](#paired-macs)). The one exception is the audio of a

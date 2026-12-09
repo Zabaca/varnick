@@ -571,9 +571,13 @@ struct SessionStore {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let state = try? decoder.decode(State.self, from: data) else {
-            // The first save after this writes an empty state over the file: a copy is kept beside it, once, so the tabs in it can be read back by hand or by a build that decodes it.
-            let kept = url.deletingLastPathComponent().appendingPathComponent("sessions.unreadable.json")
-            if !FileManager.default.fileExists(atPath: kept.path) { try? data.write(to: kept, options: .atomic) }
+            // The first save after this writes an empty state over the file: a copy is kept beside it, named for the time, so the tabs in it can be read back by hand or by a build that
+            // decodes it, and a later failure never lands on an earlier copy. An empty file holds nothing to keep.
+            if !data.isEmpty {
+                let stamp = Date().formatted(.verbatim("\(year: .defaultDigits)\(month: .twoDigits)\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)", timeZone: .current, calendar: .current))
+                let kept = url.deletingLastPathComponent().appendingPathComponent("sessions.unreadable-\(stamp).json")
+                try? data.write(to: kept, options: .atomic)
+            }
             return nil
         }
         return state

@@ -1402,8 +1402,8 @@ struct SettingsView: View {
     /// Folder picker over Settings; empty when cancelled.
     private func pickFolders(multiple: Bool, from start: String) -> [String] {
         // Settings is the overlay's: the keyboard goes back to it, whichever window it is over.
-        let panel = NSApp.windows.first { $0 is SearchOverlayWindow && $0.isVisible }
-        defer { panel?.makeKeyAndOrderFront(nil) }
+        let overlay = NSApp.windows.first { $0 is SearchOverlayWindow && $0.isVisible }
+        defer { overlay?.makeKeyAndOrderFront(nil) }
         let open = NSOpenPanel()
         open.canChooseDirectories = true
         open.canChooseFiles = false

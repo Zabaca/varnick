@@ -127,7 +127,7 @@ enum PanelMCP {
             + "opens a tab, or while a tab shows.",
         properties: [
             "pane": ["type": "string", "description": "A pane's id from panel or board_read (s1…): shows its tab with that pane focused (a tab with a maximized pane shows its whole split again first). A card's id from board_read shows its tab, with its most urgent session focused."],
-            "command": ["type": "string", "description": "A ! command's name, run as pressing Return on its row does: \(commands) . Not listen, record, kanban or resources: they turn on the microphone, record the screen and open an overlay that takes the keyboard."],
+            "command": ["type": "string", "description": "A ! command's name, run as pressing Return on its row does: \(commands). Not listen, record, kanban or resources: they turn on the microphone, record the screen and open an overlay that takes the keyboard."],
         ]))
 
     private static let keys = tool("keys", PanelToolSpec(

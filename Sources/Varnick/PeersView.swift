@@ -13,7 +13,7 @@ struct PeersSettingsView: View {
     /// Why the last Add or Remove of a device didn't happen.
     @State private var deviceMessage: String?
     /// Whether the panel is on screen. Closing it only hides it, so the view stays alive.
-    @State private var panelVisible = true
+    @State private var overlayVisible = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -89,10 +89,10 @@ struct PeersSettingsView: View {
             }
             // One note: a file that can't be read first, then why the last Add or Remove didn't happen, then Find's.
             if let message = peers.devicesProblem ?? deviceMessage ?? peers.deviceMessage { note(message) }
-            PhonePageSettingsSection(visible: panelVisible)
+            PhonePageSettingsSection(visible: overlayVisible)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
-            if let window = note.object as? SearchOverlayWindow { panelVisible = window.occlusionState.contains(.visible) }
+            if let window = note.object as? SearchOverlayWindow { overlayVisible = window.occlusionState.contains(.visible) }
         }
         .task {
             OriginWatch.shared.fetchNow()
@@ -101,16 +101,16 @@ struct PeersSettingsView: View {
         }
         // While this section is on screen, each paired Mac is asked how it is every 20 seconds, and
         // at once when the panel comes back. Leaving the section or hiding the panel cancels the loop.
-        .task(id: panelVisible) {
-            while panelVisible, !Task.isCancelled {
+        .task(id: overlayVisible) {
+            while overlayVisible, !Task.isCancelled {
                 await peers.refreshAll()
                 guard !Task.isCancelled else { return }
                 try? await Task.sleep(for: .seconds(20))
             }
         }
         // The build reports (`PeerBuilds.poll`).
-        .task(id: panelVisible) {
-            guard panelVisible else { return }
+        .task(id: overlayVisible) {
+            guard overlayVisible else { return }
             await PeerBuilds.shared.poll()
         }
     }

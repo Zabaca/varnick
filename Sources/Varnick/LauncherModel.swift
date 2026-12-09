@@ -95,7 +95,7 @@ final class LauncherModel: ObservableObject {
     /// The surface a picker (the split picker or the move picker) was opened on: only that one draws it.
     @Published var pickerSurface: TabSurface?
     /// Shows the Space, every tab window together, with the keyboard in `keying` (nil: the window that had it last), or the launcher over the main display when the Space has none.
-    /// `forWindowSearch` keeps `searchTarget`. Set by the delegate.
+    /// Set by the delegate.
     var showSpace: (_ keying: TabSurface?) -> Void = { _ in }
     /// The window of the current Space that last had the keyboard: where a show puts it back (nil: the Space's first window, else the stage). One is kept for each Space
     /// (`keyedInSpace`, not saved), so a switch gives the keyboard back to where it was there (`Spaces.switching`).
@@ -1256,7 +1256,7 @@ final class LauncherModel: ObservableObject {
     }
 
     /// A command as ↩ on its row runs it and as a session's `show` runs it (`PanelAccess`); `show` leaves the query alone and passes
-    /// `focusing` false when the panel lacks the keyboard.
+    /// `focusing` false when no window of Varnick's has the keyboard.
     func run(_ command: LauncherCommand, clearingQuery: Bool = true, focusing: Bool = true) {
         // The board and Resources are overlays over the window the launcher was up over. `!listen` and `!record` leave the launcher up, and `!transcript` opens a tab, which closes
         // it (`activate`). `!kanban` typed in the launcher's overlay is the board's key (`toggleBoard(from:)`).
@@ -2376,10 +2376,10 @@ final class LauncherModel: ObservableObject {
         tab.awaitsHostTab = awaitsHostTab
         let wanted = surface ?? (show ? searchTarget : nil)
         // Not for a run nobody has opened (`ClaudeTab.isHiddenRun`): such a tab is homed when it is shown.
-        tab.windowID = tab.isHiddenRun ? nil : landingWindow(wanted: wanted).id
+        tab.windowID = tab.isHiddenRun ? nil : landingWindow(wanted: wanted, quietly: !show).id
         if show { searchTarget = nil }
         tabs.append(tab)
-        if show { activate(tab) }
+        if show { activate(tab) } else { showIfAlone(tab) }
         saveSessions()
         return tab
     }
@@ -3771,7 +3771,7 @@ final class LauncherModel: ObservableObject {
             tab = split.tab
         } else {
             tab = makeTab(PaneNode(session: session))
-            tabs.append(tab)
+            appendUnaimed(tab)
         }
         saveSessions()
         session.start()
@@ -3810,7 +3810,7 @@ final class LauncherModel: ObservableObject {
         let session = makeSession(record, resuming: false, query: "")
         session.startedFor = peer
         let tab = makeTab(PaneNode(session: session))
-        tabs.append(tab)
+        appendUnaimed(tab)
         saveSessions()
         session.start()
         var reply = await replyOnceRunning(session, in: project.path, tab: tab)
@@ -3978,7 +3978,7 @@ final class LauncherModel: ObservableObject {
         let session = makeSession(record, resuming: true, query: "")
         session.startedFor = peer
         let tab = makeTab(PaneNode(session: session), name: store.tabName(ofSession: conversation))
-        tabs.append(tab)
+        appendUnaimed(tab)
         saveSessions()
         session.start()
         return await replyOnceRunning(session, in: folder, tab: tab)
@@ -4100,7 +4100,7 @@ final class LauncherModel: ObservableObject {
         let root = node(layout.mapping { if $0.isClaude || $0.isShell { $0.origin = peer } })
         let tab = makeTab(root, id: closed.id, focused: root.leaves.first { $0.id == closed.focused }, name: closed.name, history: closed.history ?? [])
         tab.showsFiles = closed.showsFiles ?? false
-        tabs.append(tab)
+        appendUnaimed(tab)
         let panes = tab.sessions.filter(\.runsInZmx)
         for pane in panes { pane.startedFor = peer }
         saveSessions()
