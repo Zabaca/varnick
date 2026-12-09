@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { CALL_TIMEOUT, Cdp, LIMITS, pictureOf, placeOf, readMarks, readSnapshot, roundOf, type Mark, type Rect } from "../apps/scratch/skill/read-marks.ts";
+import { CALL_TIMEOUT, Cdp, LIMITS, OPEN_TIMEOUT, pictureOf, pageSocket, placeOf, readMarks, readSnapshot, roundOf, type Mark, type Rect } from "../apps/scratch/skill/read-marks.ts";
 import { removeTempFolders, tempFolder } from "./kit-test-helpers";
 
 const stops: (() => void)[] = [];
@@ -449,6 +449,104 @@ describe("a page the user is using, and a connection that can drop", () => {
     expect(round.pictures).toEqual(["cover.png"]);
     expect(round.text).toContain("the page could not be scrolled to it (it may be in a scroller of its own), so it is pictured only as far as it shows");
   });
+});
+
+describe("an endpoint or target that is no longer current fails within seconds and says to read the pane again", () => {
+  const script = join(import.meta.dir, "../apps/scratch/skill/read-marks.ts");
+  const hint = "call pane_read again for the pane's current endpoint and target";
+  /** A port where a connection is accepted and nothing is ever said: the way a stale endpoint hung. */
+  function silent() {
+    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {}, open() {} } });
+    stops.push(() => server.stop(true));
+    return server.port;
+  }
+  /** A port nothing listens on. */
+  function refused() {
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("no") });
+    const port = server.port;
+    server.stop(true);
+    return port;
+  }
+  const attempt = async (run: () => Promise<unknown>) => {
+    const started = Date.now();
+    const error = await run().then(() => null, (e: Error) => e);
+    return { error, took: Date.now() - started };
+  };
+  const failsFast = (result: { error: Error | null; took: number }, why: RegExp) => {
+    expect(result.error?.message).toMatch(why);
+    expect(result.error?.message).toContain(hint);
+    expect(result.took).toBeLessThan(2000);
+  };
+
+  test("the wait to connect is bounded by default, to a few seconds", () => {
+    expect(OPEN_TIMEOUT).toBeGreaterThan(500);
+    expect(OPEN_TIMEOUT).toBeLessThanOrEqual(5000);
+  });
+
+  test("a port that accepts the connection and never answers is given up on after the connect timeout", async () => {
+    const port = silent();
+    failsFast(await attempt(() => Cdp.connect(`ws://127.0.0.1:${port}/devtools/page/T1`, CALL_TIMEOUT, 150)), /no answer in 0\.15 s/);
+  }, 4000);
+
+  test("a server that takes the request and never answers the upgrade is given up on too", async () => {
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Promise<Response>(() => {}) });
+    stops.push(() => server.stop(true));
+    failsFast(await attempt(() => Cdp.connect(`ws://127.0.0.1:${server.port}/devtools/page/T1`, CALL_TIMEOUT, 150)), /no answer in 0\.15 s/);
+  }, 4000);
+
+  test("a refused port fails at once", async () => {
+    const port = refused();
+    failsFast(await attempt(() => Cdp.connect(`ws://127.0.0.1:${port}/devtools/page/T1`, CALL_TIMEOUT, 5000)), /couldn't connect to ws:\/\/127\.0\.0\.1:\d+\/devtools\/page\/T1/);
+  }, 4000);
+
+  test("a browser that no longer has the target refuses the upgrade, and that fails at once", async () => {
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("No such target id: OLD", { status: 500 }) });
+    stops.push(() => server.stop(true));
+    const result = await attempt(() => readMarks({ area: area().dir, out: area().out, socket: pageSocket(`http://127.0.0.1:${server.port}`, "OLD"), settle: 0, openTimeout: 5000 }));
+    failsFast(result, /couldn't connect to ws:\/\/127\.0\.0\.1:\d+\/devtools\/page\/OLD/);
+  }, 4000);
+
+  test("a server that closes the connection without a word fails at once", async () => {
+    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {}, open(socket) { socket.end(); } } });
+    stops.push(() => server.stop(true));
+    failsFast(await attempt(() => Cdp.connect(`ws://127.0.0.1:${server.port}/devtools/page/T1`, CALL_TIMEOUT, 5000)), /couldn't connect/);
+  }, 4000);
+
+  test("a page that opens the socket and never answers the first read is given up on after the same short wait, not the call timeout", async () => {
+    const base = pageWith([]);
+    base.intercept = () => "mute";
+    const stand = standIn(base);
+    const a = area();
+    failsFast(await attempt(() => readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0, openTimeout: 150 })), /no answer in 0\.15 s/);
+  }, 4000);
+
+  test("a round with a good endpoint is not held to the short wait after the first read", async () => {
+    const stand = standIn(pageWith([stroke(), note()]));
+    const a = area();
+    const round = await readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0, openTimeout: 150, timeout: 3000 });
+    expect(round.snapshot.marks).toHaveLength(2);
+  });
+
+  test("from the command line a silent endpoint exits non-zero with the advice, long before two minutes", async () => {
+    const port = silent();
+    const a = area();
+    const started = Date.now();
+    const proc = Bun.spawn([process.execPath, script, a.dir, `http://127.0.0.1:${port}`, "OLD", "--clip-origin", "page", "--out", a.out], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    expect(code).toBe(1);
+    expect(out).toBe("");
+    expect(err).toContain("error: read-marks: couldn't connect to ws://127.0.0.1:");
+    expect(err).toContain(hint);
+    expect(Date.now() - started).toBeLessThan(OPEN_TIMEOUT + 3000);
+  }, OPEN_TIMEOUT + 6000);
+
+  test("from the command line a refused port exits non-zero at once", async () => {
+    const a = area();
+    const proc = Bun.spawn([process.execPath, script, a.dir, `http://127.0.0.1:${refused()}`, "OLD", "--out", a.out], { stdout: "pipe", stderr: "pipe" });
+    const [err, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+    expect(code).toBe(1);
+    expect(err).toContain(hint);
+  }, 5000);
 });
 
 describe("where a round goes", () => {
