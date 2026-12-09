@@ -179,10 +179,10 @@ enum PanelKeys {
     /// Why a session may not press the key in any view, nil when the view decides: what no state could make safe. Checked for every key of a
     /// call before anything is sent. The monitor runs before the shortcuts, so each of these would act: the End session, Mark tab done
     /// and Restart session keys as bound; Varnick's own anywhere-shortcuts (`ScreenKeys.refusal`), which include Listening's; the keys that
-    /// start a terminal or open Settings, whose switches govern sessions; ⌘Q; and paste, which would put the user's clipboard where the
-    /// session can read it. The shortcuts are matched as the
+    /// start a terminal or open Settings, whose switches govern sessions; the Previous and Next Space keys while there are two or more Spaces; ⌘Q;
+    /// and paste, which would put the user's clipboard where the session can read it. The shortcuts are matched as the
     /// key monitor does (`Settings.action(for:)`), which also answers ⌘⇧= to a ⌘= binding.
-    @MainActor static func neverSent(_ key: PanelKey) -> String? {
+    @MainActor static func neverSent(_ key: PanelKey, spaceCount: Int) -> String? {
         if let why = ScreenKeys.refusal(of: key.combo) { return why }
         let refused: [ShortcutAction: String] = [
             .endPane: "ends a session", .doneSession: "marks a tab done", .restartSession: "restarts a session",
@@ -191,6 +191,10 @@ enum PanelKeys {
         ]
         if let action = Settings.shared.action(for: key.combo), let what = refused[action] {
             return "\(key.label) is bound to \"\(action.title)\", which \(what)"
+        }
+        // The Space keys are Varnick's only while there are two or more Spaces, as the ⌃⌥ digits are registered only then (`ScreenKeys.refusal`): with one, the key goes to the pane.
+        if spaceCount > 1, let action = Settings.shared.action(for: key.combo), action == .previousSpace || action == .nextSpace {
+            return "\(key.label) is bound to \"\(action.title)\", which switches Space, which a session may not do"
         }
         if key.givesControlCharacter {
             return "\(key.label) gives a control character, which a text field reads as an editing command and the search as ↩ or esc by another name"
@@ -265,7 +269,7 @@ extension PanelAccess {
         let (keys, asked) = try PanelKeys.parse(args)
         // What no state could make safe is refused before the first key goes.
         for key in keys {
-            if let why = PanelKeys.neverSent(key) { throw PanelRefusal.keysRefused(why) }
+            if let why = PanelKeys.neverSent(key, spaceCount: model.spaces.count) { throw PanelRefusal.keysRefused(why) }
         }
         await ScreenAccess.shared.acquire()
         defer { ScreenAccess.shared.release() }
@@ -312,7 +316,7 @@ extension PanelAccess {
         }
         // Composing at the start is the user's; later it may be the call's own characters, which the call reports, and the view's text rules apply.
         if first, (window.firstResponder as? NSTextView)?.hasMarkedText() == true { return "an input method is composing text in Varnick" }
-        if let why = PanelKeys.neverSent(key) ?? PanelViews.onScreen(model).refusal(of: key) { return why }
+        if let why = PanelKeys.neverSent(key, spaceCount: model.spaces.count) ?? PanelViews.onScreen(model).refusal(of: key) { return why }
         let uptime = ProcessInfo.processInfo.systemUptime
         let stamp = max(uptime, (postedStamps.last ?? 0) + PanelKeys.stampGap)
         guard let (down, up) = key.events(window: window, stamp: stamp) else { return "Varnick could not make the key event" }

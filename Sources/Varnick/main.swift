@@ -242,6 +242,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     self.model.toggleSettings()
                     return nil
                 case .nextWindow, .previousWindow: return nil
+                // From an overlay a switch closes it, as ⌃⌥ a digit does.
+                case .previousSpace, .nextSpace: return self.stepSpace(action == .nextSpace ? 1 : -1) ? nil : event
                 default: return event
                 }
             }
@@ -407,6 +409,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Swallowed with only one window up, as ⌘⇧[ is with one tab: the key must not reach the pane.
         case .nextWindow: model.focusWindow(by: 1)
         case .previousWindow: model.focusWindow(by: -1)
+        // Taken only while there are two or more Spaces: with one the key goes on to the pane, as if unbound.
+        case .previousSpace: return stepSpace(-1)
+        case .nextSpace: return stepSpace(1)
         case .newTerminalTab: model.newTerminalTab()
         case .renameTab where inSession: model.beginRename()
         // A tab window with no tab has no pane to end: the key closes the window, as its close button does (the keyboard goes where closing a keyed window sends it).
@@ -418,6 +423,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.activeSession?.paste()
         case .previousTab: model.cycleSession(-1)
         case .nextTab: model.cycleSession(1)
+        // A number with no tab in this window's strip leaves the key to the pane.
+        case .goToTab1, .goToTab2, .goToTab3, .goToTab4, .goToTab5, .goToTab6, .goToTab7, .goToTab8, .goToTab9: return model.goToTab(number: action.tabNumber ?? 0)
         case .toggleFiles where inSession: model.toggleFiles()
         // From a window with tabs the board is an overlay over it (`toggleBoard(from:)`), as the launcher is for ⌘N.
         case .sessionBoard: model.toggleBoard(from: surface)
@@ -501,6 +508,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func goToSpace(digit: Int) {
         guard let id = Spaces.space(forDigit: digit, among: model.spaces) else { return }
         goToSpace(id)
+    }
+
+    /// ⌘[ (`step` -1) and ⌘] (1): the Space before or after the current one in the list's order, wrapping round (`Spaces.neighbour`), through the same `goToSpace` as ⌃⌥ a digit. False with one Space:
+    /// the key is not taken. True with a card up: taken, and nothing done.
+    private func stepSpace(_ step: Int) -> Bool {
+        guard let id = Spaces.neighbour(of: model.currentSpaceID, by: step, among: model.spaces) else { return false }
+        goToSpace(id)
+        return true
     }
 
     /// Nothing while the Restart or Quit card is up, as ⌘` does: a switch makes another window key, which cancels the Quit card.

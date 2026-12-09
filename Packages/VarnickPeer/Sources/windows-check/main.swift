@@ -183,6 +183,13 @@ expect("the previous steps back", WindowFocus.cycle(from: "c", by: -1, in: ["a",
 expect("with one window there is nowhere to go", WindowFocus.cycle(from: "a", by: 1, in: ["a"]) == nil && WindowFocus.cycle(from: "a", by: 1, in: [String]()) == nil)
 expect("a window not in the order goes to the first forward and the last back", WindowFocus.cycle(from: "x", by: 1, in: ["a", "b"]) == "a" && WindowFocus.cycle(from: "x", by: -1, in: ["a", "b"]) == "b")
 
+// ⌘1 to ⌘9 on a strip.
+expect("⌘1 to ⌘8 are the 1st to 8th tab", (1...8).allSatisfy { TabNumber.index(of: $0, count: 12) == $0 - 1 })
+expect("⌘9 is the last tab, with twelve tabs, with nine and with one", TabNumber.index(of: 9, count: 12) == 11 && TabNumber.index(of: 9, count: 9) == 8 && TabNumber.index(of: 9, count: 1) == 0)
+expect("a number past the count has no tab", TabNumber.index(of: 4, count: 3) == nil && TabNumber.index(of: 2, count: 1) == nil && TabNumber.index(of: 3, count: 3) == 2 && TabNumber.index(of: 8, count: 7) == nil)
+expect("an empty strip has no tab for any number", (1...9).allSatisfy { TabNumber.index(of: $0, count: 0) == nil })
+expect("a number outside 1 to 9 is no tab", TabNumber.index(of: 0, count: 5) == nil && TabNumber.index(of: 10, count: 5) == nil && TabNumber.index(of: -1, count: 5) == nil)
+
 let fp = WindowRect(x: 100, y: 100, width: 760, height: 600)       // the panel, on the main display
 let fa = WindowRect(x: 1500, y: 200, width: 900, height: 640)      // a window on the right display
 let fb = WindowRect(x: -1800, y: 100, width: 900, height: 640)     // a window on the left display
@@ -335,6 +342,16 @@ expect("a digit past the last Space reaches none, and one in range reaches that 
        && Spaces.space(forDigit: 4, among: spaces) == sid(4) && Spaces.space(forDigit: 0, among: spaces) == nil && Spaces.space(forDigit: 10, among: spaces) == nil)
 expect("only the digits with a Space behind them are registered, up to nine", Spaces.registeredKeys(spaceCount: 2) == [1, 2] && Spaces.registeredKeys(spaceCount: 3) == [1, 2, 3] && Spaces.registeredKeys(spaceCount: 12) == Array(1...9))
 expect("with one Space (or none) no digit is registered, so the keys stay with the apps that have them", Spaces.registeredKeys(spaceCount: 1).isEmpty && Spaces.registeredKeys(spaceCount: 0).isEmpty)
+
+// ⌘[ and ⌘]: the Space before or after the current one, wrapping.
+expect("⌘] goes to the next Space in order and ⌘[ to the one before", Spaces.neighbour(of: sid(1), by: 1, among: spaces) == sid(2) && Spaces.neighbour(of: sid(3), by: -1, among: spaces) == sid(2)
+       && Spaces.neighbour(of: sid(2), by: 1, among: spaces) == sid(3))
+expect("⌘] on the last Space wraps to the first, and ⌘[ on the first to the last", Spaces.neighbour(of: spaces[spaces.count - 1].id, by: 1, among: spaces) == sid(1)
+       && Spaces.neighbour(of: sid(1), by: -1, among: spaces) == spaces[spaces.count - 1].id)
+expect("two Spaces: each key goes to the other", Spaces.neighbour(of: sid(1), by: 1, among: [spaces[0], spaces[1]]) == sid(2) && Spaces.neighbour(of: sid(1), by: -1, among: [spaces[0], spaces[1]]) == sid(2))
+expect("one Space, or none: the keys go nowhere and are not taken", Spaces.neighbour(of: sid(1), by: 1, among: [spaces[0]]) == nil && Spaces.neighbour(of: sid(1), by: -1, among: [spaces[0]]) == nil
+       && Spaces.neighbour(of: sid(1), by: 1, among: []) == nil)
+expect("a current Space not in the list goes to the first forward and the last back", Spaces.neighbour(of: sid(99), by: 1, among: spaces) == sid(1) && Spaces.neighbour(of: sid(99), by: -1, among: spaces) == spaces[spaces.count - 1].id)
 
 // What is the `:` list and what is a prompt.
 for typed in [":", ":w", ":Writing", ":Ops review", ":Space 1", ":a very long name for", ":é", ":日本語", ":2"] {

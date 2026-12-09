@@ -211,6 +211,19 @@ public enum BoardOverlay {
     }
 }
 
+/// ⌘1 to ⌘9 on the strip of one window.
+public enum TabNumber {
+    /// The index in a strip of `count` tabs of the tab ⌘`number` shows: the nth for 1 to 8, the last for 9 (as browsers do, whatever the count), nil when there is no such tab (a
+    /// number past the count, an empty strip, or a number outside 1 to 9), and then the key is not taken.
+    public static func index(of number: Int, count: Int) -> Int? {
+        switch number {
+        case 1...8: number <= count ? number - 1 : nil
+        case 9: count > 0 ? count - 1 : nil
+        default: nil
+        }
+    }
+}
+
 /// Moving the keyboard between the windows of the Space: the next window in the order they are cycled (⌘` and ⌘⇧`), and the window and pane a pane-focus key reaches
 /// when the window has no pane that way.
 public enum WindowFocus {

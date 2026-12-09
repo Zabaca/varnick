@@ -55,3 +55,12 @@ The panel is gone. Its tabs are in an ordinary window of a Space, no window is s
 - **Left in place on purpose:** `Spaces.Place.panel`, `Heir.panel` and the `panelExists` parameters stay in the pure rules, which the app calls with `false`, so a rule and its cases are not rewritten for a name; `panelDidShow` and the update's `panelHidden` answer keep their names.
 
 What each part does and refuses is in the guide (Spaces and windows), where-it-breaks (Windows) and the option's "As built (d)".
+
+## Amendment, 2026-12-09: ⌘[ and ⌘] step through the Spaces
+
+The user asked for ⌘[ and ⌘] to switch Spaces. Two more actions, Previous Space and Next Space, go to the Space before and after the current one in list order and wrap (`Spaces.neighbour`, checked). Unlike the nine digits they are in-app shortcuts, taken by the key monitor while a Varnick window or overlay has the keyboard, as ⌘` is; a system-wide ⌘[ would have taken the key from every app. That they are in-app only, not system-wide like the digits, was also decided on the user's behalf, not in their words. Decisions that need a reason:
+
+- **They are taken only while there are two or more Spaces,** as the digits are registered only then: with one Space the key reaches the pane, as if unbound. With two or more it is Varnick's, which means a page or a program in a pane no longer gets ⌘[ and ⌘]; the user rebinds the two actions to give them back. This is a choice made on the user's behalf from what they asked, not their words, and they may reverse it.
+- **A switch is the same switch:** they go through `goToSpace` and `switchSpace(to:)`, so the keyboard returns to the Space's last window, a Restart or Quit card makes them do nothing, and a pane drag, a picker and a rename (a Space's or a tab's, cancelled as losing focus cancels it) end.
+- **A session presses neither** while two or more Spaces exist (`PanelKeys.neverSent`), the same rule that refuses the registered digits.
+- **The menu shows no key for them,** since they do nothing outside a window.

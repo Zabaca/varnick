@@ -43,6 +43,8 @@ extension LauncherModel {
         // The launcher is no longer aimed at a window of the Space left: a prompt would open there and switch back. A rename ends without taking the keyboard.
         searchTarget = nil
         endSpaceRename(refocusing: false)
+        // A tab's rename is cancelled, as losing focus cancels it (`RenameField`): left set, it would make Panel access refuse every key.
+        renamingTab = nil
         pendingSplit = nil
         pendingMove = nil
         for each in surfaces { each.strip.closeList() }
