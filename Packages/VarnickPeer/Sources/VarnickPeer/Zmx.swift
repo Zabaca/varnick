@@ -83,23 +83,56 @@ public enum Zmx {
         return statuses(of: [name])[name] ?? PeerSessionStatus(running: false)
     }
 
-    /// Ends the pane's session and its process. Not found is fine: the process already ended.
+    /// Ends the pane's zmx session and its process, then what is still under that process (`endPane`). Not found is fine: the process
+    /// already ended.
     public static func kill(_ id: UUID) {
-        Task.detached(priority: .utility) { _ = run(["kill", sessionName(id)]) }
+        Task.detached(priority: .utility) { endPane(sessionName(id)) }
+    }
+
+    /// Ends a pane's zmx session and, for a Claude or an app pane, every process still under its program (`PaneProcesses`; option 01 of
+    /// `closed-panes-leave-their-processes-running`, ADR 0056): what a Claude session's commands started is in process sessions of its own, which
+    /// zmx's hangup never reaches. The processes are read first, and ended only once zmx has ended the zmx session or a listing that
+    /// came back no longer names it; when zmx can't say, nothing under the program is touched. The reading's listing has a time
+    /// limit, since a listing that never answered would otherwise keep this pane's kill from ever being sent: a
+    /// listing that fails or runs out leaves the kill as it always was, with nothing ended after it. Blocks on zmx, then for up to
+    /// `PaneProcesses.grace`.
+    private static func endPane(_ name: String) {
+        let processes = paneProcesses(of: [name], timeout: 2)[name] ?? .none
+        if run(["kill", name]) != nil || (!processes.members.isEmpty && listedSessions(timeout: 2)?.contains(name) == false) {
+            processes.end()
+        }
+    }
+
+    /// What is under each named zmx session's program now, for those zmx lists: read before one is ended, since ending it leaves
+    /// nothing to find them by. Empty when zmx can't be asked or doesn't answer in `timeout`. A terminal pane's has none
+    /// (`SessionTree.runsScript`).
+    private static func paneProcesses(of names: [String], timeout: TimeInterval) -> [String: PaneProcesses] {
+        guard let listing = listing(timeout: timeout) else { return [:] }
+        let roots = listing.filter { names.contains($0.name) && SessionTree.runsScript($0["cmd"]) }.compactMap { line in
+            line["pid"].flatMap { Int32($0) }.map { (name: line.name, pid: $0) }
+        }
+        guard !roots.isEmpty else { return [:] }
+        let processes = ProcessList.read()
+        return Dictionary(roots.map { ($0.name, PaneProcesses.read(under: $0.pid, among: processes)) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Ends the pane's session and waits until zmx no longer lists it, for a restart that starts a session of the same name. Nil once
     /// it is gone; otherwise why that couldn't be confirmed: zmx missing, not answering, or still listing it. Every call to zmx has
-    /// a time limit. Blocks, so never on the main thread.
+    /// a time limit. Once it is gone, what was under its program is ended too (`endPane` has why), before this returns, so a zmx
+    /// session started next under the same name shares nothing with it. Blocks, so never on the main thread.
     public static func endConfirmed(_ id: UUID, within seconds: TimeInterval = 5) -> String? {
         guard binary != nil else { return "zmx isn't installed next to Varnick" }
         let name = sessionName(id)
         let deadline = Date().addingTimeInterval(seconds)
+        let processes = paneProcesses(of: [name], timeout: max(0.5, deadline.timeIntervalSinceNow))[name] ?? .none
         var answered = false
         repeat {
             _ = run(["kill", name], timeout: max(0.5, deadline.timeIntervalSinceNow))
             if let listing = run(["ls", "--short"], timeout: max(0.5, deadline.timeIntervalSinceNow)) {
-                if !listing.split(separator: "\n").contains(where: { $0 == name }) { return nil }
+                if !listing.split(separator: "\n").contains(where: { $0 == name }) {
+                    processes.end()
+                    return nil
+                }
                 answered = true
             }
             usleep(100_000)
@@ -107,16 +140,18 @@ public enum Zmx {
         return answered ? "zmx still lists the session" : "zmx didn't answer"
     }
 
-    /// Same, waiting for zmx to finish: for a caller that goes on, or exits, right after it.
-    public static func killNow(_ id: UUID) { _ = run(["kill", sessionName(id)]) }
+    /// Same, waiting for zmx to finish and for what was under the program to end: for a caller that goes on, or exits, right after it.
+    public static func killNow(_ id: UUID) { endPane(sessionName(id)) }
 
     /// Ends every one of these panes' sessions and waits until zmx lists none of them: for End Sessions at Quit (the app's
     /// `LauncherModel.endSessionsAtQuit`), which would otherwise exit first. Returns the ones still listed when the time ran out, or all
     /// that were left when zmx stopped answering; empty once every one is gone, and without zmx, where there is nothing to end. Every
-    /// call to zmx has a time limit. Blocks until then.
+    /// call to zmx has a time limit. What was under the programs of the zmx sessions that are gone is ended together before this returns
+    /// (`endPane` has why), which the exit would otherwise outrun too. Blocks until then.
     public static func endConfirmed(all ids: [UUID], within seconds: TimeInterval = 10) -> [UUID] {
         guard binary != nil else { return [] }
         let deadline = Date().addingTimeInterval(seconds)
+        let processes = paneProcesses(of: ids.map(sessionName), timeout: max(0.5, deadline.timeIntervalSinceNow))
         var left = ids
         while !left.isEmpty {
             for id in left where Date() < deadline { _ = run(["kill", sessionName(id)], timeout: max(0.5, deadline.timeIntervalSinceNow)) }
@@ -127,6 +162,9 @@ public enum Zmx {
             guard !left.isEmpty, Date() < deadline else { break }
             usleep(100_000)
         }
+        // A zmx session still in `left` was never listed as gone: nothing under it is touched.
+        let listed = Set(left.map(sessionName))
+        PaneProcesses.joined(processes.filter { !listed.contains($0.key) }.map(\.value)).end()
         return left
     }
 
@@ -147,7 +185,7 @@ public enum Zmx {
             let labelled = listing.split(separator: "\n").map(String.init)
                 .filter { paneID($0) != nil }
                 .map { (name: $0, labels: run(["get", $0]) ?? "") }
-            for name in sessionsToKill(among: labelled, keeping: keep, sparing: peers) { _ = run(["kill", name]) }
+            for name in sessionsToKill(among: labelled, keeping: keep, sparing: peers) { endPane(name) }
         }
     }
 
@@ -245,8 +283,8 @@ public enum Zmx {
 
     /// The long listing. A Claude pane's command line spans lines, so only a line that starts with
     /// `name=` counts.
-    private static func listing() -> [ListedSession]? {
-        guard let listing = run(["ls"]) else { return nil }
+    private static func listing(timeout: TimeInterval? = nil) -> [ListedSession]? {
+        guard let listing = run(["ls"], timeout: timeout) else { return nil }
         return listing.split(separator: "\n").compactMap { line in
             let fields = line.drop { $0 == " " || $0 == "→" }.split(separator: "\t")
             guard let name = fields.first, name.hasPrefix("name=") else { return nil }
