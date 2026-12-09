@@ -178,7 +178,8 @@ final class PaneDrop: ObservableObject {
 enum PaneReach {
     /// The panes of the pane's own tab: the drag within it, as it always was.
     case own
-    /// Over nothing that takes a drop: part of a window (its header, its file tree), the dragged pane, a zone-less spot in another tab. A drop changes nothing.
+    /// Over nothing that takes a drop: part of a window beside its strip and panes (its header, its file tree), the pane's own tab in a strip, a gap beside a one-pane tab, a window
+    /// not laid out yet. A drop changes nothing.
     case nowhere
     /// Over a target that can't take the pane, and why.
     case refused(String)
@@ -217,7 +218,7 @@ final class PaneDrag: ObservableObject {
         guard let view = probe, let window = view.window else { return nil }
         return window.convertToScreen(view.convert(view.bounds, to: nil))
     }
-    /// Set by the model: no drag starts while the split picker shows.
+    /// Set by the model: no drag starts while a picker, the Restart card or the Quit card shows.
     var isBlocked: () -> Bool = { false }
     /// Set by the model (`LauncherModel.paneDragReach`): what is under the pointer once it has left this tab's panes. It also draws what the pointer is over beyond the tab: the ghost, a
     /// strip's tab or gap, the zones of another tab (`overTab`'s own overlay, which this drag sets).

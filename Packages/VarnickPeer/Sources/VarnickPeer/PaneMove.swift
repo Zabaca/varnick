@@ -80,7 +80,7 @@ public enum PaneMove {
     /// the machine it runs on), or the tab can't take a pane. The one reading the picker's choice, a drop and the drag's ghost share, so they can't disagree.
     public static func refusal<ID: Hashable>(of source: TabFacts<ID>, pane: String, machine: String?, joining target: TabFacts<ID>, targetMachine: String?) -> String? {
         if let reason = refusal(of: source, pane: pane, machine: machine) { return reason }
-        guard target.host == source.host else { return "\(pane) runs on this Mac: it can join only this Mac's tabs." }
+        guard target.host == source.host else { return "\(pane) runs on this Mac: it can join only this Mac's tabs. Drop it on a strip to give it a tab of its own." }
         return refusal(of: target, pane: pane, machine: targetMachine)
     }
 
@@ -167,6 +167,22 @@ public enum PaneMove {
             if let strip = window.strip, strip.holds(point) { return .strip(window: window.id) }
             if let panes = window.panes, panes.holds(point) { return .panes(window: window.id) }
             return .nowhere
+        }
+    }
+
+    /// What a pane let go over a gap of a strip does.
+    public enum GapDrop: Equatable {
+        /// The pane becomes a tab of its own there.
+        case newTab
+        /// The pane is its tab's only one, and that tab is in this strip: the tab moves to the gap, a reorder.
+        case reorder
+        /// The gap lies beside that tab: it would stay where it is.
+        case nothing
+
+        /// `gap` counts among the strip's tabs (0 is before the first); `own` is the dragged pane's tab's place among them, nil when it is not in this strip; `panes` is how many it holds.
+        public static func at(gap: Int, own: Int?, panes: Int) -> GapDrop {
+            guard panes == 1, let own else { return .newTab }
+            return gap == own || gap == own + 1 ? .nothing : .reorder
         }
     }
 

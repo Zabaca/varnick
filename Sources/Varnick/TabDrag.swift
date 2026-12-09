@@ -115,9 +115,8 @@ extension View {
         modifier(ReorderableTab(tab: tab, among: tabs ?? model.tabs, model: model, drag: model.tabDrag, axis: axis, place: place, enabled: enabled, detachingFrom: detachingFrom))
     }
 
-    /// Container of draggable tabs: shows where the dragged tab will land.
+    /// Container of draggable tabs: shows where the dragged tab, or a pane dragged over a gap of `strip` (`TabDrag.paneGap`), will land.
     /// `tabs` are the ones in the container, which begin at `base` among all the tabs.
-    /// `strip` is the one the container is of, which a pane dragged over a gap of it (`TabDrag.paneGap`) is drawn in.
     func tabDropMarker(_ drag: TabDrag, in tabs: [ClaudeTab], base: Int = 0, axis: Axis, strip: TabStrip? = nil) -> some View {
         modifier(TabDropMarker(drag: drag, tabs: tabs, base: base, axis: axis, strip: strip))
     }
@@ -187,7 +186,7 @@ private struct TabDropMarker: ViewModifier {
     let strip: TabStrip?
 
     /// Where the bar goes: along the axis, and across it the middle of the tab's row (a header that wraps has several). Nil when dropping there
-    /// changes nothing. A pane's gap is always a new place: the pane is no tab of the strip's.
+    /// changes nothing. A pane's gap is drawn where the drag put it: it holds back the gaps that change nothing (`PaneMove.GapDrop`).
     private var position: (along: CGFloat, across: CGFloat)? {
         let gap: Int
         if let pane = drag.paneGap, let strip, pane.strip === strip {

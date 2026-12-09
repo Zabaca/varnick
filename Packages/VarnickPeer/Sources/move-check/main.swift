@@ -141,7 +141,7 @@ func joins(_ from: PaneMove.TabFacts<Int>, _ into: PaneMove.TabFacts<Int>) -> St
 }
 expect("a pane of this Mac joins another of this Mac's tabs", joins(tab(1, nil), tab(2, w1)) == nil)
 let acrossMachines = joins(tab(1, nil), tab(2, w1, host: "peer-id"))
-expect("it can't join another machine's tab, and the sentence says it runs on this Mac", acrossMachines == "Claude runs on this Mac: it can join only this Mac's tabs.", "\(String(describing: acrossMachines))")
+expect("it can't join another machine's tab, and the sentence says it runs on this Mac and where a drop does work", acrossMachines == "Claude runs on this Mac: it can join only this Mac's tabs. Drop it on a strip to give it a tab of its own.", "\(String(describing: acrossMachines))")
 expect("a pane of another machine's tab is refused before the target is looked at", joins(tab(1, nil, host: "peer-id"), tab(2, w1))?.contains("Mac-B") == true)
 expect("so is one that goes to a tab of the same other machine, until slice 3", joins(tab(1, nil, host: "peer-id"), tab(2, w1, host: "peer-id")) != nil)
 expect("a locked target says why", joins(tab(1, nil), tab(2, w1, lock: "Take over to change this tab.")) == "Take over to change this tab.")
@@ -174,6 +174,15 @@ expect("a window's edge is inside it", spot(0, 0) == .panes(window: wa) && spot(
 expect("no windows is a window of its own wherever", PaneMove.DropSpot<UUID>.at((x: 1, y: 1), windows: []) == .newWindow)
 let gapWindow = PaneMove.DropWindow(id: wa, frame: rect(0, 0, 500, 300), strip: nil, tabs: [], panes: nil)
 expect("a window with neither strip nor panes (not laid out yet) takes nothing", PaneMove.DropSpot.at((x: 10, y: 10), windows: [gapWindow]) == .nowhere)
+
+// MARK: What a pane let go over a gap of a strip does
+
+expect("a pane of a tab of several becomes a tab of its own at any gap, its own strip's included", PaneMove.GapDrop.at(gap: 1, own: 1, panes: 3) == .newTab && PaneMove.GapDrop.at(gap: 0, own: nil, panes: 3) == .newTab)
+expect("a one-pane tab over a gap of a strip it is not in moves whole there: a new tab", PaneMove.GapDrop.at(gap: 2, own: nil, panes: 1) == .newTab)
+expect("a one-pane tab over the gaps beside itself stays where it is", PaneMove.GapDrop.at(gap: 1, own: 1, panes: 1) == .nothing && PaneMove.GapDrop.at(gap: 2, own: 1, panes: 1) == .nothing)
+expect("and over any other gap of its own strip it reorders", PaneMove.GapDrop.at(gap: 0, own: 1, panes: 1) == .reorder && PaneMove.GapDrop.at(gap: 3, own: 1, panes: 1) == .reorder)
+expect("the first and the last tab have their own two gaps beside them", PaneMove.GapDrop.at(gap: 0, own: 0, panes: 1) == .nothing && PaneMove.GapDrop.at(gap: 1, own: 0, panes: 1) == .nothing
+       && PaneMove.GapDrop.at(gap: 3, own: 2, panes: 1) == .nothing && PaneMove.GapDrop.at(gap: 0, own: 2, panes: 1) == .reorder)
 
 // MARK: The origin a pane takes
 

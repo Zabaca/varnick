@@ -269,10 +269,12 @@ The drag, on branch `pane-drag`: a pane dragged by its grip past its tab's panes
 
 **Built differently from this text**
 - **A new window made by a drop is sized as a tab's drop makes it,** 900 by 640 (or four fifths of the display) with the pointer over the middle of its top edge, and not filling the display. The spec says "a new window on that display"; this is the nearest existing drop, and Move pane's own "new window" row still fills a display.
-- **A target that refuses draws no zones.** The ghost says why, and a drop says it on the pane. A tab of another machine, a tab another machine controls and a tab being closed are the cases.
+- **A target that refuses draws no zones.** The ghost says why, and a drop says it on the pane. The cases are a tab of another machine, a tab another machine controls, a tab being closed, a run nobody opened and the voice session's (the picker leaves the last three out of its list; the drag, which can't hide a tab under the pointer, refuses them).
 - **The ghost is two lines and a little larger,** which the tab drag's ghost shares: a refusal is a sentence.
 - **The centre swap's focus.** In the tab the moved pane left, the pane that came in takes the focus when the moved one had it, without the keyboard, which goes with the moved pane.
 - **No drag past the tab's panes while the launcher's overlay is up,** since the strips report the overlay's list then; the within-tab drag goes on. No drag starts under the Restart or Quit card, as under a picker.
 - **Esc cancels the active drag of any tab,** not only the key window's, since the pointer may be over another window.
-- **A one-pane tab dropped on a gap in its own strip reorders itself,** the one case of a drop that moves no pane.
+- **A one-pane tab dropped on a gap in its own strip reorders itself,** the one case of a drop that moves no pane. The ghost says "Reorder tabs", and at the two gaps beside the tab, where it would stay, the bar and the ghost are hidden and a drop does nothing (`PaneMove.GapDrop`).
+- **The drop choice is checked by `make check-move`,** not `check-windows` as the testing section says: `PaneMove.DropSpot`, `PaneMove.GapDrop` and `PaneMove.refusal` with a target.
+- **The cross-machine sentence** for this Mac's pane over a paired Mac's tab ends "Drop it on a strip to give it a tab of its own", which works from this slice. A pane of another machine's tab is refused outright until slice 3, whose sentence the spec gives.
 - **A pane of another machine's tab can be dragged within its tab as before, but not out of it:** every target past the panes refuses with slice 1's sentence until slice 3.
