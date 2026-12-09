@@ -91,7 +91,7 @@ struct ViewOverlayView: View {
                 SettingsView(embedder: model.baseEmbedder, localReranker: model.localReranker, textGenerator: model.textGenerator,
                              embeddingServer: model.embeddingServer, textGenerationServer: model.textGeneration.server,
                              claudeCode: model.textGeneration.claude, resources: model.settingsResources,
-                             close: { model.toggleSettings() }, askRestart: { model.askRestart() }, openAppFolders: { model.openAppFolders() },
+                             close: { model.toggleSettings() }, askRestart: { model.askRestart() }, openAppPanes: { model.openAppPanes() },
                              launcher: model)
             case .resources:
                 ResourcesView(resources: model.resources) { model.closeResources() }

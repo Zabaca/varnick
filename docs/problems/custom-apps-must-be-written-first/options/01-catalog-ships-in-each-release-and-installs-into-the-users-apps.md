@@ -1,7 +1,7 @@
 ---
 problem: custom-apps-must-be-written-first
 title: A catalog of apps in the repo, shipped in each release, that a switch in Settings › Apps copies into the user's own apps
-summary: Accepted by the user on 2026-10-10 (the contributor sign-off question stays open). A top-level `apps/` folder in this repo holds the catalog, one ordinary custom app per folder, with an optional skill and a one-line description; Scratch moves there, with its skill, and leaves this repo's project apps. `make build` and `make app` copy the catalog into Varnick's resource folder, so a person can turn on only reviewed code from their own release, and nothing is fetched to find apps. Settings › Apps lists it with one switch per app, off by default. On copies the app into `~/.varnick/custom-apps/<name>/` with a marker saying Varnick put it there, and links its skill into `~/.claude/skills/` when that name is free. Off moves only that copy to the Trash and removes only that link. A newer release refreshes an installed app at launch when no pane runs it. A user's own app of the same name is never touched. Packages install with Bun at the first pick, as for any custom app, from the committed lockfile. Contributions are pull requests that add a folder, accepted under rules in CONTRIBUTING. Rough effort is four days, plus under an hour of the user's time for the hand test.
+summary: Accepted by the user on 2026-10-10 (the contributor sign-off question stays open). A top-level `apps/` folder in this repo holds the catalog, one ordinary custom app per folder, with an optional skill and a one-line description; Scratch moves there, with its skill, and leaves this repo's project apps. `make build` and `make app` copy the catalog into Varnick's resource folder, so a person can turn on only reviewed code from their own release, and nothing is fetched to find apps. Settings › Apps lists it with one switch per app, off by default. On copies the app into `~/.varnick/custom-apps/<name>/` with a marker saying Varnick put it there, and links its skill into `~/.claude/skills/` when that name is free. Off moves only that copy to the Trash and removes only that link. A newer release refreshes an installed app at launch, panes open or not (amended 2026-12-09, under Refreshing an installed app). A user's own app of the same name is never touched. Packages install with Bun at the first pick, as for any custom app, from the committed lockfile. Contributions are pull requests that add a folder, accepted under rules in CONTRIBUTING. Rough effort is four days, plus under an hour of the user's time for the hand test.
 status: shipped
 ---
 
@@ -15,7 +15,7 @@ The catalog ships inside each build. `make build` copies it into the build folde
 
 - **On** copies the app into the user's apps, `~/.varnick/custom-apps/<name>/`, with a marker file saying Varnick put it there. It shows in the split picker in every project, like any app the user made. If the app has a skill, Varnick links it into `~/.claude/skills/<name>`, by the same rule as the `custom-apps` skill's link: only when nothing is there.
 - **Off** removes only what Varnick installed. The copy goes to the Trash, and the link is removed only if it is Varnick's link to that copy.
-- **A newer release** refreshes an installed app at launch, when no pane runs it.
+- **A newer release** refreshes an installed app at launch, panes open or not (amended 2026-12-09, below).
 - **A user's own app of the same name** is never overwritten, and the switch says why it can't turn on.
 
 Once on, the app is an ordinary user app: no special case in the picker, the runner or the restore. Its packages install the way every custom app's do today, with Bun at the first pick, from the lockfile committed beside it.
@@ -28,7 +28,7 @@ Contributions are pull requests that add a folder to `apps/`. CONTRIBUTING gains
 - **Nothing new leaves the Mac to find or install apps.** Packages still come from the npm registry at an app's first pick, as they do today for any custom app with packages. The privacy doc says so for the first time.
 - **No new runtime path.** An installed catalog app is a user app, so the picker, the runner, restore, ports and logs are unchanged. The new code is the copy, the link, the refresh and one Settings section.
 - **The installed copy is Varnick's.** A refresh replaces it, so an edit made in it is lost at the next update that changes the app. It goes to the Trash, not away. To change a catalog app, copy it under another name, which makes it the user's own. The row and the guide say so.
-- **Updates can wait.** An app whose pane stays open (kept running in zmx) isn't refreshed until a launch where no pane runs it.
+- **Updates don't wait.** An app whose pane stays open (kept running in zmx) is refreshed at launch like any other; its server goes on running and serves the new files. (Until 2026-12-09 the update waited for a launch where no pane ran the app.)
 - **A project's app of the same name still hides it** in that project, by the existing rule. Settings can't see every project, so the guide says it.
 - **First pick needs the network** for an app with packages. Offline, the pane shows Bun's error, and reload tries again, as today.
 
@@ -93,8 +93,8 @@ Contributions are pull requests that add a folder to `apps/`. CONTRIBUTING gains
 
 **Refreshing an installed app**
 - **At launch,** after the saved tabs are restored, and off the main thread: each installed copy whose marker's digest differs from its catalog entry's.
-- **When no restored pane runs it,** a new copy is made in a hidden folder. If the lockfile's bytes are unchanged, the old copy's `node_modules` moves across, so nothing is fetched again. Then the old copy goes to the Trash, and the new one is renamed into place.
-- **When a pane runs it,** the row says the update waits for its panes to close, and the next launch tries again.
+- **A new copy is made in a hidden folder.** If the lockfile's and `package.json`'s bytes are unchanged, the old copy's `node_modules` moves across, so nothing is fetched again. Then the old copy goes to the Trash, and the new one is renamed into place.
+- **Open panes don't hold it back** (amended 2026-12-09). Until then, an app a pane ran waited, the row said so, and the next launch tried again: two restarts did nothing because a Scratch pane was open in another tab, with nothing on screen to say so. Versioned side-by-side install folders were offered and declined. The user's decision, in their words: "i'm feeling weary of having copied code. i think i'm ok with it automatically serving new files and the risk that comes wit it. it's a scratch and can be updated if broken". So an open pane keeps its running server, which serves the files it reads per request from the new copy at once; the code it had already loaded stays the old release's until the pane is closed and opened again. There is no second copy and no notice. The launch log says the app was updated and how many panes were open. The skill link follows the swap, so a session can read a new skill while an open pane still runs the old server. A pane that starts fresh at launch (no zmx session to reconnect to) waits for the refresh to finish before its shell starts, so it never starts in the folder being moved. What a running server does after the swap is in where-it-breaks, Catalog apps.
 - **An app no longer in the catalog** stays installed, and the section still shows it, with its switch, so that it can be turned off. Varnick removes nothing behind the user's back.
 
 **Settings › Apps**
@@ -160,7 +160,7 @@ Contributions are pull requests that add a folder to `apps/`. CONTRIBUTING gains
 - **The Settings section** and the launch refresh call it. The launch refresh runs after the delegate exists, so after the rename's migration and the account lock.
 
 **What it can break** (where-it-breaks)
-- **App panes.** A restored pane finds its app by folder name, so an installed copy must never be missing or half-written under a pane that runs it. That is why staging is hidden, the rename is the last step, and off and refresh wait for panes to close.
+- **App panes.** A restored pane finds its app by folder name, so an installed copy must never be missing or half-written under a pane that runs it. That is why staging is hidden, the rename is the last step, and off waits for panes to close (a refresh no longer does: see Refreshing an installed app).
 - **Signing.** The bundle must hold no `node_modules`. The copy must leave out `.DS_Store`, as the bundle's other copies do.
 - **The installed app.** The skill link follows the `custom-apps` link's rules, and nothing on the start's early path may touch the catalog.
 - **Checking by hand.** A temporary `HOME` doesn't move everything, so the harness passes every folder in and never touches the real `~/.varnick/custom-apps`, `~/.claude/skills` or Trash.
@@ -203,7 +203,7 @@ With the code, on the branch:
   - off refused while a pane runs the app;
   - refresh doing nothing for an unchanged digest;
   - refresh replacing a changed entry, and carrying `node_modules` across only when the lockfile is unchanged;
-  - refresh waiting while a pane runs the app;
+  - refresh replacing the copy while a pane runs the app, and counting its panes (amended 2026-12-09);
   - a leftover hidden staging folder not listed by the picker's loader, and cleared at the next on;
   - an installed app no longer in the catalog left in place.
 

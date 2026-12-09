@@ -42,7 +42,7 @@ The scratch skill gains a section. When the user asks for a way to write to the 
 - **The receiver can't tell the user from a page's own code.** A page a session wrote could send, and it would arrive the same way. The scratch skill says pages don't send by themselves; nothing enforces it.
 - **Guests can't send** through a share link until a guest can be told apart from the user.
 - **Panes started before the build** must restart once to receive app messages. An app server started before the build has no command in its environment until its pane runs the app again.
-- **Scratch's update waits until no pane runs Scratch.** The catalog skips refreshing an app any pane runs, so the user's installed Scratch gets its route at the first launch with no Scratch pane open.
+- **Scratch's update goes under open panes** (`custom-apps-must-be-written-first`, option 01, Refreshing an installed app), so a pane gets the route when it is next opened.
 
 ## User Stories
 

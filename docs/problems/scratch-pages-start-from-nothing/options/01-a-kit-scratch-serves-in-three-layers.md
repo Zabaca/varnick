@@ -38,7 +38,7 @@ Built in three slices, each merged on its own: (1) Varnick's kit, its shells, pi
 
 Nothing live changes until a release carries it. Merging any slice into main changes no one's Scratch, and the release that carries it is the user's word, as for every release; a yes to this option does not make one.
 
-- **At that release,** every user's installed Scratch is refreshed at their next launch with no Scratch pane open, as for any change to Scratch (ADR 0027). Its server and its skill change. Nothing is fetched: the kit adds no package, so Scratch's package file and lockfile stay the same and its installed packages carry across. No setting, saved field or user file changes; the user's kit and a project's kit are created only when the user keeps a piece or restyles.
+- **At that release,** every user's installed Scratch is refreshed at their next launch, panes open or not, as for any change to Scratch (ADR 0027; option 01 of `custom-apps-must-be-written-first`, Refreshing an installed app). Its server and its skill change. Nothing is fetched: the kit adds no package, so Scratch's package file and lockfile stay the same and its installed packages carry across. No setting, saved field or user file changes; the user's kit and a project's kit are created only when the user keeps a piece or restyles.
 - **Pages already made** keep their look: they use nothing from the kit. The server's new rules (where the kit is found, one shared React) apply to them too, and must not change how they load (checked below).
 - **A Scratch pane open across the update** keeps the old server until it closes, by the existing rule.
 - **Sends:** none. **Spend:** none. **Secrets:** none. **Unattended runs:** none. **New network use:** none; pages stop needing web fonts.

@@ -50,7 +50,7 @@ Accepted by the user on 2026-12-08, over the recommendation of option 03, in his
 
 Nothing live changes until a release carries it, and that release is the user's word, as for every release.
 
-- **At that release,** each user's Scratch is refreshed at a launch with no Scratch pane open (ADR 0027). `kit.js` and `kit.md` change in place in `v1`, and `v1` gains the layer's stylesheet. Pages without the hook get nothing new (the script finds no hook and does nothing), which the kit's tests check.
+- **At that release,** each user's Scratch is refreshed at their next launch, panes open or not (ADR 0027; option 01 of `custom-apps-must-be-written-first`, Refreshing an installed app). `kit.js` and `kit.md` change in place in `v1`, and `v1` gains the layer's stylesheet. Pages without the hook get nothing new (the script finds no hook and does nothing), which the kit's tests check.
 - **No package, no Swift, no server change.** Sends happen only when the user presses Send, through the existing route. Nothing spends money, holds secrets or runs unattended, and there is no new network use.
 
 ## User Stories

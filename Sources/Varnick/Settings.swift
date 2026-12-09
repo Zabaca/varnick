@@ -796,8 +796,8 @@ struct SettingsView: View {
     let close: () -> Void
     /// Opens the Restart Varnick card (`LauncherModel.askRestart`): a restart without a build.
     let askRestart: () -> Void
-    /// Folder names of the apps that open panes run (`LauncherModel.openAppFolders`): turning a catalog app off waits for them.
-    let openAppFolders: () -> Set<String>
+    /// How many open panes run each app (`LauncherModel.openAppPanes`): turning a catalog app off is refused while any run it.
+    let openAppPanes: () -> [String: Int]
     /// Settings › Automations lists this Mac's automations and runs them now (`LauncherModel`).
     let launcher: LauncherModel
     @State private var typesafeKeyDraft = ""
@@ -921,7 +921,7 @@ struct SettingsView: View {
                             case .automations:
                             AutomationsSettingsView(store: launcher.automations, runStore: launcher.taskRuns, model: launcher)
                             case .apps:
-                            AppsSettingsView(openAppFolders: openAppFolders)
+                            AppsSettingsView(openAppPanes: openAppPanes)
                             case .search:
                             SettingRow(title: "Semantic search",
                                        detail: "Also finds pages and sessions by meaning, not only matching words. Runs on \(embeddingsPlace).") {

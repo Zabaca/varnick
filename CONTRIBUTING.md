@@ -62,6 +62,8 @@ An app is accepted if:
 - it is an ordinary custom app (the `custom-apps` skill in `.claude/skills/` is the contract), with `description`
   and `network` in its `varnick.json`, and `make check-apps` passes;
 - it listens on 127.0.0.1 and exactly `PORT`, and opens no other listening socket;
+- its server reads its own files by absolute path (`import.meta.dirname`), never by the working directory, since an update
+  replaces its folder while a pane may still run it, and the working directory is then the copy in the Trash;
 - its packages are pinned by a committed `bun.lock` that `bun install --frozen-lockfile` accepts, and anything it
   installs at run time takes exact versions;
 - its packages' install scripts stay off (no `trustedDependencies`);

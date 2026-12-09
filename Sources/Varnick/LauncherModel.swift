@@ -303,9 +303,8 @@ final class LauncherModel: ObservableObject {
     private let sessionStore = SessionStore()
     /// Set while the app quits, so sessions dying with it stay open for next launch.
     var quitting = false
-    /// sessions.json existed but didn't decode, so the tabs it held are lost and nothing can
-    /// be said about which panes were open.
-    /// sessions.json didn't decode, so no tab was restored and what panes own is unknown (`cleanUpAfterLastRun`, the catalog refresh).
+    /// sessions.json existed but didn't decode, so the tabs it held are lost and nothing can be said about which panes were open
+    /// (`cleanUpAfterLastRun` doesn't sweep zmx then).
     private(set) var savedStateFailed = false
     /// True once the user moves the selection for the current query; refinement passes
     /// then keep their pick instead of jumping back to the new top result.
@@ -2653,10 +2652,10 @@ final class LauncherModel: ObservableObject {
         Zmx.sweep(keeping: Set(owning.map(\.id)), sparing: Set(PeerManager.shared.peers.map(\.id) + PeerManager.shared.devices.map(\.id)))
     }
 
-    /// Folder names of the apps that open panes run, a restored pane not yet shown included. A project's app counts as a user's of the
-    /// same name, which errs on the safe side for turning a catalog app off or refreshing it.
-    func openAppFolders() -> Set<String> {
-        Set(tabs.flatMap(\.sessions).filter { !$0.isOnPeer }.compactMap(\.record.app))
+    /// How many open panes run each app, by folder name, a restored pane not yet shown included. A project's app counts as a user's of
+    /// the same name, which errs on the safe side for turning a catalog app off, and over-counts at a refresh's log line.
+    func openAppPanes() -> [String: Int] {
+        tabs.flatMap(\.sessions).filter { !$0.isOnPeer }.compactMap(\.record.app).reduce(into: [:]) { $0[$1, default: 0] += 1 }
     }
 
     // MARK: Restart Varnick (status menu)
