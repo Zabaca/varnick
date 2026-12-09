@@ -4,6 +4,7 @@
 // It prints the marks and saves the pictures and a copy of the marks in `<out>/round-<n>/` (n is the round's own number; reading it again writes over its own files and no others), never in the area, which Scratch serves.
 // It sends nothing but Runtime.evaluate (the page's snapshot, from kit.js's layer) and Page.captureScreenshot with a clip: no input, no focus, no new target. To picture a marked element
 // that is off screen it scrolls the page, at most once for each marked element, never while the user is drawing or writing, and puts it back, unless the user has moved the page themselves: then it scrolls no more and leaves it where they put it. Its text says what it did.
+// An endpoint or target that is no longer current (the pane's move) fails within a few seconds when the browser refuses or closes it or the port is silent, and the error says to call `pane_read` again; a page that takes the connection but is busy is waited for as long as any call is.
 // --no-scroll pictures only what is on screen and lists what it missed. (--scroll, which used to turn scrolling on, is accepted and does nothing.)
 // A picture's clip is measured from the page's corner by default (`--clip-origin page`), which the pane was checked to want on a scrolled page (2026-12-09). `screen` measures it from the viewport's corner and
 // gives a picture of the wrong part of a scrolled page there; it is left as a way out, and the text says so when it is used on one.
@@ -123,6 +124,14 @@ const allowed = new Set(["Runtime.evaluate", "Page.captureScreenshot"]);
 /** How long, in ms, a call to the page may wait for its answer before it is given up on. */
 export const CALL_TIMEOUT = 15_000;
 
+/** How long, in ms, to wait for the page to take the connection. A page that is there does that at once, even when its script is busy; a stale endpoint gives silence, or a port that a different server now holds. A target the browser no longer has is refused at once. */
+export const OPEN_TIMEOUT = 5_000;
+/** What a failure to reach the page tells the session to do: the endpoint and the target are the pane's at the moment of `pane_read`, and either may have moved since. */
+const STALE = "call pane_read again for the pane's current endpoint and target";
+
+/** The page ran the expression and it threw: the page is there, so its address is not the trouble. */
+export class PageError extends Error {}
+
 export class Cdp {
   private id = 0;
   private waits = new Map<number, { answer: (message: any) => void; fail: (error: Error) => void }>();
@@ -143,11 +152,27 @@ export class Cdp {
     if (this.waits.size) this.broken = this.down;
     for (const wait of [...this.waits.values()]) wait.fail(this.down);
   }
-  static async connect(url: string, timeout = CALL_TIMEOUT): Promise<Cdp> {
+  /** Opens the page's socket, or fails within `openTimeout`: a refusal, a close and a silence all end here, since a handshake that is never answered fires nothing at all. */
+  static async connect(url: string, timeout = CALL_TIMEOUT, openTimeout = OPEN_TIMEOUT): Promise<Cdp> {
     const socket = new WebSocket(url);
     await new Promise<void>((resolve, reject) => {
-      socket.onopen = () => resolve();
-      socket.onerror = () => reject(new Error(`couldn't connect to ${url}; read the pane again (pane_read) for a fresh endpoint`));
+      const fail = (why: string) => {
+        clearTimeout(timer);
+        socket.onopen = socket.onerror = socket.onclose = null;
+        try {
+          socket.close();
+        } catch {
+          /* it never opened */
+        }
+        reject(new Error(`couldn't connect to ${url} (${why}); ${STALE}`));
+      };
+      const timer = setTimeout(() => fail(`no answer in ${openTimeout / 1000} s`), openTimeout);
+      socket.onopen = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      socket.onerror = () => fail("refused, or not a page");
+      socket.onclose = () => fail("closed");
     });
     return new Cdp(socket, timeout);
   }
@@ -189,7 +214,7 @@ export class Cdp {
   /** The value an expression gives, read by value. */
   async evaluate(expression: string): Promise<any> {
     const result = await this.call("Runtime.evaluate", { expression, returnByValue: true });
-    if (result.exceptionDetails) throw new Error(`the page raised an error: ${quote(String(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text).slice(0, 500))}`);
+    if (result.exceptionDetails) throw new PageError(`the page raised an error: ${quote(String(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text).slice(0, 500))}`);
     return result.result?.value;
   }
   close() {
@@ -272,12 +297,14 @@ export type Options = {
   settle?: number;
   /** How long a call to the page may wait for its answer, in ms. Default CALL_TIMEOUT. */
   timeout?: number;
+  /** How long connecting to the page may take, in ms. Default OPEN_TIMEOUT. */
+  openTimeout?: number;
 };
 
 export type Round = { text: string; dir: string; snapshot: Snapshot; pictures: string[]; scrolls: number };
 
 export async function readMarks(options: Options): Promise<Round> {
-  const cdp = await Cdp.connect(options.socket, options.timeout);
+  const cdp = await Cdp.connect(options.socket, options.timeout, options.openTimeout);
   try {
     return await read(cdp, options);
   } finally {
@@ -286,7 +313,10 @@ export async function readMarks(options: Options): Promise<Round> {
 }
 
 async function read(cdp: Cdp, options: Options): Promise<Round> {
-  const first = await cdp.evaluate(readLayer);
+  // The first read proves the target is a live page. It waits as long as any call does, since a page busy with its own script answers late; when it fails, the address may be the cause.
+  const first = await cdp.evaluate(readLayer).catch((error: Error) => {
+    throw error instanceof PageError ? error : new Error(`${error.message}; the page may be busy, or the endpoint or target may be out of date: ${STALE}, and if they are unchanged, read again in a moment`);
+  });
   if (!first) throw new Error("this page has no markup layer: it needs `data-kit-markup` on an element and the kit's script (kit.md, Markup)");
   let snap = readSnapshot(first);
   const start = { x: snap.scroll.x, y: snap.scroll.y };
