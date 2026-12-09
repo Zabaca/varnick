@@ -2,8 +2,10 @@
 problem: tabs-tied-to-one-window
 title: Other apps' windows that aren't on the Space are parked off screen, one window at a time
 summary: The way AeroSpace emulates workspaces inside one macOS Space. A Space holds other apps' windows as in option 03, but a switch hides them per window, by moving each window that isn't on the new Space to a bottom corner of its display and bringing each one that is back to its place. Chrome or a terminal with windows on two Spaces is split properly, every call is public, and nothing animates. The costs are what AeroSpace documents. A sliver of each parked window stays at the corner, and each display needs a free bottom corner. Mission Control shows parked windows small. ⌘Tab to a parked window shows nothing unless Varnick follows it to its Space. And while Varnick isn't running (a crash, a force quit, or the seconds of a restart) parked windows stay off screen until it starts again or the user drags them back. Recommended only if option 03's per-app hiding turns out to bite, and then for the apps that span Spaces.
-status: proposed
+status: rejected
 ---
+
+Rejected by the user on 2026-12-08: "we're only focused on varnick windows. we won't include other apps." A Space holds Varnick's own windows only.
 
 Working names as in option 01: **Space** and **tab window**. Builds on option 01's slice 2, and shares option 03's way of adding windows to a Space and finding them again.
 

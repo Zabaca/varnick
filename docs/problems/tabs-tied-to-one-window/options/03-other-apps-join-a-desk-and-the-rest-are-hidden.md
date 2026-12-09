@@ -2,8 +2,10 @@
 problem: tabs-tied-to-one-window
 title: Other apps' windows join a Space; switching places them and hides the apps that are on other Spaces
 summary: Recommended as the second stage, after option 01's Spaces. A Space also holds other apps' windows, each remembered by its app, title, display and frame. The user adds the window in front with a key, or keeps every window on the displays as the Space with one menu item. Switching Space unhides the apps the new Space holds, puts their windows back where the Space keeps them and raises them, and hides the apps whose windows are only on other Spaces. Apps on no Space are left alone. Every call is public, and nothing is left off screen if Varnick quits or crashes, since a hidden app comes back from the Dock or ⌘Tab. The cost is that hiding goes by app. An app with windows on two Spaces, such as Chrome or a terminal, shows its windows on both. Option 04 is per window.
-status: proposed
+status: rejected
 ---
+
+Rejected by the user on 2026-12-08: "we're only focused on varnick windows. we won't include other apps." A Space holds Varnick's own windows only.
 
 Working names as in option 01: **Space** and **tab window**. Builds on option 01's slice 2.
 
