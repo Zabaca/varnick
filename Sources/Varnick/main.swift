@@ -1180,6 +1180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let overlay, notification.object as? NSWindow === overlay {
             // The Quit card is the person's alone while they look at it: the keyboard leaving it for another app, or another window of Varnick's, is Cancel. Only the card goes. An
             // overlay that is not the card (one a card is replacing) resigning is no cancel: `Overlays.resignCancels`.
+            // A page being made under it takes the keyboard for a moment and hands it back (`SearchOverlayWindow.stayingOpen`): that is not the person leaving either.
+            if SearchOverlayWindow.keepingKeyboard { return }
             if Overlays.resignCancels(model.overlayContent.rule, quitAsked: model.askingQuit), model.overlaySurface != nil, !swappingCards {
                 beforeQuestion = nil
                 cardCameFrom = nil

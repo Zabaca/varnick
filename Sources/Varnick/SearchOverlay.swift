@@ -30,6 +30,26 @@ final class SearchOverlayWindow: NSPanel {
     static let overlayLevel = NSWindow.Level(rawValue: LauncherPanel.floatingLevel.rawValue + 1)
     /// A standard window to a window manager, as the panel is.
     override func accessibilitySubrole() -> NSAccessibility.Subrole? { .standardWindow }
+
+    /// Set while a page is being made under the overlay (`stayingOpen`): the keyboard going to the page's window is not the person leaving, so the Quit card is not cancelled by it
+    /// and no overlay closes because a window of the Space became key (`AppDelegate.windowDidResignKey`, `LauncherModel.spaceWindowBecameKey`).
+    nonisolated(unsafe) static var keepingKeyboard = false
+
+    /// Runs `work`, and gives the overlay the keyboard back if it had it and `work` took it (making a Chromium page in a window beneath does: where-it-breaks, Chromium). The keyboard is
+    /// taken back only while Varnick is active: a window made key would come in front of the app the user is in.
+    static func stayingOpen<T>(_ work: () -> T) -> T {
+        guard let overlay = NSApp.keyWindow as? SearchOverlayWindow else { return work() }
+        let kept = keepingKeyboard
+        keepingKeyboard = true
+        defer {
+            if !overlay.isKeyWindow, overlay.isVisible, NSApp.isActive {
+                NSLog("Varnick: the overlay lost the keyboard while a page was made, and took it back")
+                overlay.makeKey()
+            }
+            keepingKeyboard = kept
+        }
+        return work()
+    }
 }
 
 extension View {
@@ -247,6 +267,7 @@ extension LauncherModel {
 
     /// A window of the Space took the keyboard while the overlay is up and lacks it (the person came back from another app by clicking the window beneath).
     func spaceWindowBecameKey() {
+        if SearchOverlayWindow.keepingKeyboard { return }
         if overlaySurface != nil, !overlayHasKeyboard { closeSearchOverlay() }
     }
 
