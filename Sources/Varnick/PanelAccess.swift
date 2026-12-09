@@ -394,6 +394,7 @@ final class PanelAccess {
         if model.askingQuit { throw PanelRefusal.bad("The Quit card is showing: ask the user to answer it first") }
         if model.pendingSplit != nil { throw PanelRefusal.bad("The split picker is showing: ask the user to answer it first") }
         if model.pendingMove != nil { throw PanelRefusal.bad("The move picker is showing: ask the user to answer it first") }
+        if model.renamingSpace != nil { throw PanelRefusal.bad("The user is renaming a Space: ask them to finish first") }
         if model.overlaySurface != nil {
             throw PanelRefusal.bad("The " + (model.overlayBoard ? "session board" : "launcher (the search)") + " is up over a window, for the user to start or open something: ask them to close it first")
         }

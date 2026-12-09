@@ -40,6 +40,9 @@ extension LauncherModel {
         tabDrag.cancel()
         for tab in tabs { tab.paneDrag.cancel() }
         closeSearchOverlay()
+        // The panel's own search is no longer aimed at a window of the Space left: a prompt would open there and switch back. A rename ends without taking the keyboard.
+        searchTarget = nil
+        endSpaceRename(refocusing: false)
         pendingSplit = nil
         pendingMove = nil
         for each in surfaces { each.strip.closeList() }
@@ -108,8 +111,7 @@ extension LauncherModel {
     /// What a Space's row says: how many windows and tabs it holds, and on which displays (the ones its windows are meant for: a hidden window may report none).
     func spaceLine(_ space: Space) -> String {
         let own = windows(in: space.id)
-        let ids = Set(own.compactMap(\.id))
-        let held = tabs.filter { tab in !tab.isHiddenRun && (tab.windowID.map(ids.contains) ?? false) }.count
+        let held = tabCount(in: space.id)
         var displays: [String] = []
         for name in own.compactMap({ $0.wanted.displayName }) where !displays.contains(name) { displays.append(name) }
         let parts = ["\(own.count) window\(own.count == 1 ? "" : "s")", "\(held) tab\(held == 1 ? "" : "s")"] + (displays.isEmpty ? [] : [displays.joined(separator: ", ")])
@@ -136,7 +138,9 @@ extension LauncherModel {
     func completeSpace() {
         let rows = spaceRows
         guard rows.indices.contains(commandSelection), case .space(let id) = rows[commandSelection], let space = spaces.first(where: { $0.id == id }) else { return }
-        query = Spaces.completion(of: space)
+        // A name the list would not take as a query (saved before names were checked) stays in the full list, switchable, and is not completed.
+        guard let completed = Spaces.completion(of: space) else { return NSSound.beep() }
+        query = completed
     }
 
     /// Esc in the `:` list: the first press clears back to the plain prompt, the second closes (`escapeSearch`).
@@ -198,12 +202,12 @@ extension LauncherModel {
     }
 
     /// Ends the field, saving nothing, and gives the keyboard back to the search.
-    func endSpaceRename() {
+    func endSpaceRename(refocusing: Bool = true) {
         guard renamingSpace != nil else { return }
         renamingSpace = nil
         spaceRenameText = ""
         spaceNote = nil
-        focusToken += 1
+        if refocusing { focusToken += 1 }
     }
 
     /// ⌘⌫: deletes the selected Space when it holds no tab and is not the last, closing its blank windows. The current Space goes to the previous one first (the launcher goes with the

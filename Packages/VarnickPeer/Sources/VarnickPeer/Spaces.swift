@@ -141,8 +141,11 @@ public enum Spaces {
         return rows
     }
 
-    /// What ⇥ makes of the query: `:` and the Space's name.
-    public static func completion(of space: Space) -> String { ":" + space.name }
+    /// What ⇥ makes of the query: `:` and the Space's name. Nil for a name `isQuery` would not take (one saved before names were checked): typing it would be a prompt, so ⇥ does nothing.
+    public static func completion(of space: Space) -> String? {
+        let query = ":" + space.name
+        return isQuery(query) ? query : nil
+    }
 
     // MARK: Editing from the `:` list (slice (b))
 
@@ -156,6 +159,7 @@ public enum Spaces {
     public static func rename(_ id: UUID, to typed: String, among spaces: [Space]) -> Rename {
         let name = normalized(typed)
         if name.isEmpty { return .refused("A Space needs a name") }
+        if !isQuery(":" + name) { return .refused("A name is one line and does not start with punctuation, a symbol or an emoji, or the : list could not find it") }
         if isTaken(name, among: spaces, except: id) { return .refused("Another Space is already called ‘\(name)’") }
         return .ok(name)
     }

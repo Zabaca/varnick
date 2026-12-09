@@ -323,6 +323,7 @@ let cutTwin = [Space(id: sid(9), name: "abcdefghijklmnopqrst")]
 expect("a long text that cuts to an existing name gets no New row", names("abcdefghijklmnopqrstuvwxyz", cutTwin).isEmpty, "\(names("abcdefghijklmnopqrstuvwxyz", cutTwin))")
 expect("text is trimmed, and the cut does not end on a space", names("  Travel  ") == ["New Travel"] && Spaces.normalized("abcdefghijklmnopqrs tuvwxyz") == "abcdefghijklmnopqrs", "\(Spaces.normalized("abcdefghijklmnopqrs tuvwxyz"))")
 expect("⇥ completes to a colon and the name", Spaces.completion(of: ops) == ":Ops")
+expect("⇥ completes no name the list would not take", Spaces.completion(of: Space(id: sid(8), name: "#ops")) == nil && Spaces.completion(of: Space(id: sid(8), name: "(home)")) == nil && Spaces.completion(of: Space(id: sid(8), name: "🙂 fun")) == nil)
 
 // Names.
 expect("no two names are equal ignoring case", Spaces.isTaken("WRITING", among: spaces) && !Spaces.isTaken("Writing", among: spaces, except: sid(1)) && !Spaces.isTaken("Travel", among: spaces))
@@ -377,6 +378,10 @@ expect("an empty saved list is the same as none, and a repeated id is kept once"
 expect("a rename saves a trimmed name cut to the limit", Spaces.rename(sid(1), to: "  Drafts  ", among: spaces) == .ok("Drafts") && Spaces.rename(sid(1), to: String(repeating: "x", count: 30), among: spaces) == .ok(String(repeating: "x", count: 20)))
 expect("a rename to nothing is refused", { if case .refused = Spaces.rename(sid(1), to: "   ", among: spaces) { return true } else { return false } }())
 expect("a rename to another Space's name is refused whatever the case", { if case .refused = Spaces.rename(sid(1), to: "ops", among: spaces) { return true } else { return false } }())
+for name in ["#ops", "(home)", "🙂 fun", "-draft", "a\nb"] {
+    expect("a rename to \(name.debugDescription) is refused: the list could not complete it", { if case .refused = Spaces.rename(sid(1), to: name, among: spaces) { return true } else { return false } }())
+}
+expect("a rename to a name with digits, accents or inner punctuation is taken", Spaces.rename(sid(1), to: "2027 plans", among: spaces) == .ok("2027 plans") && Spaces.rename(sid(1), to: "Café-9", among: spaces) == .ok("Café-9"))
 expect("a rename may change only the case of the Space's own name, or keep it", Spaces.rename(sid(2), to: "OPS", among: spaces) == .ok("OPS") && Spaces.rename(sid(2), to: "Ops", among: spaces) == .ok("Ops"))
 expect("two names that are equal only after the cut are refused", { if case .refused = Spaces.rename(sid(1), to: "Ops review and then some more", among: [writing, Space(id: sid(9), name: "Ops review and then")]) { return true } else { return false } }())
 
