@@ -3,7 +3,7 @@
 //   bun read-marks.ts <area> <endpoint> <target> [--no-scroll] [--clip-origin screen|page] [--out <folder>]
 // It prints the marks and saves the pictures and a copy of the marks in `<out>/round-<n>/` (n is the round's own number; reading it again writes over its own files and no others), never in the area, which Scratch serves.
 // It sends nothing but Runtime.evaluate (the page's snapshot, from kit.js's layer) and Page.captureScreenshot with a clip: no input, no focus, no new target. To picture a marked element
-// that is off screen it scrolls the page, at most once for each marked element, never while the user is drawing or writing, and puts it back; it says in its text that it did.
+// that is off screen it scrolls the page, at most once for each marked element, never while the user is drawing or writing, and puts it back, unless the user has moved the page themselves: then it scrolls no more and leaves it where they put it. Its text says what it did.
 // --no-scroll pictures only what is on screen and lists what it missed. (--scroll, which used to turn scrolling on, is accepted and does nothing.)
 import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -118,33 +118,70 @@ export function readSnapshot(raw: any): Snapshot {
 // What the script may say to the page. Nothing else is ever sent, and nothing here can send input.
 const allowed = new Set(["Runtime.evaluate", "Page.captureScreenshot"]);
 
+/** How long, in ms, a call to the page may wait for its answer before it is given up on. */
+export const CALL_TIMEOUT = 15_000;
+
 export class Cdp {
   private id = 0;
-  private waits = new Map<number, (message: any) => void>();
-  private constructor(private socket: WebSocket) {
+  private waits = new Map<number, { answer: (message: any) => void; fail: (error: Error) => void }>();
+  /** Why the connection is gone, once it is. */
+  private down: Error | null = null;
+  /** Set when a call failed because the connection was gone: the read it belongs to did not finish. */
+  broken: Error | null = null;
+  private constructor(private socket: WebSocket, private timeout: number) {
     socket.onmessage = (event) => {
       const message = JSON.parse(String(event.data));
-      if (message.id !== undefined) this.waits.get(message.id)?.(message);
+      if (message.id !== undefined) this.waits.get(message.id)?.answer(message);
     };
+    socket.onclose = () => this.drop("the connection to the page closed");
+    socket.onerror = () => this.drop("the connection to the page failed");
   }
-  static async connect(url: string): Promise<Cdp> {
+  private drop(why: string) {
+    this.down ??= new Error(why);
+    if (this.waits.size) this.broken = this.down;
+    for (const wait of [...this.waits.values()]) wait.fail(this.down);
+  }
+  static async connect(url: string, timeout = CALL_TIMEOUT): Promise<Cdp> {
     const socket = new WebSocket(url);
     await new Promise<void>((resolve, reject) => {
       socket.onopen = () => resolve();
       socket.onerror = () => reject(new Error(`couldn't connect to ${url}; read the pane again (pane_read) for a fresh endpoint`));
     });
-    return new Cdp(socket);
+    return new Cdp(socket, timeout);
   }
   call(method: string, params: Record<string, unknown>): Promise<any> {
     if (!allowed.has(method)) throw new Error(`${method} is not a command this script sends`);
     return new Promise((resolve, reject) => {
+      if (this.down) {
+        this.broken = this.down;
+        reject(this.down);
+        return;
+      }
       const id = ++this.id;
-      this.waits.set(id, (message) => {
+      const timer = setTimeout(() => {
         this.waits.delete(id);
-        if (message.error) reject(new Error(`${method}: ${message.error.message}`));
-        else resolve(message.result);
+        reject(new Error(`${method}: the page gave no answer in ${this.timeout / 1000} s`));
+      }, this.timeout);
+      const done = () => {
+        clearTimeout(timer);
+        this.waits.delete(id);
+      };
+      this.waits.set(id, {
+        answer: (message) => {
+          done();
+          if (message.error) reject(new Error(`${method}: ${message.error.message}`));
+          else resolve(message.result);
+        },
+        fail: (error) => {
+          done();
+          reject(error);
+        },
       });
-      this.socket.send(JSON.stringify({ id, method, params }));
+      try {
+        this.socket.send(JSON.stringify({ id, method, params }));
+      } catch (error) {
+        this.waits.get(id)?.fail(new Error(`${method}: couldn't send (${(error as Error).message})`));
+      }
     });
   }
   /** The value an expression gives, read by value. */
@@ -209,6 +246,9 @@ const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").re
 const PICTURE = 1500;
 /** How many times the script looks again for the user to finish drawing or writing before it leaves the page where it is. */
 const PATIENCE = 5;
+/** How far apart, in px, two scroll positions may be and still be the same place: the browser rounds. */
+const SAME = 1;
+const apart = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) > SAME || Math.abs(a.y - b.y) > SAME;
 /** How long to wait, in ms, after a scroll and between looks for the user to finish. */
 const SETTLE = 300;
 /** What the user is doing, for the words that say the page was left alone. */
@@ -228,12 +268,14 @@ export type Options = {
   clipOrigin?: ClipOrigin;
   /** How long to wait after a scroll, and between looks for the user to finish, in ms. Default SETTLE. */
   settle?: number;
+  /** How long a call to the page may wait for its answer, in ms. Default CALL_TIMEOUT. */
+  timeout?: number;
 };
 
 export type Round = { text: string; dir: string; snapshot: Snapshot; pictures: string[]; scrolls: number };
 
 export async function readMarks(options: Options): Promise<Round> {
-  const cdp = await Cdp.connect(options.socket);
+  const cdp = await Cdp.connect(options.socket, options.timeout);
   try {
     return await read(cdp, options);
   } finally {
@@ -264,6 +306,12 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
     return file;
   };
   let scrolls = 0;
+  /** Scrolls asked for, whether or not the page moved: the page may be left scrolled by any of them. */
+  let attempts = 0;
+  /** Where the script last left the page: the start, then where each scroll of its own landed. A page anywhere else was moved by the user. */
+  let expected = { ...start };
+  /** Where the user put the page, once the script has seen them move it; from then on it scrolls no more. */
+  let moved = null as { x: number; y: number } | null;
   let scrolledShot: { x: number; y: number } | null = null;
   let scrolledShots = 0;
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -282,59 +330,99 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
     return file;
   };
 
+  const sawMoved = (now: Snapshot) => {
+    moved = { ...now.scroll };
+    notes.push(`The user moved the page while it was read (it was at ${expected.x},${expected.y} where this script left it, and at ${now.scroll.x},${now.scroll.y} when looked at again), so it scrolled no more.`);
+  };
+
+  /** The page goes back where the user had it, unless they are drawing or writing, or have moved it themselves: then it stays, and the text says so. Nothing here throws. */
+  const putBack = async () => {
+    if (!attempts) return;
+    try {
+      let now = await current();
+      for (let tries = 0; !moved && !apart(now.scroll, expected) && (now.drawing || now.typing) && tries < PATIENCE; tries++) {
+        await sleep(options.settle ?? SETTLE);
+        now = await current();
+      }
+      if (moved || apart(now.scroll, expected)) {
+        notes.push(`The user moved the page while it was read, so it was not put back: it is at ${now.scroll.x},${now.scroll.y}, where they left it. They had it at ${start.x},${start.y} when the read began.`);
+      } else if (!scrolls) {
+        // Nothing moved, so there is nothing to put back.
+      } else if (now.drawing || now.typing) {
+        notes.push(`The user is ${doing(now)}, so the page was left scrolled at ${now.scroll.x},${now.scroll.y}. They had it at ${start.x},${start.y}; scroll it back, or read again later and it is put back then.`);
+      } else {
+        const back = readSnapshot(await cdp.evaluate(scrollTo(start.x, start.y)));
+        if (apart(back.scroll, start)) notes.push(`The page could not be put back at ${start.x},${start.y}; it is at ${back.scroll.x},${back.scroll.y}.`);
+        else notes.push(`The page was scrolled ${scrolls} time${scrolls === 1 ? "" : "s"} and put back at ${start.x},${start.y}.`);
+      }
+    } catch (error) {
+      notes.push(`The page may be left scrolled: it could not be put back (${(error as Error).message}). The user had it at ${start.x},${start.y} when the read began.`);
+    }
+  };
+
   const byElement = new Map<string, Mark[]>();
   for (const m of snap.marks) byElement.set(m.element, [...(byElement.get(m.element) ?? []), m]);
-  for (const element of snap.elements) {
-    const marks = byElement.get(element.key);
-    if (!marks) continue;
-    if (!element.present) { notes.push(`${quote(element.label)}: not on the page now, so not pictured.`); continue; }
-    const picture = pictureOf(element, marks, snap.viewport);
-    try {
-      if (!inside(picture, view(snap)) && scrolling) {
-        // The user's strokes and notes come first: the page is left alone while they are drawing or writing.
-        const now = await current();
-        if (now.drawing || now.typing) {
-          notes.push(`${quote(element.label)}: not scrolled to, since the user is ${doing(now)} now. Read again in a moment.`);
+  try {
+    for (const element of snap.elements) {
+      const marks = byElement.get(element.key);
+      if (!marks) continue;
+      if (!element.present) { notes.push(`${quote(element.label)}: not on the page now, so not pictured.`); continue; }
+      const picture = pictureOf(element, marks, snap.viewport);
+      /** The page did not move when it was scrolled to this element. */
+      let stuck = false;
+      try {
+        if (moved) snap = await current();
+        else if (!inside(picture, view(snap)) && scrolling) {
+          // The user's strokes and notes come first: the page is left alone while they are drawing or writing.
+          const now = await current();
+          if (apart(now.scroll, expected)) {
+            snap = now;
+            sawMoved(now);
+          } else if (now.drawing || now.typing) {
+            notes.push(`${quote(element.label)}: not scrolled to, since the user is ${doing(now)} now. Read again in a moment.`);
+            continue;
+          } else {
+            attempts++;
+            snap = readSnapshot(await cdp.evaluate(scrollTo(picture.x - (snap.viewport.w - picture.w) / 2, picture.y - (snap.viewport.h - picture.h) / 2)));
+            // A scroll counts when the page moved: an element in a scroller of its own does not move it.
+            if (apart(snap.scroll, now.scroll)) {
+              scrolls++;
+              expected = { ...snap.scroll };
+              await sleep(options.settle ?? SETTLE);
+              snap = await current();
+              if (apart(snap.scroll, expected)) sawMoved(snap);
+              else notes.push(`${quote(element.label)}: scrolled the page once to picture it.`);
+            } else stuck = true;
+          }
+        }
+        const shown = inside(picture, view(snap)) ? picture : intersect(picture, view(snap));
+        if (stuck) notes.push(`${quote(element.label)}: the page could not be scrolled to it (it may be in a scroller of its own), so ${shown ? "it is pictured only as far as it shows" : "it is not pictured"}.`);
+        if (!shown) {
+          if (!stuck) {
+            notes.push(!scrolling
+              ? `${quote(element.label)}: off screen, so not pictured, since --no-scroll was given. Read again without it to let the page scroll, or ask the user to bring it on screen.`
+              : moved
+                ? `${quote(element.label)}: off screen, so not pictured, since the user moved the page and it is not scrolled to now. Read again to let it scroll, or ask the user to bring it on screen.`
+                : `${quote(element.label)}: off screen even after the page was scrolled to it, so not pictured. Ask the user to bring it on screen and read again.`);
+          }
           continue;
         }
-        snap = readSnapshot(await cdp.evaluate(scrollTo(picture.x - (snap.viewport.w - picture.w) / 2, picture.y - (snap.viewport.h - picture.h) / 2)));
-        scrolls++;
-        await sleep(options.settle ?? SETTLE);
-        snap = await current();
-        notes.push(`${quote(element.label)}: scrolled the page once to picture it.`);
+        saved.set(element.key, await shoot(fileOf(element), shown, snap));
+        // What one picture can't hold is in the text alone.
+        const names = namesOf(marks);
+        const left = marks.filter((m) => m.region && !inside(m.region, shown)).map((m) => names.get(m));
+        if (left.length) notes.push(`${quote(element.label)}: the picture leaves out ${left.join(", ")}; they are in the text above.`);
+      } catch (error) {
+        notes.push(`${quote(element.label)}: couldn't be pictured (${(error as Error).message}).`);
+        if (cdp.broken) break;
       }
-      const shown = inside(picture, view(snap)) ? picture : intersect(picture, view(snap));
-      if (!shown) {
-        notes.push(scrolling
-          ? `${quote(element.label)}: off screen even after the page was scrolled to it, so not pictured. Ask the user to bring it on screen and read again.`
-          : `${quote(element.label)}: off screen, so not pictured, since --no-scroll was given. Read again without it to let the page scroll, or ask the user to bring it on screen.`);
-        continue;
-      }
-      saved.set(element.key, await shoot(fileOf(element), shown, snap));
-      // What one picture can't hold is in the text alone.
-      const names = namesOf(marks);
-      const left = marks.filter((m) => m.region && !inside(m.region, shown)).map((m) => names.get(m));
-      if (left.length) notes.push(`${quote(element.label)}: the picture leaves out ${left.join(", ")}; they are in the text above.`);
-    } catch (error) {
-      notes.push(`${quote(element.label)}: couldn't be pictured (${(error as Error).message}).`);
     }
+  } finally {
+    await putBack();
   }
+  // A read the connection dropped out of did not finish, whatever it picked up on the way.
+  if (cdp.broken) throw new Error(`${cdp.broken.message}${attempts ? `; the page may be left scrolled: the user had it at ${start.x},${start.y} when the read began` : ""}`);
 
-  // The page goes back where the user had it, unless they are drawing or writing: then it stays, and the text says so.
-  if (scrolls) {
-    let now = await current();
-    for (let tries = 0; (now.drawing || now.typing) && tries < PATIENCE; tries++) {
-      await sleep(options.settle ?? SETTLE);
-      now = await current();
-    }
-    if (now.drawing || now.typing) {
-      notes.push(`The user is ${doing(now)}, so the page was left scrolled at ${now.scroll.x},${now.scroll.y}. They had it at ${start.x},${start.y}; scroll it back, or read again later and it is put back then.`);
-    } else {
-      const back = readSnapshot(await cdp.evaluate(scrollTo(start.x, start.y)));
-      if (Math.abs(back.scroll.x - start.x) > 1 || Math.abs(back.scroll.y - start.y) > 1) notes.push(`The page could not be put back at ${start.x},${start.y}; it is at ${back.scroll.x},${back.scroll.y}.`);
-      else notes.push(`The page was scrolled ${scrolls} time${scrolls === 1 ? "" : "s"} and put back at ${start.x},${start.y}.`);
-    }
-  }
   if (scrolledShot) {
     const s = scrolledShot as { x: number; y: number };
     const other = origin === "screen" ? "page" : "screen";
