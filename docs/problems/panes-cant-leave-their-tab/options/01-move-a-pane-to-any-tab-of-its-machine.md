@@ -2,8 +2,10 @@
 problem: panes-cant-leave-their-tab
 title: Move a pane to any tab of the machine it runs on, by key and then by drag, and into a tab of its own anywhere
 summary: Recommended. A pane moves to another tab without ending, and the tab it leaves closes if the pane was its last. Three slices. First Move pane (⌘⌥⇧N), a picker of this Mac's other tabs, new tabs and new windows. Then a drag by the grip into a tab in any window, onto a strip as a tab of its own, or onto the desktop as a new window, with the zones the drag within a tab already shows. Then paired machines, through one new request, so a machine's tabs give and take panes among themselves. A pane never joins a tab of another machine; that drop is refused with the reason. Any pane can still become a tab of its own in any window here, since windows are this Mac's.
-status: proposed
+status: accepted
 ---
+
+Accepted by the user on 2026-12-08 ("so possible to do it in the same machine, and refuse on another. right?" … "ok lets go"), with the plan's recommendations on the open questions taken as offered and not objected to: an emptied tab's history joins the target tab's; ↩ lands the pane beside the target tab's focused pane and ⇧↩ below it; the grip shows on a tab's only pane; a drop on the centre of a pane in another tab swaps the two; the default key for Move pane is ⌘⌥⇧N.
 
 ## Solution
 
