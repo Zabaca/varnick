@@ -64,7 +64,7 @@ extension BackgroundWork {
 }
 
 /// The session board (ADR 0010): this Mac's Claude panes and the paired Macs' open sessions in three columns
-/// by turn, and the sessions marked done. Opened by ⌘⇧B and `!kanban` through `LauncherModel.showBoard`, which shows it in place of the panel's content like Settings.
+/// by turn, and the sessions marked done. Opened by ⌘⇧B and `!kanban` through `LauncherModel.toggleBoard(from:)`, which shows it as the overlay over a window.
 /// Beside Sessions it has a Runs tab (`RunsBoard`). ⌘⇧B opens whichever was shown last.
 @MainActor
 final class SessionBoard: ObservableObject {
@@ -285,8 +285,8 @@ final class SessionBoard: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled, let self else { return }
-                // A hidden panel reads nothing; it is read again when it shows (`LauncherModel.panelDidShow`).
-                if Self.panelIsVisible {
+                // A hidden Varnick reads nothing; it is read again when it shows (`LauncherModel.panelDidShow`).
+                if VarnickShown.isUp {
                     if self.tab == .sessions { self.model?.refreshPeersForBoard() }
                     self.refresh()
                 }
@@ -297,14 +297,6 @@ final class SessionBoard: ObservableObject {
     private func stopTicker() {
         ticker?.cancel()
         ticker = nil
-    }
-
-    static var panelIsVisible: Bool { NSApp.windows.first(where: { $0 is LauncherPanel })?.isVisible == true }
-
-    /// The panel is the key window, which is how an accessory app is frontmost (`SessionNotifier`).
-    static var panelIsKey: Bool {
-        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel }) else { return false }
-        return panel.isVisible && panel.isKeyWindow
     }
 
     /// Tab and ⇧Tab. The cards keep their tick on both tabs, and returning to Sessions asks the paired Macs again.

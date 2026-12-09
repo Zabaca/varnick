@@ -119,26 +119,25 @@ enum PanelMCP {
     private static let commands = LauncherCommand.allCases.filter { $0.sessionRefusal == nil }.map(\.rawValue).joined(separator: ", ")
 
     private static let show = tool("show", PanelToolSpec(
-        summary: "Changes what Varnick's panel shows, the way its keys do, and never whether it shows: it does not bring the panel up or hide "
-            + "it, and with the panel hidden the view is there when the user opens it. Give one of `view`, `pane` or `command`. It leaves "
-            + "what the user typed alone and never takes the keyboard. Refused while Settings, Resources, the Restart Varnick card, the Quit card or the split picker "
-            + "shows, for a moment after the user pressed a key in the panel, and, with the panel hidden, for a pane or a command that "
+        summary: "Changes which tab Varnick shows, the way its keys do, and never whether it shows: it does not bring Varnick up or hide "
+            + "it, and with Varnick hidden the tab is there when the user opens it. Give one of `pane` or `command`. It leaves "
+            + "what the user typed alone and never takes the keyboard. It does not open the search or the session board: they are overlays the user opens, and take the keyboard "
+            + "(read the board with board_read). Refused while the launcher, the session board, Settings, Resources, the Restart Varnick card, the Quit card or a picker "
+            + "shows, for a moment after the user pressed a key in Varnick, and, with Varnick hidden, for a pane or a command that "
             + "opens a tab, or while a tab shows.",
         properties: [
-            "view": ["type": "string", "enum": ["search", "board"],
-                     "description": "Show the search or the session board."],
             "pane": ["type": "string", "description": "A pane's id from panel or board_read (s1…): shows its tab with that pane focused (a tab with a maximized pane shows its whole split again first). A card's id from board_read shows its tab, with its most urgent session focused."],
-            "command": ["type": "string", "description": "A ! command's name, run as pressing Return on its row does: \(commands) (kanban is also tabs). Not listen, record or resources: they turn on the microphone, record the screen and open an overlay that takes the keyboard."],
+            "command": ["type": "string", "description": "A ! command's name, run as pressing Return on its row does: \(commands). Not listen, record, kanban or resources: they turn on the microphone, record the screen and open an overlay that takes the keyboard."],
         ]))
 
     private static let keys = tool("keys", PanelToolSpec(
-        summary: "Types `text`, then presses `keys` in order, into the view Varnick's panel shows, as the user's own keys go: through the panel's "
-            + "key monitor and the view's key handler, inside Varnick (nothing reaches another app). It works only while the panel is up with the "
-            + "keyboard, which it never brings about, the view on screen is the search or the session board, and the user has not pressed a key "
-            + "in the panel for \(Int(PanelAccess.typingQuiet.components.seconds)) seconds; each key is checked as it comes, so the call can stop partway (the reply says how far it got). Refused before anything is "
+        summary: "Types `text`, then presses `keys` in order, into the view that has the keyboard in Varnick, as the user's own keys go: through "
+            + "Varnick's key monitor and the view's key handler (nothing reaches another app). It works only while a window of Varnick's has the "
+            + "keyboard, which it never brings about, the view on screen is the launcher's search or the session board, and the user has not pressed a key "
+            + "in Varnick for \(Int(PanelAccess.typingQuiet.components.seconds)) seconds; each key is checked as it comes, so the call can stop partway (the reply says how far it got). Refused before anything is "
             + "sent: the keys that end, mark done or restart a session, Varnick's own shortcuts, a new terminal, Settings, quit, paste, and ⌃ with a letter (a control character). "
             + "Refused by the view as it stands when the key comes: in the search, ↩ on a prompt (it starts a session), on !listen, !record or !resources, on a ? result "
-            + "or on a closed tab or a paired Mac's tab to open, and esc (it hides the panel); on the board, D and R, and ↩ on a card that is not a pane open here. "
+            + "or on a closed tab or a paired Mac's tab to open, and esc (it closes the launcher); on the board, D and R, and ↩ on a card that is not a pane open here. "
             + "Never with a tab, Resources, Settings, the Restart Varnick card, the Quit card or the split picker showing. Text is at most \(ScreenKeys.maxCharacters) "
             + "characters with no line break or tab; keys are at most \(ScreenKeys.maxKeys), such as Return, Tab, shift+Tab, cmd+z, Down. It "
             + "reports what it sent, never what happened: read `panel` or `board_read` afterwards.",
@@ -149,10 +148,10 @@ enum PanelMCP {
         ]))
 
     private static let panel = tool("panel", PanelToolSpec(
-        summary: "Says what Varnick's panel shows now, and where the keyboard focus is. Whether the panel is visible and key; what it "
-            + "shows: the search (its mode, and whether its field is empty, never its text), a tab with its panes (each with an id such as s1, "
-            + "its kind and title, which has focus and which is this session; when the user has maximized one, the tab says so and marks that pane \"maximized\" and the others \"hidden\": they are out of sight but run on, and show with a hidden pane's id brings the split back), the session board with its tab and selected card, Settings, "
-            + "and the Restart Varnick card or the split picker over any of them. A pane's id stays the same for as long as this session lives, and show, board_read and pane_read use the same ids. "
-            + "When this session's own pane is not among the panes listed (the board, the search or another tab shows), a line like \"This session: s1 (in the tab ...)\" gives its id, so it can show pane: back, and the panes of this session's own tab follow it in the same form (id, kind, title, this session, and \"opened by this session\" on the ones it opened with pane_open, which pane_close takes), none of another tab's. A tab another Mac or the phone controls is listed this way too, and so are the panes opened before a Varnick restart, whose ids start again.",
+        summary: "Says what Varnick shows now, and where the keyboard focus is. Whether Varnick is shown and has the keyboard; what it "
+            + "shows: the tab in the window with the keyboard, with its panes (each with an id such as s1, "
+            + "its kind and title, which has focus and which is this session; when the user has maximized one, the tab says so and marks that pane \"maximized\" and the others \"hidden\": they are out of sight but run on, and show with a hidden pane's id brings the split back), and over it, when one is up, the launcher (its mode, and whether its field is empty, never its text), the session board with its tab and selected card, Settings, "
+            + "Resources, the Restart Varnick card, the Quit card or a picker. A pane's id stays the same for as long as this session lives, and show, board_read and pane_read use the same ids. "
+            + "When this session's own pane is not among the panes listed (the board, the launcher or another tab shows), a line like \"This session: s1 (in the tab ...)\" gives its id, so it can show pane: back, and the panes of this session's own tab follow it in the same form (id, kind, title, this session, and \"opened by this session\" on the ones it opened with pane_open, which pane_close takes), none of another tab's. A tab another Mac or the phone controls is listed this way too, and so are the panes opened before a Varnick restart, whose ids start again.",
         properties: [:]))
 }

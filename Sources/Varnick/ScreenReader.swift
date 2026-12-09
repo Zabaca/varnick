@@ -84,19 +84,19 @@ enum ScreenReader {
     /// What the panel's window is called to Jev, always this: its own title is the shown tab's name (`TabSurface.refreshTitle`), which is not sent.
     static let panelTitle = "Varnick"
 
-    /// Varnick itself, when its panel or a tab window is the key window, visible and not wholly covered; nil when it is hidden, or behind
+    /// Varnick itself, when one of its windows (a tab window or the overlay) is the key window, visible and not wholly covered; nil when it is hidden, or behind
     /// another window, and so not what the person is looking at. The read is the same as any app's (an in-process one: its
     /// Accessibility requests are answered by the main thread, which the awaiting main actor leaves free).
     @MainActor
     static func panel() -> NSRunningApplication? {
         guard panelFirst, NSApplication.shared.windows.contains(where: { window in
-            (window is LauncherPanel || window is TabWindow || window is SearchOverlayWindow) && window.isKeyWindow && window.isVisible && window.occlusionState.contains(.visible)
+            (window is TabWindow || window is SearchOverlayWindow) && window.isKeyWindow && window.isVisible && window.occlusionState.contains(.visible)
         }) else { return nil }
         return NSRunningApplication.current
     }
 
-    /// The application with keyboard focus, other than Varnick: the app behind the panel when the panel has focus. Varnick's own
-    /// panel is read through `panel()`, never here.
+    /// The application with keyboard focus, other than Varnick: the app behind Varnick when it has focus. Varnick's own
+    /// windows are read through `panel()`, never here.
     static func focusedApplication() -> NSRunningApplication? {
         let ownPID = ProcessInfo.processInfo.processIdentifier
         var focused: CFTypeRef?

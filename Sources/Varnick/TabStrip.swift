@@ -169,7 +169,7 @@ enum TabMetrics {
 @MainActor
 final class TabStrip: ObservableObject {
     weak var model: LauncherModel? { didSet { lists.forEach { $0.model = model } } }
-    /// The panel or tab window this strip is the header of: the panel's lists the tabs in no window, a window's lists its own.
+    /// The tab window this strip is the header of: it lists the window's own tabs.
     weak var surface: TabSurface? { didSet { lists.forEach { $0.surface = surface } } }
     /// The tabs the +N chip hides.
     let hiddenList = StripList(name: "list of hidden tabs")
@@ -185,7 +185,7 @@ final class TabStrip: ObservableObject {
         guard let view = probe, let window = view.window else { return nil }
         return window.convertToScreen(view.convert(view.bounds, to: nil))
     }
-    /// The tabs the strip lays out, in its order: the panel's tabs (those in no window) or a window's own. The run, the drops and the list all
+    /// The tabs the strip lays out, in its order: the window's own. The run, the drops and the list all
     /// count within this array. Set by `refresh`.
     @Published private(set) var tabs: [ClaudeTab] = []
 

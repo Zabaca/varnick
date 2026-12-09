@@ -88,14 +88,21 @@ if set(only_panel) & set(screen):
 if both != screen + only_panel:
     fail("both sets list %s, not the screen tools then Panel access's" % both)
 
-# The show tool: its `view` names every view a session can bring up.
+# The show tool: it has no `view` (the search and the board take the keyboard, so a session cannot open them), and its `command` names no command a session is refused.
 showing = [t for t in listed(["--panel"], full=True) if t["name"] == "show"]
 if not showing:
     fail("--panel lists no show")
 else:
-    views = showing[0]["inputSchema"].get("properties", {}).get("view", {}).get("enum")
-    if views != ["search", "board"]:
-        fail("show's view is %s, not search and board" % views)
+    properties = showing[0]["inputSchema"].get("properties", {})
+    if "view" in properties:
+        fail("show still has a view: %s" % properties["view"])
+    for needed in ("pane", "command"):
+        if needed not in properties:
+            fail("show has no %s" % needed)
+    named = properties.get("command", {}).get("description", "")
+    listed_commands = named.split("does:", 1)[-1].split(".", 1)[0]
+    if "kanban" in [w.strip() for w in listed_commands.split(",")]:
+        fail("show's command lists kanban, which a session is refused")
 
 # The keys tool: `text` is a string and `keys` a list of strings, and nothing is required (text, keys or both).
 pressing = [t for t in listed(["--panel"], full=True) if t["name"] == "keys"]

@@ -93,7 +93,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Registered system-wide, so never matched against keys pressed in the panel.
+    /// Registered system-wide, so never matched against keys pressed in a window.
     var isGlobal: Bool { self == .toggleLauncher || self == .toggleListening || self == .toggleVoiceMode || self == .recordCall || spaceDigit != nil }
 
     /// The digit of a Go to Space action: 1 to 9, the Spaces in their order (`Spaces.space(forDigit:among:)`). Each is registered only while its Space exists (`AppDelegate.registerSpaceHotKeys`).
@@ -137,9 +137,9 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .toggleFiles: "Show / hide file tree"
         case .sessionBoard: "Show / hide session board"
         case .newWindow: "New window (the launcher opens over it)"
-        case .moveTabToWindow: "Move tab to a window or back to the panel"
+        case .moveTabToWindow: "Move tab to a window"
         case .closeTabWindow: "Close tab window (its tabs go to the previous window of its Space)"
-        case .nextWindow: "Next window (the panel, then each tab window)"
+        case .nextWindow: "Next window (each window of the Space, in creation order)"
         case .previousWindow: "Previous window"
         case .splitSideBySide: "Split side by side, choose what it holds"
         case .splitStacked: "Split top and bottom, choose what it holds"
@@ -285,7 +285,7 @@ final class Settings: ObservableObject {
     @Published var servePhonePage: Bool { didSet { defaults.set(servePhonePage, forKey: Self.servePhonePageKey) } }
     static let servePhonePageKey = "servePhonePage"
     /// Set the first time the global hotkey (`ShortcutAction.toggleLauncher`) is pressed, never by the menu bar icon: until then the empty panel says the hotkey and the
-    /// icon open it (`LauncherModel.showsFirstRunHint`). Not published: it only decides what the panel shows the next time it opens.
+    /// icon open it (`LauncherModel.showsFirstRunHint`). Not published: it only decides what the launcher shows the next time it opens.
     static let hotkeyUsedKey = "hotkeyUsed"
     var hotkeyUsed: Bool {
         get { defaults.bool(forKey: Self.hotkeyUsedKey) }
@@ -714,7 +714,7 @@ final class Settings: ObservableObject {
     /// The local action for a key press. ⌘= also answers to ⌘+ (⇧=), the way it's labelled.
     func action(for event: NSEvent) -> ShortcutAction? { action(for: KeyCombo(event)) }
 
-    /// The shortcut a key would run, as the panel's key monitor matches it (`keys` asks this before it presses one).
+    /// The shortcut a key would run, as Varnick's key monitor matches it (`keys` asks this before it presses one).
     func action(for pressed: KeyCombo) -> ShortcutAction? {
         let local = ShortcutAction.allCases.filter { !$0.isGlobal }
         if let hit = local.first(where: { combo($0) == pressed }) { return hit }
@@ -1399,11 +1399,11 @@ struct SettingsView: View {
         return seen
     }
 
-    /// Folder picker over the launcher; empty when cancelled.
+    /// Folder picker over Settings; empty when cancelled.
     private func pickFolders(multiple: Bool, from start: String) -> [String] {
         // Settings is the overlay's: the keyboard goes back to it, whichever window it is over.
-        let panel = NSApp.windows.first { $0 is SearchOverlayWindow && $0.isVisible } ?? NSApp.windows.first { $0 is LauncherPanel }
-        defer { panel?.makeKeyAndOrderFront(nil) }
+        let overlay = NSApp.windows.first { $0 is SearchOverlayWindow && $0.isVisible }
+        defer { overlay?.makeKeyAndOrderFront(nil) }
         let open = NSOpenPanel()
         open.canChooseDirectories = true
         open.canChooseFiles = false

@@ -49,8 +49,8 @@ enum PaneMCP {
             + "`url`, drawn by Chromium: pane_read on it serves the CDP endpoint, on demand, and gives it with the target to drive it; the page is made once the pane is on screen and the engine, which starts on demand, is up, so the reply says when to read again; "
             + "opening serves nothing, and \(ChromiumEngine.cdpStopText); where Chromium can't run the reply and pane_read say why, and the pane tells the user what to do) "
             + "or file (a file pane for `path`, a file inside this session's project). The new pane takes half of this pane's place, `beside` it (the default) "
-            + "or `below`; focus stays where it was, so the user keeps typing where they were, and Varnick's panel is never brought up or hidden: with the "
-            + "panel hidden or the tab not on screen the pane is there when the user opens it. In a tab where the user has maximized a pane, opening brings the whole split back first, so the new pane is in sight. A new Claude pane never skips permission checks when this session "
+            + "or `below`; focus stays where it was, so the user keeps typing where they were, and Varnick is never brought up or hidden: with "
+            + "Varnick hidden or the tab not on screen the pane is there when the user opens it. In a tab where the user has maximized a pane, opening brings the whole split back first, so the new pane is in sight. A new Claude pane never skips permission checks when this session "
             + "does not. An app runs that app's code, outside Claude Code's permission checks, and a page loads in Varnick's browser with the user's cookies (it is logged in wherever the user has logged in inside Varnick's pages, "
             + "and its CDP endpoint has no auth while it is served: any program on this Mac can drive it). It is an ordinary pane: the user can watch it, type into it and close it, it raises notices "
             + "and is on the board, and it lists these tools too. Open only what the user asked for or what the work plainly needs: a Claude session draws on the "
@@ -76,8 +76,8 @@ enum PaneMCP {
 
     private static let tabOpenTool = tool(tabOpen,
         summary: "Opens a new tab at the end of the strip with one Claude session in one of the user's Projects (a repository under Settings > Claude > Project folders, "
-            + "named as the panel's #project word names it), started at once, and answers the new pane's id (s…) and, for a session that cannot use `send`, the session's name as SendMessage and ListAgents know it. "
-            + "The tab is not brought up: the panel, the tab on screen and the keyboard stay as they were, and the panel may be hidden. It is an ordinary tab: the user can "
+            + "named as the launcher's #project word names it), started at once, and answers the new pane's id (s…) and, for a session that cannot use `send`, the session's name as SendMessage and ListAgents know it. "
+            + "The tab is not brought up: the windows, the tab on screen and the keyboard stay as they were, and Varnick may be hidden. It joins the window of the session that opened it, wherever that window is (in another Space too). It is an ordinary tab: the user can "
             + "watch it in the strip and on the board, type into it, answer it and mark it Done, which closes it alone; it raises its own notices and lists these tools too. "
             + "`project` is the folder's name, or group/name when two projects share a name, or the Project's absolute path; a worktree, a folder inside a project, the "
             + "home folder and any other folder are refused, and so is a folder Claude Code has not trusted yet (the user opens a session there once and accepts). "

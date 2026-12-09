@@ -9,7 +9,7 @@ final class StripList: ObservableObject {
     /// What Panel access calls it when it refuses because of it.
     let name: String
     weak var model: LauncherModel?
-    /// The panel or tab window whose strip this list is under.
+    /// The tab window whose strip this list is under.
     weak var surface: TabSurface?
     @Published private(set) var isOpen = false
     /// The highlighted row.

@@ -105,8 +105,8 @@ expect("with no windows every tab is the panel's", WindowTabs.listed(tabs, in: n
 // MARK: Where a new tab lands
 
 expect("a tab for a window that exists lands there", WindowTabs.landing(w1, windows: known) == w1)
-expect("a tab for the panel lands there", WindowTabs.landing(nil, windows: known) == nil)
-expect("a tab for a window that is gone lands in the panel", WindowTabs.landing(gone, windows: known) == nil)
+expect("a tab for no window lands in none", WindowTabs.landing(nil, windows: known) == nil)
+expect("a tab for a window that is gone lands in none", WindowTabs.landing(gone, windows: known) == nil)
 
 // MARK: What a window shows after a tab goes
 
@@ -412,6 +412,28 @@ expect("a card overlay with no card asked is empty and closes; with one asked, o
 expect("a card answered no with the keyboard's window still in the Space puts it back there", Overlays.keyboardAfterNo(cameFrom: Spaces.Place.window("a"), inCurrentSpace: true) == .window("a"))
 expect("a card answered no, the window since switched away from, puts it in the panel", Overlays.keyboardAfterNo(cameFrom: Spaces.Place.window("a"), inCurrentSpace: false) == .panel)
 expect("a card answered no with the keyboard in the panel, or nowhere, puts it in the panel", Overlays.keyboardAfterNo(cameFrom: Spaces.Place<String>.panel, inCurrentSpace: true) == .panel && Overlays.keyboardAfterNo(cameFrom: nil as Spaces.Place<String>?, inCurrentSpace: false) == .panel)
+
+// The panel retired (slice (d)): where tabs land, which tabs an older file leaves in no window, and what the show brings up.
+expect("a tab aimed at a window that exists lands there, even in a hidden Space", Stage.landing(wanted: "h", all: ["a", "h"], key: "a", inSpace: ["a"]) == .window("h"))
+expect("a tab nobody aimed lands in the current Space's key window", Stage.landing(wanted: nil, all: ["a", "b", "h"], key: "b", inSpace: ["a", "b"]) == .window("b"))
+expect("a tab aimed at a window that is gone lands as one nobody aimed", Stage.landing(wanted: "gone", all: ["a", "b"], key: "b", inSpace: ["a", "b"]) == .window("b"))
+expect("with no key window in the Space it lands in the Space's first window", Stage.landing(wanted: nil, all: ["a", "b", "h"], key: "h", inSpace: ["a", "b"]) == .window("a") && Stage.landing(wanted: nil, all: ["a", "b"], key: nil, inSpace: ["b", "a"]) == .window("b"))
+expect("a window ⌘⇧N made and left empty takes only a tab aimed at it", Stage.landing(wanted: "n", all: ["a", "n"], key: "n", inSpace: ["a", "n"], pending: ["n"]) == .window("n")
+    && Stage.landing(wanted: nil, all: ["a", "n"], key: "n", inSpace: ["a", "n"], pending: ["n"]) == .window("a")
+    && Stage.landing(wanted: nil, all: ["n", "a"], key: nil, inSpace: ["n", "a"], pending: ["n"]) == .window("a")
+    && Stage.landing(wanted: nil, all: ["n"], key: "n", inSpace: ["n"], pending: ["n"]) == .newWindow)
+expect("with no window in the Space a window is made, though other Spaces have some", Stage.landing(wanted: nil, all: ["h"], key: nil, inSpace: [String]()) == .newWindow && Stage.landing(wanted: nil as String?, all: [String](), key: nil, inSpace: [String]()) == .newWindow)
+
+let windowA = sid(70), windowB = sid(71)
+let olderFile: [(id: String, window: UUID?)] = [("t1", nil), ("t2", windowA), ("t3", sid(99)), ("t4", windowB)]
+expect("an older file's tabs in no window, and those naming a window that is not saved, are the strays: none is dropped or doubled", Stage.strays(tabs: olderFile, windows: [windowA, windowB]) == ["t1", "t3"])
+expect("a file whose tabs are all in saved windows has no strays, and one with no windows at all has every tab", Stage.strays(tabs: olderFile.filter { $0.window == windowA }, windows: [windowA, windowB]).isEmpty && Stage.strays(tabs: olderFile, windows: []) == ["t1", "t2", "t3", "t4"])
+expect("the show brings up the windows, or the launcher over the main display when the Space has none", Stage.showBrings(windowsInSpace: 2) == .windows && Stage.showBrings(windowsInSpace: 1) == .windows && Stage.showBrings(windowsInSpace: 0) == .launcher)
+expect("closing the launcher over the stage hides Varnick, and over a window does not", Stage.hidesWhenClosed(windowsInSpace: 0) && !Stage.hidesWhenClosed(windowsInSpace: 1))
+expect("the last window of a Space is closed when empty and refused with the reason when it holds tabs", Stage.closeRefusal(order: [windowA], closing: windowA, holdsTabs: false) == nil && Stage.closeRefusal(order: [windowA], closing: windowA, holdsTabs: true) != nil)
+expect("a window that is not the Space's last closes whatever it holds", Stage.closeRefusal(order: [windowA, windowB], closing: windowA, holdsTabs: true) == nil)
+expect("with no panel, the last window closed empty leaves a blank stage and holding tabs is refused", Spaces.heir(closing: windowA, order: [windowA], holdsTabs: false, panelExists: false) == .stage && Spaces.heir(closing: windowA, order: [windowA], holdsTabs: true, panelExists: false) == .refused)
+expect("a switch to a Space with no window gives the keyboard to nobody once the panel is gone", Spaces.switching(to: sid(1), windows: [(id: "h", space: sid(2))], lastKeyed: nil, panelExists: false).keyboard == nil)
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-windows: \(failures) of \(cases) cases failed\n".utf8))

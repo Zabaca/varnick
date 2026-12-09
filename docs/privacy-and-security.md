@@ -12,6 +12,9 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
 - **Your Claude Code transcripts.** It reads every transcript under `~/.claude/projects`, to list your sessions
   and make your prompts searchable, and keeps the last thing Claude wrote after each prompt (cut at 1,000
   characters), which only the search by meaning reads.
+- **A copy of a saved-tabs file Varnick could not read.** If `sessions.json` (your open tabs and their prompts) cannot be decoded at launch, Varnick starts with none open and first keeps a copy
+  beside it, `sessions.unreadable-<date>-<time>.json` in `~/Library/Application Support/Varnick/`, with the same contents (prompts included), so a later save cannot lose them. Nothing sends or
+  prunes it; delete it by hand when you no longer need it.
 - **What you say and hear, while Listening is on.** It records the microphone and the Mac's system audio and
   writes what it transcribes, on this Mac, to the day's transcript file, and copies that text, never the sound, to
   the Macs you paired (see [Paired Macs](#paired-macs)). The one exception is the audio of a
@@ -27,7 +30,7 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
   picker asks what to record, and macOS writes what you pick, a window, an app or a whole display, as an mp4 in
   `~/Library/Application Support/Varnick/recordings/<day>/`, beside Saved audio's files. **The file holds the call's sound
   too, other people's voices included:** the Mac's audio without Varnick's own, and the microphone. A whole display
-  shows everything on it, notifications, other apps and Varnick's panel with other sessions' text; a window shows that
+  shows everything on it, notifications, other apps and Varnick's windows with other sessions' text; a window shows that
   window alone. **Nobody else on the call is told**, and the rules on recording people differ by place. The files are
   never sent anywhere, to paired Macs and your phone included (the transcript's two lines about one, a file name and
   two times, travel with the rest of the text), and Varnick never deletes them: you do. They are left out of Time
@@ -66,7 +69,7 @@ Out of the box, four things:
   new install) the prompts and replies of each block of a session go to Anthropic, under your account and on your plan
   ([Anthropic, through Text generation](#anthropic-through-text-generation)). Settings › Search turns it off, and Text generation On this Mac keeps it local.
 
-A fifth goes with the Claude sessions you start, which have no switch to refuse it: they can read Varnick's panel and search your sessions and
+A fifth goes with the Claude sessions you start, which have no switch to refuse it: they can read what Varnick shows and search your sessions and
 browsing history through it, and what they read goes to Anthropic ([Anthropic, through Panel access](#anthropic-through-panel-access)).
 Everything else leaves only when you turn it on.
 
@@ -124,7 +127,7 @@ Mac** or leave it off (it is off by default): then none of this happens.
   front and, for each of its first 255 elements, the label, kind, nearby text and whether it is dimmed. That is
   the window's visible text, not only the text near its controls: a message list's subjects and senders, an open
   mail's body, a page's text in Safari, a file's name in a tab, the account's name in a sidebar. With Varnick's
-  panel open and in front, it is read first like any window, so its session titles, folders, projects, agents,
+  window or the launcher open and in front, it is read first like any window, so its session titles, folders, projects, agents,
   Macs' names, page titles and sites go too, and so does the text of a page in a Browser pane ([Pages in Chromium](#pages-in-chromium) says when Chromium's is readable). A terminal pane's text is not among them. The
   elements never hold what is typed in a field, and a password field is not read.
 - **Short lines read from a picture.** If the elements don't have the thing, or the window is a Chrome page, and Screen
@@ -309,7 +312,7 @@ transcript on this Mac: the window's title, its first 255 controls' label, kind 
 window that lists nothing or a Chrome page, its short lines read from a picture (the same limits as above), and
 which control has the keyboard focus, by its id or its kind ("a text field that isn't listed", "a password
 field"), never its label or what it holds. The same caveat holds: typed text of 6 words or fewer in a field
-Varnick can't place may be among the lines. Nothing on this path goes to TypeSafe. Varnick's own panel is never
+Varnick can't place may be among the lines. Nothing on this path goes to TypeSafe. Varnick's own windows are never
 read.
 
 A session can also ask for a **picture** of the window (`look` with `picture`, or one area of it). A picture shows
@@ -336,8 +339,8 @@ Panel access has no switch (ADR 0031's amendment of 2026-10-17 says which sessio
 Varnick pane can, with no setting to refuse it, through Varnick itself (ADR 0031):
 
 - **read the screen of any terminal pane, secrets included,** other sessions' and shells' too, which goes to Anthropic with the session;
-- **read the session board and what the panel shows;**
-- **change what the panel shows and press keys in it,** while it is open and you are not typing in it;
+- **read the session board and what Varnick shows;**
+- **change which tab Varnick shows and press keys in the launcher or the board,** while Varnick has the keyboard and you are not typing in it;
 - **search your Claude sessions, browsing history and bookmarks, read other sessions' prompts and Claude's text, and open what they find,** which goes to Anthropic with the session (below);
 - **open panes beside its own:** a terminal, a Claude session that draws on your Claude subscription, a custom app whose code runs outside
   Claude Code's permission checks, a page that loads with your cookies for that site, or a file, and close the ones it opened (the limits are below);
@@ -352,11 +355,11 @@ Varnick pane can, with no setting to refuse it, through Varnick itself (ADR 0031
   a click, a key, a pane you added or focused, or a take over on the phone or another Mac makes it yours, and so does reopening it. It is refused while a session in it works, has background work or waits on you.
 
 The same holds in a tab that the phone or another Mac is driving: a session there can read every terminal screen, the board, and what this
-Mac's panel shows, search and read sessions, and open panes in the tab for that machine. It
-cannot press keys, change what the panel shows or open a found result beside its own pane for that machine, and a plain `find_open` there still opens on this Mac's screen (a tab brought up or reopened, or a page in the default browser) where that user is not looking.
+Mac shows, search and read sessions, and open panes in the tab for that machine. It
+cannot press keys, change what Varnick shows or open a found result beside its own pane for that machine, and a plain `find_open` there still opens on this Mac's screen (a tab brought up or reopened, or a page in the default browser) where that user is not looking.
 
 What they read goes to Anthropic with the session and stays
-in its transcript on this Mac: whether the panel is visible and key; what it shows, with the names and kinds of
+in its transcript on this Mac: whether Varnick is shown and has the keyboard; what it shows, with the names and kinds of
 the tab and panes in it (the session board's selected card, Settings, or the Restart Varnick or Quit card when one is up; a session can't answer either card);
 and which of those has the keyboard, and each tab window, by the display it is on and the name and kind of the tab it shows. Each of Varnick's windows is titled with the name of the tab it shows ("Varnick" when none), which no window draws; any app you have given Accessibility or Screen Recording, and a screen-share window picker, can read it. They can also read **the session board** (`board_read`): for every session
 it lists, on this Mac or a paired one, the title (which can be a prompt's first line or a name you gave it), the
@@ -377,19 +380,19 @@ It reads no window through Accessibility and needs no permission. Varnick's log 
 text. Reading a pane's screen resizes, writes to and focuses nothing in it. What a terminal shows can't be kept from a
 session: keep a secret off a screen while a session is running.
 
-A session can also change what the panel shows (`show`): the search, the board, a pane's tab, or a
-`!` command (`!transcript`, `!kanban`), the same changes your keys make. It never shows, hides or pins the
-panel, never takes the keyboard from the app you are in, never turns on Listening (`!listen` is refused), and is
-refused while Settings or a dialog of Varnick's shows and for two seconds after a key you pressed in the panel.
+A session can also change what Varnick shows (`show`): a pane's tab, or a
+`!` command (`!transcript`), the same changes your keys make. It never shows, hides or pins
+Varnick, never takes the keyboard from the app you are in, never turns on Listening (`!listen` is refused), and is
+refused while Settings or a dialog of Varnick's shows and for two seconds after a key you pressed in Varnick.
 
-A session can also press keys in the panel (`keys`): text and key combos for the search or the session board, sent inside Varnick
-to the panel's own key handling, as your keys go. Nothing is sent to another app and no permission is used. It works only while
-the panel is open with the keyboard, never opens it, and stops at once when you type in it. It never presses the keys that end,
+A session can also press keys in Varnick (`keys`): text and key combos for the launcher's search or the session board, sent inside Varnick
+to its own key handling, as your keys go. Nothing is sent to another app and no permission is used. It works only while
+Varnick has the keyboard, never brings it up, and stops at once when you type in it. It never presses the keys that end,
 mark done or restart a session, Varnick's shortcuts that work anywhere, quit, paste, or Return where it would start a Claude
 session, turn on Listening or open a page. Varnick's log holds the tool and counts, never the keys.
 
 A session can also search your Claude sessions, browsing history and bookmarks (`find`), read another session (`session_read`) and open what it finds
-(`find_open`), with no switch. `find` ranks as the panel's search does, on this Mac, from this Mac's index and your paired Macs' copies. It answers
+(`find_open`), with no switch. `find` ranks as the launcher's search does, on this Mac, from this Mac's index and your paired Macs' copies. It answers
 up to 20 sessions (each with its name, folder, Mac, agent, first and last use, tab and standing, the pane here that is on it, an excerpt of a prompt or
 of the exchange that matched, and its conversation id) and up to 40 pages and bookmarks (each with its address, title, site, last visit, the Mac that
 alone visited it, an excerpt, and its description, the History title when it differs and the search terms that led to it, cut to 300 characters).
@@ -399,7 +402,7 @@ file a session read is not in it; a paired Mac's session gives the prompts it se
 profile names and bookmark folders are not sent. Nothing goes to TypeSafe: a page is ranked by words and meaning and never judged for relevance,
 so the relevance filter's model is not loaded for it. A session's own raw transcript was always readable by its file tools; these tools add the
 ranking, your paired Macs' sessions, your history and the tabs. `find_open` can start a Claude session on your plan, bring a tab to the front while the
-panel is up (as Return would), and open a page in your default browser, which loads it with your cookies for that site, behind the app in front,
+Varnick is up (as Return would), and open a page in your default browser, which loads it with your cookies for that site, behind the app in front,
 or in a Browser pane beside the session. It opens only a page that is in your history or bookmarks. Varnick's log holds the tool, the outcome's kind,
 counts and the time, never a query, a name, an address or a conversation id.
 
@@ -439,7 +442,7 @@ text through a Claude Code channel it loads into each pane while the switch is o
 ### A model server you name
 
 With Server chosen for Search embeddings or Text generation (Settings › Models), Varnick sends the server the
-searches you type, the prompts typed in the panel, and the text of every page and session it embeds, which for
+searches you type, the prompts typed in the launcher, and the text of every page and session it embeds, which for
 a session includes Claude's last reply to each prompt and each block's summary (paired Macs' sessions included; with Text generation on
 the server, the prompts and replies the summaries and titles are written from go to it too). With Hey Varnick on, the
 words you say go to the embedding server with the request's search words, and the request with the titles,
@@ -754,7 +757,7 @@ Screen access (ADR 0023) gives the sessions started or restarted while it is on 
 - **Some combos are refused:** Varnick's own shortcuts that work anywhere (show or hide, Listening), and macOS's
   log out, lock screen and Force Quit. Every other combo goes to the app in front as if you pressed it, ⌘Q and ⌘W
   included. A click or drag on the menu bar can still reach Apple menu › Lock Screen or Log Out.
-- **Typing stops** when you turn the switch off, bring up Varnick's panel, or another app comes forward.
+- **Typing stops** when you turn the switch off, bring up Varnick, or another app comes forward.
 - **Varnick's log never holds what a session typed.** It holds the tool, the outcome's kind, how many characters
   and keys went, and durations.
 - **It adds little today,** because every pane already has the permissions (above): a session could already use

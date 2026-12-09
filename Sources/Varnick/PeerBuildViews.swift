@@ -291,7 +291,7 @@ struct RestartConfirmation: View {
 }
 
 /// The status menu's Restart Varnick, over whatever the panel shows. The list is read as the card draws, and the panel is sized for it
-/// (`LauncherModel.panelHeight`). Its ground is opaque (`Theme.cardFill`): a material takes the colour of
+/// (`LauncherModel.searchPanelHeight`). Its ground is opaque (`Theme.cardFill`): a material takes the colour of
 /// the pane under it, and the grey lines and the orange note were unreadable over a dark terminal.
 struct RestartCard: View {
     @ObservedObject var model: LauncherModel

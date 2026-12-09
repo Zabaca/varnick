@@ -47,7 +47,7 @@ final class Resources: ObservableObject {
     /// The Settings tab's view came up or went away: measuring starts, or stops and clears.
     func settingsTab(shown: Bool) {
         settingsTabShown = shown
-        if shown { if SessionBoard.panelIsVisible { appear() } } else { close() }
+        if shown { if VarnickShown.isUp { appear() } } else { close() }
     }
 
     /// The panel came up: the Settings tab, if it is showing, measures again.
@@ -75,7 +75,7 @@ final class Resources: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: Self.interval)
                 guard !Task.isCancelled, let self else { return }
-                guard SessionBoard.panelIsVisible else {
+                guard VarnickShown.isUp else {
                     self.ticker = nil
                     return
                 }
@@ -89,7 +89,7 @@ final class Resources: ObservableObject {
     /// Reads the panes on the main actor, then the processes off it. A reading still under way is left to finish, and nothing is read once
     /// Resources has closed, while Settings covers it or while the panel is hidden.
     func measure() {
-        guard reading == nil, let model, isShown, SessionBoard.panelIsVisible else { return }
+        guard reading == nil, let model, isShown, VarnickShown.isUp else { return }
         let tabs = model.tabs.map(Self.input)
         let context = ResourceContext(ownPid: getpid(), ownBinaries: Self.binaryNames,
                                       helpersFolder: Self.resolved(ResourceFolder.current.helpers),

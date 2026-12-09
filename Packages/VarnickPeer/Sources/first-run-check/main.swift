@@ -27,11 +27,11 @@ expect("a variable the app lacks is left out, SHELL stays", FirstRun.paneVariabl
 expect("an empty value is left out", FirstRun.paneVariables(inherited: ["TMPDIR": "", "SSH_AUTH_SOCK": "/s"], shell: "/bin/zsh") == ["SHELL=/bin/zsh", "SSH_AUTH_SOCK=/s"])
 expect("a value that would split the entry is left out", FirstRun.paneVariables(inherited: ["TMPDIR": "/a\nPATH=/evil"], shell: "/bin/zsh") == ["SHELL=/bin/zsh"])
 
-// MARK: The line on the empty panel
+// MARK: The line under the empty launcher
 
-expect("the hint names the hotkey as set and the menu bar icon", FirstRun.hint(hotkey: "⌃Space") == "⌃Space shows and hides this panel from any app. The Varnick icon in the menu bar opens it too.")
+expect("the hint names the hotkey as set and the menu bar icon", FirstRun.hint(hotkey: "⌃Space") == "⌃Space shows and hides Varnick from any app. The Varnick icon in the menu bar opens it too.")
 expect("a rebound hotkey is named as it is now", FirstRun.hint(hotkey: "⌥⌘K").hasPrefix("⌥⌘K shows"))
-expect("with no hotkey bound only the icon is named", FirstRun.hint(hotkey: nil) == "The Varnick icon in the menu bar opens this panel." && FirstRun.hint(hotkey: "") == FirstRun.hint(hotkey: nil))
+expect("with no hotkey bound only the icon is named", FirstRun.hint(hotkey: nil) == "The Varnick icon in the menu bar opens Varnick." && FirstRun.hint(hotkey: "") == FirstRun.hint(hotkey: nil))
 expect("the hint is one line, with no em dash", !FirstRun.hint(hotkey: "⌃Space").contains("\n") && !FirstRun.hint(hotkey: "⌃Space").contains("\u{2014}"))
 
 // MARK: Open at login

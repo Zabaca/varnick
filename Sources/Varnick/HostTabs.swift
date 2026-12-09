@@ -58,7 +58,7 @@ extension LauncherModel {
         return layout?.addingMissing(listing.panes.map(\.id).filter(known.contains))
     }
 
-    /// The tab a paired Mac lists, open here in the host's layout and not shown, in `surface` (the window the launcher was brought up for: `searchTarget`) else the panel.
+    /// The tab a paired Mac lists, open here in the host's layout and not shown, in `surface` (the window the launcher was brought up for: `searchTarget`) else by `landingWindow`.
     /// One already open here under its id is brought up to date instead.
     @discardableResult
     func openHostTab(_ listing: PeerTab, on peer: Peer, in surface: TabSurface? = nil) -> ClaudeTab? {
@@ -254,8 +254,8 @@ extension LauncherModel {
         for session in tab.sessions where !session.runsInZmx { session.hostRemoved() }
     }
 
-    /// Asks the host of each tab on screen for its tabs, when it is another machine's: about every 5 s while it shows, and as it is shown. A tab on screen is the
-    /// panel's or any visible tab window's (`isShownInVisibleWindow`), one ask a host.
+    /// Asks the host of each tab on screen for its tabs, when it is another machine's: about every 5 s while it shows, and as it is shown. A tab on screen is
+    /// any visible tab window's (`isShownInVisibleWindow`), one ask a host.
     func followShownHostTab() async {
         let onScreen = surfaces.compactMap(\.shown).filter { $0.host != nil && isShownInVisibleWindow($0) }
         var hosts: [String] = []
