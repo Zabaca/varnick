@@ -179,8 +179,8 @@ enum PanelKeys {
     /// Why a session may not press the key in any view, nil when the view decides: what no state could make safe. Checked for every key of a
     /// call before anything is sent. The monitor runs before the shortcuts, so each of these would act: the End session, Mark tab done
     /// and Restart session keys as bound; Varnick's own anywhere-shortcuts (`ScreenKeys.refusal`), which include Listening's; the keys that
-    /// start a terminal or open Settings, whose switches govern sessions; the Previous and Next Space keys while there are two or more Spaces; ⌘Q; and paste, which would put the user's clipboard where the
-    /// session can read it. The shortcuts are matched as the
+    /// start a terminal or open Settings, whose switches govern sessions; the Previous and Next Space keys while there are two or more Spaces; ⌘Q;
+    /// and paste, which would put the user's clipboard where the session can read it. The shortcuts are matched as the
     /// key monitor does (`Settings.action(for:)`), which also answers ⌘⇧= to a ⌘= binding.
     @MainActor static func neverSent(_ key: PanelKey, spaceCount: Int) -> String? {
         if let why = ScreenKeys.refusal(of: key.combo) { return why }

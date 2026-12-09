@@ -228,7 +228,7 @@ Every tab is in a window, and a window can be on any display. No window is the m
 - **The window with the keyboard is marked.** Its edge is drawn in the accent colour, its selected tab is tinted and bold, and the other windows are quiet; ⌘` and the crossing keys flash a wider band along the new window's edge (none with Reduce Motion). Clicking into another app takes the keyboard from the Space, so every window is drawn quiet then.
 - **Closing a window ends nothing:** its tabs go to the previous window of its Space. The last window of a Space closes only when it holds no tab: with tabs it says so under the tab, and you move or end them first. The button at the right of its header does it, and so does **⌘W** (End session) in a window with no tab, which shows "No tabs in this window" and how to fill it. Settings › Shortcuts also has Close tab window, unbound, which closes the key window whatever it shows.
 
-New window, Move tab to a window, Close tab window and 
+New window, Move tab to a window, Close tab window and Next and Previous window can be rebound in Settings › Shortcuts (Tabs).
 The nine Go to tab keys (⌘1 to ⌘9) are rebindable there too. They are taken from the pane whenever the window has the tab they name, so a page or program that used ⌘1 to ⌘9 itself (a web app's own tab or workspace switch) no longer gets them; rebind them to give them back. Over the launcher, the board or Settings they do nothing, as ⌘⇧[ and ⌘⇧] do.
 
 ### Spaces
