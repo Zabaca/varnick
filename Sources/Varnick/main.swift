@@ -262,7 +262,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     Settings.shared.record(event)
                     return nil
                 }
-                // The Restart Varnick card and the Quit card take every key, as they did in the panel.
+                // The Restart Varnick card and the Quit card take every key, as they did in the panel. A card overlay with no card asked is empty: it closes.
+                if Overlays.isEmptyCard(self.model.overlayContent.rule, restartAsked: self.model.askingRestart, quitAsked: self.model.askingQuit) {
+                    self.model.closeSearchOverlay(keying: self.model.overlaySurface)
+                    return nil
+                }
                 if self.model.answerRestartKey(event) { return nil }
                 if self.model.answerQuitKey(event) { return nil }
                 let mods = event.modifierFlags.intersection(KeyCombo.relevant)
@@ -311,10 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             // The board, when the panel has no tab to hide, is the panel's: a tab window has none, and its keys reach its own tab.
             let inPanel = surface.isPanel
-            // The Restart Varnick card takes every key, and so does the Quit card: asked over a window, they are answered in the overlay, and a key that lands in a window of Varnick's
-            // while one is up (the keyboard left the overlay) is theirs too.
-            if self.model.answerRestartKey(event) { return nil }
-            if self.model.answerQuitKey(event) { return nil }
+            // A card takes keys only in its own overlay (above): a window of Varnick's typed into while one waits is typed into as usual.
             // Esc cancels a pane being dragged by its grip (`PaneDrag`).
             if self.model.cancelPaneDrag(event) { return nil }
             // And a tab being dragged out of its strip (`TabDrag`).
@@ -676,23 +677,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    /// Brings Varnick up for a card a quit asks, in front of every app: the card itself is an overlay over the window that has the keyboard (`LauncherModel.openCardOverlay`, which the
-    /// caller asks next), over the panel when none has. The update's question comes up by itself and may wait for hours: it is not cancelled by a
-    /// click elsewhere, and so floats over every app until answered. The Quit card is one the person just asked for, as the menu's Restart card is; a click in another
-    /// app cancels it (`windowDidResignKey`).
+    /// Brings Varnick up for a card, in front of every app. The card is an overlay over the window with the keyboard (`openCardOverlay`, asked next), else over the panel. The update's
+    /// question may wait for hours and is not cancelled by a click elsewhere; a click in another app cancels the Quit card (`windowDidResignKey`).
     private func raisePanelForCard() {
-        // The update's question comes up by itself, perhaps while the person types in a pane: whether a window of Varnick's had the keyboard, and which, is kept for an answer
-        // that puts it back (`cardAnsweredNo`). A second ask while a card shows keeps the first's.
+        // Whether a window of Varnick's had the keyboard, and which, is kept for an answer of no (`cardAnsweredNo`); a second ask keeps the first's.
         if beforeQuestion == nil {
             let had = panel.isVisible && spaceHasKey
             beforeQuestion = had
             cardCameFrom = had ? model.keySurface : nil
         }
-        // Varnick already up with the keyboard in one of its windows is left as it is: `show` would reset a typed search and move the keyboard. Hidden, or with the keyboard in another
-        // app, it is shown with the keyboard in the panel, and the card comes up over that.
+        // With the keyboard in one of its windows Varnick is left as it is (`show` would reset a typed search); else it is shown, the card over the panel.
         if !(panel.isVisible && spaceHasKey) { show(keying: model.panelSurface) }
-        // A card is always asked in front of every app, each time it is asked, for the panel `show` was not called for: one already up with the keyboard may sit
-        // behind another app's window if Varnick's activation has not taken (`putPanelInFront`).
         putPanelInFront()
     }
 
@@ -717,11 +712,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         swappingCards = false
     }
 
-    /// The update's question was answered no, or the Quit card cancelled: by ↩, enter or esc (esc alone on the Quit card), or the button (the card is still
-    /// on a visible Space), or by the Space being hidden (the hotkey: `hide` has already ordered it out), or, for the Quit card, by a click in another
-    /// app (`windowDidResignKey`, which cancels the card alone and so never reaches here). What follows is `SelfUpdate.afterNotNow`: a
-    /// person who was in a window of Varnick's, and still is (the card had the keyboard when it was answered), keeps it, with the keyboard back in the pane that had it,
-    /// since hiding it would send the keys still being typed to the app behind; any other way, it hides as it always did.
+    /// The update's question answered no, or the Quit card cancelled, by key, button or the Space hiding (a click in another app cancels the Quit card alone: `windowDidResignKey`).
+    /// What follows is `SelfUpdate.afterNotNow`: someone who was in a window of Varnick's and still had the card's keyboard keeps it, back in the pane that had it; otherwise it hides.
     private func cardAnsweredNo() {
         guard !swappingCards else { return }
         let before = beforeQuestion
@@ -733,10 +725,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .hide:
             hide()
         case .stayUp:
-            // Varnick keeps the keyboard, so it stays where what is typed can be seen.
             putPanelInFront()
-            // After the card has left the view, so the pane takes the keyboard and not what the card's overlay held: to the window it had, else the panel (a window of a Space switched
-            // away from while the card showed is ordered out, and bringing it forward would show it).
+            // After the card has left the view: to the window it was over, else the panel (`Overlays.keyboardAfterNo`).
             let cameFrom: Spaces.Place<ObjectIdentifier>? = from.map { $0.isPanel ? .panel : .window(ObjectIdentifier($0)) }
             let place = Overlays.keyboardAfterNo(cameFrom: cameFrom, inCurrentSpace: from.map { model.isInCurrentSpace($0) } ?? false)
             var target = model.panelSurface
@@ -1188,8 +1178,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// another app is Cancel, so the card is not left waiting with nobody to answer it. Only the card goes; the windows and the keyboard stay as the person left them.
     func windowDidResignKey(_ notification: Notification) {
         if let overlay, notification.object as? NSWindow === overlay {
-            // The Quit card is the person's alone while they look at it: the keyboard leaving it for another app, or another window of Varnick's, is Cancel. Only the card goes.
-            if model.askingQuit, !swappingCards {
+            // The Quit card is the person's alone while they look at it: the keyboard leaving it for another app, or another window of Varnick's, is Cancel. Only the card goes. An
+            // overlay that is not the card (one a card is replacing) resigning is no cancel: `Overlays.resignCancels`.
+            if Overlays.resignCancels(model.overlayContent.rule, quitAsked: model.askingQuit), model.overlaySurface != nil, !swappingCards {
                 beforeQuestion = nil
                 cardCameFrom = nil
                 swapCards { model.answerQuit(.cancel) }

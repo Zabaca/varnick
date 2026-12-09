@@ -404,6 +404,11 @@ for content in Overlays.Content.allCases {
     expect("\(content) opens only if it is a card while a card is asked", Overlays.mayOpen(content, whileCardUp: true) == (content == .card))
     expect("\(content) closes unless it is the card that is asked", Overlays.mayClose(content, whileCardUp: true) == (content != .card))
 }
+for content in Overlays.Content.allCases where content != .card {
+    expect("a Quit card asked over \(content) survives that overlay losing the keyboard: only the card's own resigning cancels", !Overlays.resignCancels(content, quitAsked: true))
+}
+expect("the Quit card's overlay losing the keyboard cancels it, and the Restart card's or none asked does not", Overlays.resignCancels(.card, quitAsked: true) && !Overlays.resignCancels(.card, quitAsked: false))
+expect("a card overlay with no card asked is empty and closes; with one asked, or over another content, it is not", Overlays.isEmptyCard(.card, restartAsked: false, quitAsked: false) && !Overlays.isEmptyCard(.card, restartAsked: true, quitAsked: false) && !Overlays.isEmptyCard(.card, restartAsked: false, quitAsked: true) && !Overlays.isEmptyCard(.settings, restartAsked: false, quitAsked: false))
 expect("a card answered no with the keyboard's window still in the Space puts it back there", Overlays.keyboardAfterNo(cameFrom: Spaces.Place.window("a"), inCurrentSpace: true) == .window("a"))
 expect("a card answered no, the window since switched away from, puts it in the panel", Overlays.keyboardAfterNo(cameFrom: Spaces.Place.window("a"), inCurrentSpace: false) == .panel)
 expect("a card answered no with the keyboard in the panel, or nowhere, puts it in the panel", Overlays.keyboardAfterNo(cameFrom: Spaces.Place<String>.panel, inCurrentSpace: true) == .panel && Overlays.keyboardAfterNo(cameFrom: nil as Spaces.Place<String>?, inCurrentSpace: false) == .panel)

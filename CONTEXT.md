@@ -137,7 +137,7 @@ A window of Varnick's that holds **Tab**s on any display, beside the **Panel**: 
 _Avoid_: Workspace
 
 **Overlay**:
-The launcher's search, the **Session board**, Settings, Resources, or one of the Restart, update and Quit cards, in a window of its own above every window of the **Space**, over the window a key was pressed in, with the keyboard, so no window's tabs are hidden. One at a time; it closes on esc, a click on a window beneath, the Space hiding, or a tab opened from it. A card closes only when it is answered.
+The launcher's search, the **Session board**, Settings, Resources, or one of the Restart, update and Quit cards, in a window of its own above every window of the **Space**, over the window a key was pressed in, with the keyboard, so no window's tabs are hidden. One at a time; it closes on esc, a click on a window beneath, the Space hiding, or a tab opened from it. A card is closed by its answer, never by another overlay or a Space switch (a hide or the keyboard leaving still cancels it, as before).
 _Avoid_: Popup, sheet
 
 **Tab history**:

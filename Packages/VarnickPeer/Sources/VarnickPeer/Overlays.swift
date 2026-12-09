@@ -18,6 +18,17 @@ public enum Overlays {
         !(content == .card && whileCardUp)
     }
 
+    /// Whether the overlay window losing the keyboard cancels the Quit card. Only when the overlay is the card: asking the card over another overlay (Settings, the launcher, the board)
+    /// orders that one out first, and its resigning must not cancel the card just asked.
+    public static func resignCancels(_ content: Content, quitAsked: Bool) -> Bool {
+        content == .card && quitAsked
+    }
+
+    /// An overlay that holds a card with none asked: it shows nothing and nothing in it answers, so it closes.
+    public static func isEmptyCard(_ content: Content, restartAsked: Bool, quitAsked: Bool) -> Bool {
+        content == .card && !restartAsked && !quitAsked
+    }
+
     /// Where the keyboard goes when a card answered No leaves Varnick up (`SelfUpdate.afterNotNow`): to where it was before the card, or to the panel when that was in no window
     /// of the current Space (the card was asked over a window of a Space since switched away from: that window is ordered out, and bringing it forward would show it).
     public static func keyboardAfterNo<W: Hashable>(cameFrom: Spaces.Place<W>?, inCurrentSpace: Bool) -> Spaces.Place<W> {

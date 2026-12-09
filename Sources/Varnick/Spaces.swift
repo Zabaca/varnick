@@ -68,6 +68,7 @@ extension LauncherModel {
             for window in plan.in where window != target?.id { windowSurfaces.first { $0.id == window }?.window?.orderFrontRegardless() }
         }
         showSpace(target ?? panelSurface, false)
+        moveCardOverlay(to: target ?? panelSurface)
     }
 
     /// `activate`'s switch: a tab to be shown in a window of another Space switches there first. Nothing else switches Space for a tab (a session's `show` refuses instead).

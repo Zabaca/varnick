@@ -4388,7 +4388,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Why a session may not run it, nil when it may: both turn on what hears or sees the user's Mac, and only the user starts that.
+    /// Why a session may not run it, nil when it may: listen and record turn on what hears or sees the user's Mac, and resources opens an overlay that takes the keyboard; only the user does these.
     var sessionRefusal: String? {
         switch self {
         case .listen: "it turns on the microphone"

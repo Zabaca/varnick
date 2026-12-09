@@ -158,6 +158,7 @@ extension LauncherModel {
 
     /// A card was just asked (`askRestart`, `askQuit`): the overlay over the window that has the keyboard, else the panel. One already up keeps its place and takes the new text.
     func openCardOverlay() {
+        guard cardIsUp else { return }
         if overlayCard, let over = overlaySurface { return presentOverlay(over) }
         let over = overlayAnchor
         closeSearchOverlay()
@@ -168,6 +169,13 @@ extension LauncherModel {
         Settings.shared.recording = nil
         overlaySurface = keyTarget(over)
         overlayContent = .card
+        presentOverlay(overlaySurface ?? panelSurface)
+    }
+
+    /// A Space switch ordered the window a waiting card is over out (or put another in front): the card goes over the window with the keyboard now, or the panel.
+    func moveCardOverlay(to surface: TabSurface) {
+        guard overlayCard, cardIsUp else { return }
+        overlaySurface = keyTarget(surface)
         presentOverlay(overlaySurface ?? panelSurface)
     }
 
