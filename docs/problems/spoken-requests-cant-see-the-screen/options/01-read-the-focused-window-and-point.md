@@ -140,7 +140,7 @@ Nothing is clicked, opened or focused. The panel, when it is open, stays as it w
 - **Before drawing,** the chosen element's frame is read again, since the window may have moved during the hold. If the element is gone, nothing is drawn, and Launchy says it can't see it any more.
 
 **Pointing**
-- **One overlay window,** made when first needed and kept. It covers the display that holds the element, is borderless and nonactivating, can never become key or main, and ignores the mouse. It sits on every Space and over full-screen apps, at a level above Launchy's own floating panel.
+- **One overlay window,** made when first needed and kept. It covers the display that holds the element, is borderless and nonactivating, can never become key or main, and ignores the mouse. It sits on every macOS Space and over full-screen apps, at a level above Launchy's own floating panel.
 - **Focus.** Showing it never activates Launchy or moves focus. An open panel keeps key and stays shown.
 - **What it draws:**
   - a ring round the element's frame;

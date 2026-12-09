@@ -253,7 +253,7 @@ Nothing asks before any of them, as for `click`.
 - Scroll, right-click, double-click, and clicks or drags with modifiers held.
 - Setting a field's value through Accessibility, and reading back what a field holds. Reading it back would be a privacy change (ADR 0019, 0021).
 - More than 500 characters, or a line break, in one `type`. Holding a key down.
-- Windows other than an app's focused or main one. Raising, minimizing, full screen, closing, and moving a window to another Space.
+- Windows other than an app's focused or main one. Raising, minimizing, full screen, closing, and moving a window to another macOS Space.
 - System shortcuts beyond the four refused, read from the user's own settings.
 - Input methods that compose text (unverified).
 - Permissioning, deferred as for option 01: approval before typing, a per-pane switch, a deny list of apps, and a record of what was typed.

@@ -187,8 +187,8 @@ let fp = WindowRect(x: 100, y: 100, width: 760, height: 600)       // the panel,
 let fa = WindowRect(x: 1500, y: 200, width: 900, height: 640)      // a window on the right display
 let fb = WindowRect(x: -1800, y: 100, width: 900, height: 640)     // a window on the left display
 let fc = WindowRect(x: 1500, y: -100, width: 400, height: 150)     // a small window under it, past the panel's right edge
-let group: [(id: String, frame: WindowRect)] = [(id: "P", frame: fp), (id: "A", frame: fa), (id: "B", frame: fb), (id: "C", frame: fc)]
-func focusWindow(_ from: String, _ direction: WindowFocus.Direction, among list: [(id: String, frame: WindowRect)] = group) -> String? {
+let space: [(id: String, frame: WindowRect)] = [(id: "P", frame: fp), (id: "A", frame: fa), (id: "B", frame: fb), (id: "C", frame: fc)]
+func focusWindow(_ from: String, _ direction: WindowFocus.Direction, among list: [(id: String, frame: WindowRect)] = space) -> String? {
     WindowFocus.window(from: from, direction, among: list)
 }
 expect("right of the panel is the window across the displays nearest in height", focusWindow("P", .right) == "A", "\(String(describing: focusWindow("P", .right)))")
@@ -200,7 +200,7 @@ let fd = WindowRect(x: 1000, y: -100, width: 300, height: 150)     // nearer to 
 expect("left from a window prefers one in line to a nearer one off to the side", focusWindow("A", .left, among: [(id: "A", frame: fa), (id: "P", frame: fp), (id: "D", frame: fd)]) == "P")
 expect("left from a window skips one that overlaps it across", focusWindow("A", .left) == "P" && focusWindow("A", .left, among: [(id: "A", frame: fa), (id: "C", frame: fc)]) == nil)
 expect("with no window that way there is none", focusWindow("A", .right) == nil && focusWindow("B", .left) == nil && focusWindow("C", .down) == nil)
-expect("a window not in the group has none", focusWindow("Z", .right) == nil)
+expect("a window not in the Space has none", focusWindow("Z", .right) == nil)
 expect("a window on top of another is in no direction from it", focusWindow("P", .right, among: [(id: "P", frame: fp), (id: "Q", frame: fp)]) == nil)
 expect("a window beyond is found when it is the only one that way", focusWindow("B", .right, among: [(id: "B", frame: fb), (id: "A", frame: fa)]) == "A")
 

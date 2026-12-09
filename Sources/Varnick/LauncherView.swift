@@ -202,7 +202,7 @@ struct LauncherView: View {
     /// focus synchronously is dropped.
     private func focusSearch() {
         DispatchQueue.main.async {
-            // The panel's search stands down while an overlay is up: making the panel key would take the keyboard from the overlay, which then closes (`groupWindowBecameKey`).
+            // The panel's search stands down while an overlay is up: making the panel key would take the keyboard from the overlay, which then closes (`spaceWindowBecameKey`).
             if !overlay, model.overlaySurface != nil { return }
             // The overlay's own window for the overlay's search, the panel's for the panel's: the other is not where this field is.
             let home = NSApp.windows.first(where: { overlay ? $0 is SearchOverlayWindow : $0 is LauncherPanel })

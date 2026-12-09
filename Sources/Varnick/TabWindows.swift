@@ -5,7 +5,7 @@ import SwiftUI
 import VarnickPeer
 
 // Tab windows (option 01 of `tabs-tied-to-one-window`, slice 1): windows of Varnick's on any display
-// that hold tabs and nothing else, each with a strip of its own. They float, show and hide with the panel as one group; the panel stays the one launcher.
+// that hold tabs and nothing else, each with a strip of its own. They float, show and hide with the panel as one Space; the panel stays the one launcher.
 // Where-it-breaks.md, Windows, has the rules a change here must keep.
 
 /// The panel or a tab window, seen as what shows a tab: the tab it shows and the strip of the tabs it holds. The model keeps one list of tabs (`LauncherModel.tabs`);
@@ -49,8 +49,8 @@ final class TabSurface: ObservableObject {
     }
 }
 
-/// A tab window: a floating, non-activating panel like the launcher's (a level below it, the same Spaces and full-screen behaviour), borderless, rounded and resizable. It is
-/// shown and hidden with the panel as one group (`AppDelegate.show`, `hide`), and hides nothing of its own when the keyboard leaves it.
+/// A tab window: a floating, non-activating panel like the launcher's (a level below it, the same macOS Spaces and full-screen behaviour), borderless, rounded and resizable. It is
+/// shown and hidden with the panel as one Space (`AppDelegate.show`, `hide`), and hides nothing of its own when the keyboard leaves it.
 final class TabWindow: NSPanel {
     weak var surface: TabSurface?
     static let minimumSize = NSSize(width: 480, height: 260)
@@ -97,12 +97,12 @@ final class TabWindowDelegate: NSObject, NSWindowDelegate {
 
     func windowDidMove(_ note: Notification) { if let s = surface(note) { model?.frameChanged(of: s) } }
     func windowDidResize(_ note: Notification) { if let s = surface(note) { model?.frameChanged(of: s) } }
-    /// The window that has the keyboard is the one a show gives it back to; the group stays up while another app is frontmost, so a window can be clicked there, and
+    /// The window that has the keyboard is the one a show gives it back to; the Space stays up while another app is frontmost, so a window can be clicked there, and
     /// the app is made active, as the panel does.
     func windowDidBecomeKey(_ note: Notification) {
         guard let surface = surface(note) else { return }
         model?.lastKeyed = surface
-        model?.groupWindowBecameKey()
+        model?.spaceWindowBecameKey()
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -371,10 +371,10 @@ extension LauncherModel {
 
     // MARK: Showing a tab in its window
 
-    /// Brings a tab window forward with the keyboard, and the rest of the group with it if it was hidden (`showGroup`).
+    /// Brings a tab window forward with the keyboard, and the rest of the Space with it if it was hidden (`showSpace`).
     func bringForward(_ surface: TabSurface) {
         guard surface.window != nil else { return }
-        showGroup(surface, false)
+        showSpace(surface, false)
     }
 
     /// The surface a show gives the keyboard: the one asked for, else the window that had it last, else the panel (a window that is gone has none).
@@ -385,7 +385,7 @@ extension LauncherModel {
 
     // MARK: Which window has the keyboard
 
-    /// Marks the surface whose window is the key window, as `AppDelegate.groupHasKey` reads it (`TabSurface.hasKeyboard`), not by whether Varnick is the active app: these non-activating panels are
+    /// Marks the surface whose window is the key window, as `AppDelegate.spaceHasKey` reads it (`TabSurface.hasKeyboard`), not by whether Varnick is the active app: these non-activating panels are
     /// key while it is not. A window resigns key when the person clicks another app, which is what draws every window quiet then.
     /// The launcher's overlay having it marks the window beneath, where the keyboard returns.
     func refreshKeyMarks() {
@@ -424,7 +424,7 @@ extension LauncherModel {
         guard let target = WindowFocus.cycle(from: ObjectIdentifier(keySurface), by: step, in: order.map { ObjectIdentifier($0) }),
               let surface = order.first(where: { ObjectIdentifier($0) == target }) else { return }
         surface.pulseToken += 1
-        if surface.isPanel { showGroup(panelSurface, false) } else { bringForward(surface) }
+        if surface.isPanel { showSpace(panelSurface, false) } else { bringForward(surface) }
     }
 
     /// ⌘⇧H/J/K/L with no pane further that way, or none at all (an empty window, the panel on its search or a full view): the keyboard goes to the nearest window that way, on the pane
@@ -459,7 +459,7 @@ extension LauncherModel {
             targetTab.select(landing ?? targetTab.focused)
         }
         target.pulseToken += 1
-        if target.isPanel { showGroup(panelSurface, false) } else { bringForward(target) }
+        if target.isPanel { showSpace(panelSurface, false) } else { bringForward(target) }
         return true
     }
 
@@ -480,7 +480,7 @@ extension LauncherModel {
         }
         showSearch(focusing: false)
         searchTarget = surface
-        showGroup(panelSurface, true)
+        showSpace(panelSurface, true)
     }
 
     // MARK: New windows
@@ -615,7 +615,7 @@ extension LauncherModel {
         refreshStrips()
         saveSessions()
         activate(tab)
-        if target.isPanel { showGroup(panelSurface, false) }
+        if target.isPanel { showSpace(panelSurface, false) }
     }
 
     // MARK: Windows
@@ -693,7 +693,7 @@ extension LauncherModel {
         window.delegate = windowDelegate
         surface.window = window
         if placing { placeWindow(surface, stepped: windowSurfaces.filter { $0 !== surface && $0.displaced }.count) }
-        // A window made by the user comes up with the group they are in; a restored one is shown by the launch's show, with the panel.
+        // A window made by the user comes up with the Space they are in; a restored one is shown by the launch's show, with the panel.
         if placing { window.orderFront(nil) }
     }
 
@@ -775,8 +775,8 @@ extension LauncherModel {
         saveSessions()
         if lastKeyed === surface { lastKeyed = nil }
         if let shown { activate(shown) }
-        // A window that had the keyboard hands it to the panel, even with no tab to move: ordering it out would leave no group window key.
-        if shown != nil || hadKey { showGroup(shown == nil ? heir ?? panelSurface : panelSurface, false) }
+        // A window that had the keyboard hands it to the panel, even with no tab to move: ordering it out would leave no Space window key.
+        if shown != nil || hadKey { showSpace(shown == nil ? heir ?? panelSurface : panelSurface, false) }
     }
 
     /// The key that closes the key window, when a tab window is key.

@@ -211,7 +211,7 @@ public enum BoardOverlay {
     }
 }
 
-/// Moving the keyboard between the windows of the group: the next window in the order they are cycled (⌘` and ⌘⇧`), and the window and pane a pane-focus key reaches
+/// Moving the keyboard between the windows of the Space: the next window in the order they are cycled (⌘` and ⌘⇧`), and the window and pane a pane-focus key reaches
 /// when the window has no pane that way.
 public enum WindowFocus {
     public enum Direction: Equatable, CaseIterable { case left, right, up, down }
