@@ -110,7 +110,7 @@ function area() {
   mkdirSync(dir, { recursive: true });
   return { dir, out: join(root, "rounds") };
 }
-const read = (stand: ReturnType<typeof standIn>, options: { scroll?: boolean; clipOrigin?: "screen" | "page" } = {}) => {
+const read = (stand: ReturnType<typeof standIn>, options: { scroll?: boolean; clipOrigin?: "page" | "screen" } = {}) => {
   const a = area();
   return readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0, ...options });
 };
@@ -153,31 +153,33 @@ describe("what it pictures", () => {
     expect(pictureOf(element, [stroke(), note({ region: { x: 400, y: 250, w: 190, h: 70 } })], { w: 1000, h: 800 })).toEqual({ x: 100, y: 90, w: 490, h: 230 });
   });
 
-  test("the clip origin is a named choice: the screen's corner by default, or the page's", async () => {
+  test("the clip origin is a named choice: the page's corner by default, or the screen's", async () => {
     const scrolled = () => standIn(pageWith([stroke(), note()], { scrollY: 50 }));
     const byDefault = scrolled();
     const first = await read(byDefault);
-    expect(byDefault.clips[0]).toMatchObject({ x: 100, y: 40, width: 400, height: 200 });
-    expect(first.text).toContain("clip origin: screen");
-    const screen = scrolled();
-    await read(screen, { clipOrigin: "screen" });
-    expect(screen.clips[0]).toMatchObject({ x: 100, y: 40 });
+    expect(byDefault.clips[0]).toMatchObject({ x: 100, y: 90, width: 400, height: 200 });
+    expect(first.text).toContain("clip origin: page");
     const pageOrigin = scrolled();
-    const second = await read(pageOrigin, { clipOrigin: "page" });
+    await read(pageOrigin, { clipOrigin: "page" });
     expect(pageOrigin.clips[0]).toMatchObject({ x: 100, y: 90, width: 400, height: 200 });
-    expect(second.text).toContain("clip origin: page");
+    const screen = scrolled();
+    const second = await read(screen, { clipOrigin: "screen" });
+    expect(screen.clips[0]).toMatchObject({ x: 100, y: 40, width: 400, height: 200 });
+    expect(second.text).toContain("clip origin: screen");
   });
 
-  test("a picture of a scrolled page is said to be the unverified case, with the other origin to try", async () => {
-    const screen = await read(standIn(pageWith([stroke(), note()], { scrollY: 50 })));
+  test("a picture of a scrolled page says nothing of the clip with the default origin, and warns of the wrong part of the page with screen", async () => {
+    const page = await read(standIn(pageWith([stroke(), note()], { scrollY: 50 })));
+    expect(page.text).not.toContain("scrolled to 0,50");
+    expect(page.text).not.toContain("not verified");
+    expect(page.text).not.toContain("--clip-origin screen");
+    const screen = await read(standIn(pageWith([stroke(), note()], { scrollY: 50 })), { clipOrigin: "screen" });
     expect(screen.text).toContain("scrolled to 0,50");
-    expect(screen.text).toContain("not verified in the pane");
-    expect(screen.text).toContain("--clip-origin page");
-    const page = await read(standIn(pageWith([stroke(), note()], { scrollY: 50 })), { clipOrigin: "page" });
-    expect(page.text).toContain("--clip-origin screen");
+    expect(screen.text).toContain("wrong part of the page");
+    expect(screen.text).toContain("without that flag");
   });
 
-  test("the unverified-clip-origin note is printed once however many pictures were taken of a scrolled page", async () => {
+  test("the screen-origin note is printed once however many pictures were taken of a scrolled page", async () => {
     const base = pageWith([stroke({ element: "a#0" }), stroke({ id: 3, element: "b#0" })]);
     const layer = base.layer!;
     base.layer = (scroll, drawing) => ({
@@ -188,10 +190,10 @@ describe("what it pictures", () => {
       ],
     });
     const stand = standIn(base);
-    const round = await read(stand);
+    const round = await read(stand, { clipOrigin: "screen" });
     expect(round.pictures).toEqual(["a.png", "b.png"]);
     expect(round.scrolls).toBe(2);
-    expect(round.text.split("not verified in the pane")).toHaveLength(2);
+    expect(round.text.split("wrong part of the page")).toHaveLength(2);
     expect(round.text).toContain("2 pictures were taken of a scrolled page");
     expect(round.text).toContain("put back at 0,0");
   });
@@ -204,9 +206,10 @@ describe("what it pictures", () => {
     expect(stand.page.scrollY).toBe(120);
     expect(round.scrolls).toBe(1);
     const clip = stand.clips[0];
-    expect(clip.y).toBeGreaterThanOrEqual(0);
-    expect(clip.y + clip.height).toBeLessThanOrEqual(800);
-    expect(clip.y).toBe(1500 - stand.scrolls[0]);
+    // The clip is in the page's pixels, and the part of the page it holds is on the screen once the page is scrolled.
+    expect(clip.y).toBe(1500);
+    expect(clip.y - stand.scrolls[0]).toBeGreaterThanOrEqual(0);
+    expect(clip.y - stand.scrolls[0] + clip.height).toBeLessThanOrEqual(800);
     expect(round.text).toContain("scrolled the page once to picture it");
     expect(round.text).toContain("put back at 0,120");
   });
@@ -239,7 +242,7 @@ describe("what it pictures", () => {
     const stand = standIn(pageWith([stroke(), note()], { scrollY: 200 }, { x: 100, y: 90, w: 400, h: 200 }));
     const round = await read(stand, { scroll: false });
     expect(stand.scrolls).toEqual([]);
-    expect(stand.clips[0]).toMatchObject({ x: 100, y: 0, width: 400, height: 90 });
+    expect(stand.clips[0]).toMatchObject({ x: 100, y: 200, width: 400, height: 90 });
     expect(round.text).toContain("leaves out");
   });
 
@@ -336,7 +339,7 @@ describe("a page the user is using, and a connection that can drop", () => {
     expect(round.scrolls).toBe(1);
     // The second slide was on the screen the user left, and was pictured from there.
     expect(round.pictures).toEqual(["slide-1.png", "slide-2.png"]);
-    expect(stand.clips[1]).toMatchObject({ y: 100 });
+    expect(stand.clips[1]).toMatchObject({ y: 2500 });
     expect(round.text).toContain("The user moved the page while it was read");
     expect(round.text).toContain("it is at 0,2400, where they left it");
     expect(round.text).toContain("They had it at 0,0");
