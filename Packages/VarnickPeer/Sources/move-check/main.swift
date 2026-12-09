@@ -175,6 +175,10 @@ expect("a tab that gives its only pane and takes none is emptied", PaneMove.host
 expect("a tab with a page or a file left is not: the listing closes those", PaneMove.hostEmptied(open: [(tab: "T1", panes: [a], others: 1), (tab: "T2", panes: [c], others: 0)], moves: oneWay).isEmpty)
 expect("a tab that keeps a pane is not", PaneMove.hostEmptied(open: [(tab: "T1", panes: [a, b], others: 0)], moves: oneWay).isEmpty)
 expect("a tab that gave two of two is emptied; ids compare without case", PaneMove.hostEmptied(open: [(tab: "T1", panes: [a, b], others: 0)], moves: [PaneMove.HostMove(pane: a.uppercased(), from: "t1", to: "T2"), PaneMove.HostMove(pane: b, from: "T1", to: "T2")]) == ["T1"])
+// A pane that goes to a tab not open here while its tab takes another: the tab stays (so the pane that left is still in its tree until the rebuild, and must not be closed before it).
+let toUnopenedSwap = [PaneMove.HostMove(pane: a, from: "T1", to: "T9"), PaneMove.HostMove(pane: c, from: "T2", to: "T1")]
+expect("a tab that gives its only pane to a tab not open here and takes one stays; the one that only gives goes",
+       PaneMove.hostEmptied(open: [(tab: "T1", panes: [a], others: 0), (tab: "T2", panes: [c], others: 0)], moves: toUnopenedSwap) == ["T2"])
 expect("a tab no move leaves is never emptied", PaneMove.hostEmptied(open: [(tab: "T2", panes: [], others: 0)], moves: oneWay).isEmpty)
 
 if failures > 0 {

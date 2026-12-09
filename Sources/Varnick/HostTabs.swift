@@ -122,20 +122,25 @@ extension LauncherModel {
                 follow.adopted[tab.id] = nil
                 applyHostTab(listing, to: tab, on: peer, sentAt: sentAt, adopting: arriving, departed: follow.departed[tab.id] ?? [])
                 // A pane the listing found no place for in its new tab is closed, not left in no tab.
-                for pane in arriving.values where !tab.contains(pane) { pane.hostRemoved() }
+                follow.closes += arriving.values.filter { !tab.contains($0) }
             } else {
                 hostTabGone(tab, sentAt: sentAt)
             }
         }
-        for pane in follow.adopted.values.flatMap(\.values) { pane.hostRemoved() }
+        // Closed only now that every tab is rebuilt: a pane still in a tab's tree is that tab's last pane to its exit handler, which would take the tab with it.
+        for pane in follow.adopted.values.flatMap(\.values) + follow.closes {
+            if tabs.contains(where: { $0.contains(pane) }) {
+                NSLog("Varnick: pane \(pane.id.uuidString.lowercased()) moved on its host is still in a tab here and was left open")
+            } else {
+                pane.hostRemoved()
+            }
+        }
     }
 
-    /// The panes a host moved between its tabs (`PaneMove.hostMoves`): a Claude or terminal pane here that the host now lists running in another of its tabs. It leaves its tab here and
-    /// goes to the other tab's view when that is open here, as the same session with its card's live screen; else it closes silently, as a card closing ends nothing. A tab left with
-    /// nothing, once the arrivals are counted, goes, ending nothing. A tab still waiting for its host id, one with a change of this Mac's own waiting on the host (`layoutAskPredatesChange`), and
-    /// a destination in that state take no part: the next listing moves it. `adopted` is the panes to hand to each tab by that tab's id; `departed`, a tab's panes that are
-    /// still in its tree because the tab had no other pane to take their place, which its own listing drops.
-    private func followMovedPanes(in shown: [ClaudeTab], found: [PeerTab], sentAt: Date) -> (adopted: [UUID: [String: ClaudeSession]], departed: [UUID: Set<String>]) {
+    /// The panes a host moved between its tabs (`PaneMove.hostMoves`): each leaves its tab here for the other's when that is open here, as the same session, else it is in `closes`.
+    /// A tab left with nothing, once arrivals are counted, goes; a tab still waiting for its host id, one with a change of this Mac's own waiting (`layoutAskPredatesChange`) and a
+    /// destination in either state are left for the next listing. `departed` is a tab's panes still in its tree for want of another pane to take their place.
+    private func followMovedPanes(in shown: [ClaudeTab], found: [PeerTab], sentAt: Date) -> (adopted: [UUID: [String: ClaudeSession]], departed: [UUID: Set<String>], closes: [ClaudeSession]) {
         let current = shown.filter { !$0.awaitsHostTab && !layoutAskPredatesChange($0.id, sentAt) }
         func key(_ tab: ClaudeTab) -> String { tab.id.uuidString.lowercased() }
         let open = current.map { (tab: key($0), panes: $0.sessions.filter(\.runsInZmx).map { $0.id.uuidString.lowercased() }) }
@@ -154,15 +159,14 @@ extension LauncherModel {
                                                moves: applied.map(\.move)))
         var adopted: [UUID: [String: ClaudeSession]] = [:]
         var departed: [UUID: Set<String>] = [:]
-        // Closed once no tab holds them: the exit handler finds no tab for a pane that is in none, so a closed card leaves no ended card or Recent entry.
+        // Closed by the caller once no tab holds them, so the exit handler finds no tab and a closed card leaves no ended card or Recent entry.
         var closes: [ClaudeSession] = []
         for item in applied {
             if !item.from.remove(item.session, focusing: false) { departed[item.from.id, default: []].insert(item.move.pane.lowercased()) }
             if let to = item.to { adopted[to.id, default: [:]][item.move.pane.lowercased()] = item.session } else { closes.append(item.session) }
         }
         for tab in current where emptied.contains(key(tab)) { dropMovedOutTab(tab) }
-        for session in closes { session.hostRemoved() }
-        return (adopted, departed)
+        return (adopted, departed, closes)
     }
 
     /// Whether a listing asked at `sentAt` can't know of this Mac's own latest change to the tab: one is still waiting on the host, or the

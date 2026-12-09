@@ -65,7 +65,8 @@ extension LauncherModel {
         target.rearrange(to: arrangement.target, using: sessions)
         target.objectWillChange.send()   // the strip measures the pane count
         target.select(moved)
-        // The conversation is the target's now, and a tab left with nothing hands over what it held, after it. Only what the cap kept is claimed: the rest stays the source's.
+        // The conversation is the target's now, and a tab left with nothing hands over what it held, after the target's own (not newest first overall). What the cap of 50 drops is in
+        // no tab's history: the source goes with it, and search's `session_tabs` keeps naming that tab.
         if moved.isClaude { hold(moved.record.conversationID, title: moved.record.title, folder: moved.record.directory, in: target) }
         if emptied {
             target.history = TabHistory.appending(target.history, source.history)
