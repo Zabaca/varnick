@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { stripComments } from "../apps/scratch/gallery.ts";
-import { galleryFiles, kitVersions } from "../apps/scratch/kit.ts";
+import { filesNamedBy, galleryFiles, kitVersions } from "../apps/scratch/kit.ts";
 
 type Surface = { exports: Record<string, string[]>; classes: string[]; tokens: string[]; hooks: string[]; files: string[] };
 
@@ -66,9 +66,6 @@ function exportsOf(file: string, found: Record<string, string[]> = {}): Record<s
   for (const m of source.matchAll(/^export \* from "(\.[^"]+)"/gm)) exportsOf(join(dirname(file), m[1]), found);
   return found;
 }
-
-/** The files of a version that kit.js loads by path (the markup layer's stylesheet): a page's script fetches them, so a version that loses one breaks its pages. */
-const filesNamedBy = (script: string) => unique(script.matchAll(/\/__varnick\/kit\/v\d+\/([A-Za-z0-9_.-]+)/g).map((m) => m[1]));
 
 export function surfaceOf(versionDir: string): Surface {
   const css = stripComments(readFileSync(join(versionDir, "kit.css"), "utf8"));

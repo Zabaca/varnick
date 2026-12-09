@@ -8,7 +8,7 @@
 // The kit is read from the folder beside this skill; `kitDir` and `layers` are for tests (the command finds the layers from the page's path and the home folder).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative } from "node:path";
-import { defaultKitDir, galleryFiles, kitVersions, layerFile, layersFor, mergedCss, mergedModule, projectOf, readLayers, type Layer, type LayerContents } from "../kit.ts";
+import { defaultKitDir, filesNamedBy, galleryFiles, kitVersions, layerFile, layersFor, mergedCss, mergedModule, projectOf, readLayers, type Layer, type LayerContents } from "../kit.ts";
 
 const textFiles = new Set([".html", ".htm", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".css"]);
 const skippedNames = new Set(["node_modules", ".vite.log", ".DS_Store"]);
@@ -22,9 +22,8 @@ const kitLink = /<link\b[^>]*\bhref=["']\/__varnick\/kit\/(v\d+)\/kit\.css["'][^
 const kitScript = /<script\b[^>]*\bsrc=["']\/__varnick\/kit\/(v\d+)\/kit\.js["'][^>]*>\s*<\/script>/g;
 
 const galleryOnly = new Set<string>(Object.values(galleryFiles));
-// A frozen page is for keeping or sending, so its copy of the kit leaves the markup layer inert: kit.js reads this flag, and the layer's stylesheet is not copied.
+// A frozen page can't be marked up: kit.js reads this flag, which makes the markup layer inert in every frozen copy.
 const inert = (js: string) => `window.__varnickKitFrozen = true;\n${js}`;
-const layerFiles = new Set(["markup.css"]);
 const markupHook = /\sdata-kit-markup(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>"']+))?/gi;
 
 function needVersion(kitDir: string, version: string) {
@@ -75,10 +74,11 @@ function freezeFile(file: string, kitDir: string, layers: LayerContents[]): { pa
     return undefined;
   };
   let frozen = inlineKit(html, kitLink, (css) => `<style>\n${css}</style>`, (version) => mergedCss(kitDir, version, layers, inlineFile) ?? "");
-  frozen = inlineKit(frozen, kitScript, (js) => `<script>\n${js}</script>`, (version) => inert(readFileSync(join(kitDir, version, "kit.js"), "utf8")));
+  const scripts: string[] = [];
+  frozen = inlineKit(frozen, kitScript, (js) => (scripts.push(js), `<script>\n${js}</script>`), (version) => inert(readFileSync(join(kitDir, version, "kit.js"), "utf8")));
   if (!versions.size) throw new Error(`${basename(file)} uses nothing from the kit, so there is nothing to freeze. (A page whose script files import the kit is frozen by its folder.)`);
-  // The kit's own script names its stylesheet by that path, so the page is asked without it.
-  if (/\/__varnick\/kit\//.test(html.replace(kitLink, "").replace(kitScript, ""))) throw new Error(`${basename(file)} reaches the kit by a path other than its stylesheet and script, so freeze its folder instead.`);
+  // The kit's own script names the stylesheet it loads, which is no reference of the page's.
+  if (/\/__varnick\/kit\//.test(scripts.reduce((text, js) => text.replace(js, ""), frozen))) throw new Error(`${basename(file)} reaches the kit by a path other than its stylesheet and script, so freeze its folder instead.`);
 
   // The page's own stylesheets.
   frozen = frozen.replace(/<link\b(?=[^>]*\brel=["']stylesheet["'])[^>]*\bhref=["']([^"']+)["'][^>]*>/gi, (tag, ref: string) => {
@@ -142,7 +142,8 @@ function freezeFolder(folder: string, kitDir: string, layers: LayerContents[]): 
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
-      if (skippedNames.has(name) || path === to) continue;
+      // An earlier round of marks is no part of the page.
+      if (skippedNames.has(name) || path === to || (dir === folder && name === "marks")) continue;
       if (statSync(path).isDirectory()) walk(path);
       else planFile(relative(folder, path), path);
     }
@@ -163,9 +164,11 @@ function freezeFolder(folder: string, kitDir: string, layers: LayerContents[]): 
   const copyOf = new Map(merged.flatMap(({ layer, files }) => files.map(({ path, file }) => [path, `../${layer.name}/${file}`] as const)));
   for (const version of versions) {
     mkdirSync(join(to, "kit", version), { recursive: true });
-    // Not the gallery's files, which no page imports and which would be copied to every frozen page, nor the markup layer's stylesheet, which a frozen page never loads.
+    // Not the gallery's files, which no page imports, nor the files kit.js loads by path (the markup layer's stylesheet), which a frozen page never loads.
+    const script = join(kitDir, version, "kit.js");
+    const loaded = existsSync(script) ? filesNamedBy(readFileSync(script, "utf8")) : [];
     for (const name of readdirSync(join(kitDir, version))) {
-      if (galleryOnly.has(name) || layerFiles.has(name)) continue;
+      if (galleryOnly.has(name) || loaded.includes(name)) continue;
       const dest = join(to, "kit", version, name === "index.jsx" && merged.length ? "index.varnick.jsx" : name);
       if (name === "kit.js") writeFileSync(dest, inert(readFileSync(join(kitDir, version, name), "utf8")));
       else copyFileSync(join(kitDir, version, name), dest);

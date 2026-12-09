@@ -233,6 +233,20 @@ describe("the markup layer's part of the contract", () => {
     expect(() => recordKit(renamed.kit)).toThrow(/markup\.css/);
   });
 
+  test("a path that only a comment names binds nothing, and a `//` inside a string or a pattern is no comment", () => {
+    const { kit } = layerKit();
+    writeFileSync(
+      join(kit, "v1/kit.js"),
+      [
+        "// see /__varnick/kit/v1/other.css",
+        "/* and /__varnick/kit/v1/third.css */",
+        "const ns = 'http://www.w3.org/2000/svg'; const sheet = '/__varnick/kit/v1/markup.css'; // /__varnick/kit/v1/fourth.css",
+        "const q = /['\"]\\/\\//.test(x); const late = '/__varnick/kit/v1/late.css';",
+      ].join("\n"),
+    );
+    expect(surfaceOf(join(kit, "v1")).files).toEqual(["late.css", "markup.css"]);
+  });
+
   test("a class the layer's stylesheet adds must be recorded and told to a plain page, like any other", () => {
     const { kit, catalog } = layerKit();
     writeFileSync(join(kit, "v1/markup.css"), ".k-mk { position: absolute; }\n.k-mk-extra { color: red; }\n");

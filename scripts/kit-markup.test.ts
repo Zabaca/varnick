@@ -244,7 +244,7 @@ function load(options: { storage?: Storage; session?: Storage; frozen?: boolean;
   if (options.frozen) win.__varnickKitFrozen = true;
   const doc = new Doc(win);
   options.build?.(doc);
-  new Function("window", "document", "Element", "MutationObserver", "innerHeight", "addEventListener", "localStorage", script)(
+  new Function("window", "document", "Element", "MutationObserver", "innerHeight", "addEventListener", "localStorage", "sessionStorage", script)(
     win,
     doc,
     Node,
@@ -257,6 +257,7 @@ function load(options: { storage?: Storage; session?: Storage; frozen?: boolean;
     800,
     () => {},
     storage,
+    session,
   );
   const frame = () => frames.splice(0).forEach((fn) => fn());
   const layer = () => doc.documentElement.children.find((c) => c.attrs.class === "k-mk");
@@ -497,6 +498,16 @@ describe("a note", () => {
     expect(parseFloat(page.find("box")[0].style.left)).toBe(moved);
   });
 
+  test("placed with Notes folded, unfolds Notes, so it is not written blind", () => {
+    const page = load({ build: figure() });
+    page.press("notes");
+    expect(page.layer()!.attrs["data-notes"]).toBe("false");
+    page.press("note");
+    over(page).dispatch("pointerdown", at(300, 200));
+    expect(page.layer()!.attrs["data-notes"]).toBe("true");
+    expect(page.find("notes")[0].attrs["aria-pressed"]).toBe("true");
+  });
+
   test("folds down to its pin with Notes, and a note under way is on the snapshot as typing", () => {
     const page = load({ build: figure() });
     page.press("note");
@@ -524,6 +535,40 @@ describe("Undo and Clear", () => {
     page.press("undo");
     expect(page.snapshot().marks).toEqual([]);
     expect(page.find("undo")[0].disabled).toBe(true);
+  });
+
+  test("Undo pressed while an empty note is open takes back that note and nothing more", () => {
+    const page = load({ build: figure() });
+    draw(page, [[150, 100], [250, 150]]);
+    page.press("note");
+    over(page).dispatch("pointerdown", at(300, 200));
+    page.frame();
+    const field = page.doc.active!;
+    // The press blurs the field first, which removes the empty note; the click that follows is the same Undo.
+    page.find("undo")[0].dispatch("pointerdown");
+    field.blur();
+    expect(page.snapshot().marks.map((m: any) => m.kind)).toEqual(["stroke"]);
+    page.press("undo");
+    expect(page.snapshot().marks.map((m: any) => m.kind)).toEqual(["stroke"]);
+    // The next Undo is a new one.
+    page.find("undo")[0].dispatch("pointerdown");
+    page.press("undo");
+    expect(page.snapshot().marks).toEqual([]);
+  });
+
+  test("Undo pressed while a note with words is open takes back that note, once", () => {
+    const page = load({ build: figure() });
+    draw(page, [[150, 100], [250, 150]]);
+    page.press("note");
+    over(page).dispatch("pointerdown", at(300, 200));
+    page.frame();
+    const field = page.doc.active!;
+    field.value = "words";
+    field.dispatch("input");
+    page.find("undo")[0].dispatch("pointerdown");
+    field.blur();
+    page.press("undo");
+    expect(page.snapshot().marks.map((m: any) => m.kind)).toEqual(["stroke"]);
   });
 
   test("Clear removes every mark and asks nothing; Undo then brings them all back", () => {
@@ -640,11 +685,25 @@ describe("Send and rounds", () => {
     const { url, body } = page.sent[0];
     expect(url).toBe("/__varnick/send");
     expect(body.text).toContain('"A draft"');
-    expect(body.text).toContain("ready to read");
     expect(body.text).toContain("draft: 1 stroke, 1 note");
     expect(body.text).toContain("1. swap the picture");
     expect(body.text).not.toContain("0.");
     expect(body.text.length).toBeLessThan(400);
+    // It ends by saying the marks are ready to read.
+    expect(body.text.endsWith("The marks are ready to read.")).toBe(true);
+  });
+
+  test("never carries an empty note: one still open is left out, and counts for nothing", async () => {
+    const page = load({ build: figure() });
+    draw(page, [[150, 100], [250, 150]]);
+    page.press("note");
+    over(page).dispatch("pointerdown", at(300, 200));
+    page.frame();
+    expect(page.doc.active!.tagName).toBe("TEXTAREA");
+    await page.press("send");
+    expect(page.sent[0].body.text).toContain("draft: 1 stroke, 0 notes");
+    expect(page.sent[0].body.text).not.toMatch(/\d\. *$/m);
+    expect(page.snapshot().marks.map((m: any) => m.kind)).toEqual(["stroke"]);
   });
 
   test("says so when nothing is marked, and sends nothing", async () => {
@@ -671,6 +730,7 @@ describe("Send and rounds", () => {
     await new Promise((r) => setTimeout(r, 0));
     // Still on the page until it loads again, marked as sent; a mark made now is the next round's.
     expect(page.snapshot().marks.every((m: any) => m.sent)).toBe(true);
+    page.press("pen");
     draw(page, [[160, 110], [260, 160]]);
     expect(page.snapshot().marks.map((m: any) => m.sent)).toEqual([true, true, false]);
     const again = load({ storage: page.storage, session: page.session, build: figure() });
@@ -752,6 +812,8 @@ describe("the snapshot the reading script calls", () => {
     note(page, 300, 200, "the title");
     const snap = page.snapshot();
     expect(snap.version).toBe(1);
+    expect(snap.round).toBe(1);
+    expect(snap.marks.map((m: any) => m.round)).toEqual([1, 1]);
     expect(snap.page).toEqual({ title: "A draft", path: "/" });
     expect(snap.viewport).toEqual({ w: 1000, h: 800 });
     expect(snap.scroll).toEqual({ x: 0, y: 40 });

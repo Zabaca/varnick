@@ -11,10 +11,13 @@
   // A frozen copy of the kit (freeze.ts puts this flag before it) keeps its other pieces and leaves the markup layer inert: a frozen page is for keeping or sending.
   const frozen = !!window.__varnickKitFrozen;
 
-  const store = {
-    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode: ticks last for the page */ } },
-  };
+  // The page's storage and the tab's. Either can be refused (private mode), and what is kept then lasts for the page.
+  const keeper = (area) => ({
+    get(k) { try { return area().getItem(k); } catch { return null; } },
+    set(k, v) { try { area().setItem(k, v); } catch { /* kept for the page only */ } },
+  });
+  const store = keeper(() => localStorage);
+  const tabStore = keeper(() => sessionStorage);
 
   // Tabs of a plain page: click and arrow keys; the markup is role=tablist, role=tab (aria-controls) and role=tabpanel. The React side (data-kit-managed) switches its own.
   function selectTab(tab) {
@@ -159,11 +162,8 @@
   addEventListener("scroll", deckCounter, { passive: true });
   addEventListener("resize", deckCounter);
 
-  // Markup: an element that carries data-kit-markup="<name>" (the body, for the whole page) can be drawn on and given numbered notes; a deck's slides are marked one by one.
-  // The layer never lives inside the page's own elements: it is one container under <html>, with an overlay over each marked element placed from its box, so a re-render or a
-  // clipping parent can't touch a mark. Marks are kept in the page's localStorage under the hook's name, as fractions of the element's box, so they keep their place through a
-  // reload and a resize; what the bar remembers is kept for the tab. The reading script (skill/read-marks.ts) calls window.__varnickMarkup() over CDP and gets a snapshot that
-  // carries a version. No letter keys and no confirm(): a page's own keys fire while the user types into the page's fields, and the pane answers every confirm() no.
+  // Markup: an element with data-kit-markup="<name>" can be drawn on and given numbered notes (kit.md, Markup; where-it-breaks says what binds v1). One container under <html>
+  // holds an overlay over each marked element, so a re-render or a clipping parent can't touch a mark; skill/read-marks.ts reads window.__varnickMarkup() over CDP.
   const markup = (() => {
     const win = window;
     const SVG = "http://www.w3.org/2000/svg";
@@ -172,12 +172,6 @@
     const GAP = 16; // between a pin and its note's box
     const PIN = 12; // a pin's radius
     const NOTE = { w: 190, h: 62 }; // a note's box before it can be measured
-    const stored = (area) => ({
-      get(k) { try { return win[area].getItem(k); } catch { return null; } },
-      set(k, v) { try { win[area].setItem(k, v); } catch { /* the marks last for the page */ } },
-    });
-    const forever = stored("localStorage");
-    const forTab = stored("sessionStorage");
     let latest = 0;
     const stamp = () => (latest = Math.max(latest + 1, Date.now()));
     const near = (n) => Math.round(n * 10000) / 10000;
@@ -194,6 +188,7 @@
     let live = null; // the stroke being drawn
     let drag = null; // the note's box being moved
     let typing = null; // the note being written
+    let pressing = null; // an Undo press under way: a note emptied by the blur it causes is the undo (a press: { removed })
     const stores = new Map();
     const overlays = new Map();
     const uiKey = () => "k-mark-ui:" + win.location.pathname;
@@ -216,7 +211,7 @@
       let s = stores.get(name);
       if (s) return s;
       const key = "k-mark:" + win.location.pathname + ":" + name;
-      try { s = JSON.parse(forever.get(key) || "null"); } catch { s = null; }
+      try { s = JSON.parse(store.get(key) || "null"); } catch { s = null; }
       if (!s || s.v !== 1 || !Array.isArray(s.marks)) s = { v: 1, round: 1, marks: [], last: [], cleared: [] };
       s.key = key;
       // A round that was sent leaves the page when it next loads, and is kept as the last round.
@@ -228,12 +223,12 @@
     }
     function save(s) {
       const { key, ...plain } = s;
-      forever.set(key, JSON.stringify(plain));
+      store.set(key, JSON.stringify(plain));
     }
-    const saveUi = () => forTab.set(uiKey(), JSON.stringify(ui));
+    const saveUi = () => tabStore.set(uiKey(), JSON.stringify(ui));
     const everyStore = () => [...new Set(targets.map((t) => t.name))].map(storeOf);
-    const notesOf = (s) => s.marks.filter((m) => m.k === "n");
-    const noteNumber = (s, m) => notesOf(s).indexOf(m) + 1;
+    // A note's number: its place among the notes of its list.
+    const numberOf = (list, m) => list.filter((x) => x.k === "n").indexOf(m) + 1;
 
     // The marked elements: the hook's element, or each slide when it is on a deck (or on a page that holds one).
     function scan() {
@@ -296,6 +291,10 @@
       return best && best.s;
     }
     function undo() {
+      // The press blurred a note that was empty, and its removal is the undo.
+      const press = pressing;
+      pressing = null;
+      if (press && press.removed) return;
       const s = lastAction();
       if (!s) return;
       if (s.cleared.length) { s.marks = s.cleared; s.cleared = []; } else s.marks.pop();
@@ -367,7 +366,12 @@
       words.addEventListener("focus", () => { typing = e; });
       words.addEventListener("blur", () => {
         if (typing === e) typing = null;
-        if (!e.m.t.trim()) { o.s.marks = o.s.marks.filter((x) => x !== e.m); save(o.s); refresh(); }
+        if (!e.m.t.trim()) {
+          o.s.marks = o.s.marks.filter((x) => x !== e.m);
+          save(o.s);
+          if (pressing) pressing.removed = true;
+          refresh();
+        }
       });
       grip.addEventListener("pointerdown", (ev) => {
         if (ev.button > 0) return;
@@ -400,8 +404,8 @@
       if (live && live.o === o) o.groups.ink.append(live.el);
       o.groups.last.replaceChildren(...strokes(faint, true));
       const wanted = new Map();
-      for (const m of mine) if (m.k === "n") wanted.set("n" + m.id, { m, n: noteNumber(s, m), faint: false });
-      for (const m of faint) if (m.k === "n") wanted.set("l" + m.id, { m, n: s.last.filter((x) => x.k === "n").indexOf(m) + 1, faint: true });
+      for (const m of mine) if (m.k === "n") wanted.set("n" + m.id, { m, n: numberOf(s.marks, m), faint: false });
+      for (const m of faint) if (m.k === "n") wanted.set("l" + m.id, { m, n: numberOf(s.last, m), faint: true });
       for (const [id, e] of o.notes) if (!wanted.has(id)) { e.pin.remove(); e.box.remove(); o.notes.delete(id); }
       for (const [id, w] of wanted) {
         const e = noteEntry(o, id, w.faint);
@@ -468,6 +472,8 @@
         e.preventDefault();
         const { p } = at(e);
         if (ui.tool === "note") {
+          // A note placed with Notes folded would be written blind.
+          if (!ui.notes) { ui.notes = true; saveUi(); }
           add(o.s, { k: "n", e: o.t.index, c: ui.colour, x: p[0], y: p[1], t: "", u: underMarks(o, [p]) });
           const id = "n" + o.s.marks[o.s.marks.length - 1].id;
           refresh();
@@ -529,6 +535,7 @@
         return x;
       });
       b.undo = button("Undo", "Take back the last mark", "undo", undo);
+      b.undo.addEventListener("pointerdown", () => { pressing = { removed: false }; });
       b.clear = button("Clear", "Remove every mark; Undo brings them back", "clear", clear);
       b.hide = button("Hide", "Hide or show the marks", "hide", () => set({ hide: !ui.hide }));
       b.notes = button("Notes", "Open or fold the notes' words", "notes", () => set({ notes: !ui.notes }));
@@ -582,10 +589,10 @@
         const s = storeOf(t.name);
         const mine = s.marks.filter((m) => m.e === t.index && m.r === s.round);
         const strokes = mine.filter((m) => m.k === "s").length;
-        const notes = mine.filter((m) => m.k === "n");
+        const notes = mine.filter((m) => m.k === "n" && m.t.trim());
         if (!strokes && !notes.length) continue;
         lines.push(`${t.label}: ${strokes} stroke${strokes === 1 ? "" : "s"}, ${notes.length} note${notes.length === 1 ? "" : "s"}`);
-        for (const m of notes) lines.push(`  ${noteNumber(s, m)}. ${m.t.trim().slice(0, 500)}`);
+        for (const m of notes) lines.push(`  ${numberOf(s.marks, m)}. ${m.t.trim().slice(0, 500)}`);
       }
       return lines.join("\n");
     }
@@ -600,7 +607,7 @@
         const reply = await win.fetch("/__varnick/send", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ text: `The marks on "${doc.title || win.location.pathname}" are ready to read: I marked up the page in Scratch.\n${body}` }),
+          body: JSON.stringify({ text: `I marked up "${doc.title || win.location.pathname}" in Scratch.\n${body}\nThe marks are ready to read.` }),
         }).then((r) => r.json());
         say(reply.text);
         // What was sent is a round; it leaves the page when the page next loads.
@@ -647,7 +654,7 @@
         return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
       };
       const describe = (s, o, m, number) => {
-        const out = { id: m.id, element: o.t.key, kind: m.k === "s" ? "stroke" : "note", colour: m.c, sent: m.r < s.round, under: m.u || [] };
+        const out = { id: m.id, element: o.t.key, kind: m.k === "s" ? "stroke" : "note", colour: m.c, round: m.r, sent: m.r < s.round, under: m.u || [] };
         if (m.k === "s") Object.assign(out, { points: m.p.length, box: spread(m) });
         else Object.assign(out, { n: number, text: m.t, at: { x: m.x, y: m.y } });
         return out;
@@ -656,11 +663,12 @@
       const earlier = [];
       for (const o of overlays.values()) {
         const s = storeOf(o.t.name);
-        for (const m of s.marks) if (m.e === o.t.index) marks.push({ ...describe(s, o, m, noteNumber(s, m)), region: regionOf(o, m) });
-        for (const m of s.last) if (m.e === o.t.index) earlier.push(describe(s, o, m, s.last.filter((x) => x.k === "n").indexOf(m) + 1));
+        for (const m of s.marks) if (m.e === o.t.index && (m.k === "s" || m.t.trim())) marks.push({ ...describe(s, o, m, numberOf(s.marks, m)), region: regionOf(o, m) });
+        for (const m of s.last) if (m.e === o.t.index) earlier.push(describe(s, o, m, numberOf(s.last, m)));
       }
       return {
         version: 1,
+        round: Math.max(1, ...everyStore().map((s) => s.round)),
         page: { title: doc.title || "", path: win.location.pathname },
         viewport: { w: win.innerWidth, h: win.innerHeight },
         scroll: { x: win.scrollX || 0, y: win.scrollY || 0 },
@@ -700,7 +708,7 @@
     }
     function start() {
       active = true;
-      try { Object.assign(ui, JSON.parse(forTab.get(uiKey()) || "{}")); } catch { /* the bar starts as new */ }
+      try { Object.assign(ui, JSON.parse(tabStore.get(uiKey()) || "{}")); } catch { /* the bar starts as new */ }
       build();
       doc.addEventListener("keydown", onKey, true);
       doc.addEventListener("scroll", schedule, true);

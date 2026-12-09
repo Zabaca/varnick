@@ -1,14 +1,12 @@
-// Reads a round of markup from the Scratch page the user is looking at: what they drew and wrote, where, and a picture of each marked element. Run by Claude with bun, when a
-// Send says the marks are ready to read (SKILL.md, "Mark up a page", says when and what to do with it); `pane_read` on the Scratch pane gives the endpoint and the target:
-//   bun read-marks.ts <area> <endpoint> <target> [--scroll]
-//   bun read-marks.ts <area> <page websocket> [--scroll]
-// It prints each marked element and then each stroke and note, and saves the pictures and a copy of the marks in `<area>/marks/round-<n>/`.
-// It never sends input (no mouse, key or touch event), never focuses or activates anything and opens no target: the only commands it sends are Runtime.evaluate (the page's own
-// snapshot, which kit.js's layer provides) and Page.captureScreenshot with a clip. It changes nothing on the page, except with --scroll: then, once for each place it must look, it
-// scrolls an off-screen mark into view, pictures it and scrolls the page back, and never while the user is drawing or writing a note. Without --scroll it pictures what is on
-// screen and lists what it missed. Say --scroll only once the user has said the session may scroll their page.
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// Reads a round of markup from the Scratch page the user is looking at: what they drew and wrote, where, and a picture of each marked element. Run by Claude with bun when a Send
+// says the marks are ready to read (SKILL.md, "Mark up a page"); `pane_read` on the Scratch pane gives the endpoint and the target:
+//   bun read-marks.ts <area> <endpoint> <target> [--scroll] [--clip-origin screen|page] [--out <folder>]
+// It prints the marks and saves the pictures and a copy of the marks in `<out>/round-<n>/` (n is the round's own number; reading it again overwrites), never in the area, which Scratch serves.
+// It sends nothing but Runtime.evaluate (the page's snapshot, from kit.js's layer) and Page.captureScreenshot with a clip: no input, no focus, no new target. It scrolls the page only
+// with --scroll, at most once for each marked element, never while the user is drawing or writing, and puts it back.
+import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 type Under = { tag: string; ref: string; text: string };
@@ -17,6 +15,8 @@ export type Mark = {
   element: string;
   kind: "stroke" | "note";
   colour: string;
+  /** The round the mark was made in. */
+  round?: number;
   sent: boolean;
   under: Under[];
   points?: number;
@@ -32,6 +32,8 @@ export type Mark = {
 export type Element = { key: string; name: string; index: number; label: string; present: boolean; box: Rect };
 export type Snapshot = {
   version: number;
+  /** The round the page is in now: the one its next marks belong to. */
+  round?: number;
   page: { title: string; path: string };
   viewport: { w: number; h: number };
   scroll: { x: number; y: number };
@@ -46,6 +48,7 @@ export type Snapshot = {
 const readers: Record<number, (raw: any) => Snapshot> = {
   1: (raw) => ({
     version: 1,
+    round: raw.round,
     page: { title: raw.page?.title ?? "", path: raw.page?.path ?? "" },
     viewport: { w: raw.viewport?.w ?? 0, h: raw.viewport?.h ?? 0 },
     scroll: { x: raw.scroll?.x ?? 0, y: raw.scroll?.y ?? 0 },
@@ -132,29 +135,46 @@ const view = (s: Snapshot): Rect => ({ x: s.scroll.x, y: s.scroll.y, w: s.viewpo
 const inside = (r: Rect, v: Rect) => r.x >= v.x - 0.5 && r.y >= v.y - 0.5 && r.x + r.w <= v.x + v.w + 0.5 && r.y + r.h <= v.y + v.h + 0.5;
 const PAD = 24;
 
-/** The parts of an element to picture, in the page's pixels: the element whole when it fits the screen, else the stretch around its marks, in bands no taller than the screen. */
-export function bandsOf(element: Element, marks: Mark[], viewport: { w: number; h: number }): Rect[] {
+/** The one picture of an element, in the page's pixels: the element whole when it fits the screen, else the stretch around its marks, as much as the screen holds, centred on them. */
+export function pictureOf(element: Element, marks: Mark[], viewport: { w: number; h: number }): Rect {
   const box = element.box;
-  if (box.w <= viewport.w && box.h <= viewport.h) return [box];
   const regions = marks.flatMap((m) => (m.region ? [m.region] : []));
+  // A note's box may stick out of the element: the picture takes it in when the screen holds both.
+  const whole = union([box, ...regions]);
+  if (whole.w <= viewport.w && whole.h <= viewport.h) return whole;
+  if (box.w <= viewport.w && box.h <= viewport.h) return box;
   const around = regions.length ? union(regions) : box;
-  const x = Math.max(0, around.x - PAD);
-  const y = Math.max(0, around.y - PAD);
-  const w = Math.min(viewport.w, around.x + around.w + PAD - x);
-  const total = around.y + around.h + PAD - y;
-  const n = Math.max(1, Math.ceil(total / viewport.h));
-  return Array.from({ length: n }, (_, i) => ({ x, y: y + (i * total) / n, w, h: total / n }));
+  const w = Math.min(viewport.w, around.w + 2 * PAD);
+  const h = Math.min(viewport.h, around.h + 2 * PAD);
+  return { x: Math.max(0, around.x + around.w / 2 - w / 2), y: Math.max(0, around.y + around.h / 2 - h / 2), w, h };
+}
+
+/** What the marks of an element are called in the text, for saying which a picture left out. */
+function namesOf(marks: Mark[]): Map<Mark, string> {
+  const names = new Map<Mark, string>();
+  for (const [i, m] of marks.filter((x) => x.kind === "stroke").entries()) names.set(m, `stroke ${i + 1}`);
+  for (const m of marks.filter((x) => x.kind === "note")) names.set(m, `note ${m.n}`);
+  return names;
 }
 
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "page";
 const PICTURE = 1500;
+/** How many times the script looks again for the user to finish drawing or writing before it leaves the page where it is. */
+const PATIENCE = 5;
+
+/** Where a clip's x and y are measured from. `screen` is the viewport's corner, which the prototype's session used in the pane; `page` is the document's. Neither is checked in the pane on a scrolled page. */
+export type ClipOrigin = "screen" | "page";
+export const clipOrigins: ClipOrigin[] = ["screen", "page"];
 
 export type Options = {
   area: string;
   socket: string;
+  /** Where the round goes: outside the area, so Scratch never serves it. Default: a folder for the pane under the OS temp folder. */
+  out?: string;
   /** May the page scroll to picture marks that are off screen? Only when the user has said so. */
   scroll?: boolean;
-  /** How long the page gets to draw after a scroll, in ms. */
+  clipOrigin?: ClipOrigin;
+  /** How long to wait after a scroll, and between looks for the user to finish, in ms. */
   settle?: number;
 };
 
@@ -174,19 +194,25 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
   if (!first) throw new Error("this page has no markup layer: it needs `data-kit-markup` on an element and the kit's script (kit.md, Markup)");
   let snap = readSnapshot(first);
   const start = { x: snap.scroll.x, y: snap.scroll.y };
-  const dir = nextRound(options.area);
+  const origin = options.clipOrigin ?? "screen";
+  const dir = roundFolder(options, snap);
+  rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
 
   const notes: string[] = [];
   const pictures: string[] = [];
   const saved: Record<string, string[]> = {};
   let scrolls = 0;
+  let scrolledShot: { x: number; y: number } | null = null;
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const current = async () => readSnapshot(await cdp.evaluate(readLayer));
 
   const shoot = async (file: string, rect: Rect, from: Snapshot) => {
     const scale = Math.min(4, Math.max(0.25, PICTURE / Math.max(rect.w, rect.h)));
-    const shot = await cdp.call("Page.captureScreenshot", { format: "png", clip: { x: rect.x - from.scroll.x, y: rect.y - from.scroll.y, width: rect.w, height: rect.h, scale } });
+    const at = origin === "screen" ? from.scroll : { x: 0, y: 0 };
+    const shot = await cdp.call("Page.captureScreenshot", { format: "png", clip: { x: rect.x - at.x, y: rect.y - at.y, width: rect.w, height: rect.h, scale } });
     writeFileSync(join(dir, file), Buffer.from(shot.data, "base64"));
+    if (from.scroll.x || from.scroll.y) scrolledShot = { ...from.scroll };
     pictures.push(file);
     return file;
   };
@@ -197,57 +223,75 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
     const marks = byElement.get(element.key);
     if (!marks) continue;
     if (!element.present) { notes.push(`${element.label}: not on the page now, so not pictured.`); continue; }
-    const bands = bandsOf(element, marks, snap.viewport);
-    const files: string[] = [];
-    for (const [i, band] of bands.entries()) {
-      const name = `${slug(element.label)}${bands.length > 1 ? `-${i + 1}` : ""}.png`;
-      try {
-        if (!inside(band, view(snap)) && options.scroll) {
-          // The user's strokes and notes come first: the page is left alone while they are drawing or writing.
-          const now = readSnapshot(await cdp.evaluate(readLayer));
-          if (now.drawing || now.typing) {
-            notes.push(`${element.label}${bands.length > 1 ? `, part ${i + 1}` : ""}: not scrolled to, since the user is ${now.drawing ? "drawing" : "writing a note"} now. Read again in a moment.`);
-            continue;
-          }
-          snap = readSnapshot(await cdp.evaluate(scrollTo(band.x - (snap.viewport.w - band.w) / 2, band.y - (snap.viewport.h - band.h) / 2)));
-          scrolls++;
-          await sleep(options.settle ?? 200);
-          snap = readSnapshot(await cdp.evaluate(readLayer));
-          notes.push(`${element.label}${bands.length > 1 ? `, part ${i + 1}` : ""}: scrolled the page to picture it.`);
-        }
-        const shown = inside(band, view(snap)) ? band : intersect(band, view(snap));
-        if (!shown) {
-          notes.push(`${element.label}${bands.length > 1 ? `, part ${i + 1}` : ""}: off screen, so not pictured. Ask the user to bring it on screen, or to say the page may scroll and read again with --scroll.`);
+    const picture = pictureOf(element, marks, snap.viewport);
+    try {
+      if (!inside(picture, view(snap)) && options.scroll) {
+        // The user's strokes and notes come first: the page is left alone while they are drawing or writing.
+        const now = await current();
+        if (now.drawing || now.typing) {
+          notes.push(`${element.label}: not scrolled to, since the user is ${now.drawing ? "drawing" : "writing a note"} now. Read again in a moment.`);
           continue;
         }
-        files.push(await shoot(name, shown, snap));
-        if (shown !== band) notes.push(`${element.label}${bands.length > 1 ? `, part ${i + 1}` : ""}: only the part on screen is pictured; marks outside it are in the text alone.`);
-      } catch (error) {
-        notes.push(`${element.label}: couldn't be pictured (${(error as Error).message}).`);
+        snap = readSnapshot(await cdp.evaluate(scrollTo(picture.x - (snap.viewport.w - picture.w) / 2, picture.y - (snap.viewport.h - picture.h) / 2)));
+        scrolls++;
+        await sleep(options.settle ?? 200);
+        snap = await current();
+        notes.push(`${element.label}: scrolled the page once to picture it.`);
       }
+      const shown = inside(picture, view(snap)) ? picture : intersect(picture, view(snap));
+      if (!shown) {
+        notes.push(`${element.label}: off screen, so not pictured. Ask the user to bring it on screen, or to say the page may scroll and read again with --scroll.`);
+        continue;
+      }
+      saved[element.key] = [await shoot(`${slug(element.label)}.png`, shown, snap)];
+      // What one picture can't hold is in the text alone.
+      const names = namesOf(marks);
+      const left = marks.filter((m) => m.region && !inside(m.region, shown)).map((m) => names.get(m));
+      if (left.length) notes.push(`${element.label}: the picture leaves out ${left.join(", ")}; they are in the text above.`);
+    } catch (error) {
+      notes.push(`${element.label}: couldn't be pictured (${(error as Error).message}).`);
     }
-    saved[element.key] = files;
   }
 
-  // The page goes back where the user had it.
+  // The page goes back where the user had it, unless they are drawing or writing: then it stays, and the text says so.
   if (scrolls) {
-    const back = readSnapshot(await cdp.evaluate(scrollTo(start.x, start.y)));
-    if (Math.abs(back.scroll.x - start.x) > 1 || Math.abs(back.scroll.y - start.y) > 1) notes.push(`The page could not be put back at ${start.x},${start.y}; it is at ${back.scroll.x},${back.scroll.y}.`);
-    else notes.push(`The page was scrolled ${scrolls} time${scrolls === 1 ? "" : "s"} and put back at ${start.x},${start.y}.`);
+    let now = await current();
+    for (let tries = 0; (now.drawing || now.typing) && tries < PATIENCE; tries++) {
+      await sleep(options.settle ?? 400);
+      now = await current();
+    }
+    if (now.drawing || now.typing) {
+      notes.push(`The user is ${now.drawing ? "drawing" : "writing a note"}, so the page was left scrolled at ${now.scroll.x},${now.scroll.y}. They had it at ${start.x},${start.y}; scroll it back, or read again later and it is put back then.`);
+    } else {
+      const back = readSnapshot(await cdp.evaluate(scrollTo(start.x, start.y)));
+      if (Math.abs(back.scroll.x - start.x) > 1 || Math.abs(back.scroll.y - start.y) > 1) notes.push(`The page could not be put back at ${start.x},${start.y}; it is at ${back.scroll.x},${back.scroll.y}.`);
+      else notes.push(`The page was scrolled ${scrolls} time${scrolls === 1 ? "" : "s"} and put back at ${start.x},${start.y}.`);
+    }
+  }
+  if (scrolledShot) {
+    const s = scrolledShot as { x: number; y: number };
+    const other = origin === "screen" ? "page" : "screen";
+    notes.push(`A picture was taken of a page scrolled to ${s.x},${s.y}, with the clip measured from the ${origin}'s corner. That case is not verified in the pane: if a picture is blank, read again with --clip-origin ${other}.`);
   }
 
-  const text = report(snap, { dir, saved, notes });
+  const text = report(snap, { dir, saved, notes, origin });
   writeFileSync(join(dir, "marks.json"), JSON.stringify(snap, null, 1));
   writeFileSync(join(dir, "marks.txt"), text);
   return { text, dir, snapshot: snap, pictures, scrolls };
 }
 
-/** The next round's folder: one more than the highest `round-N` the area has. */
-function nextRound(area: string): string {
-  if (!existsSync(area) || !statSync(area).isDirectory()) throw new Error(`${area} is not a folder`);
-  const marks = join(area, "marks");
-  const taken = existsSync(marks) ? readdirSync(marks).flatMap((name) => /^round-(\d+)$/.exec(name)?.[1] ?? []).map(Number) : [];
-  return join(marks, `round-${Math.max(0, ...taken) + 1}`);
+/** The round's number: the newest round the marks belong to, so a second read of the same round writes the same folder. */
+export const roundOf = (snap: Snapshot) => (snap.marks.length ? Math.max(...snap.marks.map((m) => m.round ?? snap.round ?? 1)) : (snap.round ?? 1));
+
+/** The round's folder, outside the area (a folder Scratch serves) and outside everything Vite may read: under `out`, or the pane's own folder in the OS temp folder. */
+function roundFolder(options: Options, snap: Snapshot): string {
+  if (!existsSync(options.area) || !statSync(options.area).isDirectory()) throw new Error(`${options.area} is not a folder`);
+  const out = options.out ?? join(tmpdir(), "varnick-marks", slug(basename(realpathSync(options.area))));
+  // The area's folder and the scratch root above it are what Scratch serves.
+  const served = dirname(realpathSync(options.area));
+  const from = relative(served, resolve(out));
+  if (from === "" || (!from.startsWith("..") && !isAbsolute(from))) throw new Error(`${out} is inside ${served}, which Scratch serves; give --out a folder outside it`);
+  return join(out, `round-${roundOf(snap)}`);
 }
 
 // ---- what to say
@@ -263,7 +307,7 @@ const fraction = (n: number) => String(Math.round(n * 100) / 100);
 const quote = (text: string) => `"${text.replace(/\s+/g, " ").trim()}"`;
 const words = (under: Under[]) => (under.length ? under.map((u) => `${u.tag}${u.ref ? (u.ref.startsWith("#") ? u.ref : "." + u.ref) : ""}${u.text ? " " + quote(u.text) : ""}`).join("; ") : "nothing the page names");
 
-export function report(snap: Snapshot, extra: { dir?: string; saved?: Record<string, string[]>; notes?: string[] } = {}): string {
+export function report(snap: Snapshot, extra: { dir?: string; saved?: Record<string, string[]>; notes?: string[]; origin?: ClipOrigin } = {}): string {
   const lines = [`Markup on ${quote(snap.page.title || snap.page.path)} (${snap.page.path}): ${snap.marks.length} mark${snap.marks.length === 1 ? "" : "s"}.`];
   if (snap.drawing || snap.typing) lines.push(`The user is ${snap.drawing ? "drawing" : "writing a note"} right now, so these marks may not be finished.`);
   for (const element of snap.elements) {
@@ -285,20 +329,29 @@ export function report(snap: Snapshot, extra: { dir?: string; saved?: Record<str
   }
   if (snap.last.length) lines.push("", `The last round's ${snap.last.length} mark${snap.last.length === 1 ? " is" : "s are"} kept in the snapshot's "last" list, not shown here.`);
   for (const note of extra.notes ?? []) lines.push("", note);
-  if (extra.dir) lines.push("", `Saved in ${extra.dir} (marks.json, marks.txt and the pictures). Read each picture, then change the page as the marks ask.`);
+  if (extra.dir) lines.push("", `Saved in ${extra.dir} (marks.json, marks.txt and the pictures; clip origin: ${extra.origin ?? "screen"}). Read each picture, then change the page as the marks ask.`);
   return lines.join("\n");
 }
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const scroll = args.includes("--scroll");
-  const [area, endpoint, target, ...rest] = args.filter((a) => a !== "--scroll");
-  if (!area || !endpoint || rest.length || (!/^wss?:/.test(endpoint) && !target)) {
-    console.error("usage: bun read-marks.ts <area> <endpoint> <target> [--scroll]   or   bun read-marks.ts <area> <page websocket> [--scroll]");
+  const flags = { scroll: false, clipOrigin: "screen" as ClipOrigin, out: undefined as string | undefined };
+  const positional: string[] = [];
+  let usage = false;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--scroll") flags.scroll = true;
+    else if (args[i] === "--clip-origin" && clipOrigins.includes(args[i + 1] as ClipOrigin)) flags.clipOrigin = args[++i] as ClipOrigin;
+    else if (args[i] === "--out" && args[i + 1]) flags.out = args[++i];
+    else if (args[i].startsWith("--")) usage = true;
+    else positional.push(args[i]);
+  }
+  const [area, endpoint, target, ...rest] = positional;
+  if (usage || !area || !endpoint || rest.length || (!/^wss?:/.test(endpoint) && !target)) {
+    console.error("usage: bun read-marks.ts <area> <endpoint> <target> [--scroll] [--clip-origin screen|page] [--out <folder>]   or   <area> <page websocket> [...]");
     process.exit(2);
   }
   try {
-    const round = await readMarks({ area, socket: pageSocket(endpoint, target), scroll });
+    const round = await readMarks({ area, socket: pageSocket(endpoint, target), ...flags });
     console.log(round.text);
   } catch (error) {
     console.error(`error: read-marks: ${(error as Error).message}`);

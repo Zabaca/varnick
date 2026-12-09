@@ -157,7 +157,7 @@ A **Scratch area** page copied so that later changes to the **Kit**, any layer's
 _Avoid_: Export, snapshot
 
 **Markup**:
-A layer over a **Scratch area** page that the user turns on to draw on it and write numbered notes where things are, so the session sees their feedback as words and as pictures. The session turns it on with one attribute (`data-kit-markup="<name>"`) that `kit.js` of the **Kit** acts on; the user presses Send when a **Round** is ready, and `skill/read-marks.ts` reads it over the pane's CDP. A **Mark** is a pen stroke or a note; a **Round** is the marks made between one Send and the next, which leave the page when it next loads and are kept as the last round. The marks live in the page's browser storage, so closing and reopening the Scratch pane loses them (ADR 0053, amendment of 2026-12-08).
+A layer over a **Scratch area** page that the user turns on to draw on it and write numbered notes where things are, so the session sees their feedback as words and as pictures. The session turns it on with one attribute (`data-kit-markup="<name>"`) that `kit.js` of the **Kit** acts on; the user presses Send when a **Round** is ready, and `skill/read-marks.ts` reads it over the pane's CDP. A **Mark** is a pen stroke or a note; a **Round** is the marks made between one Send and the next, which leave the page when it next loads and are kept as the last round. See ADR 0053 (amendment of 2026-12-08).
 _Avoid_: Annotation, drawing tool, whiteboard
 
 **Peer**:

@@ -378,6 +378,29 @@ describe("a page with the markup hook", () => {
     expect(() => freeze({ target: join(area, "index.html"), kitDir })).toThrow("by a path other than");
   });
 
+  test("a layer's stylesheet that names a kit path is still refused: only the kit's own script is let name its stylesheet", () => {
+    const { area, kitDir } = markupKit();
+    const { user } = layersIn(join(area, ".."));
+    put(user.dir, { "tokens.css": ".hero { background: url(/__varnick/kit/user/bg.png); }\n" });
+    writeFileSync(join(area, "index.html"), plainPage);
+    expect(() => freeze({ target: join(area, "index.html"), kitDir, layers: [user] })).toThrow("by a path other than");
+    // Without that layer the same page freezes, though its inlined script names the layer's stylesheet.
+    expect(freeze({ target: join(area, "index.html"), kitDir }).warnings).toEqual([]);
+  });
+
+  test("a React page's folder leaves an earlier round of marks behind, and keeps a folder of that name deeper down", () => {
+    const { area, kitDir } = markupKit();
+    writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');
+    writeFileSync(join(area, "main.tsx"), 'import { Card } from "varnick-kit/v1";\n');
+    mkdirSync(join(area, "marks/round-1"), { recursive: true });
+    writeFileSync(join(area, "marks/round-1/cover.png"), pixel);
+    mkdirSync(join(area, "parts/marks"), { recursive: true });
+    writeFileSync(join(area, "parts/marks/own.txt"), "a page's own");
+    const { path: out } = freeze({ target: area, kitDir });
+    expect(existsSync(join(out, "marks"))).toBe(false);
+    expect(existsSync(join(out, "parts/marks/own.txt"))).toBe(true);
+  });
+
   test("a React page's copy of the kit is inert and leaves out the layer's stylesheet", () => {
     const { area, kitDir } = markupKit();
     writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');

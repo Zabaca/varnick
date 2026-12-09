@@ -57,7 +57,7 @@ SVG, no library, refit to their width. Series colours are `--s1` to `--s5`; **se
 Not a piece: one attribute that lets the user draw and write numbered notes on the page. SKILL.md ("Mark up a page") says when to turn it on and how to read what they mark.
 
 - `data-kit-markup="<name>"` on an element, or on the body for the whole page, makes it markable, the same in a React page (write the attribute in JSX; there is no component) and a plain one. On a deck, or a page that holds one, each slide is marked on its own. `<name>` is the page's own word for these marks, which the page keeps under it.
-- `kit.js` does the rest, and loads the layer's stylesheet `/__varnick/kit/v1/markup.css` only for a page with the attribute, so a page that keeps its own styling can link `kit.js` alone and is not restyled. Everything the layer adds is inside one element, `k-mk`, outside the page's own elements; the page needs nothing else, and may hide `k-mk` in a print stylesheet of its own. Take the attribute off and the layer goes.
+- `kit.js` does the rest, and only for a page with the attribute, so a page that keeps its own styling can link `kit.js` alone and is not restyled. The layer adds one element, `k-mk`, under `<html>` and outside the page's own elements (a page may hide it in a print stylesheet of its own), a stylesheet link in `<head>` (`/__varnick/kit/v1/markup.css`), and the page function `window.__varnickMarkup` that the reading script calls. Take the attribute off and all three go.
 
 ## Tokens
 
