@@ -38,7 +38,7 @@ The keys:
 | **A tab in a strip** (any strip, its own included) | The tab outlined, as the tab drag outlines a strip | The pane joins that tab beside its focused pane, as ↩ in the picker does |
 | **A strip, between or after its tabs** | The accent bar where a tab would land | A new tab holding the pane, there |
 | **Outside every window of the Space** | Nothing over the windows | A new window on that display, with a new tab holding the pane |
-| **The source window outside its panes and strip** (the file tree, the projects column, the header) | Nothing | Nothing |
+| **The source window outside its panes and strip** (the file tree, the header; the projects column was removed on 2026-12-08) | Nothing | Nothing |
 
 - **A ghost** follows the pointer: the pane's name and what a drop would do ("Into ‹tab› in the window on ‹display›", "New tab in the panel", "New window on ‹display›"). It also gives the reason when a target is locked or on another machine.
 - **Esc cancels**, and so does a drop on the dragged pane or where nothing is highlighted.

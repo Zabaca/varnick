@@ -84,7 +84,7 @@ struct KeyCombo: Codable, Equatable {
 enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     case toggleLauncher, toggleListening, toggleVoiceMode, recordCall, settings, outline, resources
     case backToSearch, newTerminalTab, renameTab, endPane, doneSession, restartSession, paste, previousTab, nextTab, toggleFiles, sessionBoard
-    case toggleProjects, previousProject, nextProject, newWindow, moveTabToWindow, closeTabWindow, nextWindow, previousWindow
+    case newWindow, moveTabToWindow, closeTabWindow, nextWindow, previousWindow
     case splitSideBySide, splitStacked, focusLeft, focusDown, focusUp, focusRight
     case swapLeft, swapDown, swapUp, swapRight, maximizePane
     case webAddress, webReload
@@ -124,9 +124,6 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .nextTab: "Next tab"
         case .toggleFiles: "Show / hide file tree"
         case .sessionBoard: "Show / hide session board"
-        case .toggleProjects: "Show / hide projects"
-        case .previousProject: "Previous project"
-        case .nextProject: "Next project"
         case .newWindow: "New window (the launcher opens over it)"
         case .moveTabToWindow: "Move tab to a window or back to the panel"
         case .closeTabWindow: "Close tab window (its tabs go to the panel)"
@@ -155,7 +152,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .toggleLauncher, .toggleListening, .toggleVoiceMode, .recordCall, .settings, .outline, .resources: "Varnick"
         case .backToSearch, .newTerminalTab, .renameTab, .endPane, .doneSession, .restartSession, .paste, .previousTab, .nextTab, .toggleFiles, .sessionBoard,
-             .toggleProjects, .previousProject, .nextProject, .newWindow, .moveTabToWindow, .closeTabWindow, .nextWindow, .previousWindow: "Tabs"
+             .newWindow, .moveTabToWindow, .closeTabWindow, .nextWindow, .previousWindow: "Tabs"
         case .splitSideBySide, .splitStacked, .focusLeft, .focusDown, .focusUp, .focusRight,
              .swapLeft, .swapDown, .swapUp, .swapRight, .maximizePane: "Splits"
         case .webAddress, .webReload: "Web"
@@ -184,9 +181,6 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .nextTab: KeyCombo(keyCode: kVK_ANSI_RightBracket, [.command, .shift])
         case .toggleFiles: KeyCombo(keyCode: kVK_ANSI_F, [.command, .shift])
         case .sessionBoard: KeyCombo(keyCode: kVK_ANSI_B, [.command, .shift])
-        case .toggleProjects: KeyCombo(keyCode: kVK_ANSI_P, [.command, .shift])
-        case .previousProject: KeyCombo(keyCode: kVK_ANSI_LeftBracket, [.command, .control])
-        case .nextProject: KeyCombo(keyCode: kVK_ANSI_RightBracket, [.command, .control])
         case .newWindow: KeyCombo(keyCode: kVK_ANSI_N, [.command, .shift])
         case .moveTabToWindow: KeyCombo(keyCode: kVK_ANSI_N, [.command, .option])
         case .closeTabWindow: nil
@@ -330,7 +324,7 @@ final class Settings: ObservableObject {
     @Published private(set) var overrides: [ShortcutAction: KeyCombo?] { didSet { saveOverrides() } }
     /// Saved bindings of the actions this build has removed (`removedShortcuts`): not used, and written back as they were, so a build that still has the action finds the key the person set.
     private var retainedShortcuts: [String: KeyCombo?] = [:]
-    private static let removedShortcuts: Set<String> = ["pinLauncher", "bringWindowsForward"]
+    private static let removedShortcuts: Set<String> = ["pinLauncher", "bringWindowsForward", "toggleProjects", "previousProject", "nextProject"]
     /// Action waiting for its new shortcut; the next key press is captured for it.
     @Published var recording: ShortcutAction?
     /// Whether search also finds by meaning, and whether the minute sync embeds (Settings › Search); on for everyone

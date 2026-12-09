@@ -44,7 +44,7 @@ final class LauncherModel: ObservableObject {
     let taskRuns = TaskRunStore()
     let automationRunner = AutomationRunner()
     /// The tabs a person sees: `tabs` less the runs of automations nobody has opened (`ClaudeTab.isHiddenRun`). Every list of tabs for the eye
-    /// reads this: the strip, the projects column, the session list and its selection, the board's cards, the keys' rows. Lookups, saving, the
+    /// reads this: the strip, the session list and its selection, the board's cards, the keys' rows. Lookups, saving, the
     /// launch sweep, the notifier and the host's listing read `tabs`.
     var shownTabs: [ClaudeTab] { tabs.filter { !$0.isHiddenRun } }
     /// Where a tab being dragged in the header or the Tabs list will land.
@@ -55,8 +55,6 @@ final class LauncherModel: ObservableObject {
     let panelSurface = TabSurface(id: nil)
     /// The tab windows, in the order they were made. Their surfaces own their windows.
     @Published var windowSurfaces: [TabSurface] = []
-    /// The projects column, and the project the panel's strip is filtered to (⌘⇧P, ⌃⌘[ and ⌃⌘]).
-    let tabProjects = TabProjects()
     /// The tab on screen in the key window: what every shortcut acts on. nil shows the panel's search while the panel is key.
     var activeTab: ClaudeTab? { keySurface.shown }
     /// Focused pane of the tab on screen in the key window.
@@ -160,7 +158,6 @@ final class LauncherModel: ObservableObject {
     @Published var projects: [Project] = [] {
         didSet {
             if mode == .prompt { loadAgents(); promptWordsResolved() }
-            panelStrip.refresh()   // a tab's project may change
         }
     }
     /// Highlighted suggestion while a `^host`, `#project` or `@agent` word is being typed.
@@ -174,7 +171,6 @@ final class LauncherModel: ObservableObject {
         // A project that just resolved changes the folder whose agents the prompt wants. Only the named
         // peer's list matters: a row's ask of another peer leaves the prompt alone.
         didSet {
-            if peerProjects != oldValue { panelStrip.refresh() }   // a tab on that Mac may change its project
             guard mode == .prompt, let id = claudePeer?.id, peerProjects[id] != oldValue[id] else { return }
             loadPeerLists()
             promptWordsResolved()
@@ -417,7 +413,6 @@ final class LauncherModel: ObservableObject {
         resources.model = self
         settingsResources.model = self
         watch(panelSurface)
-        tabProjects.model = self
         restoreSessions()
         // Scanned before the first prompt so `#name` resolves straight away, and again when
         // the folders change (the publisher sends the new value before it's stored).
@@ -2151,10 +2146,10 @@ final class LauncherModel: ObservableObject {
             opener.showRefusal("A page tried to open a window, which this tab can't show: \(reason)")
             return page.close()
         }
-        // Each one halves the page's pane beside it, so past the minimum there is no room for another. The tab's width less the column, the tree
+        // Each one halves the page's pane beside it, so past the minimum there is no room for another. The tab's width less the tree
         // and the panes' 2 pt of padding (`ClaudePane`) is what the panes share.
         let home = surface(of: tab)
-        let panes = (home.isPanel ? tabProjects.paneWidth : home.paneWidth) - (home.isPanel && tabProjects.showsColumn(for: tab) ? TabProjects.columnWidth + 1 : 0)
+        let panes = home.paneWidth
             - (tab.showsFiles ? FileTreeView.width + 1 : 0) - 2
         if let leaf = tab.root.leaf(for: opener), (leaf.width(in: panes) - PaneView.divider) / 2 < PaneView.minPane.width {
             opener.showRefusal("A page tried to open another window, but there is no room beside it: close a pane first.")
@@ -2990,7 +2985,7 @@ final class LauncherModel: ObservableObject {
 
         // The last pane is out: the tab goes to Completed, or is an ended card when it held a Claude pane.
         closing[tab.id] = nil
-        let inStrip = home.strip.tabs
+        let panelBefore = panelTabs
         tabs.remove(at: index)
         let closed = going ?? ClosingTab(saved: .init(id: tab.id, layout: .leaf(record), focused: record.id, name: tab.name,
                                                       showsFiles: tab.showsFiles ? true : nil),
@@ -3030,12 +3025,11 @@ final class LauncherModel: ObservableObject {
             query = prompt
             focusSearchField()
         } else if !panelTabs.isEmpty {
-            // Like closing a tab: show the neighbour in the strip, or in all the panel's tabs shown when the chosen project ended with this one. Never a
-            // run nobody opened: showing it would open it, and never a tab in a window: the panel shows its own.
-            let rest = inStrip.filter { $0 !== tab }
-            let at = inStrip.firstIndex { $0 === tab } ?? 0
-            let shown = panelTabs
-            activate(rest.isEmpty ? shown[min(index, shown.count - 1)] : rest[min(at, rest.count - 1)], keepingBoard: true)
+            // Like closing a tab: show the neighbour in the strip, which lists the panel's tabs. Never a run nobody opened: showing it would
+            // open it, and never a tab in a window: the panel shows its own.
+            let rest = panelTabs
+            let at = panelBefore.firstIndex { $0 === tab } ?? 0
+            activate(rest[min(at, rest.count - 1)], keepingBoard: true)
         } else {
             showSearch()
         }
@@ -3556,7 +3550,7 @@ final class LauncherModel: ObservableObject {
         refreshPeerRecent(minInterval: 5)
     }
 
-    /// ⌘⇧[ / ⌘⇧]: previous / next tab of the strip (the chosen project's), wrapping. From search it opens the last (or first) tab.
+    /// ⌘⇧[ / ⌘⇧]: previous / next tab of the strip, wrapping. From search it opens the last (or first) tab.
     func cycleSession(_ delta: Int) {
         // The strip of the window the keyboard is in: ⌘⇧[ and ⌘⇧] step through that window's tabs only.
         let tabs = keySurface.strip.tabs
@@ -3566,16 +3560,6 @@ final class LauncherModel: ObservableObject {
             return
         }
         activate(tabs[(i + delta + tabs.count) % tabs.count])
-    }
-
-    /// ⌘⇧P: the projects column shows or hides. In a panel too narrow for it (with the file tree, if shown) the list of projects opens instead.
-    func toggleProjects() {
-        guard let tab = panelTab else { return }
-        guard tabProjects.fits(showsFiles: tab.showsFiles) else { return tabProjects.toggleList() }
-        panelStrip.closeList()
-        tabProjects.columnOn.toggle()
-        if tabProjects.columnOn { startSummaryTicker() }
-        tab.focus(tab.focused)
     }
 
     /// ⌘,: settings in place of the current view; again (or esc) goes back.
