@@ -75,7 +75,15 @@ function freezeFile(file: string, kitDir: string, layers: LayerContents[]): { pa
   };
   let frozen = inlineKit(html, kitLink, (css) => `<style>\n${css}</style>`, (version) => mergedCss(kitDir, version, layers, inlineFile) ?? "");
   const scripts: string[] = [];
-  frozen = inlineKit(frozen, kitScript, (js) => (scripts.push(js), `<script>\n${js}</script>`), (version) => inert(readFileSync(join(kitDir, version, "kit.js"), "utf8")));
+  frozen = inlineKit(
+    frozen,
+    kitScript,
+    (js) => {
+      scripts.push(js);
+      return `<script>\n${js}</script>`;
+    },
+    (version) => inert(readFileSync(join(kitDir, version, "kit.js"), "utf8")),
+  );
   if (!versions.size) throw new Error(`${basename(file)} uses nothing from the kit, so there is nothing to freeze. (A page whose script files import the kit is frozen by its folder.)`);
   // The kit's own script names the stylesheet it loads, which is no reference of the page's.
   if (/\/__varnick\/kit\//.test(scripts.reduce((text, js) => text.replace(js, ""), frozen))) throw new Error(`${basename(file)} reaches the kit by a path other than its stylesheet and script, so freeze its folder instead.`);
@@ -142,8 +150,7 @@ function freezeFolder(folder: string, kitDir: string, layers: LayerContents[]): 
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
-      // An earlier round of marks is no part of the page.
-      if (skippedNames.has(name) || path === to || (dir === folder && name === "marks")) continue;
+      if (skippedNames.has(name) || path === to) continue;
       if (statSync(path).isDirectory()) walk(path);
       else planFile(relative(folder, path), path);
     }

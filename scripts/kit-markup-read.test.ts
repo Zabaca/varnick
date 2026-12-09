@@ -2,7 +2,7 @@
 // Runtime.evaluate and Page.captureScreenshot with made-up snapshots and pictures and writes down every command it is sent, so what the script says to a page is checked without
 // one. Nothing here touches a browser or a page anyone is looking at. Offline.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Cdp, pictureOf, placeOf, readMarks, readSnapshot, roundOf, type Mark, type Rect } from "../apps/scratch/skill/read-marks.ts";
@@ -268,13 +268,16 @@ describe("where a round goes", () => {
 
   test("by default in a folder of the pane's own under the OS temp folder, which Vite does not read", async () => {
     const a = area();
-    const stand = standIn(pageWith([stroke(), note()]));
-    const round = await readMarks({ area: a.dir, socket: stand.url, settle: 0 });
+    const temp = tempFolder("read-marks-tmp-");
+    const was = process.env.TMPDIR;
+    process.env.TMPDIR = temp;
     try {
-      expect(round.dir).toBe(join(tmpdir(), "varnick-marks", "pane1", "round-1"));
+      const round = await readMarks({ area: a.dir, socket: standIn(pageWith([stroke(), note()])).url, settle: 0 });
+      expect(round.dir).toBe(join(temp, "varnick-marks", "pane1", "round-1"));
       expect(existsSync(join(round.dir, "cover.png"))).toBe(true);
     } finally {
-      rmSync(join(tmpdir(), "varnick-marks", "pane1"), { recursive: true, force: true });
+      if (was === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = was;
     }
   });
 
@@ -286,6 +289,70 @@ describe("where a round goes", () => {
     }
   });
 
+  describe("--out is refused however it is spelled", () => {
+    const refused = (area: string, out: string, stand = standIn(pageWith([stroke()]))) => expect(readMarks({ area, out, socket: stand.url, settle: 0 })).rejects.toThrow("Scratch serves");
+
+    test("the area and --out both reached through a link", async () => {
+      const a = area();
+      const link = join(tempFolder("read-marks-link-"), "via");
+      symlinkSync(join(a.dir, "..", ".."), link);
+      await refused(join(link, "scratch", "pane1"), join(link, "scratch", "rounds"));
+      await refused(join(link, "scratch", "pane1"), join(link, "scratch", "pane1", "marks"));
+    });
+
+    test("only --out reached through a link", async () => {
+      const a = area();
+      const link = join(tempFolder("read-marks-link-"), "via");
+      symlinkSync(join(a.dir, ".."), link);
+      await refused(a.dir, join(link, "rounds"));
+      await refused(a.dir, link);
+    });
+
+    test("the other letter case, on a disk that does not tell them apart", async () => {
+      const a = area();
+      // Refused on a disk that is case-sensitive too: a folder spelled like the root is taken for it.
+      await refused(a.dir, join(a.dir, "..", "..", "SCRATCH", "rounds"));
+      await refused(a.dir, a.dir.toUpperCase());
+    });
+
+    test("a name that only starts with two dots is a folder, not the one above", async () => {
+      const a = area();
+      const stand = standIn(pageWith([stroke()]));
+      const out = join(a.dir, "..", "..", "..", "..marks");
+      const round = await readMarks({ area: a.dir, out, socket: stand.url, settle: 0 });
+      expect(round.dir).toBe(join(out, "round-1"));
+      // And the same name inside the scratch root is still refused.
+      await refused(a.dir, join(a.dir, "..", "..marks"), stand);
+    });
+
+    test("--out a link into the area", async () => {
+      const a = area();
+      const stand = standIn(pageWith([stroke()]));
+      const link = join(tempFolder("read-marks-link-"), "rounds");
+      symlinkSync(a.dir, link);
+      await refused(a.dir, link, stand);
+      await refused(a.dir, join(link, "deeper"), stand);
+      expect(readdirSync(a.dir)).toEqual([]);
+    });
+
+    test("--out through a link that leads nowhere is refused, not made", async () => {
+      const a = area();
+      const link = join(tempFolder("read-marks-link-"), "dangling");
+      symlinkSync(join(tempFolder("read-marks-gone-"), "gone"), link);
+      await expect(readMarks({ area: a.dir, out: join(link, "rounds"), socket: standIn(pageWith([stroke()])).url, settle: 0 })).rejects.toThrow("can't tell where");
+    });
+  });
+
+  test("a round's folder that is a link to somewhere else is not written into", async () => {
+    const a = area();
+    const elsewhere = tempFolder("read-marks-elsewhere-");
+    writeFileSync(join(elsewhere, "cover.png"), "keep");
+    mkdirSync(a.out, { recursive: true });
+    symlinkSync(elsewhere, join(a.out, "round-1"));
+    await expect(readMarks({ area: a.dir, out: a.out, socket: standIn(pageWith([stroke()])).url, settle: 0 })).rejects.toThrow("nothing was written");
+    expect(readFileSync(join(elsewhere, "cover.png"), "utf8")).toBe("keep");
+  });
+
   test("is named for the round's own number, and the same round read twice is written over, not added", async () => {
     const a = area();
     const marks = [stroke({ round: 3 }), note({ round: 3 })];
@@ -293,18 +360,24 @@ describe("where a round goes", () => {
     const first = await readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0 });
     expect(basename(first.dir)).toBe("round-3");
     writeFileSync(join(first.dir, "stale.png"), "old");
+    writeFileSync(join(first.dir, "mine.txt"), "not this script's");
+    mkdirSync(join(first.dir, "keep-me"));
+    writeFileSync(join(first.dir, "keep-me", "inner.png"), "inner");
     const second = await readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0 });
     expect(second.dir).toBe(first.dir);
     expect(readdirSync(a.out)).toEqual(["round-3"]);
-    expect(readdirSync(second.dir).sort()).toEqual(["cover.png", "marks.json", "marks.txt"]);
+    // Only what the script writes, by its names, goes: another name and a folder with a picture in it stay.
+    expect(readdirSync(second.dir).sort()).toEqual(["cover.png", "keep-me", "marks.json", "marks.txt", "mine.txt"]);
+    expect(readFileSync(join(second.dir, "keep-me", "inner.png"), "utf8")).toBe("inner");
     expect(JSON.parse(readFileSync(join(second.dir, "marks.json"), "utf8")).version).toBe(1);
   });
 
   test("a snapshot that names no round for its marks is the page's own round, or the first", () => {
-    expect(roundOf(readSnapshot({ version: 1, round: 5, marks: [] }))).toBe(5);
-    expect(roundOf(readSnapshot({ version: 1, round: 5, marks: [{ element: "a#0" }] }))).toBe(5);
-    expect(roundOf(readSnapshot({ version: 1, marks: [] }))).toBe(1);
-    expect(roundOf(readSnapshot({ version: 1, round: 5, marks: [{ element: "a#0", round: 2 }, { element: "a#0", round: 3 }] }))).toBe(3);
+    const bare = (round: number | undefined, ...marks: Partial<Mark>[]) => readSnapshot({ version: 1, round, marks: marks.map((m) => ({ id: 1, element: "a#0", kind: "stroke", colour: "red", ...m })) });
+    expect(roundOf(bare(5))).toBe(5);
+    expect(roundOf(bare(5, {}))).toBe(5);
+    expect(roundOf(bare(undefined))).toBe(1);
+    expect(roundOf(bare(5, { round: 2 }, { round: 3 }))).toBe(3);
   });
 });
 
@@ -315,7 +388,7 @@ describe("what it prints", () => {
     expect(text).toContain("cover: 400 x 200 at 100,90 on the page.");
     expect(text).toContain("stroke 1: red, 12 points, from 0.1,0.1 to 0.4,0.2 of the element, at the top left; over h1.k-title \"Quarterly results\"");
     expect(text).toContain('note 1: blue, "make the title larger", pinned at 0.8,0.9 of the element, at the bottom right (not sent yet); points at img');
-    expect(text).toContain("pictures: ");
+    expect(text).toContain("picture: ");
     expect(text).toContain("Saved in ");
   });
 
@@ -328,6 +401,93 @@ describe("what it prints", () => {
   test("says when the user is in the middle of marking", async () => {
     const stand = standIn(pageWith([stroke()], { typing: true }));
     expect((await read(stand)).text).toContain("writing a note right now");
+  });
+});
+
+describe("a snapshot is the page's word, and any script on the page can give it", () => {
+  const page = (change: (snapshot: any) => void) => {
+    const base: any = JSON.parse(JSON.stringify(pageWith([stroke(), note()]).layer!({ x: 0, y: 0 }, false)));
+    change(base);
+    return standIn({ ...pageWith([]), layer: () => base });
+  };
+
+  test("a round that is not a whole number from 1 is refused, and nothing outside --out is touched", async () => {
+    const root = tempFolder("read-marks-victim-");
+    const victim = join(root, "victim");
+    mkdirSync(victim);
+    writeFileSync(join(victim, "precious.txt"), "keep");
+    const a = area();
+    for (const round of ["x/../../victim", "../victim", 0, -1, 1.5, "2", Number.MAX_SAFE_INTEGER + 2]) {
+      const forPage = page((snap) => { snap.round = round; });
+      await expect(readMarks({ area: a.dir, out: join(root, "out"), socket: forPage.url, settle: 0 })).rejects.toThrow("not read");
+    }
+    // A round on a mark is read the same way.
+    for (const round of ["../../victim", 0, 2.5]) {
+      const forPage = page((snap) => { snap.marks[0].round = round; });
+      await expect(readMarks({ area: a.dir, out: join(root, "out"), socket: forPage.url, settle: 0 })).rejects.toThrow("not read");
+    }
+    expect(readFileSync(join(victim, "precious.txt"), "utf8")).toBe("keep");
+    expect(existsSync(join(root, "out"))).toBe(false);
+  });
+
+  test("a name made of path parts becomes a file name of letters, digits and dashes, in the round's folder", async () => {
+    const a = area();
+    const forPage = page((snap) => { snap.elements[0].label = "../../../etc/cover.png\\..\\x"; });
+    const round = await readMarks({ area: a.dir, out: a.out, socket: forPage.url, settle: 0 });
+    expect(round.pictures).toEqual(["etc-cover-png-x.png"]);
+    expect(readdirSync(round.dir).sort()).toEqual(["etc-cover-png-x.png", "marks.json", "marks.txt"]);
+    expect(readdirSync(a.out)).toEqual(["round-1"]);
+  });
+
+  test("a name or a key that is not text is refused", () => {
+    for (const bad of [{ key: { toString: 1 } }, { label: ["a"] }, { label: 7 }, { name: {} }, { key: undefined }]) {
+      expect(() => readSnapshot({ version: 1, elements: [{ key: "a#0", name: "a", label: "a", present: true, box: { x: 0, y: 0, w: 1, h: 1 }, ...bad }] })).toThrow("not read");
+    }
+  });
+
+  test("a box, a scroll or a viewport that is not a finite number within bounds is refused, and no command carries it", async () => {
+    const a = area();
+    const changes: ((snap: any) => void)[] = [
+      (snap) => { snap.elements[0].box.x = NaN; },
+      (snap) => { snap.elements[0].box.w = Infinity; },
+      (snap) => { snap.elements[0].box.h = -5; },
+      (snap) => { snap.elements[0].box.y = 1e12; },
+      (snap) => { snap.elements[0].box.y = "1); alert(1" },
+      (snap) => { snap.scroll.y = 1e9; },
+      (snap) => { snap.viewport.w = -1; },
+      (snap) => { snap.marks[0].region.x = Infinity; },
+      (snap) => { delete snap.marks[1].at.y; },
+    ];
+    for (const change of changes) {
+      const forPage = page(change);
+      await expect(readMarks({ area: a.dir, out: a.out, socket: forPage.url, settle: 0 })).rejects.toThrow("not read");
+      expect(forPage.commands.map((c) => c.method)).toEqual(["Runtime.evaluate"]);
+    }
+    // JSON can't carry NaN or Infinity, but a page's own function can answer with them in the object itself.
+    expect(() => readSnapshot({ version: 1, elements: [{ key: "a#0", label: "a", box: { x: NaN, y: 0, w: 1, h: 1 } }] })).toThrow("not a number");
+    expect(existsSync(a.out)).toBe(false);
+  });
+
+  test("a mark that is neither a stroke nor a note is refused", () => {
+    expect(() => readSnapshot({ version: 1, marks: [{ element: "a#0", kind: "../x" }] })).toThrow("neither a stroke nor a note");
+  });
+});
+
+describe("pictures of elements whose names make the same file", () => {
+  test("each gets a file of its own", async () => {
+    const a = area();
+    const marks = [stroke({ element: "a b#0" }), stroke({ id: 3, element: "a-b#0" })];
+    const base = pageWith(marks);
+    const layer = base.layer!;
+    base.layer = (scroll, drawing) => ({
+      ...(layer(scroll, drawing) as any),
+      elements: ["a b", "a-b"].map((name) => ({ key: `${name}#0`, name, index: 0, label: name, present: true, box: { x: 100, y: 90, w: 400, h: 200 } })),
+    });
+    const round = await readMarks({ area: a.dir, out: a.out, socket: standIn(base).url, settle: 0 });
+    expect(round.pictures.sort()).toEqual(["a-b-2.png", "a-b.png"]);
+    expect(readdirSync(round.dir).sort()).toEqual(["a-b-2.png", "a-b.png", "marks.json", "marks.txt"]);
+    expect(round.text).toContain(join(round.dir, "a-b.png"));
+    expect(round.text).toContain(join(round.dir, "a-b-2.png"));
   });
 });
 

@@ -106,7 +106,7 @@ _Avoid_: Origin, channel, source
 
 **Speaks for me**:
 The user's switch on an app in Settings › Apps' list of apps that message sessions: it makes an **App message** that came in at the user's **Door** arrive as the user's own words. It is against the app's folder, only the user sets it, and nothing an app, a repo or a session sends can.
-_Avoid_: Mark, trust, permission, flag
+_Avoid_: Marked app, trust, permission, flag
 
 **Custom app**:
 A small web app that Varnick runs and shows in a pane picked from the split picker, kept in a project's or the user's custom-apps folder. The user builds it, or turns it on from the **Catalog**; it appears only where it's installed.
@@ -157,7 +157,7 @@ A **Scratch area** page copied so that later changes to the **Kit**, any layer's
 _Avoid_: Export, snapshot
 
 **Markup**:
-A layer over a **Scratch area** page that the user turns on to draw on it and write numbered notes where things are, so the session sees their feedback as words and as pictures. The session turns it on with one attribute (`data-kit-markup="<name>"`) that `kit.js` of the **Kit** acts on; the user presses Send when a **Round** is ready, and `skill/read-marks.ts` reads it over the pane's CDP. A **Mark** is a pen stroke or a note; a **Round** is the marks made between one Send and the next, which leave the page when it next loads and are kept as the last round. See ADR 0053 (amendment of 2026-12-08).
+A layer over a **Scratch area** page that the user turns on to draw on it and write numbered notes where things are, so the session sees their feedback as words and as pictures. The session turns it on with one attribute (`data-kit-markup="<name>"`) that `kit.js` of the **Kit** acts on; the user presses Send when a **Round** is ready, and `skill/read-marks.ts` reads it over the pane's CDP. A **mark** is a pen stroke or a note; a **Round** is the marks made between one Send and the next, which leave the page when it next loads and are kept as the last round. See ADR 0053 (amendment of 2026-12-08).
 _Avoid_: Annotation, drawing tool, whiteboard
 
 **Peer**:

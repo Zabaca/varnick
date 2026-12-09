@@ -45,35 +45,10 @@ export const defaultKitDir = () => join(realpathSync(import.meta.dirname), "kit"
 /** The two files of a version folder only the gallery reads: the list of its pieces, and the example of each. Nothing else names them (a frozen page leaves them out). */
 export const galleryFiles = { pieces: "gallery.json", examples: "examples.jsx" } as const;
 
-/** A script with its comments taken out, strings, template text and regular expressions left whole. */
-export function withoutComments(script: string): string {
-  let out = "";
-  for (let i = 0; i < script.length; ) {
-    const ch = script[i];
-    const next = script[i + 1];
-    if (ch === "/" && next === "/") {
-      while (i < script.length && script[i] !== "\n") i++;
-    } else if (ch === "/" && next === "*") {
-      const end = script.indexOf("*/", i + 2);
-      i = end < 0 ? script.length : end + 2;
-    } else if (ch === '"' || ch === "'" || ch === "`" || (ch === "/" && /[(,=:[!&|?{};]\s*$|^\s*$/.test(out.slice(-40)))) {
-      // A literal, up to its closing mark; a regular expression's brackets hold its own `/`.
-      let j = i + 1;
-      for (let inClass = false; j < script.length; j++) {
-        if (script[j] === "\\") j++;
-        else if (ch === "/" && script[j] === "[") inClass = true;
-        else if (ch === "/" && script[j] === "]") inClass = false;
-        else if (script[j] === ch && !inClass) break;
-      }
-      out += script.slice(i, j + 1);
-      i = j + 1;
-    } else {
-      out += ch;
-      i++;
-    }
-  }
-  return out;
-}
+const scriptReader = new Bun.Transpiler({ loader: "js" });
+
+/** A classic script as the transpiler reads it, which has no comments (and no code that does nothing, such as a string on a line of its own): a path is named in it only where the script uses it. */
+export const withoutComments = (script: string): string => scriptReader.transformSync(script);
 
 /** The files of a version its script loads by path (the markup layer's stylesheet), sorted: a page's script fetches them, so a version that loses one breaks its pages. */
 export const filesNamedBy = (script: string): string[] =>

@@ -214,11 +214,17 @@
       try { s = JSON.parse(store.get(key) || "null"); } catch { s = null; }
       if (!s || s.v !== 1 || !Array.isArray(s.marks)) s = { v: 1, round: 1, marks: [], last: [], cleared: [] };
       s.key = key;
+      // A note with no words, saved while it was open, is no mark when the page loads again.
+      const worded = (m) => m.k !== "n" || (typeof m.t === "string" && m.t.trim());
+      const before = s.marks.length + (s.last || []).length + (s.cleared || []).length;
+      s.marks = s.marks.filter(worded);
+      s.last = (s.last || []).filter(worded);
+      s.cleared = (s.cleared || []).filter(worded);
       // A round that was sent leaves the page when it next loads, and is kept as the last round.
       const sent = s.marks.filter((m) => m.r < s.round);
       if (sent.length) { s.last = sent; s.marks = s.marks.filter((m) => m.r >= s.round); s.cleared = []; }
       stores.set(name, s);
-      if (sent.length) save(s);
+      if (sent.length || before !== s.marks.length + s.last.length + s.cleared.length) save(s);
       return s;
     }
     function save(s) {
@@ -535,7 +541,17 @@
         return x;
       });
       b.undo = button("Undo", "Take back the last mark", "undo", undo);
-      b.undo.addEventListener("pointerdown", () => { pressing = { removed: false }; });
+      // A press ends where the pointer is let go, on the button or off it, or cancelled; the click that follows a release on the button comes before the timer, so a later Undo, from the keyboard, is a new one.
+      b.undo.addEventListener("pointerdown", () => {
+        const mine = (pressing = { removed: false });
+        const over = () => {
+          doc.removeEventListener("pointerup", over, true);
+          doc.removeEventListener("pointercancel", over, true);
+          setTimeout(() => { if (pressing === mine) pressing = null; }, 0);
+        };
+        doc.addEventListener("pointerup", over, true);
+        doc.addEventListener("pointercancel", over, true);
+      });
       b.clear = button("Clear", "Remove every mark; Undo brings them back", "clear", clear);
       b.hide = button("Hide", "Hide or show the marks", "hide", () => set({ hide: !ui.hide }));
       b.notes = button("Notes", "Open or fold the notes' words", "notes", () => set({ notes: !ui.notes }));

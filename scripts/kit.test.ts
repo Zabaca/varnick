@@ -247,6 +247,15 @@ describe("the markup layer's part of the contract", () => {
     expect(surfaceOf(join(kit, "v1")).files).toEqual(["late.css", "markup.css"]);
   });
 
+  test("a pattern after `=>` or `return` that holds `\\/` then `/` is no comment, and the path after it still binds", () => {
+    const { kit } = layerKit();
+    writeFileSync(
+      join(kit, "v1/kit.js"),
+      ["const slashes = (s) => /\\/\\//.test(s); load('/__varnick/kit/v1/markup.css');", "function more(s) { return /\\/\\//.test(s); } load('/__varnick/kit/v1/more.css'); // /__varnick/kit/v1/gone.css"].join("\n"),
+    );
+    expect(surfaceOf(join(kit, "v1")).files).toEqual(["markup.css", "more.css"]);
+  });
+
   test("a class the layer's stylesheet adds must be recorded and told to a plain page, like any other", () => {
     const { kit, catalog } = layerKit();
     writeFileSync(join(kit, "v1/markup.css"), ".k-mk { position: absolute; }\n.k-mk-extra { color: red; }\n");
@@ -259,16 +268,6 @@ describe("the markup layer's part of the contract", () => {
     const { kit, catalog } = layerKit();
     writeFileSync(join(kit, "v1/kit.js"), "const hook = 'data-kit-markup'; const sheet = '/__varnick/kit/v1/markup.css'; el.setAttribute('data-mk', 'other'); window.__varnickMarkup2 = 1;\n");
     writeFileSync(join(kit, "v1/markup.css"), ".k-mk [data-mk='other'] { color: blue; }\n");
-    expect(checkKit({ kitDir: kit, catalog })).toEqual([]);
-  });
-
-  test("an old record that predates files is still read, and gains the file when it is recorded", () => {
-    const { kit, catalog } = layerKit();
-    const record = JSON.parse(readFileSync(join(kit, "exports.json"), "utf8"));
-    delete record.v1.files;
-    writeFileSync(join(kit, "exports.json"), JSON.stringify(record));
-    expect(checkKit({ kitDir: kit, catalog }).join("\n")).toContain("markup.css");
-    recordKit(kit);
     expect(checkKit({ kitDir: kit, catalog })).toEqual([]);
   });
 });

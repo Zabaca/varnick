@@ -1,12 +1,12 @@
 // Reads a round of markup from the Scratch page the user is looking at: what they drew and wrote, where, and a picture of each marked element. Run by Claude with bun when a Send
 // says the marks are ready to read (SKILL.md, "Mark up a page"); `pane_read` on the Scratch pane gives the endpoint and the target:
 //   bun read-marks.ts <area> <endpoint> <target> [--scroll] [--clip-origin screen|page] [--out <folder>]
-// It prints the marks and saves the pictures and a copy of the marks in `<out>/round-<n>/` (n is the round's own number; reading it again overwrites), never in the area, which Scratch serves.
+// It prints the marks and saves the pictures and a copy of the marks in `<out>/round-<n>/` (n is the round's own number; reading it again writes over its own files and no others), never in the area, which Scratch serves.
 // It sends nothing but Runtime.evaluate (the page's snapshot, from kit.js's layer) and Page.captureScreenshot with a clip: no input, no focus, no new target. It scrolls the page only
 // with --scroll, at most once for each marked element, never while the user is drawing or writing, and puts it back.
-import { existsSync, mkdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export type Rect = { x: number; y: number; w: number; h: number };
 type Under = { tag: string; ref: string; text: string };
@@ -44,19 +44,62 @@ export type Snapshot = {
   last: Mark[];
 };
 
+// The snapshot is what the page says, and any script on the page can say anything: nothing in it is trusted until it has been read here. A value that reaches a file name, a folder or
+// a command to the page is checked for what it is, and a snapshot with one that is not is refused whole, with a plain message.
+const BOUND = 1e7;
+const refuse = (what: string): never => {
+  throw new Error(`the page's markup snapshot has ${what}, so it is not read`);
+};
+const finite = (v: unknown, what: string, low = -BOUND, high = BOUND): number =>
+  typeof v === "number" && Number.isFinite(v) && v >= low && v <= high ? v : refuse(`${what} that is not a number from ${low} to ${high}`);
+const textOf = (v: unknown, what: string): string => (typeof v === "string" ? v : refuse(`${what} that is not text`));
+/** A round's number: a whole number from 1, since it is part of a folder's name. */
+const roundNumber = (v: unknown, what: string): number => (typeof v === "number" && Number.isSafeInteger(v) && v >= 1 ? v : refuse(`${what} that is not a whole number from 1`));
+const optional = <T>(v: unknown, read: (v: unknown) => T): T | undefined => (v === undefined || v === null ? undefined : read(v));
+const rectOf = (v: any, what: string): Rect => ({ x: finite(v?.x, `${what} x`), y: finite(v?.y, `${what} y`), w: finite(v?.w, `${what} width`, 0), h: finite(v?.h, `${what} height`, 0) });
+const listOf = (v: unknown, what: string): any[] => (v === undefined || v === null ? [] : Array.isArray(v) ? v : refuse(`${what} that is not a list`));
+
+const markOf = (m: any, what: string): Mark => {
+  if (m?.kind !== "stroke" && m?.kind !== "note") refuse(`${what} that is neither a stroke nor a note`);
+  return {
+    id: finite(m.id ?? 0, `${what} id`),
+    element: textOf(m.element, `${what} element`),
+    kind: m.kind,
+    colour: textOf(m.colour ?? "", `${what} colour`),
+    round: optional(m.round, (v) => roundNumber(v, `${what} round`)),
+    sent: !!m.sent,
+    under: listOf(m.under, `${what} list of what is under it`).map((u) => ({ tag: textOf(u?.tag ?? "", `${what} tag`), ref: textOf(u?.ref ?? "", `${what} reference`), text: textOf(u?.text ?? "", `${what} text under it`) })),
+    points: optional(m.points, (v) => finite(v, `${what} points`, 0)),
+    box: optional(m.box, (v) => rectOf(v, `${what} box`)),
+    n: optional(m.n, (v) => finite(v, `${what} number`, 0)),
+    text: optional(m.text, (v) => textOf(v, `${what} words`)),
+    at: optional(m.at, (v: any) => ({ x: finite(v?.x, `${what} pin x`), y: finite(v?.y, `${what} pin y`) })),
+    region: optional(m.region, (v) => rectOf(v, `${what} region`)),
+  };
+};
+
+const elementOf = (e: any, i: number): Element => ({
+  key: textOf(e?.key, `element ${i + 1}'s key`),
+  name: textOf(e?.name ?? "", `element ${i + 1}'s name`),
+  index: finite(e?.index ?? 0, `element ${i + 1}'s index`, 0),
+  label: textOf(e?.label ?? e?.name, `element ${i + 1}'s label`),
+  present: !!e?.present,
+  box: rectOf(e?.box, `element ${i + 1}'s box`),
+});
+
 /** Every version of the snapshot a page could carry, each read into the newest shape. A page with a newer layer than this script is told so, not guessed at. */
 const readers: Record<number, (raw: any) => Snapshot> = {
   1: (raw) => ({
     version: 1,
-    round: raw.round,
-    page: { title: raw.page?.title ?? "", path: raw.page?.path ?? "" },
-    viewport: { w: raw.viewport?.w ?? 0, h: raw.viewport?.h ?? 0 },
-    scroll: { x: raw.scroll?.x ?? 0, y: raw.scroll?.y ?? 0 },
+    round: optional(raw.round, (v) => roundNumber(v, "a round")),
+    page: { title: textOf(raw.page?.title ?? "", "a page title"), path: textOf(raw.page?.path ?? "", "a page path") },
+    viewport: { w: finite(raw.viewport?.w ?? 0, "the viewport's width", 0), h: finite(raw.viewport?.h ?? 0, "the viewport's height", 0) },
+    scroll: { x: finite(raw.scroll?.x ?? 0, "the scroll's x"), y: finite(raw.scroll?.y ?? 0, "the scroll's y") },
     drawing: !!raw.drawing,
     typing: !!raw.typing,
-    elements: raw.elements ?? [],
-    marks: (raw.marks ?? []).map((m: Mark) => ({ ...m, under: m.under ?? [] })),
-    last: (raw.last ?? []).map((m: Mark) => ({ ...m, under: m.under ?? [] })),
+    elements: listOf(raw.elements, "the elements").map(elementOf),
+    marks: listOf(raw.marks, "the marks").map((m, i) => markOf(m, `mark ${i + 1}`)),
+    last: listOf(raw.last, "the last round").map((m, i) => markOf(m, `last-round mark ${i + 1}`)),
   }),
 };
 
@@ -157,10 +200,14 @@ function namesOf(marks: Mark[]): Map<Mark, string> {
   return names;
 }
 
-const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "page";
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60).replace(/-$/, "") || "page";
 const PICTURE = 1500;
 /** How many times the script looks again for the user to finish drawing or writing before it leaves the page where it is. */
 const PATIENCE = 5;
+/** How long to wait, in ms, after a scroll and between looks for the user to finish. */
+const SETTLE = 300;
+/** What the user is doing, for the words that say the page was left alone. */
+const doing = (s: { drawing: boolean }) => (s.drawing ? "drawing" : "writing a note");
 
 /** Where a clip's x and y are measured from. `screen` is the viewport's corner, which the prototype's session used in the pane; `page` is the document's. Neither is checked in the pane on a scrolled page. */
 export type ClipOrigin = "screen" | "page";
@@ -174,7 +221,7 @@ export type Options = {
   /** May the page scroll to picture marks that are off screen? Only when the user has said so. */
   scroll?: boolean;
   clipOrigin?: ClipOrigin;
-  /** How long to wait after a scroll, and between looks for the user to finish, in ms. */
+  /** How long to wait after a scroll, and between looks for the user to finish, in ms. Default SETTLE. */
   settle?: number;
 };
 
@@ -195,13 +242,21 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
   let snap = readSnapshot(first);
   const start = { x: snap.scroll.x, y: snap.scroll.y };
   const origin = options.clipOrigin ?? "screen";
-  const dir = roundFolder(options, snap);
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
+  const dir = openRound(options, snap);
+  const put = (file: string, data: string | Buffer) => writeFileSync(join(dir, file), data, { flag: "wx" });
 
   const notes: string[] = [];
   const pictures: string[] = [];
-  const saved: Record<string, string[]> = {};
+  /** The picture of each marked element, by the element's key. */
+  const saved: Record<string, string> = {};
+  const taken = new Set<string>();
+  // Two elements whose labels make the same slug do not share a picture.
+  const fileOf = (element: Element) => {
+    let file = `${slug(element.label)}.png`;
+    for (let n = 2; taken.has(file); n++) file = `${slug(element.label)}-${n}.png`;
+    taken.add(file);
+    return file;
+  };
   let scrolls = 0;
   let scrolledShot: { x: number; y: number } | null = null;
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -211,7 +266,7 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
     const scale = Math.min(4, Math.max(0.25, PICTURE / Math.max(rect.w, rect.h)));
     const at = origin === "screen" ? from.scroll : { x: 0, y: 0 };
     const shot = await cdp.call("Page.captureScreenshot", { format: "png", clip: { x: rect.x - at.x, y: rect.y - at.y, width: rect.w, height: rect.h, scale } });
-    writeFileSync(join(dir, file), Buffer.from(shot.data, "base64"));
+    put(file, Buffer.from(shot.data, "base64"));
     if (from.scroll.x || from.scroll.y) scrolledShot = { ...from.scroll };
     pictures.push(file);
     return file;
@@ -229,12 +284,12 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
         // The user's strokes and notes come first: the page is left alone while they are drawing or writing.
         const now = await current();
         if (now.drawing || now.typing) {
-          notes.push(`${element.label}: not scrolled to, since the user is ${now.drawing ? "drawing" : "writing a note"} now. Read again in a moment.`);
+          notes.push(`${element.label}: not scrolled to, since the user is ${doing(now)} now. Read again in a moment.`);
           continue;
         }
         snap = readSnapshot(await cdp.evaluate(scrollTo(picture.x - (snap.viewport.w - picture.w) / 2, picture.y - (snap.viewport.h - picture.h) / 2)));
         scrolls++;
-        await sleep(options.settle ?? 200);
+        await sleep(options.settle ?? SETTLE);
         snap = await current();
         notes.push(`${element.label}: scrolled the page once to picture it.`);
       }
@@ -243,7 +298,7 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
         notes.push(`${element.label}: off screen, so not pictured. Ask the user to bring it on screen, or to say the page may scroll and read again with --scroll.`);
         continue;
       }
-      saved[element.key] = [await shoot(`${slug(element.label)}.png`, shown, snap)];
+      saved[element.key] = await shoot(fileOf(element), shown, snap);
       // What one picture can't hold is in the text alone.
       const names = namesOf(marks);
       const left = marks.filter((m) => m.region && !inside(m.region, shown)).map((m) => names.get(m));
@@ -257,11 +312,11 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
   if (scrolls) {
     let now = await current();
     for (let tries = 0; (now.drawing || now.typing) && tries < PATIENCE; tries++) {
-      await sleep(options.settle ?? 400);
+      await sleep(options.settle ?? SETTLE);
       now = await current();
     }
     if (now.drawing || now.typing) {
-      notes.push(`The user is ${now.drawing ? "drawing" : "writing a note"}, so the page was left scrolled at ${now.scroll.x},${now.scroll.y}. They had it at ${start.x},${start.y}; scroll it back, or read again later and it is put back then.`);
+      notes.push(`The user is ${doing(now)}, so the page was left scrolled at ${now.scroll.x},${now.scroll.y}. They had it at ${start.x},${start.y}; scroll it back, or read again later and it is put back then.`);
     } else {
       const back = readSnapshot(await cdp.evaluate(scrollTo(start.x, start.y)));
       if (Math.abs(back.scroll.x - start.x) > 1 || Math.abs(back.scroll.y - start.y) > 1) notes.push(`The page could not be put back at ${start.x},${start.y}; it is at ${back.scroll.x},${back.scroll.y}.`);
@@ -275,23 +330,56 @@ async function read(cdp: Cdp, options: Options): Promise<Round> {
   }
 
   const text = report(snap, { dir, saved, notes, origin });
-  writeFileSync(join(dir, "marks.json"), JSON.stringify(snap, null, 1));
-  writeFileSync(join(dir, "marks.txt"), text);
+  put("marks.json", JSON.stringify(snap, null, 1));
+  put("marks.txt", text);
   return { text, dir, snapshot: snap, pictures, scrolls };
 }
 
 /** The round's number: the newest round the marks belong to, so a second read of the same round writes the same folder. */
 export const roundOf = (snap: Snapshot) => (snap.marks.length ? Math.max(...snap.marks.map((m) => m.round ?? snap.round ?? 1)) : (snap.round ?? 1));
 
-/** The round's folder, outside the area (a folder Scratch serves) and outside everything Vite may read: under `out`, or the pane's own folder in the OS temp folder. */
-function roundFolder(options: Options, snap: Snapshot): string {
+const own = (path: string) => path.toLowerCase();
+/** Is `path` the folder `root` or inside it? Compared whatever the letter case (a Mac's disk may not tell them apart) and by whole path segments, so `..marks` is not `..`. */
+const within = (path: string, root: string) => {
+  const from = relative(own(root), own(path));
+  return from === "" || (from !== ".." && !from.startsWith(`..${sep}`) && !isAbsolute(from));
+};
+/** Where a path really leads: the real path of the nearest part of it that exists, with the rest put back, so a link anywhere in it is followed. */
+function realish(path: string): string {
+  const rest: string[] = [];
+  for (let at = resolve(path); ; ) {
+    try {
+      return join(realpathSync(at), ...rest);
+    } catch (error) {
+      const up = dirname(at);
+      let link = false;
+      try { link = lstatSync(at).isSymbolicLink(); } catch {}
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || link || up === at) throw new Error(`can't tell where ${path} leads: ${(error as Error).message}`);
+      rest.unshift(basename(at));
+      at = up;
+    }
+  }
+}
+
+/** A round's own files: the ones this script writes, by their names. Nothing else in the folder is touched. */
+const ownFile = /^(marks\.json|marks\.txt|[a-z0-9-]+\.png)$/;
+
+/** The round's folder, made and emptied of this script's own files: outside the area (a folder Scratch serves) and outside everything Vite may read, under `out` or the pane's own folder in the OS temp folder. */
+function openRound(options: Options, snap: Snapshot): string {
   if (!existsSync(options.area) || !statSync(options.area).isDirectory()) throw new Error(`${options.area} is not a folder`);
-  const out = options.out ?? join(tmpdir(), "varnick-marks", slug(basename(realpathSync(options.area))));
+  const out = resolve(options.out ?? join(tmpdir(), "varnick-marks", slug(basename(realpathSync(options.area)))));
   // The area's folder and the scratch root above it are what Scratch serves.
-  const served = dirname(realpathSync(options.area));
-  const from = relative(served, resolve(out));
-  if (from === "" || (!from.startsWith("..") && !isAbsolute(from))) throw new Error(`${out} is inside ${served}, which Scratch serves; give --out a folder outside it`);
-  return join(out, `round-${roundOf(snap)}`);
+  const served = realish(dirname(realpathSync(options.area)));
+  const real = realish(out);
+  if (within(real, served)) throw new Error(`${options.out ?? out} is inside ${served}, which Scratch serves; give --out a folder outside it`);
+  const name = `round-${roundOf(snap)}`;
+  const dir = join(out, name);
+  if (!/^round-[1-9]\d*$/.test(name) || dirname(dir) !== out) throw new Error(`${dir} is not a round's folder directly under ${out}`);
+  mkdirSync(dir, { recursive: true });
+  // The folder made is where it was meant to be, whatever was there before: not a link to somewhere else.
+  if (lstatSync(dir).isSymbolicLink() || own(realpathSync(dir)) !== own(join(real, name)) || within(realpathSync(dir), served)) throw new Error(`${dir} leads somewhere other than under ${out}; nothing was written`);
+  for (const file of readdirSync(dir)) if (ownFile.test(file)) rmSync(join(dir, file), { force: true });
+  return dir;
 }
 
 // ---- what to say
@@ -307,9 +395,9 @@ const fraction = (n: number) => String(Math.round(n * 100) / 100);
 const quote = (text: string) => `"${text.replace(/\s+/g, " ").trim()}"`;
 const words = (under: Under[]) => (under.length ? under.map((u) => `${u.tag}${u.ref ? (u.ref.startsWith("#") ? u.ref : "." + u.ref) : ""}${u.text ? " " + quote(u.text) : ""}`).join("; ") : "nothing the page names");
 
-export function report(snap: Snapshot, extra: { dir?: string; saved?: Record<string, string[]>; notes?: string[]; origin?: ClipOrigin } = {}): string {
+export function report(snap: Snapshot, extra: { dir?: string; saved?: Record<string, string>; notes?: string[]; origin?: ClipOrigin } = {}): string {
   const lines = [`Markup on ${quote(snap.page.title || snap.page.path)} (${snap.page.path}): ${snap.marks.length} mark${snap.marks.length === 1 ? "" : "s"}.`];
-  if (snap.drawing || snap.typing) lines.push(`The user is ${snap.drawing ? "drawing" : "writing a note"} right now, so these marks may not be finished.`);
+  if (snap.drawing || snap.typing) lines.push(`The user is ${doing(snap)} right now, so these marks may not be finished.`);
   for (const element of snap.elements) {
     const marks = snap.marks.filter((m) => m.element === element.key);
     if (!marks.length) continue;
@@ -324,8 +412,8 @@ export function report(snap: Snapshot, extra: { dir?: string; saved?: Record<str
     for (const m of notes) {
       lines.push(`  note ${m.n}: ${m.colour}, ${quote(m.text ?? "")}, pinned at ${fraction(m.at?.x ?? 0)},${fraction(m.at?.y ?? 0)} of the element, at the ${placeOf(m.at?.x ?? 0.5, m.at?.y ?? 0.5)}${m.sent ? "" : " (not sent yet)"}; points at ${words(m.under)}`);
     }
-    const files = extra.saved?.[element.key] ?? [];
-    if (extra.dir && files.length) lines.push(`  pictures: ${files.map((f) => join(extra.dir!, f)).join(", ")}`);
+    const picture = extra.saved?.[element.key];
+    if (extra.dir && picture) lines.push(`  picture: ${join(extra.dir, picture)}`);
   }
   if (snap.last.length) lines.push("", `The last round's ${snap.last.length} mark${snap.last.length === 1 ? " is" : "s are"} kept in the snapshot's "last" list, not shown here.`);
   for (const note of extra.notes ?? []) lines.push("", note);

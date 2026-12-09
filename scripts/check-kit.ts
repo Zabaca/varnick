@@ -106,7 +106,7 @@ function droppedProblems(kitDir: string): string[] {
     dropped("the class", was.classes, now.classes);
     dropped("the token", was.tokens, now.tokens);
     dropped("the hook", was.hooks, now.hooks);
-    dropped("the file", was.files ?? [], now.files);
+    dropped("the file", was.files, now.files);
   }
   return problems;
 }
@@ -219,7 +219,7 @@ export function checkKit(options: { kitDir: string; catalog: string }): string[]
       ...now.classes.filter((c) => !was.classes.includes(c)),
       ...now.tokens.filter((t) => !was.tokens.includes(t)),
       ...now.hooks.filter((h) => !was.hooks.includes(h)),
-      ...now.files.filter((f) => !(was.files ?? []).includes(f)),
+      ...now.files.filter((f) => !was.files.includes(f)),
     ];
     if (added.length) problems.push(`${version}: has ${added.join(", ")} that the record lacks; record them with \`bun scripts/check-kit.ts --record\``);
 

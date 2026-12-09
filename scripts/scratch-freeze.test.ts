@@ -388,16 +388,16 @@ describe("a page with the markup hook", () => {
     expect(freeze({ target: join(area, "index.html"), kitDir }).warnings).toEqual([]);
   });
 
-  test("a React page's folder leaves an earlier round of marks behind, and keeps a folder of that name deeper down", () => {
+  test("a React page's folder keeps a folder of its own named marks, at the top or deeper down", () => {
     const { area, kitDir } = markupKit();
     writeFileSync(join(area, "index.html"), '<script type="module" src="./main.tsx"></script>\n');
     writeFileSync(join(area, "main.tsx"), 'import { Card } from "varnick-kit/v1";\n');
-    mkdirSync(join(area, "marks/round-1"), { recursive: true });
-    writeFileSync(join(area, "marks/round-1/cover.png"), pixel);
+    mkdirSync(join(area, "marks"), { recursive: true });
+    writeFileSync(join(area, "marks/top.txt"), "a page's own");
     mkdirSync(join(area, "parts/marks"), { recursive: true });
     writeFileSync(join(area, "parts/marks/own.txt"), "a page's own");
     const { path: out } = freeze({ target: area, kitDir });
-    expect(existsSync(join(out, "marks"))).toBe(false);
+    expect(existsSync(join(out, "marks/top.txt"))).toBe(true);
     expect(existsSync(join(out, "parts/marks/own.txt"))).toBe(true);
   });
 

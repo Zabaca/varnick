@@ -385,6 +385,34 @@ describe("the layer's place", () => {
   });
 });
 
+describe("a note with no words", () => {
+  test("saved while it was open is not a mark when the page loads again, and not a numbered pin", () => {
+    const page = load({ build: figure() });
+    draw(page, [[150, 100], [250, 150]]);
+    page.press("note");
+    over(page).dispatch("pointerdown", at(300, 200));
+    page.frame();
+    expect(stored(page).marks.map((m: any) => m.k)).toEqual(["s", "n"]);
+    // The tab went away with the note still open: it was never blurred, so it is still in the store.
+    const reloaded = load({ storage: page.storage, session: page.session, build: figure() });
+    expect(reloaded.snapshot().marks.map((m: any) => m.kind)).toEqual(["stroke"]);
+    expect(stored(reloaded).marks.map((m: any) => m.k)).toEqual(["s"]);
+    expect(reloaded.find("pin")).toHaveLength(0);
+  });
+
+  test("a note with words is kept through the reload", () => {
+    const page = load({ build: figure() });
+    page.press("note");
+    over(page).dispatch("pointerdown", at(300, 200));
+    page.frame();
+    const field = page.doc.active!;
+    field.value = "words";
+    field.dispatch("input");
+    const reloaded = load({ storage: page.storage, session: page.session, build: figure() });
+    expect(reloaded.snapshot().marks.map((m: any) => m.text)).toEqual(["words"]);
+  });
+});
+
 describe("a stroke", () => {
   test("is kept as fractions of the element's box, so it keeps its place through a resize and a reload", () => {
     const page = load({ build: figure() });
@@ -554,6 +582,40 @@ describe("Undo and Clear", () => {
     page.find("undo")[0].dispatch("pointerdown");
     page.press("undo");
     expect(page.snapshot().marks).toEqual([]);
+  });
+
+  test("a press on Undo that is let go off the button, or cancelled, does not swallow a later Undo from the keyboard", async () => {
+    const letGo = (page: ReturnType<typeof load>, type: string) => (page.doc.listeners[type] ?? []).slice().forEach((f) => f({}));
+    for (const type of ["pointerup", "pointercancel"]) {
+      const page = load({ build: figure() });
+      draw(page, [[150, 100], [250, 150]]);
+      page.press("note");
+      over(page).dispatch("pointerdown", at(300, 200));
+      page.frame();
+      const field = page.doc.active!;
+      page.find("undo")[0].dispatch("pointerdown");
+      field.blur();
+      letGo(page, type);
+      await new Promise((r) => setTimeout(r, 0));
+      // No click came: the press is over, and the Undo from the keyboard is its own.
+      page.press("undo");
+      expect(page.snapshot().marks).toEqual([]);
+    }
+  });
+
+  test("a release on the button is followed by its click, which is still the same press", async () => {
+    const page = load({ build: figure() });
+    draw(page, [[150, 100], [250, 150]]);
+    page.press("note");
+    over(page).dispatch("pointerdown", at(300, 200));
+    page.frame();
+    const field = page.doc.active!;
+    page.find("undo")[0].dispatch("pointerdown");
+    field.blur();
+    (page.doc.listeners.pointerup ?? []).slice().forEach((f) => f({}));
+    page.press("undo");
+    expect(page.snapshot().marks.map((m: any) => m.kind)).toEqual(["stroke"]);
+    await new Promise((r) => setTimeout(r, 0));
   });
 
   test("Undo pressed while a note with words is open takes back that note, once", () => {
