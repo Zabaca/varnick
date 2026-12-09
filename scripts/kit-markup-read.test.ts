@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { CALL_TIMEOUT, Cdp, LIMITS, OPEN_TIMEOUT, pictureOf, pageSocket, placeOf, readMarks, readSnapshot, roundOf, type Mark, type Rect } from "../apps/scratch/skill/read-marks.ts";
+import { CALL_TIMEOUT, Cdp, LIMITS, OPEN_TIMEOUT, PageError, pictureOf, pageSocket, placeOf, readMarks, readSnapshot, roundOf, type Mark, type Rect } from "../apps/scratch/skill/read-marks.ts";
 import { removeTempFolders, tempFolder } from "./kit-test-helpers";
 
 const stops: (() => void)[] = [];
@@ -28,6 +28,10 @@ type Page = {
   layer: ((scroll: { x: number; y: number }, drawing: boolean) => unknown) | null;
   /** A page whose element is in a scroller of its own: the window's scroll moves nothing. */
   fixed?: boolean;
+  /** Every answer to Runtime.evaluate comes this many ms late, as from a page busy with its own script. */
+  lag?: number;
+  /** Runtime.evaluate answers that the expression threw. */
+  throws?: boolean;
   /** Called with each command before it is answered: it may move the page as a user would, and answer for the page with "drop" (close the socket), "error" (an error reply) or "mute" (no reply). */
   intercept?: (kind: "read" | "scroll" | "shot") => "drop" | "error" | "mute" | void;
 };
@@ -60,7 +64,9 @@ function standIn(page: Page) {
             busy = page.busyAfterScroll;
           }
           const drawing = page.drawing || (!scroll && busy-- > 0);
-          reply({ result: { value: page.layer ? page.layer({ x: 0, y: page.scrollY }, drawing) : null } });
+          const answer = () => reply(page.throws ? { exceptionDetails: { text: "Uncaught", exception: { description: "Error: boom" } } } : { result: { value: page.layer ? page.layer({ x: 0, y: page.scrollY }, drawing) : null } });
+          if (page.lag) setTimeout(answer, page.lag);
+          else answer();
         } else if (method === "Page.captureScreenshot") {
           clips.push(params.clip);
           reply({ data: PNG });
@@ -512,19 +518,31 @@ describe("an endpoint or target that is no longer current fails within seconds a
     failsFast(await attempt(() => Cdp.connect(`ws://127.0.0.1:${server.port}/devtools/page/T1`, CALL_TIMEOUT, 5000)), /couldn't connect/);
   }, 4000);
 
-  test("a page that opens the socket and never answers the first read is given up on after the same short wait, not the call timeout", async () => {
+  test("a page that opens the socket and never answers the first read is given up on after the call timeout, and the error says it may be busy or the address stale", async () => {
     const base = pageWith([]);
     base.intercept = () => "mute";
     const stand = standIn(base);
     const a = area();
-    failsFast(await attempt(() => readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0, openTimeout: 150 })), /no answer in 0\.15 s/);
+    const result = await attempt(() => readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0, timeout: 150 }));
+    failsFast(result, /no answer in 0\.15 s/);
+    expect(result.error?.message).toContain("the page may be busy");
   }, 4000);
 
-  test("a round with a good endpoint is not held to the short wait after the first read", async () => {
-    const stand = standIn(pageWith([stroke(), note()]));
+  test("a busy page that answers the first read later than the connect timeout is read, not given up on", async () => {
+    const base = pageWith([stroke(), note()], { lag: 400 });
+    const stand = standIn(base);
     const a = area();
-    const round = await readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0, openTimeout: 150, timeout: 3000 });
+    const round = await readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0, openTimeout: 100, timeout: 5000 });
     expect(round.snapshot.marks).toHaveLength(2);
+  }, 10_000);
+
+  test("a page's own error on the first read is not blamed on the address", async () => {
+    const stand = standIn(pageWith([], { throws: true }));
+    const a = area();
+    const error = await readMarks({ area: a.dir, out: a.out, socket: stand.url, settle: 0 }).then(() => null, (e: Error) => e);
+    expect(error).toBeInstanceOf(PageError);
+    expect(error?.message).toContain("the page raised an error");
+    expect(error?.message).not.toContain("pane_read");
   });
 
   test("from the command line a silent endpoint exits non-zero with the advice, long before two minutes", async () => {

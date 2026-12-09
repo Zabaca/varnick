@@ -48,16 +48,18 @@
 .k-mk [data-last="true"][data-mk="pin"], .k-mk [data-last="true"][data-mk="box"] { opacity: .5; }
 .k-mk [data-last="true"][data-mk="box"] { pointer-events: none; }
 
-/* The bar: floats at the bottom centre over the page, never in its layout. Off, it is the Mark button alone (and Send, while marks wait); on, the rest opens beside Mark in one row, and wraps on a narrow screen. */
+/* The bar: floats at the bottom left over the page, never in its layout. Off, it is the Mark button alone (and Send, while marks wait); on, the rest opens to the right of Mark in one row, and wraps on a narrow screen.
+   Mark never moves: the bar is fixed by its left and bottom edges, and its first line, Mark's, is the bottom one (wrap-reverse), so a wrap or a status line grows the bar upward and to the right. */
 .k-mk [hidden] { display: none !important; }
 .k-mk [data-mk="bar"] {
-  position: fixed; z-index: 2; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
-  width: max-content; max-width: calc(100vw - 16px); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px; padding: 6px;
+  position: fixed; z-index: 2; left: calc(12px + env(safe-area-inset-left, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  width: max-content; max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: flex-start; gap: 4px; padding: 6px;
   border-radius: 16px; background: rgb(22 24 32 / .96); color: #f4f4f6; box-shadow: 0 6px 24px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .08);
 }
 .k-mk [data-mk="tools"] { display: contents; }
 .k-mk [data-mk="switch"], .k-mk [data-mk="colours"], .k-mk [data-mk="edits"] { display: inline-flex; align-items: center; }
-.k-mk [data-mk="switch"] { padding: 3px; gap: 2px; border-radius: 12px; background: rgb(255 255 255 / .08); margin: 0 4px; }
+.k-mk [data-mk="switch"] { padding: 3px; gap: 2px; border-radius: 12px; background: rgb(255 255 255 / .08); margin: -3px 4px; }
 .k-mk [data-mk="colours"] { gap: 0; margin: 0 2px; }
 .k-mk [data-mk="bar"] button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; min-height: 40px; margin: 0; padding: 0 10px; border: 1px solid transparent; border-radius: 10px;
@@ -69,6 +71,10 @@
 .k-mk [data-mk="bar"] button:disabled { opacity: .4; cursor: default; }
 .k-mk [data-mk="icon"] { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .k-mk [data-mk="slash"] { display: none; }
+/* Mark off with the marks hidden: the button's pen is the struck eye. */
+.k-mk [data-mk="mark"] [data-art="eye"] { display: none; }
+.k-mk[data-veiled="true"] [data-mk="mark"] [data-art="eye"] { display: inline; }
+.k-mk[data-veiled="true"] [data-mk="mark"] [data-art="pen"] { display: none; }
 .k-mk[data-hide="true"] [data-mk="slash"] { display: inline; }
 .k-mk [data-mk="bar"] [data-mk="switch"] button { min-width: 38px; min-height: 34px; padding: 0 8px; border-radius: 9px; }
 
@@ -91,7 +97,13 @@
 .k-mk [data-mk="bar"] [data-mk="menu"] button { justify-content: space-between; gap: 16px; width: 100%; padding: 0 12px; }
 .k-mk [data-mk="state"] { opacity: .7; font-weight: 500; }
 
-.k-mk [data-mk="status"] { flex-basis: 100%; text-align: center; font-size: 12px; opacity: .85; padding: 0 4px 2px; }
+.k-mk [data-mk="status"] { flex-basis: 100%; text-align: left; font-size: 12px; opacity: .85; padding: 0 4px 2px; }
 .k-mk [data-mk="status"]:empty { display: none; }
+
+/* A finger needs 40 by 40 for every control, the tool switch's and the swatches' included; the switch's own padding is a negative margin, so no line of the bar is taller than another. */
+@media (pointer: coarse) {
+  .k-mk [data-mk="bar"] [data-mk="switch"] button { min-width: 40px; min-height: 40px; }
+  .k-mk [data-mk="bar"] button[data-c] { width: 40px; min-width: 40px; }
+}
 
 @media print { .k-mk { display: none; } }

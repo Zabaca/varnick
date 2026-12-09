@@ -754,6 +754,33 @@ describe("the bar: Mark is the whole switch", () => {
     expect(sides()).toEqual(["true", "false"]);
   });
 
+  test("while the marks are hidden neither tool looks in use, since nothing can be drawn; choosing one shows the marks again", () => {
+    const page = load({ build: figure() });
+    page.press("hide");
+    expect([page.find("pen")[0], page.find("note")[0]].map((b) => b.attrs["aria-pressed"])).toEqual(["false", "false"]);
+    page.press("note");
+    expect(page.layer()!.attrs["data-hide"]).toBe("false");
+    expect([page.find("pen")[0], page.find("note")[0]].map((b) => b.attrs["aria-pressed"])).toEqual(["false", "true"]);
+  });
+
+  test("Mark off with the marks hidden is said on the lone Mark button, and turning Mark on shows them", () => {
+    const page = load({ build: figure() });
+    const mark = page.find("mark")[0];
+    expect(page.layer()!.attrs["data-veiled"]).toBe("false");
+    expect(mark.attrs["aria-label"]).toBeUndefined();
+    page.press("hide");
+    // Marks hidden with Mark on: the eye in the bar says it, not the Mark button.
+    expect(page.layer()!.attrs["data-veiled"]).toBe("false");
+    page.press("mark");
+    expect(page.layer()!.attrs["data-veiled"]).toBe("true");
+    expect(mark.attrs["aria-label"]).toBe("Mark, marks are hidden");
+    expect(mark.attrs.title).toContain("hidden");
+    page.press("mark");
+    expect(page.layer()!.attrs["data-hide"]).toBe("false");
+    expect(page.layer()!.attrs["data-veiled"]).toBe("false");
+    expect(mark.attrs["aria-label"]).toBeUndefined();
+  });
+
   test("every button has a name for a screen reader and a title, the icon-only ones included", () => {
     const page = load({ build: figure() });
     const all = buttons(page);
@@ -870,6 +897,18 @@ describe("the bar: Mark is the whole switch", () => {
       page.find("view")[0].dispatch("pointerdown", at(0, 0));
       expect(shown(page, "menu")).toBe(true);
       over(page).dispatch("pointerdown", at(150, 100));
+      expect(shown(page, "menu")).toBe(false);
+    });
+
+    test("tabbing out of it closes it; moving between its own controls, or to nowhere, does not", () => {
+      const page = load({ build: figure() });
+      const tools = page.find("tools")[0];
+      page.press("view");
+      tools.dispatch("focusout", { relatedTarget: page.find("hide")[0] });
+      tools.dispatch("focusout", { relatedTarget: page.find("view")[0] });
+      tools.dispatch("focusout", { relatedTarget: null });
+      expect(shown(page, "menu")).toBe(true);
+      tools.dispatch("focusout", { relatedTarget: page.find("send")[0] });
       expect(shown(page, "menu")).toBe(false);
     });
 

@@ -526,6 +526,7 @@
       svg.setAttribute("viewBox", "0 0 24 24");
       svg.setAttribute("aria-hidden", "true");
       svg.setAttribute("data-mk", "icon");
+      svg.setAttribute("data-art", name);
       for (const d of ICONS[name]) {
         const path = doc.createElementNS(SVG, "path");
         path.setAttribute("d", d);
@@ -540,17 +541,17 @@
       }
       return svg;
     }
-    // A button with a word, an icon or both. One with only an icon is named for a screen reader by its `name`.
-    function button(what, title, onClick, { name, label, art } = {}) {
+    // A button with words, icons or both. `text` is what shows; `label` is the name a screen reader gets, needed only when there is no text.
+    function button(what, title, onClick, { label, text, art } = {}) {
       const b = doc.createElement("button");
       b.setAttribute("type", "button");
       b.setAttribute("data-mk", what);
       b.setAttribute("title", title);
-      if (name) b.setAttribute("aria-label", name);
-      if (art) b.append(icon(art));
-      if (label) {
+      if (label) b.setAttribute("aria-label", label);
+      for (const a of [].concat(art || [])) b.append(icon(a));
+      if (text) {
         const words = doc.createElement("span");
-        words.textContent = label;
+        words.textContent = text;
         b.append(words);
       }
       b.addEventListener("click", onClick);
@@ -558,7 +559,7 @@
     }
     // A switch of the view menu: its words, and on the right whether it is on.
     function setting(what, title, label, onClick) {
-      const b = button(what, title, onClick, { label });
+      const b = button(what, title, onClick, { text: label });
       const state = doc.createElement("span");
       state.setAttribute("data-mk", "state");
       b.append(state);
@@ -584,15 +585,15 @@
       root.setAttribute("class", "k-mk");
       root.hidden = true;
       const b = {};
-      b.mark = button("mark", "Turn marking on or off", () => set({ on: !ui.on, hide: ui.on ? ui.hide : false }), { label: "Mark", art: "pen" });
-      b.pen = button("pen", "Pen: draw", () => set({ on: true, tool: "pen", hide: false }), { name: "Pen", art: "pen" });
-      b.note = button("note", "Note: click a spot and type", () => set({ on: true, tool: "note", hide: false }), { name: "Note", art: "note" });
+      b.mark = button("mark", "Turn marking on or off", () => set({ on: !ui.on, hide: ui.on ? ui.hide : false }), { text: "Mark", art: ["pen", "eye"] });
+      b.pen = button("pen", "Pen: draw", () => set({ on: true, tool: "pen", hide: false }), { label: "Pen", art: "pen" });
+      b.note = button("note", "Note: click a spot and type", () => set({ on: true, tool: "note", hide: false }), { label: "Note", art: "note" });
       b.ink = INK.map((c) => {
-        const x = button("ink", c, () => set({ colour: c }), { name: c });
+        const x = button("ink", c, () => set({ colour: c }), { label: c });
         x.setAttribute("data-c", c);
         return x;
       });
-      b.undo = button("undo", "Undo: take back the last mark", undo, { name: "Undo", art: "undo" });
+      b.undo = button("undo", "Undo: take back the last mark", undo, { label: "Undo", art: "undo" });
       // A press ends at its own click, or at the next pointerdown or keydown anywhere (a press let go off the button has no click), so an Undo from the keyboard later is a new one. No timer: a tap's
       // blur and click may come a task after its pointerup.
       b.undo.addEventListener("pointerdown", (start) => {
@@ -606,15 +607,14 @@
         doc.addEventListener("pointerdown", over, true);
         doc.addEventListener("keydown", over, true);
       });
-      b.clear = button("clear", "Clear: remove every mark; Undo brings them back", clear, { name: "Clear", art: "clear" });
-      b.eye = button("view", "View: hide the marks, fold the notes, show the last round", () => { menuOpen = !menuOpen; sync(); }, { name: "View", art: "eye" });
-      b.eye.setAttribute("aria-haspopup", "true");
+      b.clear = button("clear", "Clear: remove every mark; Undo brings them back", clear, { label: "Clear", art: "clear" });
+      b.eye = button("view", "View: hide the marks, fold the notes, show the last round", () => { menuOpen = !menuOpen; sync(); }, { label: "View", art: "eye" });
       b.hide = setting("hide", "Hide the marks, to see the page as it is", "Hide marks", () => set({ hide: !ui.hide }));
       b.notes = setting("notes", "Open the notes' words, or fold them down to their pins", "Notes", () => set({ notes: !ui.notes }));
       b.last = setting("last", "Show the last round's marks, faint", "Last round", () => set({ last: !ui.last }));
       b.menu = group("menu", "View", b.hide, b.notes, b.last);
       // Mark off with marks waiting, the user can still send them.
-      b.send = button("send", "Send: tell the session the marks are ready to read", send, { label: "Send", art: "send" });
+      b.send = button("send", "Send: tell the session the marks are ready to read", send, { text: "Send", art: "send" });
       b.count = doc.createElement("span");
       b.count.setAttribute("data-mk", "count");
       b.send.append(b.count);
@@ -624,6 +624,14 @@
       b.tools = doc.createElement("span");
       b.tools.setAttribute("data-mk", "tools");
       b.tools.append(group("switch", "Tool", b.pen, b.note), group("colours", "Colour", ...b.ink), group("edits", "Edit", b.undo, b.clear), b.eye, b.menu);
+      // Tabbing out of the menu closes it. A focus that goes nowhere (a click on text) is the press handler's.
+      b.tools.addEventListener("focusout", (e) => {
+        const to = e.relatedTarget;
+        if (menuOpen && to && !b.eye.contains(to) && !b.menu.contains(to)) {
+          menuOpen = false;
+          sync();
+        }
+      });
       const wrap = doc.createElement("div");
       wrap.setAttribute("data-mk", "bar");
       wrap.append(b.mark, b.tools, b.send, status);
@@ -640,15 +648,12 @@
       refresh();
     }
     const say = (text) => { if (bar) bar.status.textContent = text; };
-    // The marks a Send would carry: strokes and the notes with words, of the round the page is in.
-    function unsent() {
-      let n = 0;
-      for (const t of targets) {
-        const s = storeOf(t.name);
-        n += s.marks.filter((m) => m.e === t.index && m.r === s.round && (m.k === "s" || m.t.trim())).length;
-      }
-      return n;
-    }
+    // The marks a Send carries from a marked element: its strokes and the notes with words, of the round the page is in. The count on the bar and the text of a Send are both this.
+    const unsentOf = (t) => {
+      const s = storeOf(t.name);
+      return s.marks.filter((m) => m.e === t.index && m.r === s.round && (m.k === "s" || m.t.trim()));
+    };
+    const unsent = () => targets.reduce((n, t) => n + unsentOf(t).length, 0);
     function sync() {
       if (!bar) return;
       const on = ui.on && !ui.hide;
@@ -657,8 +662,15 @@
       const { b } = bar;
       const pressed = (x, v) => x.setAttribute("aria-pressed", String(v));
       pressed(b.mark, ui.on);
-      pressed(b.pen, ui.tool === "pen");
-      pressed(b.note, ui.tool === "note");
+      // Drawing is off while the marks are hidden, so neither tool looks in use; choosing one shows the marks again.
+      pressed(b.pen, ui.tool === "pen" && !ui.hide);
+      pressed(b.note, ui.tool === "note" && !ui.hide);
+      // Mark off with the marks hidden: the lone button wears the struck eye, since nothing else on the page says so.
+      const veiled = ui.hide && !ui.on;
+      root.setAttribute("data-veiled", String(veiled));
+      b.mark.setAttribute("title", veiled ? "Marks are hidden: turn Mark on to show them" : "Turn marking on or off");
+      if (veiled) b.mark.setAttribute("aria-label", "Mark, marks are hidden");
+      else b.mark.removeAttribute("aria-label");
       b.ink.forEach((x, i) => pressed(x, INK[i] === ui.colour));
       for (const [x, v] of [[b.hide, ui.hide], [b.notes, ui.notes], [b.last, ui.last]]) {
         pressed(x, v);
@@ -683,9 +695,9 @@
       const lines = [];
       for (const t of targets) {
         const s = storeOf(t.name);
-        const mine = s.marks.filter((m) => m.e === t.index && m.r === s.round);
+        const mine = unsentOf(t);
         const strokes = mine.filter((m) => m.k === "s").length;
-        const notes = mine.filter((m) => m.k === "n" && m.t.trim());
+        const notes = mine.filter((m) => m.k === "n");
         if (!strokes && !notes.length) continue;
         lines.push(`${t.label}: ${strokes} stroke${strokes === 1 ? "" : "s"}, ${notes.length} note${notes.length === 1 ? "" : "s"}`);
         for (const m of notes) lines.push(`  ${numberOf(s.marks, m)}. ${m.t.trim().slice(0, 500)}`);
