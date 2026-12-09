@@ -2619,7 +2619,8 @@ final class LauncherModel: ObservableObject {
         updatePeerFollowing()
     }
 
-    /// Launch cleanup, once tabs are restored: kills the zmx sessions that no restored pane owns.
+    /// Launch cleanup, once tabs are restored: kills the zmx sessions that no restored pane owns, then ends what ended panes left running
+    /// (`Zmx.sweep`).
     /// No zmx sweep when the saved tabs failed to load, since every open pane would look orphaned.
     func cleanUpAfterLastRun() {
         let owning = tabs.flatMap(\.sessions).filter(\.ownsZmxSession)

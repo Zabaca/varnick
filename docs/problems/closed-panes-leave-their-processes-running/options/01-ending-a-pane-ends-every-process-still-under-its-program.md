@@ -27,7 +27,7 @@ That covers closing a pane, Done, a pane's Restart, End Sessions at Quit, the en
 
 **A terminal pane is ended as it is today.** Its program is a person's own shell, and closing it already does what closing any terminal does: the terminal's foreground job and the shell's jobs are hung up. What is left afterwards is what the person kept on purpose, in the shell's own ways (`nohup`, `disown`, `setsid`, a shell told not to hang up its jobs), and most of those leave no mark Varnick could read. So nothing under a terminal pane's shell is ended by Varnick. Varnick tells the two kinds apart by how the session was started: a Claude or an app pane's command runs a script, a terminal's is a shell with none.
 
-**What had left the tree is not touched.** A daemon that put itself in the background, an app opened through the system, a command a session backgrounded itself and whose shell is gone: none of these is under the pane's program any more, so none is ended. Whether to do anything about those is options 02 and 03.
+**What had left the tree is not touched.** A daemon that put itself in the background, an app opened through the system, a command a session backgrounded itself and whose shell is gone: none of these is under the pane's program any more, so none is ended. Whether to do anything about those was options 02 and 03; the user chose option 03 on 2026-12-08, which ends them once the pane has ended.
 
 **How a user keeps something past a Claude pane:** have it started with `nohup` on the command the session runs, or in a zmx or tmux session of its own, or start it in a terminal pane or outside Varnick.
 

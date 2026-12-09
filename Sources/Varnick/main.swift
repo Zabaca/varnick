@@ -181,6 +181,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if Settings.shared.activeTextGeneration.runOn == .claude {
             if Settings.shared.heyVarnick { Task { await claudeCode.checkLogin() } } else { claudeCode.prepare() }
         }
+        // What turns on the ending of what ended panes left running (`Zmx.endLeftovers`), and its one fact from AppKit: an app with a Dock
+        // icon is something the user sees and can quit, so the tree it is in is never ended as a leftover. Read off the main thread too:
+        // `NSRunningApplication` answers from any thread.
+        Zmx.showsAsApp = { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular }
         model.cleanUpAfterLastRun()
         // Catalog apps whose release changed, once the saved tabs say which apps panes run. Not when they didn't load: last run's
         // app servers may still be running in zmx with no restored pane to show for them, as the sweep above also assumes.

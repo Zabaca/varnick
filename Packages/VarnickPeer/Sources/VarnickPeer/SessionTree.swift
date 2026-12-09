@@ -1,6 +1,6 @@
 import Foundation
 
-// What ends with a pane (option 01 of `closed-panes-leave-their-processes-running`, ADR 0056): the processes still under the pane's program
+// What ends with a pane (option 01 of `closed-panes-leave-their-processes-running`, ADR 0057): the processes still under the pane's program
 // when its zmx session is ended. `SessionTree` is the rule, pure over plain facts and the command lines it is handed a reader for, so
 // `make check-tree` runs it over a table of cases; `ProcessList` reads the facts and `PaneProcesses` signals, and the same check runs
 // those on a tree of its own processes.
@@ -29,6 +29,14 @@ public struct ProcessFact: Equatable, Sendable {
 public enum SessionTree {
     /// A zmx process, Varnick's copy or the user's own. One started from inside a pane is a zmx session of its own.
     static let zmxName = "zmx"
+
+    /// Whether a process of this kernel name keeps sessions of its own, made to outlive what started them: zmx, tmux (its server
+    /// names itself `tmux: server` on Linux) and screen. One started from inside a pane stays, with everything under it. A tmux or
+    /// screen server leaves the pane's tree as it starts, so the names matter to what an ended pane left running (`Leftovers`),
+    /// which would otherwise end every window of a tmux first started from a Claude pane.
+    static func keepsSessions(_ name: String) -> Bool {
+        name == zmxName || name == "tmux" || name.hasPrefix("tmux:") || name == "screen"
+    }
 
     /// Whether a command line holds the word `nohup`: the sign of it that is left when the hangup is not ignored. Node sets every
     /// signal back to its default as it starts, so nothing under `nohup node …` or `nohup npm run dev` ignores a hangup. What still
@@ -67,8 +75,8 @@ public enum SessionTree {
     }
 
     /// The processes that end with the pane whose program is `root`: everything under it at any depth, whatever its process group or
-    /// process session, and never `root` itself, which zmx ends. Three kinds stay, each with everything under it: a zmx process, which is
-    /// another zmx session; a process that ignores hangup or whose command line says `nohup` (`arguments` reads one's, and only
+    /// process session, and never `root` itself, which zmx ends. Three kinds stay, each with everything under it: a zmx, tmux or
+    /// screen process (`keepsSessions`), which is a session of its own kind; a process that ignores hangup or whose command line says `nohup` (`arguments` reads one's, and only
     /// those of processes under `root` are asked for), which was asked to outlive its terminal; and `own`, the process that is
     /// asking: a Varnick built and run from a Claude pane does not end itself with that pane. A process `own` is itself under is
     /// not ended either, though the rest of what is under it is. Parents come before children.
@@ -86,7 +94,7 @@ public enum SessionTree {
             let parent = queue.removeFirst()
             for child in children[parent] ?? [] where !seen.contains(child.pid) {
                 seen.insert(child.pid)
-                guard child.pid != own, child.name != zmxName, !child.ignoresHangup, !saysNohup(arguments(child)) else { continue }
+                guard child.pid != own, !keepsSessions(child.name), !child.ignoresHangup, !saysNohup(arguments(child)) else { continue }
                 if !above.contains(child.pid) { found.append(child) }
                 queue.append(child.pid)
             }
@@ -211,21 +219,45 @@ public enum ProcessList {
         #endif
     }
 
+    /// The environment one process was started with, as `NAME=value` entries; empty when it can't be read (another account's
+    /// process, or one that just ended). It holds secrets: the only caller takes Varnick's own variables from it and keeps, shows
+    /// and logs nothing else (`Leftovers.session`).
+    public static func environment(of pid: Int32) -> [String] {
+        #if canImport(Darwin)
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, UInt32(mib.count), nil, &size, nil, 0) == 0, size > 4 else { return [] }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, UInt32(mib.count), &buffer, &size, nil, 0) == 0 else { return [] }
+        return environment(kernel: Array(buffer.prefix(size)))
+        #else
+        guard let entries = FileManager.default.contents(atPath: "/proc/\(pid)/environ") else { return [] }
+        return entries.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }
+        #endif
+    }
+
     /// The arguments in what a Mac's kernel gives for one process: how many there are, the path of the file it runs, that path's
-    /// padding, then each argument ended by a zero byte, and the environment after them, which is not read.
-    public static func arguments(kernel bytes: [UInt8]) -> [String] {
-        guard bytes.count > 4 else { return [] }
+    /// padding, then each argument ended by a zero byte, and the environment after them.
+    public static func arguments(kernel bytes: [UInt8]) -> [String] { strings(kernel: bytes).arguments }
+
+    /// The environment in the same bytes: the entries after the arguments, up to the first empty one.
+    public static func environment(kernel bytes: [UInt8]) -> [String] { strings(kernel: bytes).environment }
+
+    private static func strings(kernel bytes: [UInt8]) -> (arguments: [String], environment: [String]) {
+        guard bytes.count > 4 else { return ([], []) }
         let count = Int(bytes[0]) | Int(bytes[1]) << 8 | Int(bytes[2]) << 16 | Int(bytes[3]) << 24
         var at = 4
         while at < bytes.count, bytes[at] != 0 { at += 1 }
         while at < bytes.count, bytes[at] == 0 { at += 1 }
-        var found: [String] = []
-        while found.count < count, at < bytes.count {
+        var arguments: [String] = []
+        var environment: [String] = []
+        while at < bytes.count, bytes[at] != 0 || arguments.count < count {
             let end = bytes[at...].firstIndex(of: 0) ?? bytes.count
-            found.append(String(decoding: bytes[at..<end], as: UTF8.self))
+            let entry = String(decoding: bytes[at..<end], as: UTF8.self)
+            if arguments.count < count { arguments.append(entry) } else { environment.append(entry) }
             at = end + 1
         }
-        return found
+        return (arguments, environment)
     }
 
     /// Signal n is bit n - 1 of a signal mask, on a Mac and on Linux alike.

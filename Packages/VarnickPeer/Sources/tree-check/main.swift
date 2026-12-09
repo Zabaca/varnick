@@ -1,21 +1,32 @@
 import Foundation
 import VarnickPeer
+#if canImport(AppKit)
+import AppKit
+#endif
 
 // `make check-tree`: what ends with a pane (`SessionTree`, `PaneProcesses`, `ProcessList`; option 01 of `closed-panes-leave-their-processes-running`,
-// ADR 0056). First the rule over made-up process tables, then the rule run for real: the check starts a tree of its own processes in a scratch folder,
+// ADR 0057). First the rule over made-up process tables, then the rule run for real: the check starts a tree of its own processes in a scratch folder,
 // under a copy of itself named zmx (a pane's program is zmx's child), ends the program as zmx would and asserts which processes are gone and which
 // are left. No Varnick, no zmx, no claude and no network. It signals only processes it started, by the pid each wrote. One `error:` line a failed
 // case, exit 1 if there was any. With `--zmx` (`make check-tree-zmx`) it then ends real zmx sessions in a throwaway zmx folder, each way a pane's is ended.
+// It covers what ended panes left running as well (`Leftovers`, `LeftoverReading`, `Zmx.leftovers`; option 03 of the same problem): the processes it
+// starts name a made-up zmx session in a zmx folder of the check's own, so nothing else on the machine can read as a leftover of it, and the check
+// refuses to end a leftover it did not start. `--leftovers` (`make leftovers`) only lists what Varnick would end on this machine, and ends nothing.
 
-// The check's own three helpers, which the tree's script runs: a process that leads a process session of its own, as each of Claude Code's commands does,
-// one that sets its hangup back to the default before it becomes its command, as Node does to every signal when it starts, and one that holds a child, as
-// zmx holds a pane's program.
+// The check's own helpers, which the tree's script runs: a process that leads a process session of its own, as each of Claude Code's commands does,
+// one that sets its hangup back to the default before it becomes its command, as Node does to every signal when it starts, one that holds a child, as
+// zmx holds a pane's program, and one that only waits. The last two stay this check's own program, whose environment a Mac lets another process
+// read: it hides that of the system's own programs (`/bin/sh`, `sleep`), so a tree of those alone has no name to be found by.
 if CommandLine.arguments.count > 2, ["--setsid", "--default-hangup"].contains(CommandLine.arguments[1]) {
     if CommandLine.arguments[1] == "--setsid" { _ = setsid() } else { signal(SIGHUP, SIG_DFL) }
     let command = Array(CommandLine.arguments.dropFirst(2))
     var argv: [UnsafeMutablePointer<CChar>?] = command.map { strdup($0) } + [nil]
     execv(command[0], &argv)
     exit(127)
+}
+if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--idle" {
+    sleep(UInt32(CommandLine.arguments[2]) ?? 600)
+    exit(0)
 }
 if CommandLine.arguments.count > 3, CommandLine.arguments[1] == "--hold" {
     let child = Process()
@@ -24,6 +35,32 @@ if CommandLine.arguments.count > 3, CommandLine.arguments[1] == "--hold" {
     do { try child.run() } catch { exit(127) }
     try? Data("\(child.processIdentifier)\n".utf8).write(to: URL(fileURLWithPath: CommandLine.arguments[2]), options: .atomic)
     child.waitUntilExit()
+    exit(0)
+}
+
+// `make leftovers`: what this machine's Varnick would end now as left by ended panes, from the zmx beside the check and the user's own zmx folder.
+// It reads and prints, and ends nothing.
+if CommandLine.arguments.dropFirst().first == "--leftovers" {
+    let shown: (Int32) -> Bool
+    #if canImport(AppKit)
+    shown = { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular }
+    #else
+    shown = { _ in false }
+    #endif
+    guard Zmx.overriddenDirectory == nil, let found = Zmx.leftovers(shown: shown)?.members else {
+        print("leftovers: no zmx beside the check, or it did not answer (run it with make leftovers)")
+        exit(1)
+    }
+    let now = UInt64(Date().timeIntervalSince1970 * 1_000_000)
+    for process in found {
+        #if canImport(Darwin)
+        let age = now > process.started ? "\((now - process.started) / 3_600_000_000) h" : "?"
+        #else
+        let age = "?"
+        #endif
+        print("\(process.pid)\t\(age)\t\(process.name)\t\(ProcessList.arguments(of: process.pid).prefix(3).joined(separator: " ").prefix(100))")
+    }
+    print("leftovers: \(found.count) processes would be ended, none was")
     exit(0)
 }
 
@@ -114,7 +151,9 @@ expect("a command line without it, or none, does not say it", !SessionTree.saysN
 
 // How many arguments, the path of the file with its padding, the arguments, then the environment.
 var kernel: [UInt8] = [3, 0, 0, 0]
-kernel += Array("/bin/zsh\0\0\0\0zsh\0-c\0nohup npm run dev\0PATH=/bin\0".utf8)
+kernel += Array("/bin/zsh\0\0\0\0zsh\0-c\0nohup npm run dev\0PATH=/bin\0ZMX_SESSION=work\0\0executable_path=/bin/zsh\0".utf8)
+expect("the same bytes read as the environment, up to its end", ProcessList.environment(kernel: kernel) == ["PATH=/bin", "ZMX_SESSION=work"], "\(ProcessList.environment(kernel: kernel))")
+expect("bytes cut inside the arguments read as no environment", ProcessList.environment(kernel: Array(kernel.prefix(22))).isEmpty)
 expect("a Mac's kernel bytes read as the arguments, without the path before them or the environment after", ProcessList.arguments(kernel: kernel) == ["zsh", "-c", "nohup npm run dev"], "\(ProcessList.arguments(kernel: kernel))")
 expect("cut bytes read as what is there, and too few as nothing", ProcessList.arguments(kernel: Array(kernel.prefix(22))) == ["zsh", "-c"] && ProcessList.arguments(kernel: [3, 0, 0]).isEmpty, "\(ProcessList.arguments(kernel: Array(kernel.prefix(22))))")
 
@@ -152,6 +191,69 @@ expect("a member is left once, though its parent is a member too", Set(pids(tabl
 expect("nothing is left of no members", tableLeft(of: [], among: table).isEmpty)
 expect("nothing is left when all have ended", tableLeft(of: members, among: table.filter { $0.pid < 100 }).isEmpty)
 
+// MARK: What ended panes left running, over a made-up table
+
+let paneA = Zmx.sessionName(UUID()), paneB = Zmx.sessionName(UUID()), paneD = Zmx.sessionName(UUID())
+let claudeEnvironment = ["HOME=/home/someone", "ZMX_DIR=/tmp/zmx-here", "ZMX_NO_DETACH_KEY=1", "VARNICK_SESSION_FILE=/x/session", "ZMX_SESSION=" + paneA]
+expect("a Claude pane's process reads with its pane's zmx session", Leftovers.session(in: claudeEnvironment, directory: "/tmp/zmx-here") == paneA)
+expect("an app pane's process does too", Leftovers.session(in: ["ZMX_SESSION=" + paneA, "VARNICK_APP_DATA=/x/data", "ZMX_DIR=/tmp/zmx-here"], directory: "/tmp/zmx-here") == paneA)
+expect("a terminal pane's process reads with none: it is given neither variable", Leftovers.session(in: ["ZMX_SESSION=" + paneA, "ZMX_DIR=/tmp/zmx-here", "VARNICK_PANE_ID=x"], directory: "/tmp/zmx-here") == nil)
+expect("a pane of another zmx folder reads with none", Leftovers.session(in: claudeEnvironment, directory: "/tmp/zmx-check") == nil)
+expect("a process that names no zmx folder reads with none", Leftovers.session(in: claudeEnvironment.filter { !$0.hasPrefix("ZMX_DIR=") }, directory: "/tmp/zmx-here") == nil)
+expect("a zmx session that is not a pane's reads with none", ["varnick-phone-page", "varnick-watch-" + UUID().uuidString.lowercased(), "work"].allSatisfy { name in
+    Leftovers.session(in: claudeEnvironment.dropLast() + ["ZMX_SESSION=" + name], directory: "/tmp/zmx-here") == nil
+})
+expect("an environment that can't be read reads with none", Leftovers.session(in: [], directory: "/tmp/zmx-here") == nil)
+
+// Pane A runs: zmx (50) holds its program (100). Pane B ended, and D is one zmx lists though its program is not in the table.
+let left: [ProcessFact] = [
+    process(1, under: 0, "launchd"),
+    process(50, under: 1, "zmx"),
+    process(100, under: 50, "2.1.322"),
+    process(101, under: 100, "zsh"),
+    process(110, under: 1, "node"),                       // A's, detached
+    process(200, under: 1, "zsh"),                        // B's: a command's shell, a server and what it started
+    process(201, under: 200, "node"),
+    process(202, under: 201, "esbuild"),
+    process(210, under: 1, "python3", ignoresHangup: true), // B's, started with nohup
+    process(211, under: 210, "python3"),
+    process(220, under: 1, "zsh"),                        // B's: its command line says nohup
+    process(221, under: 220, "node"),
+    process(230, under: 1, "zmx"),                        // B's: a zmx session started there, with its daemon and that one's program
+    process(231, under: 230, "zmx"),
+    process(232, under: 231, "cloudflared"),
+    process(240, under: 1, "tmux"),                       // B's: a tmux server first started there, and a window's shell
+    process(241, under: 240, "zsh"),
+    process(250, under: 1, "npm"),                        // B's: what launched an app the user sees, the app, and its helper
+    process(251, under: 250, "Electron"),
+    process(252, under: 251, "Electron Helper"),
+    process(260, under: 1, "make"),                       // B's: the Varnick that asks was built and run there
+    process(261, under: 260, "Varnick"),
+    process(262, under: 261, "git"),
+    process(300, under: 1, "ruby"),                       // a terminal pane's, kept past its shell: no name is read for it
+    process(400, under: 1, "node"),                       // D's, detached
+    process(500, under: 77, "node"),                      // B's, under a process that is not this account's
+]
+let named: [Int32: String] = [100: paneA, 101: paneA, 110: paneA, 400: paneD, 232: "tunnel"]
+    .merging(Dictionary(uniqueKeysWithValues: [200, 201, 210, 211, 220, 221, 230, 231, 240, 241, 250, 251, 252, 260, 261, 262, 500].map { ($0, paneB) })) { first, _ in first }
+let leftLines: [Int32: [String]] = [220: ["/bin/zsh", "-c", "eval 'nohup npm start'"]]
+func leftovers(among processes: [ProcessFact] = left, sessions: [Int32: String] = named, listed: Set<String> = [paneD], own: Int32 = 261, shown: Set<Int32> = [251]) -> [Int32] {
+    pids(Leftovers.members(among: processes, sessions: sessions, listed: listed, own: own, arguments: { leftLines[$0.pid] ?? [] }, shown: { shown.contains($0.pid) }))
+}
+expect("what an ended pane left running ends, with what is under it though that reads with no name; the rest stays", leftovers() == [200, 201, 202, 500], "\(leftovers())")
+expect("a pane whose program zmx holds is running, though the listing does not name it", !leftovers().contains(110))
+expect("with its program gone and no listing naming it, that pane's leftover ends too", leftovers(among: left.filter { ![100, 101].contains($0.pid) }).contains(110))
+expect("a pane the listing names has no leftovers, with or without its program", !leftovers().contains(400) && leftovers(listed: [paneB, paneD]).isEmpty)
+expect("what was started with nohup stays by either sign, with what is under it", Set(leftovers()).isDisjoint(with: [210, 211, 220, 221]))
+expect("a zmx or tmux first started in the pane stays, with what is under it", Set(leftovers()).isDisjoint(with: [230, 231, 232, 240, 241]))
+expect("a tmux server under its Linux name stays too", !leftovers(among: left.map { $0.pid == 240 ? process(240, under: 1, "tmux: server") : $0 }).contains(241))
+expect("a tree that holds an app the user sees is left whole", Set(leftovers()).isDisjoint(with: [250, 251, 252]))
+expect("the same tree ends when nothing in it is shown", leftovers(shown: []) == [200, 201, 202, 250, 251, 252, 500], "\(leftovers(shown: []))")
+expect("the tree that holds the process that asks is left whole", Set(leftovers()).isDisjoint(with: [260, 261, 262]))
+expect("asked from elsewhere, that tree ends", Set(leftovers(own: 999)).isSuperset(of: [260, 261, 262]))
+expect("a process with no name is never a leftover by itself", !leftovers().contains(300))
+expect("no names, no leftovers", leftovers(sessions: [:]).isEmpty)
+
 // MARK: Linux's /proc lines
 
 let stat = "4242 (tmux: server (1)) S 1 4242 4242 0 -1 4194368 120 0 0 0 3 1 0 0 20 0 1 0 88123 8192000 300 18446744073709551615 1 1 0 0 0 0 0 1 134217728 0 0 0 17 2 0 0 0 0 0"
@@ -179,12 +281,26 @@ if node == nil { print("check-tree: no node on the PATH, so the cases of a real 
 /// The pid files of the tree's script, by what becomes of each when the pane ends.
 let endingFiles = ["shell", "job", "stubborn", "stubborn-job", "plain", "hidden-shell", "hidden"]
 let stayingFiles = ["nohup", "nested", "nested-job", "reset-shell", "reset"] + (node == nil ? [] : ["node-shell", "node"])
+/// Three commands that left the tree as they started, as one a Claude session put in the background inside one call does. The first ends once its
+/// pane has ended and the second, started with nohup, stays. The third is one of the system's own programs: a Mac hides its environment, so it is
+/// not found there and stays; Linux shows it, and it ends.
+let leftFiles = ["detached"]
+let keptLeftFiles = ["detached-nohup"]
+let systemLeftFile = "detached-system"
+var systemEnvironmentReads: Bool {
+    #if canImport(Darwin)
+    false
+    #else
+    true
+    #endif
+}
+let treeFiles = endingFiles + stayingFiles + leftFiles + keptLeftFiles + [systemLeftFile]
 /// Waits until each process the script started through `nohup` or a helper of the check's has become its command: until then its command
 /// line is still the one that started it, which says nohup.
 func settle(_ pids: [String: Int32]) {
     let deadline = Date().addingTimeInterval(5)
     while Date() < deadline {
-        let unsettled = ["nohup", "reset", "hidden", "node"].compactMap { pids[$0] }.map { ProcessList.arguments(of: $0) }
+        let unsettled = ["nohup", "reset", "hidden", "node", "detached-nohup"].compactMap { pids[$0] }.map { ProcessList.arguments(of: $0) }
             .contains { $0.isEmpty || SessionTree.saysNohup($0) || $0.contains("--default-hangup") || $0.contains("--setsid") }
         if !unsettled { return }
         usleep(20_000)
@@ -200,27 +316,34 @@ func isGone(_ pid: Int32, within seconds: TimeInterval = 1) -> Bool {
     return true
 }
 
-/// Starts `script` as a pane's program would hang: under a copy of this check named zmx. Returns the pids its script wrote, by file, once all of
-/// `files` are there; nil when they never were.
-func startTree(_ name: String, script: String, files: [String]) -> (folder: URL, pids: [String: Int32])? {
+/// Starts `script` as a pane's program would hang: under a copy of this check named zmx, with what a Claude pane's environment says of its
+/// pane: a made-up zmx session, in the scratch folder as its zmx folder. The program is this check holding the script's shell (`script`), as
+/// claude holds its commands, so its environment reads on a Mac. Returns the pids the script wrote, by file, once all of `files` are there,
+/// and that name; nil when they never were.
+func startTree(_ name: String, script: String, files: [String]) -> (folder: URL, pids: [String: Int32], session: String)? {
     let folder = scratch.appendingPathComponent(name)
+    let session = Zmx.sessionName(UUID())
     guard let own = Bundle.main.executablePath,
           (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
           (try? FileManager.default.copyItem(atPath: own, toPath: folder.appendingPathComponent("zmx").path)) != nil,
           (try? Data(script.utf8).write(to: folder.appendingPathComponent("tree.sh"))) != nil else { return nil }
     let holder = Process()
     holder.executableURL = folder.appendingPathComponent("zmx")
-    holder.arguments = ["--hold", folder.appendingPathComponent("program.pid").path, "/bin/sh", folder.appendingPathComponent("tree.sh").path, folder.path, own, node ?? ""]
+    holder.arguments = ["--hold", folder.appendingPathComponent("program.pid").path, own, "--hold", folder.appendingPathComponent("script.pid").path,
+                        "/bin/sh", folder.appendingPathComponent("tree.sh").path, folder.path, own, node ?? ""]
+    // Nothing of the pane this check may itself run in: its names would make the check's processes that pane's.
+    holder.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("ZMX_") && !$0.key.hasPrefix("VARNICK_") }
+        .merging(["ZMX_SESSION": session, "ZMX_DIR": scratch.path, "VARNICK_SESSION_FILE": folder.appendingPathComponent("session").path]) { _, new in new }
     holder.standardOutput = FileHandle.nullDevice
     holder.standardError = FileHandle.nullDevice
     guard (try? holder.run()) != nil else { return nil }
     let deadline = Date().addingTimeInterval(10)
     var found: [String: Int32] = ["holder": holder.processIdentifier]
     while Date() < deadline {
-        for file in files + ["program"] { found[file] = pid(file + ".pid", in: folder) }
-        if found.count == files.count + 2 {
+        for file in files + ["program", "script"] { found[file] = pid(file + ".pid", in: folder) }
+        if found.count == files.count + 3 {
             settle(found)
-            return (folder, found)
+            return (folder, found, session)
         }
         usleep(50_000)
     }
@@ -234,7 +357,8 @@ func endAll(_ pids: [String: Int32]) {
 }
 
 // Each command leads a process session of its own with no terminal, as Claude Code's do, so nothing of a hangup would reach it, nor zmx's own
-// end of the program's process group (which is why `plain`, in the program's group, is never left by zmx itself). Three of them start a
+// end of the program's process group (which is why `plain`, in the program's group, is never left by zmx itself). The nested zmx names its own
+// zmx session to what it holds, as zmx does. Three of them start a
 // program that sets its hangup back under nohup: from a command line (`reset`, and `node` where there is one), which the shell that ran it
 // still says, and from inside a script file (`hidden`), which nothing says.
 let treeScript = """
@@ -243,7 +367,7 @@ cd "$1" || exit 1
 "$2" --setsid /bin/sh -c 'trap "" TERM; echo $$ > stubborn.pid; sleep 601 & echo $! > stubborn-job.pid; wait' &
 "$2" --setsid /usr/bin/nohup sleep 602 > /dev/null 2>&1 &
 echo $! > nohup.pid
-"$2" --setsid ./zmx --hold "$1/nested-job.pid" /bin/sleep 603 &
+ZMX_SESSION=nested "$2" --setsid ./zmx --hold "$1/nested-job.pid" /bin/sleep 603 &
 echo $! > nested.pid
 "$2" --setsid /bin/sh -c 'echo $$ > reset-shell.pid; nohup "$0" --default-hangup /bin/sleep 605 > /dev/null 2>&1 & echo $! > reset.pid; wait' "$2" &
 printf '%s\\n' 'echo $$ > hidden-shell.pid; nohup "$1" --default-hangup /bin/sleep 606 > /dev/null 2>&1 & echo $! > hidden.pid; wait' > hidden.sh
@@ -251,6 +375,9 @@ printf '%s\\n' 'echo $$ > hidden-shell.pid; nohup "$1" --default-hangup /bin/sle
 if [ -n "$3" ]; then
   "$2" --setsid /bin/sh -c 'echo $$ > node-shell.pid; nohup "$0" -e "setInterval(function () {}, 1000)" > /dev/null 2>&1 & echo $! > node.pid; wait' "$3" &
 fi
+"$2" --setsid /bin/sh -c '"$0" --idle 607 & echo $! > detached.pid' "$2"
+"$2" --setsid /bin/sh -c 'nohup "$0" --idle 608 > /dev/null 2>&1 & echo $! > detached-nohup.pid' "$2"
+"$2" --setsid /bin/sh -c 'sleep 609 & echo $! > detached-system.pid'
 sleep 604 &
 echo $! > plain.pid
 wait
@@ -258,9 +385,9 @@ wait
 
 expect("real: a process's command line reads whole", ProcessList.arguments(of: getpid()) == CommandLine.arguments, "\(ProcessList.arguments(of: getpid()))")
 
-if let tree = startTree("pane", script: treeScript, files: endingFiles + stayingFiles) {
+if let tree = startTree("pane", script: treeScript, files: treeFiles) {
     let at = tree.pids
-    let ending = Set(endingFiles.map { at[$0]! })
+    let ending = Set((endingFiles + ["script"]).map { at[$0]! })
     let staying = Set(stayingFiles.map { at[$0]! })
     let facts = ProcessList.read()
     expect("real: the reader lists every process of the tree", (ending.union(staying).union([at["program"]!, at["holder"]!])).isSubset(of: Set(facts.map(\.pid))))
@@ -269,11 +396,20 @@ if let tree = startTree("pane", script: treeScript, files: endingFiles + staying
     expect("real: a program that set its hangup back under nohup reads as not ignoring it", ["reset", "hidden"].allSatisfy { file in facts.first { $0.pid == at[file]! }?.ignoresHangup == false })
     expect("real: the shell that ran nohup on its command line still says so, and the one that ran a script file does not",
            SessionTree.saysNohup(ProcessList.arguments(of: at["reset-shell"]!)) && !SessionTree.saysNohup(ProcessList.arguments(of: at["hidden-shell"]!)))
-    expect("real: a process reads with its parent", facts.first { $0.pid == at["job"]! }?.parent == at["shell"]! && facts.first { $0.pid == at["shell"]! }?.parent == at["program"]!)
+    expect("real: a process reads with its parent", facts.first { $0.pid == at["job"]! }?.parent == at["shell"]! && facts.first { $0.pid == at["shell"]! }?.parent == at["script"]! && facts.first { $0.pid == at["script"]! }?.parent == at["program"]!)
 
     let processes = PaneProcesses.read(under: at["program"]!)
     expect("real: the members are the commands and what they started", Set(processes.members.map(\.pid)) == ending, "\(processes.members)")
     expect("real: a pid zmx does not hold reads as no pane's program", PaneProcesses.read(under: at["shell"]!).members.isEmpty)
+
+    let before = LeftoverReading.read(directory: scratch.path)
+    expect("real: a process reads with the zmx session its environment names, one that left the tree too",
+           ["holder", "program", "detached", "detached-nohup"].allSatisfy { before.sessions[at[$0]!] == tree.session }, "not named: \(at.filter { before.sessions[$0.value] == nil }.keys.sorted())")
+    expect("real: one of the system's own programs reads with its name where the system shows its environment, which a Mac does not",
+           [at["shell"]!, at["job"]!, at[systemLeftFile]!].allSatisfy { (before.sessions[$0] == tree.session) == systemEnvironmentReads })
+    expect("real: every process named for the scratch folder is one the check started", Set(before.sessions.keys).isSubset(of: Set(at.values)))
+    expect("real: read for another zmx folder, no process on this machine has a name", LeftoverReading.read(directory: scratch.path + "-other").sessions.isEmpty)
+    expect("real: while zmx holds the pane's program nothing is a leftover, whatever a listing says", before.members(listed: [], shown: { _ in false }).members.isEmpty)
 
     // zmx ends the program and nothing else.
     kill(at["program"]!, SIGKILL)
@@ -294,6 +430,23 @@ if let tree = startTree("pane", script: treeScript, files: endingFiles + staying
         expect("real: a node started with nohup on a command line is left running, with its shell", isRunning(at["node-shell"]!) && isRunning(at["node"]!))
     }
     expect("real: the known limit: a nohup inside a script file, in front of a program that set its hangup back, is ended", isGone(at["hidden-shell"]!) && isGone(at["hidden"]!))
+
+    expect("real: what had left the tree is not the tree's to end", (leftFiles + keptLeftFiles + [systemLeftFile]).allSatisfy { isRunning(at[$0]!) })
+    let after = LeftoverReading.read(directory: scratch.path)
+    expect("real: a pane zmx still lists has no leftovers", after.members(listed: [tree.session], shown: { _ in false }).members.isEmpty)
+    expect("real: a tree that holds an app the user sees is left whole", !after.members(listed: [], shown: { $0 == at["detached"]! }).members.contains { $0.pid == at["detached"]! })
+    let leftovers = after.members(listed: [], shown: { _ in false })
+    expect("real: once its zmx session is gone, what the pane left running is the command that left its tree, and nothing started with nohup or under a zmx",
+           Set(leftovers.members.map(\.pid)) == Set([at["detached"]!] + (systemEnvironmentReads ? [at[systemLeftFile]!] : [])), "\(leftovers.members)")
+    // Never a process the check did not start: nothing is signalled then.
+    if Set(leftovers.members.map(\.pid)).isSubset(of: Set(at.values)) {
+        leftovers.end()
+        expect("real: the leftover is ended", isGone(at["detached"]!))
+        expect("real: a leftover started with nohup is left running", isRunning(at["detached-nohup"]!))
+        expect("real: one of the system's own programs is ended only where its environment reads", isRunning(at[systemLeftFile]!) != systemEnvironmentReads)
+    } else {
+        expect("real: only the check's own processes are leftovers of its folder", false, "\(leftovers.members)")
+    }
     endAll(at)
     expect("real: the check left nothing of its own running", at.values.allSatisfy { isGone($0) })
 } else {
@@ -356,8 +509,9 @@ func startSession(_ name: String, files: [String], asTerminal: Bool = false) -> 
           (try? Data(treeScript.utf8).write(to: folder.appendingPathComponent("tree.sh"))) != nil,
           let command = Zmx.attachCommand(id, running: "/bin/sh", (asTerminal ? [] : ["-c", #"exec /bin/sh "$0" "$@""#])
                                           + [folder.appendingPathComponent("tree.sh").path, folder.path, own, node ?? ""]) else { return nil }
-    // Nothing of the zmx session this check may itself run in: ZMX_SESSION would name that one.
-    let environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("ZMX_") }.map { "\($0.key)=\($0.value)" } + Zmx.paneEnvironment
+    // Nothing of the pane this check may itself run in: ZMX_SESSION would name that one. A Claude pane's file variable, or none for a terminal's.
+    let environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("ZMX_") && !$0.key.hasPrefix("VARNICK_") }.map { "\($0.key)=\($0.value)" }
+        + Zmx.paneEnvironment + (asTerminal ? [] : ["VARNICK_SESSION_FILE=" + folder.appendingPathComponent("session").path])
     guard let client = PtyClient.spawn(command.executable, command.arguments, environment: environment, directory: folder.path, cols: 80, rows: 24) else { return nil }
     let deadline = Date().addingTimeInterval(10)
     var found: [String: Int32] = [:]
@@ -376,9 +530,9 @@ func startSession(_ name: String, files: [String], asTerminal: Bool = false) -> 
 }
 
 if CommandLine.arguments.dropFirst().first == "--zmx" {
-    let files = endingFiles + stayingFiles
-    func ending(_ at: [String: Int32]) -> [Int32] { endingFiles.compactMap { at[$0] } }
-    func staying(_ at: [String: Int32]) -> [Int32] { stayingFiles.compactMap { at[$0] } }
+    let files = treeFiles
+    func ending(_ at: [String: Int32]) -> [Int32] { (endingFiles + leftFiles + (systemEnvironmentReads ? [systemLeftFile] : [])).compactMap { at[$0] } }
+    func staying(_ at: [String: Int32]) -> [Int32] { (stayingFiles + keptLeftFiles + (systemEnvironmentReads ? [] : [systemLeftFile])).compactMap { at[$0] } }
     /// One way of ending a pane's zmx session, over a zmx session started for it.
     func ends(_ way: String, _ end: (UUID) -> Bool) {
         guard let session = startSession(way.replacingOccurrences(of: " ", with: "-"), files: files) else {
@@ -386,7 +540,7 @@ if CommandLine.arguments.dropFirst().first == "--zmx" {
         }
         let at = session.pids
         expect("zmx: \(way): the zmx session ended", end(session.id) && Zmx.listedSessions(timeout: 5)?.contains(Zmx.sessionName(session.id)) == false)
-        expect("zmx: \(way): what the program started is ended", ending(at).allSatisfy { isGone($0, within: 3) }, "\(ending(at).filter(isRunning))")
+        expect("zmx: \(way): what the program started is ended, what left its tree too", ending(at).allSatisfy { isGone($0, within: 3) }, "\(ending(at).filter(isRunning))")
         expect("zmx: \(way): what was started with nohup (a node too, where there is one), and a zmx with what is under it, are left", staying(at).allSatisfy(isRunning), "gone: \(at.filter { staying(at).contains($0.value) && !isRunning($0.value) }.keys.sorted())")
         session.client.finish(waiting: 2000)
         endAll(at)
@@ -395,7 +549,13 @@ if CommandLine.arguments.dropFirst().first == "--zmx" {
 
     if Zmx.overriddenDirectory == nil || !Zmx.isAvailable {
         expect("zmx: a throwaway VARNICK_ZMX_DIR and a zmx beside the check", false, "run it with make check-tree-zmx")
+    } else if Zmx.leftovers(shown: { _ in false })?.members.isEmpty != true {
+        // Read before the check starts or ends anything: what the user's own panes left running names the user's zmx folder, never this one.
+        expect("zmx: nothing on this machine reads as a leftover of the throwaway folder", false, "\(String(describing: Zmx.leftovers(shown: { _ in false })?.members)); nothing was started or ended")
     } else {
+        expect("zmx: nothing on this machine reads as a leftover of the throwaway folder", true)
+        // As the Mac app does at launch: without it no leftover is ended.
+        Zmx.showsAsApp = { _ in false }
         ends("the kill that waits") { Zmx.killNow($0); return true }
         ends("the confirmed end") { Zmx.endConfirmed($0) == nil }
         ends("the confirmed end of many") { Zmx.endConfirmed(all: [$0]).isEmpty }
@@ -405,7 +565,30 @@ if CommandLine.arguments.dropFirst().first == "--zmx" {
             while Zmx.hasSession(id), Date() < deadline { usleep(50_000) }
             return !Zmx.hasSession(id)
         }
-        // A terminal pane's zmx session is ended as it always was: zmx ends the program and its group, and what leads a process session of its own stays.
+        // Two panes, each with a command that left its tree: ending one ends its leftover and nothing of the other's.
+        if let ended = startSession("ended", files: files) {
+            if let live = startSession("live", files: files) {
+                Zmx.killNow(ended.id)
+                expect("zmx: what an ended pane left running is ended", isGone(ended.pids["detached"]!, within: 3))
+                expect("zmx: what a live pane's command left running is not, nor anything under its program", (ending(live.pids) + staying(live.pids)).allSatisfy(isRunning),
+                       "gone: \(live.pids.filter { !isRunning($0.value) }.keys.sorted())")
+                expect("zmx: nothing of a live pane reads as a leftover", Zmx.leftovers(shown: { _ in false })?.members.isEmpty == true)
+                Zmx.killNow(live.id)
+                expect("zmx: and it is ended once its own pane has ended", isGone(live.pids["detached"]!, within: 3))
+                live.client.finish(waiting: 2000)
+                endAll(live.pids)
+            } else {
+                expect("zmx: two panes: the second zmx session started", false)
+                Zmx.killNow(ended.id)
+            }
+            ended.client.finish(waiting: 2000)
+            endAll(ended.pids)
+            expect("zmx: two panes: the check left nothing of its own running", ended.pids.values.allSatisfy { isGone($0) })
+        } else {
+            expect("zmx: two panes: the first zmx session started", false)
+        }
+        // A terminal pane's zmx session is ended as it always was: zmx ends the program and its group, and what leads a process session of its own stays,
+        // what left its tree included: no name is read for a terminal pane's processes.
         if let session = startSession("terminal", files: files, asTerminal: true) {
             let at = session.pids
             Zmx.killNow(session.id)

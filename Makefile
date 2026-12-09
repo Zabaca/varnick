@@ -122,7 +122,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-tree-zmx
+.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-tree-zmx leftovers
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -363,10 +363,10 @@ check-windows:
 check-move:
 	@swift run --package-path Packages/VarnickPeer move-check
 
-# What ends with a pane (`SessionTree`, `PaneProcesses`, `ProcessList`, Packages/VarnickPeer; option 01 of closed-panes-leave-their-processes-running, ADR 0056): which
+# What ends with a pane (`SessionTree`, `PaneProcesses`, `ProcessList`, Packages/VarnickPeer; option 01 of closed-panes-leave-their-processes-running, ADR 0057): which
 # processes under a pane's program end with it and which stay (a zmx process, one that ignores hangup, each with what is under it), over made-up process tables, Linux's
 # /proc lines, and then for real: a tree of the check's own processes in a scratch folder, each command in a process session of its own as Claude Code starts them, under a copy
-# of the check named zmx, ended as `Zmx.kill` ends a pane's. No Varnick, no zmx and no network; it signals only processes it started. Built the same way as check-slots.
+# of the check named zmx, ended as `Zmx.kill` ends a pane's, and what an ended pane left running (`Leftovers`; option 03), named for a zmx folder of the check's own. No Varnick, no zmx and no network; it signals only processes it started. Built the same way as check-slots.
 check-tree:
 	@swift run --package-path Packages/VarnickPeer tree-check
 
@@ -379,6 +379,15 @@ check-tree-zmx:
 	@swift build --package-path Packages/VarnickPeer --product tree-check
 	@bin=$$(swift build --package-path Packages/VarnickPeer --show-bin-path) && dir=$$(mktemp -d /tmp/zmx-check.XXXXXX) && ln -sf "$(ZMX_BIN)" "$$bin/zmx" && \
 	  { VARNICK_ZMX_DIR=$$dir "$$bin/tree-check" --zmx; status=$$?; rm -f "$$bin/zmx"; rm -rf "$$dir"; exit $$status; }
+
+# What this machine's Varnick would end now as left by ended panes (`Zmx.leftovers`; option 03 of closed-panes-leave-their-processes-running), from the user's own zmx folder:
+# one line a process, with its pid, age, name and the start of its command line. It reads and prints and ends nothing: for a look before a build that ends them is run. After
+# `make build`, whose zmx it links beside the check for the run, as check-tree-zmx does.
+leftovers:
+	@test -x "$(ZMX_BIN)" || { echo "error: leftovers: no zmx at $(ZMX_BIN) (make build first, or give ZMX_BIN)" >&2; exit 1; }
+	@swift build --package-path Packages/VarnickPeer --product tree-check
+	@bin=$$(swift build --package-path Packages/VarnickPeer --show-bin-path) && ln -sf "$(ZMX_BIN)" "$$bin/zmx" && \
+	  { env -u VARNICK_ZMX_DIR "$$bin/tree-check" --leftovers; status=$$?; rm -f "$$bin/zmx"; exit $$status; }
 
 # Offline: Sparkle's licence text is carried as LICENSES/Sparkle-LICENSE.txt, byte for byte the pinned release's LICENSE, and the notices name Sparkle. `app-guard` runs it;
 # the fetch (`$(SPARKLE_STAMP)`) compares the tarball's own LICENSE with the file.

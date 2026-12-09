@@ -116,13 +116,21 @@ log out, quit Varnick first and choose End Sessions. (Seen on macOS 26; Varnick 
 choose End Sessions, Varnick ends the pane's program and then every process still running under it: the commands a Claude
 session started, their dev servers and watchers, an app's server. Each is asked to end and, if it is still there a second later,
 killed. An app or a server a session started as its own child ends with it too. To keep something running past its pane, have
-it started with `nohup` or in a zmx or tmux session of its own, or start it in a terminal pane or outside Varnick. The
-`nohup` has to be on the command the session runs (`nohup npm run dev`): one inside a script file is not seen when the
-program it starts is Node, which undoes it, so give such a script a zmx or tmux session of its own. Varnick
-leaves those alone, as it leaves anything that had already put itself in the background (a daemon, a command a session
-started with `&` in a shell that has since ended, an app opened with `open`). It also cannot find what a `claude` that exited
-or crashed by itself left behind. A terminal pane follows the terminal's own rules, as before: closing it hangs up its jobs,
-and what you kept with `nohup` or `disown` stays.
+it started in a zmx or tmux session of its own, or start it in a terminal pane or outside Varnick. `nohup` keeps a
+command too, with one exception: Node undoes it, so a Node server is kept only while the command that said `nohup` is
+still waiting on it (`nohup npm run dev` as a background command), not one inside a script file or put in the background
+with `&`.
+
+**What an ended Claude pane left running ends too.** Some things leave a pane before it ends: a command a session put in
+the background with `&`, a daemon a tool started for itself, whatever a `claude` that exited or crashed by itself left
+behind. Varnick ends those as well, without asking, each time a pane ends and each time it starts, once the pane they came
+from is gone; the first start after an update ends whatever earlier panes left. It keeps what is in a zmx, tmux or screen
+session, what `nohup` kept, and an app with a Dock icon together with what started it and what it started. It does not
+know a helper other work still relies on from a forgotten server: a key agent, a tunnel or a local
+virtual machine that a Claude session's command first started ends when that pane has ended. Start those from a
+terminal pane or outside Varnick. On a Mac it cannot see a leftover that runs one of macOS's own programs (a system shell
+script, the system's Python), which stays. A terminal pane follows the terminal's own rules, as before: closing it hangs up
+its jobs, and what you kept with `nohup` or `disown` stays.
 
 **A closed lid pauses them.** A MacBook sleeps when its lid closes, and its sessions wait until it opens. Work that
 must go on with the lid closed runs on a paired machine that stays on, another Mac or a headless Linux host, and
