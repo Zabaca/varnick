@@ -33,9 +33,9 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
   two times, travel with the rest of the text), and Varnick never deletes them: you do. They are left out of Time
   Machine. Nothing encrypts them beyond your Mac's disk encryption. **A session can read them**, as it can read any file
   of yours, and can't start one: Panel access refuses `!record`, Return on its row and its shortcut. Only you start a
-  recording, and it stops when you say, when the window you picked closes, after 3 hours or with under 5 GB of disk free. Varnick's log
-  says only that a recording stopped, with an error code, never what was on the screen. Screen Recording is the one
-  macOS permission it needs, the same grant as Screen access's (see [Screen permissions reach every pane](#screen-permissions-reach-every-pane)).
+  recording (what ends it is in the guide's Listening section). Varnick's log says only that a recording stopped, with an
+  error code, never what was on the screen. It needs Screen Recording, the same grant as Screen access's (see
+  [Screen permissions reach every pane](#screen-permissions-reach-every-pane)), and the microphone.
 - **The logins of your Browser panes, copied into Chromium's profile.** At Varnick's Chromium engine's first starts on this
   Mac, every cookie in the store your Browser panes used before they were Chromium's (WebKit's), HttpOnly ones too, is copied into the engine's own
   profile (`chromium-profile` in Varnick's support folder), so a site you were logged into stays logged in in a Chromium

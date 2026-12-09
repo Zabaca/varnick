@@ -191,3 +191,11 @@ Run by the lead with the user's go-ahead, on macOS 26.5.1: two 2-minute recordin
 - that two captures of the same audio cost little.
 
 **Unverified:** see the problem's list. The spike settles the ones this option leans on: a killed file, the indicator, the microphone's process and the size.
+
+## Built differently from this text
+
+Where the build on branch `record-call` went past or away from what is written above, and why:
+
+- **Notices for the low-disk and failure stops,** not only the 3-hour limit's. A recording the user believes is running that stops on its own, for any of the three, would otherwise show only in the transcript. The notice is a menu line with a sound, cleared by choosing it or Clear all.
+- **A stop from macOS's own control for the stream is its own reason** ("you stopped it in macOS's menu bar"), not a failure, and raises no notice. macOS reports it as `SCStreamErrorUserStopped`, a different thing from the stream failing.
+- **A display pick doesn't stop when its windows close.** The stream's inactive callback is reported for every kind of filter, and a display recording shouldn't end because the windows on it did. It stops this way only for a picked window or app.

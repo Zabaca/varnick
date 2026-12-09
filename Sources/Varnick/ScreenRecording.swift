@@ -6,9 +6,8 @@ import ScreenCaptureKit
 import SwiftUI
 import Synchronization
 
-/// Screen recording (option 02 of `calls-keep-no-video-of-the-screen`; CONTEXT.md, Screen recording): the user starts it, macOS's picker asks what to record, and
-/// macOS writes one file of the picked content with the call's sound (the Mac's audio without Varnick's own, and the microphone) into the day's recordings folder.
-/// The transcript gets a line at each end. Only the user starts it (Panel access refuses `!record` and its key), and nothing leaves the Mac. Off at each launch.
+/// Screen recording (CONTEXT.md, Screen recording; ADR 0056): the user starts it, picks what to record in macOS's picker, and macOS writes one mp4 with the call's
+/// sound, with a transcript line at each end. Only the user starts it, and nothing leaves the Mac. Off at each launch.
 @MainActor
 final class ScreenRecorder: ObservableObject {
     static let shared = ScreenRecorder()
@@ -85,13 +84,25 @@ final class ScreenRecorder: ObservableObject {
     // MARK: What the menu, the row and the key show
 
     /// Why a recording can't start on this Mac now, short; nil when it can. Read as the menu opens, the row draws and the key is pressed.
-    var cannotStart: String? {
-        if case .unavailable(let why) = Listener.shared.state { return why }
-        if !ScreenText.hasAccess { return Self.needsScreenRecording }
-        return nil
+    var cannotStart: String? { blocker?.note }
+
+    private enum Blocker {
+        /// Listening can't run here, which says why ("Needs macOS 26").
+        case listening(String)
+        case screenRecording
+
+        var note: String {
+            switch self {
+            case .listening(let why): why
+            case .screenRecording: "Needs Screen Recording"
+            }
+        }
     }
 
-    private static let needsScreenRecording = "Needs Screen Recording"
+    private var blocker: Blocker? {
+        if case .unavailable(let why) = Listener.shared.state { return .listening(why) }
+        return ScreenText.hasAccess ? nil : .screenRecording
+    }
 
     /// What choosing it does now, for the menu; the elapsed time rides in it while recording.
     var menuAction: String {
@@ -133,9 +144,12 @@ final class ScreenRecorder: ObservableObject {
     var rowDetail: String {
         switch state {
         case .off:
+            switch blocker {
+            case .listening(let why): why
             // The grant is asked for in Settings, in one place (`ScreenText.askForAccess`).
-            cannotStart.map { $0 == Self.needsScreenRecording ? $0 + ": grant it in Settings › Claude, under Screen access" : $0 }
-                ?? "Record a window, an app or a display with the call's sound, kept on this Mac"
+            case .screenRecording: "Needs Screen Recording: grant it in Settings › Claude, under Screen access"
+            case nil: "Record a window, an app or a display with the call's sound, kept on this Mac"
+            }
         case .picking: "Choose what to record in macOS's picker"
         case .starting: "Starting…"
         case .recording(let since): "Recording the screen and the call's sound: \(ScreenRecordings.elapsedWords(since: since))"
@@ -209,25 +223,30 @@ final class ScreenRecorder: ObservableObject {
         earlyEnd = nil
         startLineWritten = false
         excluded = false
-        let started = Date()
-        let capture = ScreenCapture(filter: filter, url: SavedAudio.screenFile(at: started), started: started)
-        self.capture = capture
-        capture.onEvent = { [weak self, weak capture] event in
-            guard let capture else { return }
-            Task { @MainActor in self?.handle(event, from: capture) }
-        }
         Task { [weak self] in
+            // Asked first, so a permission prompt doesn't count into the time that names the file and stamps the start line.
+            guard await AVCaptureDevice.requestAccess(for: .audio) else {
+                self?.state = .failed("Microphone access denied")
+                return
+            }
+            guard let self, self.state == .starting else { return }
+            let started = Date()
+            let capture = ScreenCapture(filter: filter, url: SavedAudio.screenFile(at: started), started: started)
+            self.capture = capture
+            capture.onEvent = { [weak self, weak capture] event in
+                guard let capture else { return }
+                Task { @MainActor in self?.handle(event, from: capture) }
+            }
             do {
-                guard await AVCaptureDevice.requestAccess(for: .audio) else { throw ListeningError("Microphone access denied") }
                 try await capture.start()
             } catch {
                 await capture.abandon()
-                guard let self, self.capture === capture else { return }
+                guard self.capture === capture else { return }
                 self.capture = nil
                 self.state = .failed(error.localizedDescription)
                 return
             }
-            guard let self, self.capture === capture else { return await capture.abandon() }
+            guard self.capture === capture else { return await capture.abandon() }
             self.state = .recording(since: started)
             // Listening goes on with the recording, and off again with it only when this turned it on.
             if !Listener.shared.state.isOn {
@@ -318,12 +337,10 @@ enum ScreenRecordings {
     static let finishWait: Duration = .seconds(60)
     static let streamEndedFinishWait: Duration = .seconds(10)
 
-    /// "3 hours", or "5 min" for a limit lowered to try it.
-    static var limitWords: String {
-        longest >= 3600 ? "\(Int((longest / 3600).rounded())) hour" + (longest >= 7200 ? "s" : "") : "\(max(1, Int((longest / 60).rounded()))) min"
-    }
+    /// "3 hours": the limit in whole hours.
+    static var limitWords: String { "\(Int(longest / 3600)) hours" }
 
-    static var leastFreeWords: String { "\(max(1, Int(leastFreeBytes / 1_000_000_000))) GB" }
+    static var leastFreeWords: String { "\(leastFreeBytes / 1_000_000_000) GB" }
 
     /// "12 min", or "2 h 5 min" from an hour on.
     static func elapsedWords(since start: Date, now: Date = Date()) -> String {
@@ -355,6 +372,18 @@ enum ScreenRecordings {
         return (try? url.setResourceValues(values)) != nil
     }
 
+    /// At launch: marks every screen recording that lacks the exclusion, such as one cut off by a quit or a restart before the file existed to carry
+    /// it. Reads the disk, so it is called off the main actor.
+    nonisolated static func markUnexcluded() {
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isExcludedFromBackupKey]
+        guard let files = FileManager.default.enumerator(at: SavedAudio.directory, includingPropertiesForKeys: keys) else { return }
+        for case let file as URL in files where SavedAudio.isScreenRecording(file) {
+            guard let values = try? file.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+                  values.isExcludedFromBackup != true else { continue }
+            _ = excludeFromBackup(file)
+        }
+    }
+
     /// What the recordings folder holds: the screen recordings' bytes and everything's, for Settings. Reads the disk, so it is called off the main actor.
     nonisolated static func sizes() -> (screen: Int64, all: Int64) {
         var screen: Int64 = 0, all: Int64 = 0
@@ -364,7 +393,7 @@ enum ScreenRecordings {
             guard let values = try? file.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
             let bytes = Int64(values.totalFileAllocatedSize ?? values.fileSize ?? 0)
             all += bytes
-            if file.pathExtension == "mp4", file.deletingPathExtension().lastPathComponent.contains("-screen") { screen += bytes }
+            if SavedAudio.isScreenRecording(file) { screen += bytes }
         }
         return (screen, all)
     }
@@ -452,9 +481,8 @@ private final class ContentPicker: NSObject, SCContentSharingPickerObserver {
 
 // MARK: The stream
 
-/// One recording: a stream of the picked content with the Mac's audio (Varnick's own left out) and the microphone, into macOS's recording output, which writes
-/// one file. Not main-actor, since macOS calls its delegates from its own queues. Every way Varnick ends stops what is still in `live`
-/// (`SavedAudio.closeAll`).
+/// One recording: a stream of the picked content into macOS's recording output, which writes the file. Not main-actor, since macOS calls its delegates
+/// from its own queues; `SavedAudio.closeAll` stops what is still in `live`.
 @available(macOS 26, *)
 final class ScreenCapture: NSObject, SCStreamDelegate, SCRecordingOutputDelegate, @unchecked Sendable {
     enum Event {

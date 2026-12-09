@@ -308,15 +308,15 @@ loses at most the last 15 minutes. A source that delivered no audio leaves no fi
 Listening starts or restarts. The files stay on this Mac and Varnick never deletes them.
 
 **Record Call** keeps a video of a call. Choose it in the menu bar's menu (under Listening's), type `!record` in the launcher or press its
-shortcut (⌃⌥R by default, Settings › Shortcuts; it works in any app). It needs macOS 26 and Screen Recording (Settings › Claude, under Screen access),
-and says which is missing. macOS's own picker then asks what to record, a window first, or an app or a display; Cancel starts nothing. Only what
+shortcut (⌃⌥R by default, Settings › Shortcuts; it works in any app). It needs macOS 26, Screen Recording (Settings › Claude, under Screen access)
+and the microphone, and says which of the first two is missing. macOS's own picker then asks what to record, a window first, or an app or a display; Cancel starts nothing. Only what
 you pick is recorded, and only until you stop it. Listening starts too if it is off, and goes off again with the recording only if the recording
 turned it on. macOS writes one file, `Varnick/recordings/<yyyy-MM-dd>/<HH-mm-ss>-screen.mp4` beside Saved audio's, named by when it started: the picked content
 at up to 10 frames a second and 1,920 pixels on the long side with the cursor shown, and one sound track with the call's sound, the Mac's audio without
 Varnick's own voice plus the microphone. The transcript gets a `[varnick]` line where it starts ("Recording the screen: 09-15-30-screen.mp4.") and one
 where it stops ("Screen recording stopped: you stopped it."), so a moment's place in the video is that line's time minus the file's start. It stops when
-you choose Stop Recording Call (the menu item shows the minutes), press the shortcut or run `!record` again, when the window you picked closes, after 3 hours
-(with a notice) or when free disk space falls under 5 GB (with a notice). While it runs the menu bar's Fold shows a dot after its bar, unless voice mode's red
+you choose Stop Recording Call (the menu item shows the minutes), press the shortcut or run `!record` again, when the window or app you picked closes (a
+display doesn't end that way), after 3 hours, when free disk space falls under 5 GB or when the stream fails; those last three raise a notice. While it runs the menu bar's Fold shows a dot after its bar, unless voice mode's red
 is showing. The files stay on this Mac, are left out of Time Machine and are never deleted: Settings › Listening shows their size and opens the folder. A
 Claude session can't start one. A restart ends the recording and the file still plays; the transcript then has the start line and no stop line.
 

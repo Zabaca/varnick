@@ -363,6 +363,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Updates.shared.start()
         model.startVoiceSession()
         ScreenRecorder.shared.onNotice = { [weak self] line in self?.model.notifier.raiseRecordingNotice(line) }
+        // A recording cut off by the last quit may never have been marked as left out of Time Machine.
+        Task.detached(priority: .utility) { ScreenRecordings.markUnexcluded() }
         MessagesSetup.shared.start(model: model, claudeCode: claudeCode)
         PresenceReader.shared.start()
 
@@ -520,8 +522,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 self?.spoken?.toggleVoiceMode(from: .key)
             }
         }
-        // Registered where it can't start too (below macOS 26, or without Screen Recording): the key beeps, and the menu item says why.
-        if let combo = settings.combo(.recordCall) {
+        // Left unregistered below macOS 26, as Listening's is. Without Screen Recording it is registered, and the key beeps while the menu item says why.
+        if case .unavailable = Listener.shared.state {} else if let combo = settings.combo(.recordCall) {
             recordHotKey = HotKey(id: Self.recordHotKeyID, keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { ScreenRecorder.shared.toggle() }
         }
         showListening(Listener.shared.state)

@@ -417,7 +417,6 @@ final class PanelAccess {
                 let known = LauncherCommand.available.filter { $0.sessionRefusal == nil }.map(\.rawValue)
                 throw PanelRefusal.bad("No such command. These are: " + known.joined(separator: ", "))
             }
-            // `!listen` turns on the microphone and `!record` records the screen: only the user starts either.
             if let why = command.sessionRefusal { throw PanelRefusal.bad("A session may not run !\(command.rawValue): \(why)") }
             guard LauncherCommand.available.contains(command) else { throw PanelRefusal.outlineOff }
             opensTab = command == .transcript

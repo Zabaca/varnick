@@ -273,9 +273,8 @@ final class SessionNotifier: ObservableObject {
 
     // MARK: A screen recording that stopped on its own
 
-    /// The notices of screen recordings that ended without the user asking (`ScreenRecorder`: the time limit, the disk, a failure), by a fresh id each. Standing in the menu until
-    /// chosen, which only clears it: the recording's file and the transcript's line say the rest. With a sound, and not behind the Notifications switches, as nothing else
-    /// would tell the user that a recording they believed running had stopped. On this Mac only, and not kept across a restart.
+    /// The notices of screen recordings that stopped on their own (`ScreenRecorder`), by a fresh id each: a menu line with a sound, cleared by choosing it, and
+    /// not behind the Notifications switches, as nothing else would tell the user. This Mac only, and not kept across a restart.
     private(set) var recordingNotices: Set<UUID> = []
 
     func raiseRecordingNotice(_ line: String) {
