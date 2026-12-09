@@ -82,7 +82,7 @@ struct KeyCombo: Codable, Equatable {
 }
 
 enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
-    case toggleLauncher, toggleListening, toggleVoiceMode, settings, outline, resources
+    case toggleLauncher, toggleListening, toggleVoiceMode, recordCall, settings, outline, resources
     case backToSearch, newTerminalTab, renameTab, endPane, doneSession, restartSession, paste, previousTab, nextTab, toggleFiles, sessionBoard
     case toggleProjects, previousProject, nextProject, newWindow, moveTabToWindow, closeTabWindow, nextWindow, previousWindow
     case splitSideBySide, splitStacked, focusLeft, focusDown, focusUp, focusRight
@@ -93,12 +93,12 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     var id: String { rawValue }
 
     /// Registered system-wide, so never matched against keys pressed in the panel.
-    var isGlobal: Bool { self == .toggleLauncher || self == .toggleListening || self == .toggleVoiceMode }
+    var isGlobal: Bool { self == .toggleLauncher || self == .toggleListening || self == .toggleVoiceMode || self == .recordCall }
 
     var isSwap: Bool { self == .swapLeft || self == .swapDown || self == .swapUp || self == .swapRight }
 
     /// A default added after users bound keys: it takes no key a user already gave another action (`Settings.combo`).
-    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .maximizePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow }
+    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .recordCall || self == .maximizePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow }
 
     /// Not offered now: the Outline's shortcut while its switch is off. A hidden action keeps its binding but takes no key and counts in no conflict, so
     /// binding its keys to another action leaves it as it was.
@@ -109,6 +109,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .toggleLauncher: "Show / hide Varnick (anywhere)"
         case .toggleListening: "Start / stop Listening (anywhere)"
         case .toggleVoiceMode: "Start / end Voice mode (anywhere)"
+        case .recordCall: "Start / stop recording a call (anywhere)"
         case .settings: "Settings"
         case .outline: "Show / hide outline"
         case .resources: "Show / hide Resources"
@@ -152,7 +153,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
 
     var group: String {
         switch self {
-        case .toggleLauncher, .toggleListening, .toggleVoiceMode, .settings, .outline, .resources: "Varnick"
+        case .toggleLauncher, .toggleListening, .toggleVoiceMode, .recordCall, .settings, .outline, .resources: "Varnick"
         case .backToSearch, .newTerminalTab, .renameTab, .endPane, .doneSession, .restartSession, .paste, .previousTab, .nextTab, .toggleFiles, .sessionBoard,
              .toggleProjects, .previousProject, .nextProject, .newWindow, .moveTabToWindow, .closeTabWindow, .nextWindow, .previousWindow: "Tabs"
         case .splitSideBySide, .splitStacked, .focusLeft, .focusDown, .focusUp, .focusRight,
@@ -168,6 +169,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .toggleLauncher: KeyCombo(keyCode: kVK_Space, .control)
         case .toggleListening: KeyCombo(keyCode: kVK_ANSI_L, [.control, .option])
         case .toggleVoiceMode: KeyCombo(keyCode: kVK_ANSI_V, [.control, .option])
+        case .recordCall: KeyCombo(keyCode: kVK_ANSI_R, [.control, .option])
         case .settings: KeyCombo(keyCode: kVK_ANSI_Comma, .command)
         case .outline: KeyCombo(keyCode: kVK_ANSI_Y, [.command, .shift])
         case .resources: KeyCombo(keyCode: kVK_ANSI_M, [.command, .shift])
@@ -916,6 +918,7 @@ struct SettingsView: View {
                                        detail: "While Listening is on, saves what the microphone and the Mac's audio hear, other people on calls included, as 15-minute files in \(SavedAudio.displayPath)/<day>/, so you can test voice recognition on real calls. Nothing is sent anywhere or deleted: remove the files yourself. Takes effect the next time Listening starts.") {
                                 Toggle("", isOn: $settings.saveAudio).labelsHidden().toggleStyle(.switch).controlSize(.small)
                             }
+                            ScreenRecordingsRow()
                             SettingRow(title: "Voice",
                                        detail: "What Varnick speaks in. An ElevenLabs voice sends every line Varnick speaks to ElevenLabs, answers included, which can repeat words of your request and name your pages, sessions and folders; the voices installed on this Mac send nothing.") {
                                 VStack(alignment: .trailing, spacing: 4) {

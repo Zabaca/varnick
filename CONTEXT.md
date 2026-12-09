@@ -300,6 +300,10 @@ _Avoid_: Log, recording
 The sound itself, kept only with Settings › Listening › Save audio on: m4a files of the mic and of the Mac's audio, made while **Listening** runs. It holds everything heard, including the mic while Varnick speaks, which the **Transcript** leaves out. Local only; Varnick never deletes it. Kept to test speaker separation and voice recognition on real calls.
 _Avoid_: Recording, call recording
 
+**Screen recording**:
+A video of what the user picked in macOS's picker (a window, an app or a display), with the call's sound (the Mac's audio without Varnick's own, and the microphone), started by the user with Record Call (menu bar, `!record` or its shortcut) and kept as one `.mp4` in the day's recordings folder beside **Saved audio**. The **Transcript** gets a line where it starts and one where it stops, each naming the file. Local only, never deleted by Varnick, left out of Time Machine. Only the user starts one: a session can't. Neither the **Transcript** nor **Saved audio**.
+_Avoid_: Recording (alone), call recording, screen capture
+
 **Wake phrase**:
 "Hey Varnick" at the start of something said into the microphone while **Listening** is on. It turns what follows into a **Spoken request**. With the **Voice session** answering it also starts **Voice mode** on a Mac, in which no wake phrase is needed for the next lines.
 _Avoid_: Hotword, trigger

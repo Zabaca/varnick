@@ -1239,7 +1239,7 @@ final class LauncherModel: ObservableObject {
 
     // MARK: Commands
 
-    /// ↩ on a `!` command. The launcher stays open on `!listen`, so its row shows what happened
+    /// ↩ on a `!` command. The launcher stays open on `!listen` and `!record`, so its row shows what happened
     /// (below macOS 26 it beeps).
     func runCommand() {
         let shown = commands
@@ -1250,7 +1250,7 @@ final class LauncherModel: ObservableObject {
     /// A command as ↩ on its row runs it and as a session's `show` runs it (`PanelAccess`); `show` leaves the query alone and passes
     /// `focusing` false when the panel lacks the keyboard, so the outline shows with no caret.
     func run(_ command: LauncherCommand, clearingQuery: Bool = true, focusing: Bool = true) {
-        // The board, the outline and Resources are the panel's: from the launcher's overlay the keyboard goes there. `!listen` leaves the launcher up, and `!transcript` opens
+        // The board, the outline and Resources are the panel's: from the launcher's overlay the keyboard goes there. `!listen` and `!record` leave the launcher up, and `!transcript` opens
         // a tab, which closes it (`activate`).
         // `!kanban` typed in the launcher's overlay is the board's key (`toggleBoard(from:)`).
         if command == .kanban, let over = overlaySurface {
@@ -1260,6 +1260,7 @@ final class LauncherModel: ObservableObject {
         if [.kanban, .outline, .resources].contains(command) { closeSearchOverlay(keying: panelSurface) }
         switch command {
         case .listen: Listener.shared.toggle()
+        case .record: ScreenRecorder.shared.toggle()
         case .transcript: openTranscript()
         case .kanban:
             if clearingQuery { query = "" }
@@ -4411,9 +4412,18 @@ extension PeerRecentTab {
 
 /// A `!` command; its name is what's typed after `!`. Run by `LauncherModel.runCommand`.
 enum LauncherCommand: String, CaseIterable, Identifiable {
-    case listen, transcript, kanban, outline, resources
+    case listen, record, transcript, kanban, outline, resources
 
     var id: String { rawValue }
+
+    /// Why a session may not run it, nil when it may: both turn on what hears or sees the user's Mac, and only the user starts that.
+    var sessionRefusal: String? {
+        switch self {
+        case .listen: "it turns on the microphone"
+        case .record: "it records the screen"
+        case .transcript, .kanban, .outline, .resources: nil
+        }
+    }
 
     /// The commands `!` lists and matches: `!outline` only with its switch on (Settings › Experimental).
     @MainActor static var available: [LauncherCommand] {
@@ -4426,13 +4436,14 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
         case .kanban: [rawValue, "tabs"]
         case .outline: [rawValue, "wf"]
         case .resources: [rawValue, "memory"]
-        case .listen, .transcript: [rawValue]
+        case .listen, .record, .transcript: [rawValue]
         }
     }
 
     var symbol: String {
         switch self {
         case .listen: "waveform"
+        case .record: "record.circle"
         case .transcript: "text.alignleft"
         case .kanban: "rectangle.split.3x1"
         case .outline: "list.bullet.indent"
@@ -4444,6 +4455,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
     @MainActor var title: String {
         switch self {
         case .listen: Listener.shared.state.action
+        case .record: ScreenRecorder.shared.rowTitle
         case .transcript: "Show transcript"
         case .kanban: "Show session board"
         case .outline: "Show outline"
@@ -4454,6 +4466,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
     @MainActor var detail: String {
         switch self {
         case .listen: Listener.shared.state.detail
+        case .record: ScreenRecorder.shared.rowDetail
         case .transcript: "Today's transcript in a tab, following new lines"
         case .kanban: "Claude sessions by turn: Running, Stopped, Completed (also !tabs)"
         case .outline: "Your bullets, kept on this Mac and shown on its Phone page (also !wf)"
@@ -4465,6 +4478,7 @@ enum LauncherCommand: String, CaseIterable, Identifiable {
     @MainActor var needsAttention: Bool {
         switch self {
         case .listen: Listener.shared.state.needsAttention
+        case .record: ScreenRecorder.shared.needsAttention
         case .transcript, .kanban, .outline, .resources: false
         }
     }
