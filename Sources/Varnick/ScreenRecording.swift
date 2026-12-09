@@ -148,7 +148,7 @@ final class ScreenRecorder: ObservableObject {
             case .listening(let why): why
             // The grant is asked for in Settings, in one place (`ScreenText.askForAccess`).
             case .screenRecording: "Needs Screen Recording: grant it in Settings › Claude, under Screen access"
-            case nil: "Record a window, an app or a display with the call's sound, kept on this Mac"
+            case nil: "Record a display, a window or an app with the call's sound, kept on this Mac"
             }
         case .picking: "Choose what to record in macOS's picker"
         case .starting: "Starting…"
@@ -431,8 +431,8 @@ struct ScreenRecordingsRow: View {
 
 // MARK: The picker
 
-/// macOS's content picker, opened in its window mode with the app and display modes offered too. Its choice can't be changed once made: a stream's
-/// configuration is fixed for the recording.
+/// macOS's content picker, opened on its own chooser of a display, a window or an app: opened with a style it goes straight into that one and offers
+/// no way to the others (seen 2026-12-08). Its choice can't be changed once made: a stream's configuration is fixed for the recording.
 @available(macOS 26, *)
 @MainActor
 private final class ContentPicker: NSObject, SCContentSharingPickerObserver {
@@ -453,7 +453,7 @@ private final class ContentPicker: NSObject, SCContentSharingPickerObserver {
             observing = true
         }
         picker.isActive = true
-        picker.present(using: .window)
+        picker.present()
     }
 
     /// Takes the observer off and turns the picker off: nothing the picker does afterwards reaches a recording.

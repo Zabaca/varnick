@@ -16,7 +16,7 @@ final class TabSurface: ObservableObject {
     let id: UUID?
     var isPanel: Bool { id == nil }
     /// The tab on screen here. Nothing sets it but `LauncherModel.activate`, the model's own surface changes (a tab moved or ended) and a restore: that is the
-    /// invariant the projects column relies on too (where-it-breaks, Focus and keys). The panel's nil shows its search.
+    /// invariant: the `didSet` below works the strip out again, so it never lags the tab on screen (where-it-breaks, Windows). The panel's nil shows its search.
     @Published var shown: ClaudeTab? { didSet { strip.refresh() } }
     let strip = TabStrip()
     /// The window is the key window (`LauncherModel.refreshKeyMarks`): it is drawn marked, and the other windows quiet (`KeyEdge`, `surfaceHasKeyboard`).
@@ -33,7 +33,7 @@ final class TabSurface: ObservableObject {
     var isNew = false
     /// Where the keyboard was when ⌘⇧N made this window, and goes back to if it closes unfilled.
     weak var cameFrom: TabSurface?
-    /// The panes' width as the view last reported it, for what needs the room (a page's window) in a tab window; the panel's is `TabProjects.paneWidth`.
+    /// The panes' width as the view last reported it, for what needs the room (a page's window).
     var paneWidth = LauncherModel.panelWidth
 
     init(id: UUID?) {
@@ -382,7 +382,7 @@ extension LauncherModel {
         return windowSurfaces.first { $0.id == id } ?? panelSurface
     }
 
-    /// The tabs a surface lists, in the one order of all the tabs (`WindowTabs.listed`). The panel's before its project choice filters them.
+    /// The tabs a surface lists, in the one order of all the tabs (`WindowTabs.listed`).
     func tabs(in surface: TabSurface) -> [ClaudeTab] {
         let shown = shownTabs
         return WindowTabs.listed(shown.indices.map { (id: $0, window: shown[$0].windowID) }, in: surface.id, windows: windowIDs).map { shown[$0] }

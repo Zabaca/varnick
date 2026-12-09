@@ -440,7 +440,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .resources where !inPanel:
             model.showResources()
             show(keying: model.panelSurface)
-        case .previousProject where !inPanel, .nextProject where !inPanel, .toggleProjects where !inPanel: return false
         case .backToSearch where !inPanel: model.askForNewTab(in: surface)
         case .newWindow: model.newWindow()
         case .moveTabToWindow where inSession: model.askMove()
@@ -463,9 +462,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .previousTab: model.cycleSession(-1)
         case .nextTab: model.cycleSession(1)
         case .toggleFiles where inSession: model.toggleFiles()
-        case .toggleProjects where inSession: model.toggleProjects()
-        case .previousProject: model.tabProjects.cycle(-1)
-        case .nextProject: model.tabProjects.cycle(1)
         // From a window with tabs the board is an overlay over it (`toggleBoard(from:)`), as the launcher is for ⌘N.
         case .sessionBoard: model.toggleBoard(from: surface)
         case .outline where Settings.shared.outlineOn: model.toggleOutline()

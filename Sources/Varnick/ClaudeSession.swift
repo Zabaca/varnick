@@ -2241,12 +2241,10 @@ final class HostContainer: NSView {
 struct ClaudePane: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject var tab: ClaudeTab
-    /// The panel or the tab window this pane is in: its strip, and whether it has the projects column (the panel's alone).
+    /// The panel or the tab window this pane is in: its strip.
     @ObservedObject var surface: TabSurface
     @ObservedObject private var strip: TabStrip
-    @ObservedObject private var projects: TabProjects
     @ObservedObject private var hiddenList: StripList
-    @ObservedObject private var projectList: StripList
     @State private var chipX: CGFloat = 0
     @State private var paneWidth: CGFloat = 0
 
@@ -2258,22 +2256,13 @@ struct ClaudePane: View {
         self.tab = tab
         _surface = ObservedObject(wrappedValue: surface)
         strip = surface.strip
-        projects = model.tabProjects
         hiddenList = surface.strip.hiddenList
-        projectList = surface.strip.projectList
     }
 
     var body: some View {
-        // The projects column and its chip belong to the panel: a tab window lists all its tabs.
         let panel = surface.isPanel
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                // With the column out of sight, the chosen project's name opens the list of projects.
-                if panel, projects.showsChip(for: tab) {
-                    ProjectChip(projects: projects, list: projectList)
-                        .padding(.top, (LauncherModel.claudeHeaderHeight - TabFit.rowHeight) / 2 + 1)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                }
                 // The strip fills what the pills and the close button leave, and reports only its width; the header's empty part drags the window.
                 TabStripView(model: model, strip: strip, tab: tab, chipX: $chipX)
                 MaximizedChip(tab: tab)
@@ -2291,10 +2280,6 @@ struct ClaudePane: View {
             .background(WindowDragArea())
             Theme.hairline.frame(height: 1)
             HStack(spacing: 0) {
-                if panel, projects.showsColumn(for: tab) {
-                    ProjectsColumn(model: model, projects: projects)
-                    Theme.hairline.frame(width: 1)
-                }
                 PaneArea(tab: tab)
                     .id(tab.viewID)   // swap the whole tree when switching tabs
                     .padding(.leading, 2)
@@ -2319,17 +2304,13 @@ struct ClaudePane: View {
         .coordinateSpace(name: Self.space)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             paneWidth = $0
-            if panel { projects.setPaneWidth($0) } else { surface.paneWidth = $0 }
+            surface.paneWidth = $0
         }
         .overlay(alignment: .topLeading) {
             // A click outside it closes it (`TabStrip.mouseDown`, from the mouse monitor), so the click reaches what it landed on.
             if hiddenList.isOpen {
                 HiddenTabsList(model: model, strip: strip, list: hiddenList)
                     .offset(x: max(min(chipX, paneWidth - HiddenTabsList.width - 8), 8), y: strip.headerHeight - 4)
-            }
-            if panel, projectList.isOpen {
-                ProjectsList(model: model, projects: projects, list: projectList)
-                    .offset(x: 8, y: strip.headerHeight - 4)
             }
         }
     }

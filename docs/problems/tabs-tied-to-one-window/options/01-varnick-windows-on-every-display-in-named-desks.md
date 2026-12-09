@@ -65,6 +65,8 @@ Names: **tab window** and **Space**, both settled and in `CONTEXT.md`. The user 
 
 ### Slice 2: Spaces
 
+**2026-12-08:** the user's direction from the prototype (each Space with its own windows and tabs, no main window, a `:` list in the launcher) is written up as [option 06](06-spaces-each-with-their-own-windows-and-no-main-window.md), proposed. If accepted, it replaces this slice; what follows is the first design, kept on record.
+
 **A Space, in slice 2 as first designed, is a named set of tab windows,** each on its display with its tabs (the panel left out: see the note two paragraphs down). There is always a current Space. The first is made from the windows open when slice 2 arrives.
 
 **Switching Space** hides the current Space's windows and shows the new Space's on their displays. The keyboard goes to the window last used there.
