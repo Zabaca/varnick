@@ -326,8 +326,8 @@ struct LauncherView: View {
         }
     }
 
-    /// `:` Spaces matching what's typed, and a last row to make one; ↩ switches to the highlighted one or makes it, ⇥ completes its name. ⌃R renames, ⌘⌫ deletes and ⇧↩ moves the
-    /// window the launcher was asked from; the line under the rows names them and says why one is refused.
+    /// `:` Spaces matching what's typed, and a last row to make one; ↩ switches to the highlighted one or makes it, ⇥ completes its name. ⌃R renames and ⇧↩ moves the
+    /// window the launcher was asked from; the line under the rows names them and says why one is refused. There is no key to delete: a Space goes when its last window does.
     private var spaceList: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -361,10 +361,8 @@ struct LauncherView: View {
                 KeyHint(label: "Save", keys: ["↩"])
                 KeyHint(label: "Cancel", keys: ["esc"])
             } else if let space = model.selectedSpace {
-                let canDelete: Bool = { if case .allowed = model.deletion(of: space) { return true } else { return false } }()
                 KeyHint(label: space.id == model.currentSpaceID ? "Close" : "Switch", keys: ["↩"])
                 KeyHint(label: "Rename", keys: ["⌃", "R"])
-                KeyHint(label: "Delete", keys: ["⌘", "⌫"]).opacity(canDelete ? 1 : 0.4)
                 KeyHint(label: "Move window here", keys: ["⇧", "↩"]).opacity(model.moveRefusal(into: space) == nil ? 1 : 0.4)
             } else {
                 KeyHint(label: "Make", keys: ["↩"])
@@ -400,15 +398,11 @@ struct LauncherView: View {
                     model.completeSuggestion()
                     return .handled
                 }
-                // ⌃R and ⌘⌫ in the `:` list. The press's key is read as the character too: a control chord may arrive as the control character.
+                // ⌃R in the `:` list. The press's key is read as the character too: a control chord may arrive as the control character.
                 .onKeyPress(phases: .down) { press in
                     guard model.mode == .spaces, model.renamingSpace == nil else { return .ignored }
                     if press.modifiers == .control, press.key == KeyEquivalent("r") || press.characters == "\u{12}" {
                         model.beginSpaceRename()
-                        return .handled
-                    }
-                    if press.modifiers.contains(.command), press.key == .delete {
-                        model.deleteSelectedSpace()
                         return .handled
                     }
                     return .ignored

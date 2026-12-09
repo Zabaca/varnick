@@ -31,7 +31,8 @@ extension LauncherModel {
     // MARK: Switching
 
     /// Switches to Space `id` and gives the keyboard to `keying`, else the window last keyed there (`Spaces.switching`). With Varnick hidden only the Space changes.
-    func switchSpace(to id: UUID, keying requested: TabSurface? = nil) {
+    /// The Space left goes if it has no window (`removeEmptySpace`), so none is left empty by a switch; `removeEmptySpace`'s own switch passes false, since it is deleting that Space itself.
+    func switchSpace(to id: UUID, keying requested: TabSurface? = nil, pruningTheOneLeft prune: Bool = true) {
         guard id != currentSpaceID, spaces.contains(where: { $0.id == id }) else { return }
         let up = VarnickShown.isUp
         // Read before the overlay closes: ordering out the window that has the keyboard hands it to another window.
@@ -71,6 +72,7 @@ extension LauncherModel {
         }
         showSpace(target ?? stageSurface)
         moveCardOverlay(to: target ?? stageSurface)
+        if prune { removeEmptySpace(leftBy: leaving) }
     }
 
     /// `activate`'s switch: a tab to be shown in a window of another Space switches there first. Nothing else switches Space for a tab (a session's `show` refuses instead).
@@ -167,14 +169,10 @@ extension LauncherModel {
         return spaces.first { $0.id == id }
     }
 
-    /// Every tab in a Space's windows, hidden runs included: a Space holding any is not deleted.
+    /// Every tab in a Space's windows, hidden runs included.
     func tabCount(in space: UUID) -> Int {
         let ids = Set(windows(in: space).compactMap(\.id))
         return tabs.filter { $0.windowID.map(ids.contains) ?? false }.count
-    }
-
-    func deletion(of space: Space) -> Spaces.Deletion {
-        Spaces.deletion(of: space.id, among: spaces, current: currentSpaceID, tabs: tabCount(in: space.id))
     }
 
     /// The window the launcher was asked from, nil when that is the stage (no window) or none.
@@ -220,28 +218,26 @@ extension LauncherModel {
         if refocusing { focusToken += 1 }
     }
 
-    /// ⌘⌫: deletes the selected Space when it holds no tab and is not the last, closing its blank windows. The current Space goes to the previous one first (the launcher goes with the
-    /// switch, as it does for ↩); another Space is deleted with the list left up.
-    func deleteSelectedSpace() {
-        guard let space = selectedSpace else { return NSSound.beep() }
-        switch deletion(of: space) {
-        case .refused(let why):
-            spaceNote = why
-            NSSound.beep()
-        case .allowed(let switchTo):
-            if let switchTo {
-                switchSpace(to: switchTo)
-                reset()
-            }
-            for window in windows(in: space.id) { closeWindow(window) }
-            keyedInSpace[space.id] = nil
-            spaces.removeAll { $0.id == space.id }
-            saveSessions()
-            clampSpaceSelection()
-        }
+    // MARK: A Space with no window goes (2026-12-09)
+
+    /// The one place a Space is deleted: after a window left `space` (`closeWindow`) or a switch did (`switchSpace`, so also a move's), it goes if no window is in it and it is not the last
+    /// (`Spaces.pruning`). Only that Space is looked at, never the one entered, which a new Space has no window in yet. The current Space going switches first, as any switch does. True when it
+    /// switched, so the caller has nothing to show.
+    @discardableResult
+    func removeEmptySpace(leftBy space: UUID?) -> Bool {
+        guard let space else { return false }
+        let pruned = Spaces.pruning(spaces, current: currentSpaceID, occupied: Set(windowSurfaces.compactMap(\.space)), considering: [space])
+        guard !pruned.removed.isEmpty else { return false }
+        let switching = pruned.current != currentSpaceID
+        if switching { switchSpace(to: pruned.current, pruningTheOneLeft: false) }
+        for id in pruned.removed { keyedInSpace[id] = nil }
+        spaces = pruned.spaces
+        saveSessions()
+        return switching
     }
 
-    /// ⇧↩: the window the launcher was asked from, with all its tabs, goes into the selected Space and the keyboard follows it. The Space left keeps its keyboard on its frontmost window.
+    /// ⇧↩: the window the launcher was asked from, with all its tabs, goes into the selected Space and the keyboard follows it. The Space left keeps its keyboard on its frontmost window, or goes
+    /// when that was its only window (the switch deletes it, `removeEmptySpace`).
     func moveWindowHere() {
         guard let space = selectedSpace else { return NSSound.beep() }
         if let why = moveRefusal(into: space) {

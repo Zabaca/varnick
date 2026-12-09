@@ -854,8 +854,9 @@ extension LauncherModel {
     }
 
     /// Closing a window (its button, or the Close window shortcut) ends nothing: its tabs go to the previous window of its Space in ⌘` order (the next if it was the first), and the first
-    /// of them comes up there (`Spaces.heir`). The Space's last window closes only when it holds no tab, and a line says why when it does not; closing it leaves Varnick hidden, since
-    /// there is nothing to show. The keyboard follows if the closed window had it.
+    /// of them comes up there (`Spaces.heir`). The Space's last window closes only when it holds no tab, and a line says why when it does not. Closing it deletes the Space and Varnick lands on
+    /// the one before it (`removeEmptySpace`), unless it is the only Space: that one stays and Varnick is left hidden, since there is nothing to show. The keyboard follows if the closed
+    /// window had it.
     func closeWindow(_ surface: TabSurface, handingKeyboardTo heir: TabSurface? = nil) {
         guard let windowID = surface.id, windowSurfaces.contains(where: { $0 === surface }) else { return }
         let order = windows(in: surface.space).compactMap(\.id)
@@ -885,6 +886,8 @@ extension LauncherModel {
         refreshStrips()
         saveSessions()
         for (space, keyed) in keyedInSpace where keyed === surface { keyedInSpace[space] = nil }
+        // The Space's last window: the Space goes with it (unless it is the only one), and the switch has already shown the Space it fell back to, so there is nothing left to show or hide.
+        if removeEmptySpace(leftBy: surface.space) { return }
         let first = moving.first { !$0.isHiddenRun }
         if let first { activate(first) }
         // Nothing left in the Space to show: Varnick hides, as closing the launcher over the stage does.
@@ -917,7 +920,9 @@ extension LauncherModel {
     /// Makes the Spaces and the surfaces of the saved windows, before the tabs are made, so each tab finds its window (`WindowTabs.owner`). What is missing or unknown comes to the
     /// fallbacks of `Spaces.resolve`: nothing is hidden by surprise. The window last keyed in each Space is not saved: each Space's keyboard starts on its first window.
     func restoreWindows(_ saved: [SessionStore.SavedWindow], spaces savedSpaces: [Space]?, current: UUID?) {
-        let resolved = Spaces.resolve(spaces: savedSpaces, current: current, windows: saved.map { (id: $0.id, space: $0.space) })
+        // A saved Space with no window goes, as one does when its last window closes (never the last; the current one falls to the first, as an unknown one does). Before any window is made,
+        // so none is taken for missing; the stray tabs `homeSavedStrays` homes later land in the Space that is current by then.
+        let resolved = Spaces.prunedAtLaunch(Spaces.resolve(spaces: savedSpaces, current: current, windows: saved.map { (id: $0.id, space: $0.space) }))
         spaces = resolved.spaces
         currentSpaceID = resolved.current
         windowSurfaces = saved.map { makeSurface(id: $0.id, wanted: $0.wanted, space: resolved.windowSpace[$0.id] ?? resolved.current) }
