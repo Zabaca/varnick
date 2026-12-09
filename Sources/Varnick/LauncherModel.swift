@@ -2392,7 +2392,7 @@ final class LauncherModel: ObservableObject {
         tab.onMove = { [weak self, weak tab] moved, change in
             if let self, let tab { self.movePane(moved, in: tab, change) }
         }
-        tab.paneDrag.isBlocked = { [weak self] in self?.pendingSplit != nil }
+        tab.paneDrag.isBlocked = { [weak self] in self?.pendingSplit != nil || self?.pendingMove != nil }
         // Keeps the tab as it is, for Completed or an ended card; Done has done so already.
         tab.onClosing = { [weak self, weak tab] in
             guard let self, let tab, self.closing[tab.id] == nil else { return }
@@ -3080,7 +3080,7 @@ final class LauncherModel: ObservableObject {
     // MARK: Tab histories (option 02 of work-is-tracked-by-session-not-tab)
 
     /// `conversation` in `tab`'s history, titled when there is a title. One new to the tab is claimed for it (`claim`) unless `claiming` is off.
-    private func hold(_ conversation: String, title: String?, folder: String, in tab: ClaudeTab, claiming: Bool = true) {
+    func hold(_ conversation: String, title: String?, folder: String, in tab: ClaudeTab, claiming: Bool = true) {
         guard let next = TabHistory.holding(tab.history, conversation, title: title, folder: folder) else { return }
         let isNew = !tab.history.contains { $0.conversation == conversation.lowercased() }
         tab.history = next
@@ -3088,7 +3088,7 @@ final class LauncherModel: ObservableObject {
     }
 
     /// A conversation belongs to the latest tab that held it: it leaves the history of every other tab, open or closed.
-    private func claim(_ conversation: String, for tab: UUID) {
+    func claim(_ conversation: String, for tab: UUID) {
         for other in tabs where other.id != tab {
             if let next = TabHistory.releasing(other.history, conversation) { other.history = next }
         }

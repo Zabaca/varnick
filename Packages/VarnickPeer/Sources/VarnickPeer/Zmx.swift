@@ -317,6 +317,12 @@ public enum Zmx {
         run(["set", name, "\(controlKey)=\(peer)"]) != nil
     }
 
+    /// Labels the session with the peer it came from (`varnick-origin`), or with none (`k=` removes a label): a pane moved into another tab takes that tab's origin
+    /// (`PaneMove.origin`). False when zmx refused, as when the session is gone.
+    public static func setOrigin(_ name: String, to peer: String?) -> Bool {
+        run(["set", name, "\(originKey)=\(peer ?? "")"]) != nil
+    }
+
     /// Gives control back to the session's host: no label names a Mac (`k=` removes a label), then every
     /// client is detached, in that order like a take over, so a client that sees its exit finds the
     /// session labelled for nobody else. False when zmx refused the label, as when the session is gone.

@@ -432,6 +432,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case .backToSearch where !inPanel: model.askForNewTab(in: surface)
         case .newWindow: model.newWindow()
         case .moveTabToWindow where inSession: model.askMove()
+        case .movePane where inSession: model.askMovePane()
         case .closeTabWindow: return model.closeKeyWindow()
         // Swallowed with only one window up, as ⌘⇧[ is with one tab: the key must not reach the pane.
         case .nextWindow: model.focusWindow(by: 1)
