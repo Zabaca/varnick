@@ -2,7 +2,7 @@
 problem: panes-cant-leave-their-tab
 title: Move a pane to any tab of the machine it runs on, by key and then by drag, and into a tab of its own anywhere
 summary: Recommended. A pane moves to another tab without ending, and the tab it leaves closes if the pane was its last. Three slices. First Move pane (⌘⌥⇧N), a picker of this Mac's other tabs, new tabs and new windows. Then a drag by the grip into a tab in any window, onto a strip as a tab of its own, or onto the desktop as a new window, with the zones the drag within a tab already shows. Then paired machines, through one new request, so a machine's tabs give and take panes among themselves. A pane never joins a tab of another machine; that drop is refused with the reason. Any pane can still become a tab of its own in any window here, since windows are this Mac's.
-status: accepted
+status: in-progress
 ---
 
 Accepted by the user on 2026-12-08 ("so possible to do it in the same machine, and refuse on another. right?" … "ok lets go"), with the plan's recommendations on the open questions taken as offered and not objected to: an emptied tab's history joins the target tab's; ↩ lands the pane beside the target tab's focused pane and ⇧↩ below it; the grip shows on a tab's only pane; a drop on the centre of a pane in another tab swaps the two; the default key for Move pane is ⌘⌥⇧N.
@@ -240,3 +240,17 @@ The keys:
   - a Chromium page survives the move into another window;
   - a paired Mac viewing would show a stale or doubled pane without the fix;
   - the origin label can be set with zmx's `set`.
+
+## Built differently from this text
+
+Where the build of slice 1 on branch `move-pane` went past or away from what is written above, and why:
+
+- **An arrival check.** A second after a move, a pane that should be drawn in a window that is up and has no window of its own says so on the pane and in the log, so a Chromium page that didn't survive the move into another window shows as a refusal, not a blank pane.
+- **A zmx label note.** When `zmx set` won't write the new origin, the pane says so for 20 seconds and the log does, since a tab made for another machine then wouldn't end whole when that machine closes it.
+- **A refusal for a layout that can't take the pane.** The target's tree is built before anything is touched; when it can't be, nothing moves and the pane says so.
+- **No "new tab" row in the window of a one-pane tab.** The pane is already a tab of its own there; the row would move nothing.
+- **Closing, run and voice tabs are left out of the list,** not listed as refused: a tab being closed, a run nobody opened and the voice session's are not tabs the user moves a pane into.
+- **A tab of its own keeps the pane's origin.** The spec says a moved pane takes the target tab's origin; a tab of its own has no pane to take one from, and the tab that moves whole (a one-pane tab) keeps its own, so the pane in a tab of its own does the same.
+- **A one-pane tab's lock refuses the move too.** The spec leaves a locked tab's own pane unsaid; Move tab, which the refusal points to, moves the whole tab.
+- **A paired Mac follows a pane only when the host lists it running in another tab,** and never for a tab still waiting for its host id: a session resumed there is listed idle first, and the tab made for it has no listing yet.
+- **The emptied tab's history goes after the target's own,** not merged newest first: the moved conversation first, then the target's, then the source's, up to the cap of 50. What the cap drops is in no tab's history, since the source tab is dropped, and search's `session_tabs` keeps naming that tab.

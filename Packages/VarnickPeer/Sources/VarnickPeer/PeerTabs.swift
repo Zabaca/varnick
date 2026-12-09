@@ -123,6 +123,18 @@ public struct PeerLayout: Codable, Equatable, Sendable {
         return .split(axis: axis, fraction: 0.5, first ? .leaf(moved) : rest, first ? rest : .leaf(moved))
     }
 
+    /// `new`, a pane this layout doesn't hold (one from another tab), put beside `target` at half along `axis`: first or second. Nil when `target` isn't in the layout or `new` is.
+    public func adding(_ new: String, beside target: String, axis: String, first: Bool) -> PeerLayout? {
+        guard !panes.contains(new), panes.contains(target) else { return nil }
+        return replacing(target) { leaf in .split(axis: axis, fraction: 0.5, first ? .leaf(new) : leaf, first ? leaf : .leaf(new)) }
+    }
+
+    /// `new` put along a whole side of the layout at half of it, the layout as it was in the other half. Nil when the layout holds it already.
+    public func adding(_ new: String, alongAxis axis: String, first: Bool) -> PeerLayout? {
+        guard !panes.contains(new) else { return nil }
+        return .split(axis: axis, fraction: 0.5, first ? .leaf(new) : self, first ? self : .leaf(new))
+    }
+
     private func replacing(_ target: String, with make: (PeerLayout) -> PeerLayout) -> PeerLayout {
         if let pane { return pane == target ? make(self) : self }
         return PeerLayout(axis: axis, fraction: fraction, parts: parts?.map { $0.replacing(target, with: make) })

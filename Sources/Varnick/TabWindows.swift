@@ -225,17 +225,23 @@ struct WindowCloseButton: View {
 
 // MARK: - The move picker
 
-/// Where a tab can be moved to.
+/// Where a tab or a pane can be moved to.
 enum MoveTarget: Equatable {
     case newWindow(TabWindowPlacement.Display)
     case window(TabSurface)
     case panel
+    /// A pane's: another tab, beside or below its focused pane.
+    case tab(ClaudeTab)
+    /// A pane's: a tab of its own in a window, the panel's strip included.
+    case newTab(TabSurface)
 
     static func == (lhs: MoveTarget, rhs: MoveTarget) -> Bool {
         switch (lhs, rhs) {
         case (.newWindow(let a), .newWindow(let b)): a == b
         case (.window(let a), .window(let b)): a === b
         case (.panel, .panel): true
+        case (.tab(let a), .tab(let b)): a === b
+        case (.newTab(let a), .newTab(let b)): a === b
         default: false
         }
     }
@@ -246,12 +252,24 @@ struct MoveRow {
     let target: MoveTarget
     let title: String
     let detail: String
+    /// Why choosing the row does nothing (another machine controls the tab): shown in place of the detail, and choosing it beeps.
+    var refusal: String?
 }
 
-/// The picker Move tab to a window opens over the tab (the shortcut as bound): a list of where to move it, built like the split picker, an overlay and never a window.
+/// The picker Move tab to a window or Move pane opens over the tab (the shortcut as bound): a list of where to move it, built like the split picker, an overlay and never a window.
+/// One state for both, so every guard that holds back keys, dividers, drags, Panel access and the window-focus keys while the one is up holds for the other.
 struct MovePicker {
+    /// What the picker moves: the whole tab it is over, or that tab's focused pane.
+    enum Subject {
+        case tab
+        case pane(ClaudeSession)
+    }
+
     let tab: ClaudeTab
+    var subject = Subject.tab
     let targets: [MoveRow]
+
+    var pane: ClaudeSession? { if case .pane(let pane) = subject { pane } else { nil } }
 }
 
 struct MovePickerView: View {
@@ -262,36 +280,25 @@ struct MovePickerView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "macwindow.on.rectangle").foregroundStyle(.secondary)
-                Text("Move this tab to…").font(.system(size: 13, weight: .semibold))
+                Text(picker.pane == nil ? "Move this tab to…" : "Move this pane to…").font(.system(size: 13, weight: .semibold))
             }
-            VStack(spacing: 2) {
-                ForEach(Array(picker.targets.enumerated()), id: \.offset) { i, item in
-                    Button { model.finishMove(item.target) } label: {
-                        HStack(spacing: 8) {
-                            Text(i < 9 ? "\(i + 1)" : " ")
-                                .font(.system(size: 10.5, weight: .medium))
-                                .frame(minWidth: 18, minHeight: 18)
-                                .background(Theme.tileFill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                                .foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(item.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                                if !item.detail.isEmpty {
-                                    Text(item.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .frame(width: 360, alignment: .leading)
-                        .background(i == model.moveSelection ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+            // A pane's list holds every tab and window: it scrolls past a screenful and follows the selection.
+            if picker.targets.count > Self.visibleRows {
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) { list }
+                        .frame(height: Self.rowHeight * CGFloat(Self.visibleRows))
+                        .onChange(of: model.moveSelection) { _, now in proxy.scrollTo(now) }
                 }
+            } else {
+                list
             }
             HStack(spacing: 12) {
-                KeyHint(label: "Move", keys: ["↩"])
+                if picker.pane == nil {
+                    KeyHint(label: "Move", keys: ["↩"])
+                } else {
+                    KeyHint(label: "Beside", keys: ["↩"])
+                    KeyHint(label: "Below", keys: ["⇧", "↩"])
+                }
                 KeyHint(label: "Cancel", keys: ["esc"])
             }
             .font(.system(size: 11))
@@ -301,6 +308,41 @@ struct MovePickerView: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 20, y: 8)
     }
+
+    private var list: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(picker.targets.enumerated()), id: \.offset) { i, item in
+                Button { model.finishMove(item) } label: {
+                    HStack(spacing: 8) {
+                        Text(i < 9 ? "\(i + 1)" : " ")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(Theme.tileFill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(item.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                                .foregroundStyle(item.refusal == nil ? .primary : .secondary)
+                            if let detail = item.refusal ?? (item.detail.isEmpty ? nil : item.detail) {
+                                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(width: 360, alignment: .leading)
+                    .background(i == model.moveSelection ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .id(i)
+            }
+        }
+    }
+
+    private static let visibleRows = 9
+    /// A row's height with its detail line: 5 pt above and below, 12.5 pt and 11 pt text, 1 pt between, 2 pt between rows.
+    private static let rowHeight: CGFloat = 40
 }
 
 // MARK: - The model's side
@@ -558,36 +600,77 @@ extension LauncherModel {
         pendingMove = MovePicker(tab: tab, targets: targets)
     }
 
-    /// Keys while the move picker is up: ↑ and ↓ move, ↩ picks, esc cancels, 1 to 9 pick that row.
+    /// The picker over the key window's focused pane (Move pane): every other tab of this Mac, a new tab in each window and a new window on each display, as `PaneMove.rows` lists
+    /// them. A pane that can't be moved says why on itself and opens nothing.
+    func askMovePane() {
+        guard showsTerminal, let tab = activeTab else { return }
+        let moved = tab.focused
+        let from = surface(of: tab)
+        from.strip.closeList()
+        pendingSplit = nil
+        let source = moveFacts(of: tab)
+        if let reason = PaneMove.refusal(of: source, pane: moved.label, machine: tab.host.map { PeerManager.shared.name(of: $0) }) { return moved.showRefusal(reason) }
+        let byID = Dictionary(shownTabs.map { (ObjectIdentifier($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let displays = Self.currentDisplays()
+        let here = displayID(of: from)
+        func screen(of surface: TabSurface) -> String { surface.window?.screen?.localizedName ?? "a display" }
+        let rows = PaneMove.rows(moving: source.id, tabs: shownTabs.map(moveFacts(of:)), windows: [nil] + windowSurfaces.map(\.id), keyWindow: from.id, displays: displays.map(\.id))
+        let targets = rows.compactMap { row -> MoveRow? in
+            switch row.target {
+            case .tab(let id):
+                guard let other = byID[id] else { return nil }
+                let home = surface(of: other), count = other.sessions.count
+                return MoveRow(target: .tab(other), title: other.name ?? other.focused.label,
+                               detail: "\(home.isPanel ? "The panel" : "Window on \(screen(of: home))") · \(count) pane\(count == 1 ? "" : "s")", refusal: row.refusal)
+            case .newTab(let window):
+                guard let home = window == nil ? panelSurface : windowSurfaces.first(where: { $0.id == window }) else { return nil }
+                return MoveRow(target: .newTab(home), title: home.isPanel ? "New tab in the panel" : "New tab in the window on \(screen(of: home))",
+                               detail: home.shown.map { "showing " + ($0.name ?? $0.focused.label) } ?? "empty")
+            case .newWindow(let id):
+                guard let display = displays.first(where: { $0.id == id }) else { return nil }
+                return MoveRow(target: .newWindow(display), title: "New window on \(display.name)", detail: display.id == here ? "this display" : "")
+            }
+        }
+        // The first tab that can take the pane is preselected.
+        moveSelection = targets.firstIndex { $0.refusal == nil } ?? 0
+        pickerSurface = from
+        pendingMove = MovePicker(tab: tab, subject: .pane(moved), targets: targets)
+    }
+
+    /// Keys while the move picker is up: ↑ and ↓ move, ↩ picks, esc cancels, 1 to 9 pick that row. For a pane ↩ puts it beside the target tab's focused pane and ⇧↩ below it.
     func moveKey(_ event: NSEvent) {
         guard let picker = pendingMove else { return }
         switch Int(event.keyCode) {
         case kVK_Escape: finishMove(nil)
         case kVK_Return, kVK_ANSI_KeypadEnter:
             guard picker.targets.indices.contains(moveSelection) else { return NSSound.beep() }
-            finishMove(picker.targets[moveSelection].target)
+            finishMove(picker.targets[moveSelection], below: event.modifierFlags.contains(.shift))
         case kVK_UpArrow: moveSelection = max(moveSelection - 1, 0)
         case kVK_DownArrow: moveSelection = max(min(moveSelection + 1, picker.targets.count - 1), 0)
         default:
             let typed = event.modifierFlags.isDisjoint(with: [.command, .control]) ? event.charactersIgnoringModifiers ?? "" : ""
             if let digit = Int(typed), (1...9).contains(digit), picker.targets.indices.contains(digit - 1) {
-                finishMove(picker.targets[digit - 1].target)
+                finishMove(picker.targets[digit - 1])
             } else {
                 NSSound.beep()
             }
         }
     }
 
-    /// Moves the tab the picker was opened on to `target`, or closes the picker (nil).
-    func finishMove(_ target: MoveTarget?) {
+    /// Moves what the picker was opened on (the tab, or its focused pane) to the row, or closes the picker (nil). A row another machine controls is listed with its reason and
+    /// does nothing but beep: the picker stays up for another choice.
+    func finishMove(_ row: MoveRow?, below: Bool = false) {
         guard let picker = pendingMove else { return }
+        if row?.refusal != nil { return NSSound.beep() }
         pendingMove = nil
         pickerSurface = nil
-        guard let target else { return picker.tab.focus(picker.tab.focused) }
+        guard let target = row?.target else { return picker.tab.focus(picker.tab.focused) }
+        if let pane = picker.pane { return movePane(pane, from: picker.tab, to: target, below: below) }
         switch target {
         case .panel: move(picker.tab, to: panelSurface)
         case .window(let surface): move(picker.tab, to: surface)
         case .newWindow(let display): move(picker.tab, to: openWindow(on: display))
+        case .tab, .newTab: break
         }
     }
 

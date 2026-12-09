@@ -86,7 +86,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     case backToSearch, newTerminalTab, renameTab, endPane, doneSession, restartSession, paste, previousTab, nextTab, toggleFiles, sessionBoard
     case newWindow, moveTabToWindow, closeTabWindow, nextWindow, previousWindow
     case splitSideBySide, splitStacked, focusLeft, focusDown, focusUp, focusRight
-    case swapLeft, swapDown, swapUp, swapRight, maximizePane
+    case swapLeft, swapDown, swapUp, swapRight, maximizePane, movePane
     case webAddress, webReload
     case fontBigger, fontSmaller, fontReset
 
@@ -98,7 +98,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
     var isSwap: Bool { self == .swapLeft || self == .swapDown || self == .swapUp || self == .swapRight }
 
     /// A default added after users bound keys: it takes no key a user already gave another action (`Settings.combo`).
-    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .recordCall || self == .maximizePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow }
+    var yieldsDefaultToUserKeys: Bool { isSwap || self == .toggleVoiceMode || self == .recordCall || self == .maximizePane || self == .movePane || self == .newWindow || self == .moveTabToWindow || self == .nextWindow || self == .previousWindow }
 
     /// Not offered now: the Outline's shortcut while its switch is off. A hidden action keeps its binding but takes no key and counts in no conflict, so
     /// binding its keys to another action leaves it as it was.
@@ -140,6 +140,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .swapUp: "Swap with pane above"
         case .swapRight: "Swap with pane right"
         case .maximizePane: "Maximize / restore the focused pane"
+        case .movePane: "Move the focused pane to another tab, or into a tab of its own"
         case .webAddress: "Edit address (web pane)"
         case .webReload: "Reload (web pane)"
         case .fontBigger: "Bigger text"
@@ -154,7 +155,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .backToSearch, .newTerminalTab, .renameTab, .endPane, .doneSession, .restartSession, .paste, .previousTab, .nextTab, .toggleFiles, .sessionBoard,
              .newWindow, .moveTabToWindow, .closeTabWindow, .nextWindow, .previousWindow: "Tabs"
         case .splitSideBySide, .splitStacked, .focusLeft, .focusDown, .focusUp, .focusRight,
-             .swapLeft, .swapDown, .swapUp, .swapRight, .maximizePane: "Splits"
+             .swapLeft, .swapDown, .swapUp, .swapRight, .maximizePane, .movePane: "Splits"
         case .webAddress, .webReload: "Web"
         case .fontBigger, .fontSmaller, .fontReset: "Terminal"
         }
@@ -197,6 +198,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .swapUp: KeyCombo(keyCode: kVK_ANSI_K, [.command, .control, .shift])
         case .swapRight: KeyCombo(keyCode: kVK_ANSI_L, [.command, .control, .shift])
         case .maximizePane: KeyCombo(keyCode: kVK_Return, [.command, .shift])
+        case .movePane: KeyCombo(keyCode: kVK_ANSI_N, [.command, .option, .shift])
         case .webAddress: KeyCombo(keyCode: kVK_ANSI_L, .command)
         case .webReload: KeyCombo(keyCode: kVK_ANSI_R, .command)
         case .fontBigger: KeyCombo(keyCode: kVK_ANSI_Equal, .command)
