@@ -128,8 +128,8 @@ expect("a source that isn't there lists nothing", PaneMove.rows(moving: 99, tabs
 // MARK: Why a pane can't be moved
 
 expect("a pane of this Mac's tab can", PaneMove.refusal(of: tab(1, nil), pane: "Claude", machine: nil) == nil)
-let remote = PaneMove.refusal(of: tab(1, nil, host: "peer-id"), pane: "build", machine: "Mac-B")
-expect("a pane of another machine's tab is refused with a sentence naming the Mac and the way out", remote?.contains("Mac-B") == true && remote?.contains("Move tab") == true, "\(String(describing: remote))")
+expect("so can a pane of another machine's tab (slice 3): the machine it runs on is no reason", PaneMove.refusal(of: tab(1, nil, host: "peer-id"), pane: "build", machine: "Mac-B") == nil)
+expect("and its lock is read the same way: a tab this Mac doesn't control, or one a move is on its way for, says why", PaneMove.refusal(of: tab(1, nil, host: "peer-id", lock: "Take over to change this tab."), pane: "build", machine: "Mac-B") == "Take over to change this tab.")
 expect("a locked tab says its own reason", PaneMove.refusal(of: tab(1, nil, lock: "Take over to change this tab."), pane: "x", machine: nil) == "Take over to change this tab.")
 expect("a tab closing says so", PaneMove.refusal(of: tab(1, nil, unavailable: true), pane: "x", machine: nil)?.isEmpty == false)
 
@@ -142,8 +142,11 @@ func joins(_ from: PaneMove.TabFacts<Int>, _ into: PaneMove.TabFacts<Int>) -> St
 expect("a pane of this Mac joins another of this Mac's tabs", joins(tab(1, nil), tab(2, w1)) == nil)
 let acrossMachines = joins(tab(1, nil), tab(2, w1, host: "peer-id"))
 expect("it can't join another machine's tab, and the sentence says it runs on this Mac and where a drop does work", acrossMachines == "Claude runs on this Mac: it can join only this Mac's tabs. Drop it on a strip to give it a tab of its own.", "\(String(describing: acrossMachines))")
-expect("a pane of another machine's tab is refused before the target is looked at", joins(tab(1, nil, host: "peer-id"), tab(2, w1))?.contains("Mac-B") == true)
-expect("so is one that goes to a tab of the same other machine, until slice 3", joins(tab(1, nil, host: "peer-id"), tab(2, w1, host: "peer-id")) != nil)
+let hostPaneHere = joins(tab(1, nil, host: "peer-id"), tab(2, w1))
+expect("a pane of another machine's tab can't join one of this Mac's: the sentence names the Mac it runs on and where a drop does work", hostPaneHere == "Claude runs on Mac-B: it can join only Mac-B's tabs. Drop it on a strip to give it a tab of its own.", "\(String(describing: hostPaneHere))")
+expect("one that goes to a tab of the same other machine can (slice 3)", joins(tab(1, nil, host: "peer-id"), tab(2, w1, host: "peer-id")) == nil)
+expect("a pane of one machine can't join a tab of a third", joins(tab(1, nil, host: "peer-id"), tab(2, w1, host: "other-id"))?.contains("only Mac-B's tabs") == true)
+expect("a locked tab of the other machine says why, as one of this Mac's does", joins(tab(1, nil, host: "peer-id"), tab(2, w1, host: "peer-id", lock: "Take over to change this tab.")) == "Take over to change this tab.")
 expect("a locked target says why", joins(tab(1, nil), tab(2, w1, lock: "Take over to change this tab.")) == "Take over to change this tab.")
 expect("a locked source says why, whatever the target", joins(tab(1, nil, lock: "Take over to change this tab."), tab(2, w1)) == "Take over to change this tab.")
 expect("a target that is closing takes nothing", joins(tab(1, nil), tab(2, w1, unavailable: true)) != nil)
@@ -231,6 +234,39 @@ let toUnopenedSwap = [PaneMove.HostMove(pane: a, from: "T1", to: "T9"), PaneMove
 expect("a tab that gives its only pane to a tab not open here and takes one stays; the one that only gives goes",
        PaneMove.hostEmptied(open: [(tab: "T1", panes: [a], others: 0), (tab: "T2", panes: [c], others: 0)], moves: toUnopenedSwap) == ["T2"])
 expect("a tab no move leaves is never emptied", PaneMove.hostEmptied(open: [(tab: "T2", panes: [], others: 0)], moves: oneWay).isEmpty)
+
+// MARK: What a viewing Mac asks a host
+
+let hostTab = "11111111-0000-0000-0000-000000000001"
+func wired(_ ask: PeerMoveAsk) -> PeerMoveAsk? { PeerJSON.decode(PeerMoveAsk.self, from: PeerJSON.line(ask)) }
+let places: [PaneMove.Place] = [.beside(b, axis: row, first: false), .beside(c.uppercased(), axis: col, first: true), .band(axis: col, first: false), .band(axis: row, first: true), .swap(with: d)]
+for place in places {
+    let back = wired(PeerMoveAsk(into: hostTab, place: place))?.plan
+    let lowered: PaneMove.Place = switch place {
+    case .beside(let pane, let axis, let first): .beside(pane.lowercased(), axis: axis, first: first)
+    case .band, .swap: place
+    }
+    expect("an ask for a tab and a place survives the wire and reads back as the place: \(place)", back == .join(tab: hostTab, place: lowered), "\(String(describing: back))")
+}
+expect("an ask with no tab is a tab of its own, and survives the wire", wired(PeerMoveAsk(into: nil, place: nil))?.plan == .newTab)
+expect("a tab and no place is no plan", PeerMoveAsk(into: hostTab, place: nil).plan == nil)
+expect("a place and no tab is no plan", PeerMoveAsk(into: nil, place: .band(axis: row, first: false)).plan == nil)
+expect("a tab that isn't an id is no plan", PeerMoveAsk(into: "tab", place: .band(axis: row, first: false)).plan == nil)
+expect("a place that names a pane that isn't an id is no plan", PeerMoveAsk(into: hostTab, place: .swap(with: "pane")).plan == nil && PeerMoveAsk(into: hostTab, place: .beside("pane", axis: row, first: false)).plan == nil)
+expect("an axis the layouts don't have is no plan", PeerMoveAsk(into: hostTab, place: .band(axis: "diagonal", first: false)).plan == nil && PeerMoveAsk(into: hostTab, place: .beside(b, axis: "", first: false)).plan == nil)
+expect("a place the build doesn't know is no plan", PeerJSON.decode(PeerMoveAsk.self, from: "{\"into\":\"\(hostTab)\",\"place\":\"corner\"}")?.plan == nil)
+expect("a pane already in the tab it was to join, or alone when it was to be a tab of its own, is where the ask put it",
+       PaneMove.alreadyMoved(into: hostTab.uppercased(), now: hostTab, panes: 3) && PaneMove.alreadyMoved(into: nil, now: a, panes: 1))
+expect("one in another tab, or in a tab of several when it was to be alone, is not", !PaneMove.alreadyMoved(into: hostTab, now: a, panes: 1) && !PaneMove.alreadyMoved(into: nil, now: a, panes: 2))
+var moveRequest = PeerRequest(.movePane)
+moveRequest.tab = a
+moveRequest.pane = b
+moveRequest.move = PeerMoveAsk(into: hostTab, place: .band(axis: row, first: true))
+let decodedMove = PeerJSON.decode(PeerRequest.self, from: PeerJSON.line(moveRequest))
+expect("a move request carries its ask", decodedMove?.op == .movePane && decodedMove?.move == moveRequest.move && decodedMove?.tab == a && decodedMove?.pane == b)
+expect("it is a Mac's alone: a listed device is refused it", PeerProtocol.isMacsOnly(.movePane))
+expect("an older build doesn't know the operation, so it answers Unknown request and reads no field of it", PeerJSON.decode(PeerRequest.self, from: "{\"v\":35,\"op\":\"movePaneNext\"}") == nil)
+expect("and the request needed no protocol bump", PeerProtocol.version == 35 && !PeerProtocol.answersAnyVersion(.movePane))
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-move: \(failures) of \(cases) cases failed\n".utf8))

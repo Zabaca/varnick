@@ -626,7 +626,7 @@ extension LauncherModel {
         let displays = Self.currentDisplays()
         let here = displayID(of: from)
         func screen(of surface: TabSurface) -> String { surface.window?.screen?.localizedName ?? "a display" }
-        let rows = PaneMove.rows(moving: source.id, tabs: inSpace.map(moveFacts(of:)), windows: currentSpaceWindows.map(\.id), keyWindow: from.id, displays: displays.map(\.id))
+        let rows = PaneMove.rows(moving: source.id, tabs: inSpace.map { moveFacts(of: $0) }, windows: currentSpaceWindows.map(\.id), keyWindow: from.id, displays: displays.map(\.id))
         let targets = rows.compactMap { row -> MoveRow? in
             switch row.target {
             case .tab(let id):

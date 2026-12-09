@@ -73,7 +73,7 @@ Varnick's view, an **Overlay**, of what Varnick's memory is made of, opened by â
 _Avoid_: Memory view, task manager, process list, Activity Monitor
 
 **Pane**:
-One box inside a tab, showing a session, a terminal, a web page, a **Custom app**, a file or the live **Transcript**. It moves to another tab of the machine it runs on, or into a tab of its own, without ending (today a pane of this Mac's, by the Move pane picker or by dragging its grip into another tab, a strip or a window of its own; a pane never joins a tab of another machine). The tab it leaves closes if it was the last, ending nothing: it is in no Recent, ended card or Completed, and its **Tab history** joins the target's.
+One box inside a tab, showing a session, a terminal, a web page, a **Custom app**, a file or the live **Transcript**. It moves to another tab of the machine it runs on, or into a tab of its own, without ending (by the Move pane picker or by dragging its grip into another tab, a strip or a window of its own; a paired machine's pane is moved by that machine, which the Mac in control of its tabs asks, and it never joins a tab of another machine). The tab it leaves closes if it was the last, ending nothing: it is in no Recent, ended card or Completed, and its **Tab history** joins the target's.
 _Avoid_: Window, view, leaf
 
 **Program**:

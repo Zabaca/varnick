@@ -145,6 +145,9 @@ final class LauncherModel: ObservableObject {
     /// doesn't undo it, and how many such changes are still waiting on the host: no listing is believed meanwhile.
     var layoutActedAt: [UUID: Date] = [:]
     var layoutPending: [UUID: Int] = [:]
+    /// The tabs of a paired Mac that a move of a pane is on its way to the host for (`moveOnHost`): the layout lock holds them, so nothing else is asked of the host about them and a second
+    /// move isn't started, until the host answers. Never saved.
+    var movingOnHost: Set<UUID> = []
     /// What a request to a paired Mac about one of its tabs is doing or why it failed, by tab id, for the row or card of the tab to say: a reopen
     /// of a closed tab, or a Done on an open one (ADR 0045). A tab has one at a time.
     @Published private(set) var hostAsk: [UUID: HostAskState] = [:]
@@ -3912,7 +3915,7 @@ final class LauncherModel: ObservableObject {
 
     /// Nil when the asker is in control of the tab: every running Claude and terminal pane of it names the asker, a tab being one machine's
     /// whole. Only that machine changes its layout (ADR 0034), so the host checks it whatever the asker believes. Else the refusal.
-    private func refusalUnlessControlled(_ tab: ClaudeTab, by peer: String) async -> PeerReply? {
+    func refusalUnlessControlled(_ tab: ClaudeTab, by peer: String) async -> PeerReply? {
         let labels = await runningLabels(of: tab)
         guard !labels.isEmpty else { return .failure("Nothing in that tab is running to take: only \(PeerIdentity.name ?? "this Mac") changes it") }
         guard Self.allName(peer, in: labels) else { return .failure("That tab isn't controlled by the machine that asked: take it over") }

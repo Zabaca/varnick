@@ -16,9 +16,9 @@ public enum PeerProtocol {
     public static func answersAnyVersion(_ op: PeerOp) -> Bool { op == .upgrade || op == .restart }
 
     /// The requests a listed device is refused, whatever else it may ask: the search sync's `rows` and `pages`, `transcripts`, `arrange`, the five automation requests a Mac
-    /// sends a headless host, `openTab` (option 07 of `sessions-cant-start-sessions-in-other-projects`: a device does not start sessions this way), and the two frozen maintenance requests (ADR 0011). Every other request is a device's to send, and `PeerRelay` lets it.
+    /// sends a headless host, `openTab` (option 07 of `sessions-cant-start-sessions-in-other-projects`: a device does not start sessions this way), `movePane` (a device does not rearrange a host's panes), and the two frozen maintenance requests (ADR 0011). Every other request is a device's to send, and `PeerRelay` lets it.
     public static func isMacsOnly(_ op: PeerOp) -> Bool {
-        op == .rows || op == .pages || op == .transcripts || op == .arrange || op == .openTab || isAutomationRequest(op) || isMessageRequest(op) || isHostMessageRequest(op) || answersAnyVersion(op)
+        op == .rows || op == .pages || op == .transcripts || op == .arrange || op == .openTab || op == .movePane || isAutomationRequest(op) || isMessageRequest(op) || isHostMessageRequest(op) || answersAnyVersion(op)
     }
 
     /// The two requests of messages to a headless host (option 07 of `sessions-cant-reach-each-other-reliably`, no protocol bump), for a listed Mac only: the host's
@@ -223,6 +223,9 @@ public enum PeerOp: String, Codable, Sendable, CaseIterable {
     /// A session on a Mac opened a tab on the receiving machine (`PeerRequest.open`, `PeerOpenTabAsk`; option 07 of `sessions-cant-start-sessions-in-other-projects`, no protocol bump): one of its
     /// Projects its Claude Code trusts, started at once and labelled for the asker, with the opener's note. For a listed Mac only; a build that does not know it answers "Unknown request".
     case openTab
+    /// A pane of a tab of the host moves to another tab of the host, or into a tab of its own (`tab`, `pane`, `move`; option 01 of `panes-cant-leave-their-tab`, slice 3, no protocol bump): the machine
+    /// in control of both tabs asks, and the host makes the move as its own user's would (`PaneMove`). For a listed Mac only, never a device; a build that does not know it answers "Unknown request".
+    case movePane
 }
 
 /// What kind of machine answers an `upgrade`.
@@ -864,6 +867,8 @@ public struct PeerRequest: Codable, Sendable {
     public var collect: PeerCollectAsk?
     /// OpenTab: the tab to open.
     public var open: PeerOpenTabAsk?
+    /// MovePane: where the pane of `tab` named by `pane` goes.
+    public var move: PeerMoveAsk?
     /// Done: refuse unless every running pane of the tab names the asker and no Claude session in it is mid-turn (option 07 of `sessions-cant-start-sessions-in-other-projects`),
     /// which a session's `tab_done` on a tab hosted elsewhere sets. Nil or false is the Done of ADR 0045, which a host carries out without asking.
     public var unlessBusy: Bool?
@@ -893,6 +898,7 @@ public struct PeerReply: Codable, Sendable {
     /// Start and agents: the folder the session runs in, or the agents were read from.
     public var folder: String?
     /// Start and resume: the tab the host put the session in, which the asker's tab takes the id of (ADR 0032).
+    /// MovePane (no protocol bump): the tab the host made for the pane, when it was asked for a tab of its own; also the tab a pane asked for one is already alone in.
     public var tab: String?
     /// Status, by zmx session name.
     public var sessions: [String: PeerSessionStatus]?
