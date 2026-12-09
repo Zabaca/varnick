@@ -192,7 +192,8 @@
     const stores = new Map();
     const overlays = new Map();
     const uiKey = () => "k-mark-ui:" + win.location.pathname;
-    const ui = { on: true, tool: "pen", colour: "red", hide: false, notes: true, open: true, last: false, stylus: false };
+    const ui = { on: true, tool: "pen", colour: "red", hide: false, notes: true, last: false, stylus: false };
+    let menuOpen = false; // the view menu, never kept
 
     // Where a note's box goes: beside its pin, on the side with more room, and never over the pin. A box the user moved keeps where it was dropped (`saved`, fractions of the
     // element). Sizes and places are in pixels of the marked element.
@@ -369,7 +370,7 @@
       e = { pin, box, grip, words, m: null, faint };
       o.notes.set(id, e);
       if (faint) { pin.setAttribute("data-last", "true"); box.setAttribute("data-last", "true"); return e; }
-      words.addEventListener("input", () => { e.m.t = words.value; save(o.s); place(); });
+      words.addEventListener("input", () => { e.m.t = words.value; save(o.s); place(); sync(); });
       words.addEventListener("focus", () => { typing = e; });
       words.addEventListener("blur", () => {
         if (typing === e) typing = null;
@@ -511,16 +512,67 @@
       o.box.addEventListener("pointercancel", end);
     }
 
-    // The bar: floats at the bottom centre, buttons only, and folds down to a handle.
-    function button(label, title, what, onClick) {
+    // The bar: floats at the bottom centre, buttons only. Off, it is the one Mark button (and Send, while marks wait); on, the rest opens beside it in one row, which may wrap on a narrow screen.
+    const ICONS = {
+      pen: ["M4 20l4-1L19 8l-3-3L5 16l-1 4z", "M14 7l3 3"],
+      note: ["M5 5h14v11h-8l-4 3v-3H5V5z", "M9 9h6M9 12h4"],
+      undo: ["M9 6L5 10l4 4", "M5 10h9a5 5 0 010 10h-3"],
+      clear: ["M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"],
+      eye: ["M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z", "M12 9a3 3 0 100 6 3 3 0 000-6z"],
+      send: ["M4 12l16-8-6 16-3-7-7-1z"],
+    };
+    function icon(name) {
+      const svg = doc.createElementNS(SVG, "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("data-mk", "icon");
+      for (const d of ICONS[name]) {
+        const path = doc.createElementNS(SVG, "path");
+        path.setAttribute("d", d);
+        svg.append(path);
+      }
+      // The eye is struck through while the marks are hidden (the stylesheet shows the stroke).
+      if (name === "eye") {
+        const slash = doc.createElementNS(SVG, "path");
+        slash.setAttribute("d", "M4 4l16 16");
+        slash.setAttribute("data-mk", "slash");
+        svg.append(slash);
+      }
+      return svg;
+    }
+    // A button with a word, an icon or both. One with only an icon is named for a screen reader by its `name`.
+    function button(what, title, onClick, { name, label, art } = {}) {
       const b = doc.createElement("button");
       b.setAttribute("type", "button");
       b.setAttribute("data-mk", what);
       b.setAttribute("title", title);
-      b.textContent = label;
+      if (name) b.setAttribute("aria-label", name);
+      if (art) b.append(icon(art));
+      if (label) {
+        const words = doc.createElement("span");
+        words.textContent = label;
+        b.append(words);
+      }
       b.addEventListener("click", onClick);
       return b;
     }
+    // A switch of the view menu: its words, and on the right whether it is on.
+    function setting(what, title, label, onClick) {
+      const b = button(what, title, onClick, { label });
+      const state = doc.createElement("span");
+      state.setAttribute("data-mk", "state");
+      b.append(state);
+      b.state = state;
+      return b;
+    }
+    const group = (what, name, ...parts) => {
+      const g = doc.createElement("span");
+      g.setAttribute("data-mk", what);
+      g.setAttribute("role", "group");
+      g.setAttribute("aria-label", name);
+      g.append(...parts);
+      return g;
+    };
     function build() {
       sheet = doc.createElement("link");
       sheet.setAttribute("rel", "stylesheet");
@@ -532,16 +584,15 @@
       root.setAttribute("class", "k-mk");
       root.hidden = true;
       const b = {};
-      b.mark = button("Mark", "Turn marking on or off", "mark", () => set({ on: !ui.on, hide: ui.on ? ui.hide : false }));
-      b.pen = button("Pen", "Draw", "pen", () => set({ on: true, tool: "pen", hide: false }));
-      b.note = button("Note", "Click a spot and type", "note", () => set({ on: true, tool: "note", hide: false }));
+      b.mark = button("mark", "Turn marking on or off", () => set({ on: !ui.on, hide: ui.on ? ui.hide : false }), { label: "Mark", art: "pen" });
+      b.pen = button("pen", "Pen: draw", () => set({ on: true, tool: "pen", hide: false }), { name: "Pen", art: "pen" });
+      b.note = button("note", "Note: click a spot and type", () => set({ on: true, tool: "note", hide: false }), { name: "Note", art: "note" });
       b.ink = INK.map((c) => {
-        const x = button("", c, "ink", () => set({ colour: c }));
+        const x = button("ink", c, () => set({ colour: c }), { name: c });
         x.setAttribute("data-c", c);
-        x.setAttribute("aria-label", c);
         return x;
       });
-      b.undo = button("Undo", "Take back the last mark", "undo", undo);
+      b.undo = button("undo", "Undo: take back the last mark", undo, { name: "Undo", art: "undo" });
       // A press ends at its own click, or at the next pointerdown or keydown anywhere (a press let go off the button has no click), so an Undo from the keyboard later is a new one. No timer: a tap's
       // blur and click may come a task after its pointerup.
       b.undo.addEventListener("pointerdown", (start) => {
@@ -555,50 +606,76 @@
         doc.addEventListener("pointerdown", over, true);
         doc.addEventListener("keydown", over, true);
       });
-      b.clear = button("Clear", "Remove every mark; Undo brings them back", "clear", clear);
-      b.hide = button("Hide", "Hide or show the marks", "hide", () => set({ hide: !ui.hide }));
-      b.notes = button("Notes", "Open or fold the notes' words", "notes", () => set({ notes: !ui.notes }));
-      b.last = button("Last round", "Show the last round's marks, faint", "last", () => set({ last: !ui.last }));
-      b.send = button("Send", "Tell the session the marks are ready to read", "send", send);
-      b.fold = button("Fold", "Fold the bar down to a handle", "fold", () => set({ open: false }));
+      b.clear = button("clear", "Clear: remove every mark; Undo brings them back", clear, { name: "Clear", art: "clear" });
+      b.eye = button("view", "View: hide the marks, fold the notes, show the last round", () => { menuOpen = !menuOpen; sync(); }, { name: "View", art: "eye" });
+      b.eye.setAttribute("aria-haspopup", "true");
+      b.hide = setting("hide", "Hide the marks, to see the page as it is", "Hide marks", () => set({ hide: !ui.hide }));
+      b.notes = setting("notes", "Open the notes' words, or fold them down to their pins", "Notes", () => set({ notes: !ui.notes }));
+      b.last = setting("last", "Show the last round's marks, faint", "Last round", () => set({ last: !ui.last }));
+      b.menu = group("menu", "View", b.hide, b.notes, b.last);
+      // Mark off with marks waiting, the user can still send them.
+      b.send = button("send", "Send: tell the session the marks are ready to read", send, { label: "Send", art: "send" });
+      b.count = doc.createElement("span");
+      b.count.setAttribute("data-mk", "count");
+      b.send.append(b.count);
       const status = doc.createElement("span");
       status.setAttribute("data-mk", "status");
       status.setAttribute("role", "status");
-      const tools = doc.createElement("div");
-      tools.setAttribute("data-mk", "tools");
-      tools.append(b.mark, b.pen, b.note, ...b.ink, b.undo, b.clear, b.hide, b.notes, b.last, b.send, b.fold, status);
+      b.tools = doc.createElement("span");
+      b.tools.setAttribute("data-mk", "tools");
+      b.tools.append(group("switch", "Tool", b.pen, b.note), group("colours", "Colour", ...b.ink), group("edits", "Edit", b.undo, b.clear), b.eye, b.menu);
       const wrap = doc.createElement("div");
       wrap.setAttribute("data-mk", "bar");
-      wrap.append(button("Mark", "Open the markup bar", "handle", () => set({ open: true })), tools);
+      wrap.append(b.mark, b.tools, b.send, status);
       root.append(wrap);
       doc.documentElement.append(root);
       bar = { b, status };
     }
     function set(patch) {
+      // A word from the last Send is not kept past turning Mark on or off.
+      if ("on" in patch && patch.on !== ui.on) say("");
       Object.assign(ui, patch);
+      if (!ui.on) menuOpen = false;
       saveUi();
       refresh();
     }
     const say = (text) => { if (bar) bar.status.textContent = text; };
+    // The marks a Send would carry: strokes and the notes with words, of the round the page is in.
+    function unsent() {
+      let n = 0;
+      for (const t of targets) {
+        const s = storeOf(t.name);
+        n += s.marks.filter((m) => m.e === t.index && m.r === s.round && (m.k === "s" || m.t.trim())).length;
+      }
+      return n;
+    }
     function sync() {
       if (!bar) return;
       const on = ui.on && !ui.hide;
-      for (const [k, v] of [["on", on], ["hide", ui.hide], ["notes", ui.notes], ["open", ui.open], ["stylus", ui.stylus]]) root.setAttribute("data-" + k, String(v));
+      for (const [k, v] of [["on", on], ["hide", ui.hide], ["notes", ui.notes], ["stylus", ui.stylus], ["menu", ui.on && menuOpen]]) root.setAttribute("data-" + k, String(v));
       root.setAttribute("data-tool", ui.tool);
       const { b } = bar;
       const pressed = (x, v) => x.setAttribute("aria-pressed", String(v));
-      pressed(b.mark, on);
-      pressed(b.pen, on && ui.tool === "pen");
-      pressed(b.note, on && ui.tool === "note");
+      pressed(b.mark, ui.on);
+      pressed(b.pen, ui.tool === "pen");
+      pressed(b.note, ui.tool === "note");
       b.ink.forEach((x, i) => pressed(x, INK[i] === ui.colour));
-      pressed(b.hide, ui.hide);
-      pressed(b.notes, ui.notes);
-      pressed(b.last, ui.last);
-      b.hide.textContent = ui.hide ? "Show" : "Hide";
+      for (const [x, v] of [[b.hide, ui.hide], [b.notes, ui.notes], [b.last, ui.last]]) {
+        pressed(x, v);
+        x.state.textContent = v ? "on" : "off";
+      }
+      b.tools.hidden = !ui.on;
+      b.menu.hidden = !(ui.on && menuOpen);
+      b.eye.setAttribute("aria-expanded", String(ui.on && menuOpen));
       const all = everyStore();
       b.undo.disabled = !lastAction();
       b.clear.disabled = !all.some((s) => s.marks.length);
       b.last.hidden = !all.some((s) => s.last.length);
+      const waiting = unsent();
+      b.count.textContent = waiting ? String(waiting) : "";
+      b.count.hidden = !waiting;
+      b.send.setAttribute("aria-label", waiting ? `Send, ${waiting} unsent mark${waiting === 1 ? "" : "s"}` : "Send");
+      b.send.hidden = !ui.on && !waiting;
     }
 
     // Send: a short text through Scratch's own route, only when the user presses it. The strokes themselves are not sent; the session reads them from the page.
@@ -639,11 +716,24 @@
       }
     }
 
-    // Esc finishes the note being written, or else turns Mark off. No other key does anything here.
+    // Esc finishes the note being written, or else closes the view menu, or else turns Mark off. No other key does anything here.
     function onKey(e) {
       if (e.key !== "Escape") return;
       if (typing) typing.words.blur();
-      else if (ui.on) set({ on: false });
+      else if (menuOpen) {
+        menuOpen = false;
+        sync();
+        if (bar) bar.b.eye.focus();
+      } else if (ui.on) set({ on: false });
+    }
+    // A press anywhere but on the view menu or its button closes the menu.
+    function onPress(e) {
+      if (!menuOpen || !bar) return;
+      const t = e.target;
+      const { eye, menu } = bar.b;
+      if (t && (eye.contains(t) || menu.contains(t))) return;
+      menuOpen = false;
+      sync();
     }
 
     // What the reading script gets over CDP: the marks and where they are, with a version, so a script and a layer of different ages still understand each other.
@@ -730,6 +820,7 @@
       try { Object.assign(ui, JSON.parse(tabStore.get(uiKey()) || "{}")); } catch { /* the bar starts as new */ }
       build();
       doc.addEventListener("keydown", onKey, true);
+      doc.addEventListener("pointerdown", onPress, true);
       doc.addEventListener("scroll", schedule, true);
       win.addEventListener("resize", schedule);
       timer = win.setInterval(schedule, 600);
@@ -738,6 +829,7 @@
     function stop() {
       active = false;
       doc.removeEventListener("keydown", onKey, true);
+      doc.removeEventListener("pointerdown", onPress, true);
       doc.removeEventListener("scroll", schedule, true);
       win.removeEventListener("resize", schedule);
       win.clearInterval(timer);
@@ -746,6 +838,7 @@
       root = sheet = bar = null;
       overlays.clear();
       live = drag = typing = null;
+      menuOpen = false;
       delete win.__varnickMarkup;
     }
 

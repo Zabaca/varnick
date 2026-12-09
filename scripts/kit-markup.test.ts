@@ -716,22 +716,195 @@ describe("keys", () => {
   });
 });
 
+describe("the bar: Mark is the whole switch", () => {
+  const buttons = (page: ReturnType<typeof load>) => page.layer()!.querySelectorAll("button");
+  const shown = (page: ReturnType<typeof load>, what: string) => {
+    for (let at: Node | undefined = page.find(what)[0]; at && at !== page.layer(); at = at.parent) if (at.hidden) return false;
+    return true;
+  };
+
+  test("with Mark off the bar is the Mark button alone: no tools, no menu, no Send with nothing to send, and no Fold or handle", () => {
+    const page = load({ build: figure() });
+    page.press("mark");
+    expect(page.find("mark")[0].attrs["aria-pressed"]).toBe("false");
+    for (const what of ["tools", "menu", "send"]) expect(shown(page, what)).toBe(false);
+    expect(shown(page, "mark")).toBe(true);
+    expect(page.find("fold")).toHaveLength(0);
+    expect(page.find("handle")).toHaveLength(0);
+  });
+
+  test("with Mark on the rest opens beside it: the tool switch, four colours, Undo, Clear, the view button and Send", () => {
+    const page = load({ build: figure() });
+    expect(page.find("mark")[0].attrs["aria-pressed"]).toBe("true");
+    for (const what of ["tools", "pen", "note", "ink", "undo", "clear", "view", "send"]) expect(shown(page, what)).toBe(true);
+    expect(page.find("ink")).toHaveLength(4);
+    // The menu opens from the view button, not by itself.
+    expect(shown(page, "menu")).toBe(false);
+    // Hide, Notes and Last round are in the menu and no longer on the bar.
+    expect(page.find("menu")[0].querySelectorAll("button").map((b) => b.attrs["data-mk"])).toEqual(["hide", "notes", "last"]);
+  });
+
+  test("the tool switch has exactly one side selected, and choosing one moves it", () => {
+    const page = load({ build: figure() });
+    const sides = () => [page.find("pen")[0], page.find("note")[0]].map((b) => b.attrs["aria-pressed"]);
+    expect(sides()).toEqual(["true", "false"]);
+    page.press("note");
+    expect(sides()).toEqual(["false", "true"]);
+    page.press("pen");
+    expect(sides()).toEqual(["true", "false"]);
+  });
+
+  test("every button has a name for a screen reader and a title, the icon-only ones included", () => {
+    const page = load({ build: figure() });
+    const all = buttons(page);
+    expect(all.length).toBeGreaterThan(10);
+    for (const b of all) {
+      expect(b.attrs.title).toBeTruthy();
+      const named = b.attrs["aria-label"] || b.children.filter((c) => c.tagName === "SPAN").map((c) => c.textContent).join("");
+      expect(named).toBeTruthy();
+    }
+    for (const what of ["pen", "note", "undo", "clear", "view"]) expect(page.find(what)[0].attrs["aria-label"]).toBeTruthy();
+    for (const b of page.find("ink")) expect(b.attrs["aria-label"]).toBe(b.attrs["data-c"]);
+    // An icon is not read out as well.
+    for (const icon of page.find("icon")) expect(icon.attrs["aria-hidden"]).toBe("true");
+  });
+
+  test("Send counts the marks not sent yet: strokes and notes with words, never a note left empty", () => {
+    const page = load({ build: figure() });
+    const count = () => (page.find("count")[0].hidden ? "" : page.find("count")[0].textContent);
+    expect(count()).toBe("");
+    draw(page, [[150, 100], [250, 150]]);
+    expect(count()).toBe("1");
+    page.press("note");
+    over(page).dispatch("pointerdown", at(300, 200));
+    page.frame();
+    expect(count()).toBe("1");
+    const field = page.doc.active!;
+    field.value = "bigger";
+    field.dispatch("input");
+    expect(count()).toBe("2");
+    field.blur();
+    page.press("undo");
+    expect(count()).toBe("1");
+    expect(page.find("send")[0].attrs["aria-label"]).toBe("Send, 1 unsent mark");
+  });
+
+  test("with Mark off and marks waiting, Send stays beside Mark with its count and sends", async () => {
+    const page = load({ build: figure() });
+    draw(page, [[150, 100], [250, 150]]);
+    draw(page, [[160, 110], [260, 160]]);
+    page.press("mark");
+    expect(shown(page, "tools")).toBe(false);
+    expect(shown(page, "send")).toBe(true);
+    expect(page.find("count")[0].textContent).toBe("2");
+    await page.press("send");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(page.sent).toHaveLength(1);
+    expect(page.sent[0].body.text).toContain("2 strokes");
+    // What was sent is no longer waiting, so Send leaves again.
+    expect(shown(page, "send")).toBe(false);
+    expect(page.find("status")[0].textContent).toBe("Sent to the session.");
+    // The word from Send is not kept past turning Mark on again.
+    page.press("mark");
+    expect(page.find("status")[0].textContent).toBe("");
+    expect(shown(page, "send")).toBe(true);
+    expect(page.find("count")[0].hidden).toBe(true);
+  });
+
+  test("Undo and Clear are disabled with nothing to take back, as before", () => {
+    const page = load({ build: figure() });
+    expect(page.find("undo")[0].disabled).toBe(true);
+    expect(page.find("clear")[0].disabled).toBe(true);
+    draw(page, [[150, 100], [250, 150]]);
+    expect(page.find("undo")[0].disabled).toBe(false);
+    expect(page.find("clear")[0].disabled).toBe(false);
+  });
+
+  describe("the view menu", () => {
+    test("opens from the eye, shows each switch's state, and a switch flips it", () => {
+      const page = load({ build: figure() });
+      const view = page.find("view")[0];
+      expect(view.attrs["aria-expanded"]).toBe("false");
+      page.press("view");
+      expect(shown(page, "menu")).toBe(true);
+      expect(view.attrs["aria-expanded"]).toBe("true");
+      const state = (what: string) => page.find(what)[0].children.find((c) => c.attrs["data-mk"] === "state")!.textContent;
+      expect([state("hide"), state("notes"), state("last")]).toEqual(["off", "on", "off"]);
+      page.press("hide");
+      page.press("notes");
+      expect([state("hide"), state("notes")]).toEqual(["on", "off"]);
+      expect(page.find("hide")[0].attrs["aria-pressed"]).toBe("true");
+      expect(page.layer()!.attrs["data-hide"]).toBe("true");
+      // The menu stays open for the next switch.
+      expect(shown(page, "menu")).toBe(true);
+      page.press("view");
+      expect(shown(page, "menu")).toBe(false);
+    });
+
+    test("Last round is in the menu only when there is a last round", async () => {
+      const page = load({ build: figure() });
+      expect(page.find("last")[0].hidden).toBe(true);
+      draw(page, [[150, 100], [250, 150]]);
+      await page.press("send");
+      await new Promise((r) => setTimeout(r, 0));
+      const again = load({ storage: page.storage, session: page.session, build: figure() });
+      expect(again.find("last")[0].hidden).toBe(false);
+    });
+
+    test("Esc closes it and keeps Mark on; the next Esc turns Mark off", () => {
+      const page = load({ build: figure() });
+      page.press("view");
+      page.doc.press("Escape");
+      expect(shown(page, "menu")).toBe(false);
+      expect(page.layer()!.attrs["data-on"]).toBe("true");
+      expect(page.doc.active).toBe(page.find("view")[0]);
+      page.doc.press("Escape");
+      expect(page.layer()!.attrs["data-on"]).toBe("false");
+    });
+
+    test("a press anywhere else closes it, and a press on the menu does not", () => {
+      const page = load({ build: figure() });
+      page.press("view");
+      page.find("hide")[0].dispatch("pointerdown", at(0, 0));
+      expect(shown(page, "menu")).toBe(true);
+      page.find("view")[0].dispatch("pointerdown", at(0, 0));
+      expect(shown(page, "menu")).toBe(true);
+      over(page).dispatch("pointerdown", at(150, 100));
+      expect(shown(page, "menu")).toBe(false);
+    });
+
+    test("turning Mark off closes it", () => {
+      const page = load({ build: figure() });
+      page.press("view");
+      page.press("mark");
+      expect(shown(page, "menu")).toBe(false);
+      page.press("mark");
+      expect(shown(page, "menu")).toBe(false);
+    });
+  });
+});
+
 describe("what the bar remembers", () => {
-  test("Mark, the tool, the colour, Hide, Notes and the fold come back after a reload, in the same tab", () => {
+  test("Mark, the tool, the colour, Hide, Notes and Last round come back after a reload, in the same tab; the view menu does not", () => {
     const page = load({ build: figure() });
     page.press("note");
     page.press("ink", 2);
+    page.press("view");
     page.press("hide");
     page.press("notes");
-    page.press("fold");
+    expect(page.find("menu")[0].hidden).toBe(false);
     page.press("mark");
     const again = load({ storage: page.storage, session: page.session, build: figure() });
     const root = again.layer()!;
-    expect(root.attrs).toMatchObject({ "data-tool": "note", "data-hide": "true", "data-notes": "false", "data-open": "false" });
+    expect(root.attrs).toMatchObject({ "data-tool": "note", "data-hide": "true", "data-notes": "false", "data-menu": "false" });
     // Mark was turned on by the Note button and off by its own button; Hide keeps it off either way.
     expect(root.attrs["data-on"]).toBe("false");
+    expect(again.find("mark")[0].attrs["aria-pressed"]).toBe("false");
+    expect(again.find("tools")[0].hidden).toBe(true);
     expect(again.find("ink")[2].attrs["aria-pressed"]).toBe("true");
-    expect(again.find("hide")[0].textContent).toBe("Show");
+    expect(again.find("hide")[0].attrs["aria-pressed"]).toBe("true");
+    expect(again.find("state")[0].textContent).toBe("on");
+    expect(again.find("menu")[0].hidden).toBe(true);
   });
 
   test("a new tab starts with the bar as new, though the marks are the page's", () => {
