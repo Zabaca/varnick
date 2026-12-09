@@ -4,6 +4,8 @@ import VarnickPeer
 // Dragging a pane to another place in its tab (option 02 of panes-cant-be-moved): a grip at the pane's top centre, bands along the tab's four
 // sides, and on the pane under the pointer an area for each side and one for a swap. Like the tab strip's drag (`TabDrag`) this is a SwiftUI
 // drag gesture over reported frames, not a macOS drag and drop: terminals and web views take part in that, and would act on a drop themselves.
+// Past the tab's panes the same gesture goes on to another tab, in any window of the Space (option 01 of `panes-cant-leave-their-tab`, slice 2, `PaneDragAcross.swift`): the pointer is then
+// read on the screen, and what a drop does is `movePane`'s.
 
 /// What a drop would do.
 enum PaneDropTarget: Equatable {
@@ -66,7 +68,8 @@ enum PaneDropZones {
 
     /// What takes a drop at `point`, the first of the spec's rules that applies: outside the panes, the dragged pane and dividers take none;
     /// a band within its depth of a side (the nearer in a corner); else the pane's centre or the side it is nearest; none if nothing moves.
-    static func read(at point: CGPoint, area: CGRect, frames: [UUID: CGRect], dragged: UUID, layout: PeerLayout) -> PaneDropReading {
+    /// For a pane of another tab (`source`, the layout it leaves), `layout` and `frames` are the tab it would join: the same zones, and what a drop leaves is `PaneMove.arrange`'s.
+    static func read(at point: CGPoint, area: CGRect, frames: [UUID: CGRect], dragged: UUID, layout: PeerLayout, from source: PeerLayout? = nil) -> PaneDropReading {
         let draggedFrame = frames[dragged]
         var reading = PaneDropReading(target: nil, veil: draggedFrame, bands: bands(in: area, leaving: draggedFrame))
         guard area.contains(point), draggedFrame?.contains(point) != true else { return reading }
@@ -81,14 +84,24 @@ enum PaneDropZones {
             reading.areas = .init(pane: pane, inner: inner, centre: centre)
             target = centre.contains(point) ? .swap(pane) : .edge(pane, nearestSide(of: point, in: inner))
         }
-        guard let result = resulting(target, moving: dragged, in: layout), !result.sameArrangement(as: layout) else { return reading }
+        guard let result = resulting(target, moving: dragged, in: layout, from: source), source != nil || !result.sameArrangement(as: layout) else { return reading }
         reading.target = target
         reading.preview = result.rects(in: area, divider: PaneView.divider)[dragged.uuidString.lowercased()]
         return reading
     }
 
-    /// The layout a drop would leave; nil when a pane in it is gone.
-    static func resulting(_ target: PaneDropTarget, moving moved: UUID, in layout: PeerLayout) -> PeerLayout? {
+    /// Where a drop puts a pane of another tab, as `PaneMove.arrange` reads it.
+    static func place(of target: PaneDropTarget) -> PaneMove.Place {
+        switch target {
+        case .swap(let other): .swap(with: other.uuidString.lowercased())
+        case .edge(let other, let side): .beside(other.uuidString.lowercased(), axis: side.splitAxis.rawValue, first: side.comesFirst)
+        case .band(let side): .band(axis: side.splitAxis.rawValue, first: side.comesFirst)
+        }
+    }
+
+    /// The layout a drop would leave: the tab's own, or with `source`, the layout of the tab that `moved` is in, the one `moved` would join; nil when a pane in it is gone.
+    static func resulting(_ target: PaneDropTarget, moving moved: UUID, in layout: PeerLayout, from source: PeerLayout? = nil) -> PeerLayout? {
+        if let source { return PaneMove.arrange(moved.uuidString, from: source, into: layout, at: place(of: target))?.target }
         let moved = moved.uuidString.lowercased()
         switch target {
         case .swap(let other):
@@ -160,6 +173,31 @@ final class PaneDrop: ObservableObject {
     @Published var reading: PaneDropReading?
 }
 
+/// What the pointer is over while a pane is dragged by its grip, away from or within its own tab (option 01 of `panes-cant-leave-their-tab`, slice 2). The model reads it from the pointer
+/// on the screen (`LauncherModel.paneDragReach`), and a drop is `movePane` with what it says.
+enum PaneReach {
+    /// The panes of the pane's own tab: the drag within it, as it always was.
+    case own
+    /// Over nothing that takes a drop: part of a window beside its strip and panes (its header, its file tree), the pane's own tab in a strip, a gap beside a one-pane tab, a window
+    /// not laid out yet. A drop changes nothing.
+    case nowhere
+    /// Over a target that can't take the pane, and why.
+    case refused(String)
+    /// Over another tab's panes: what its overlay draws and where a drop puts the pane (nil: no zone is highlighted).
+    case panes(ClaudeTab, PaneDropReading, PaneMove.Place?)
+    /// Over a tab in a strip: the pane joins it beside its focused pane.
+    case tab(ClaudeTab)
+    /// Over a strip between or after its tabs: a tab of its own at that place among all the tabs (`LauncherModel.fullGap`).
+    case strip(TabSurface, gap: Int)
+    /// Over no window of the Space: a window of its own there.
+    case window(TabWindowPlacement.Wanted)
+
+    var isOwn: Bool { if case .own = self { true } else { false } }
+
+    /// The tab whose overlay shows this drag's zones.
+    var zonesTab: ClaudeTab? { if case .panes(let tab, _, _) = self { tab } else { nil } }
+}
+
 /// A drag of one pane of a tab, held by session ids: a host's listing can lay the tab out again mid-drag, and a pane can close.
 @MainActor
 final class PaneDrag: ObservableObject {
@@ -172,8 +210,27 @@ final class PaneDrag: ObservableObject {
     /// Each pane's frame in `space`, reported by the panes. Not published, so nothing publishes while the views lay out.
     var frames: [UUID: CGRect] = [:]
     var area: CGRect = .zero
-    /// Set by the model: no drag starts while the split picker shows.
+    /// The view that lies under the panes' area (`PaneAreaProbe`): where it is on screen is asked of it while a pane of another tab is dragged over it (`screenRect`).
+    weak var probe: NSView?
+
+    /// Where the panes' area is on screen now (AppKit's screen space), nil when it has no view in a window.
+    func screenRect() -> CGRect? {
+        guard let view = probe, let window = view.window else { return nil }
+        return window.convertToScreen(view.convert(view.bounds, to: nil))
+    }
+    /// Set by the model: no drag starts while a picker, the Restart card or the Quit card shows.
     var isBlocked: () -> Bool = { false }
+    /// Set by the model (`LauncherModel.paneDragReach`): what is under the pointer once it has left this tab's panes. It also draws what the pointer is over beyond the tab: the ghost, a
+    /// strip's tab or gap, the zones of another tab (`overTab`'s own overlay, which this drag sets).
+    var reaching: (ClaudeSession) -> PaneReach = { _ in .own }
+    /// Set by the model: the drag ended over `reach`, which is not the tab's own panes; the move happens a turn later.
+    var landing: (ClaudeSession, PaneReach) -> Void = { _, _ in }
+    /// Set by the model: the drag no longer reaches anything beyond the tab (it ended, was cancelled or came back): the ghost and the strips' marks go.
+    var leaving: () -> Void = {}
+    /// What the last move was over.
+    private(set) var reach = PaneReach.own
+    /// The tab whose overlay shows the zones of this drag, while the pointer is over its panes.
+    private weak var overTab: ClaudeTab?
 
     /// The pane whose grip holds the gesture, from its first move until it ends, whether or not it started a drag.
     private var owner: UUID?
@@ -181,6 +238,8 @@ final class PaneDrag: ObservableObject {
     private var ignoring = false
     /// The tab's layout as the drag began, so a move doesn't read every pane's record.
     private var layout = PeerLayout.leaf("")
+    /// The layouts of the other tabs this drag has been over, as they were when it first was (read once, not at each move).
+    private var crossLayouts: [ObjectIdentifier: PeerLayout] = [:]
     private var holdsCursor = false
 
     var isActive: Bool { dragged != nil && !ignoring }
@@ -194,7 +253,18 @@ final class PaneDrag: ObservableObject {
         guard !ignoring else { return }
         NSCursor.closedHand.set()
         holdsCursor = true
-        drop.reading = PaneDropZones.read(at: point, area: area, frames: frames, dragged: session.id, layout: layout)
+        reach = reaching(session)
+        // The zones of another tab are that tab's own overlay: drawn there, as within a tab, and gone from the tab the pointer left.
+        let over = reach.zonesTab
+        if overTab !== over { overTab?.paneDrag.drop.reading = nil }
+        overTab = over
+        if let over, case .panes(_, let reading, _) = reach { over.paneDrag.drop.reading = reading }
+        if case .own = reach {
+            drop.reading = PaneDropZones.read(at: point, area: area, frames: frames, dragged: session.id, layout: layout)
+        } else {
+            // Away from the tab's panes the dragged pane stays dimmed and nothing else of this tab shows.
+            drop.reading = PaneDropReading(target: nil, veil: frames[session.id], bands: [])
+        }
     }
 
     private func begin(_ session: ClaudeSession) {
@@ -208,13 +278,29 @@ final class PaneDrag: ObservableObject {
         }
         dragged = session.id
         layout = tab.root.layout.idLayout
+        crossLayouts = [:]
+    }
+
+    /// The layout of `other` by pane id: this drag's tab's as the drag began, another tab's as it was when the pointer first came over it.
+    func layout(of other: ClaudeTab) -> PeerLayout {
+        if other === tab { return layout }
+        if let known = crossLayouts[ObjectIdentifier(other)] { return known }
+        let read = other.root.layout.idLayout
+        crossLayouts[ObjectIdentifier(other)] = read
+        return read
     }
 
     /// The grip let go: the pane moves where the last move highlighted, so what was drawn is what happens.
     func ended(_ session: ClaudeSession) {
+        let reach = reach
         defer { finish(session.id) }
-        guard let target = drop.reading?.target, let tab else { return }
-        tab.onMove(session) { tab.drop(session, on: target) }
+        guard !ignoring, let tab else { return }
+        if case .own = reach {
+            guard let target = drop.reading?.target else { return }
+            tab.onMove(session) { tab.drop(session, on: target) }
+        } else {
+            landing(session, reach)
+        }
     }
 
     /// Esc: the drag goes on to its end and drops nothing.
@@ -223,6 +309,7 @@ final class PaneDrag: ObservableObject {
         ignoring = true
         drop.reading = nil
         dragged = nil
+        comeBack()
         releaseCursor()
     }
 
@@ -233,7 +320,17 @@ final class PaneDrag: ObservableObject {
         ignoring = false
         if dragged != nil { dragged = nil }
         if drop.reading != nil { drop.reading = nil }
+        comeBack()
         releaseCursor()
+    }
+
+    /// Nothing beyond the tab is shown any more.
+    private func comeBack() {
+        guard overTab != nil || !reach.isOwn else { return }
+        overTab?.paneDrag.drop.reading = nil
+        overTab = nil
+        reach = .own
+        leaving()
     }
 
     private func releaseCursor() {
@@ -290,6 +387,7 @@ struct PaneArea: View {
             .onPreferenceChange(PaneFrames.self) { tab.paneDrag.frames = $0 }
             .onPreferenceChange(DividerFrames.self) { tab.dividers.frames = $0 }
             .background(DividerAnchor(grab: tab.dividers))
+            .background(PaneAreaProbe(drag: tab.paneDrag))
             .onDisappear { tab.dividers.release() }
             .overlay { PaneDropOverlay(drop: tab.paneDrag.drop) }
     }
@@ -304,6 +402,23 @@ struct PaneArea: View {
             PaneView(node: tab.root, tab: tab)
         }
     }
+}
+
+/// An empty view behind the panes' area that says where it is on screen: it takes no events (`PaneDrag.screenRect`), as the strip's does (`StripFrameProbe`).
+struct PaneAreaProbe: NSViewRepresentable {
+    let drag: PaneDrag
+
+    final class ProbeView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        drag.probe = view
+        return view
+    }
+
+    func updateNSView(_ view: ProbeView, context: Context) { drag.probe = view }
 }
 
 /// The grip at a pane's top centre: shown while the pointer is over the pane, and for the whole of its own drag.

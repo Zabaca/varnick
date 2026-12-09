@@ -15,38 +15,64 @@ extension LauncherModel {
 
     // MARK: The move
 
-    /// Moves `moved` out of `source` into `target`: another tab (beside the tab's focused pane, or below it), a tab of its own in a window, or one in a new window. The checks
-    /// refuse on the pane before anything changes; the rest is one turn of the main actor.
+    /// Why `moved` of `source` can't go into the tab `target` (nil target: a tab of its own or a window, which only the pane's own tab can refuse). What the picker's choice, a drop and the
+    /// drag's ghost all read (`PaneMove.refusal`).
+    func moveRefusal(of moved: ClaudeSession, from source: ClaudeTab, into target: ClaudeTab?) -> String? {
+        let facts = moveFacts(of: source), machine = source.host.map { PeerManager.shared.name(of: $0) }
+        guard let target else { return PaneMove.refusal(of: facts, pane: moved.label, machine: machine) }
+        return PaneMove.refusal(of: facts, pane: moved.label, machine: machine, joining: moveFacts(of: target), targetMachine: target.host.map { PeerManager.shared.name(of: $0) })
+    }
+
+    /// Moves `moved` out of `source` into `target`: another tab (beside the tab's focused pane, or below it; or at the place a drop says), a tab of its own in a window (at a place among the
+    /// tabs, for a drop), or one in a new window. The checks refuse on the pane before anything changes; the rest is one turn of the main actor.
     func movePane(_ moved: ClaudeSession, from source: ClaudeTab, to target: MoveTarget, below: Bool) {
         guard tabs.contains(where: { $0 === source }), source.contains(moved) else { return }
-        let facts = moveFacts(of: source)
-        if let reason = PaneMove.refusal(of: facts, pane: moved.label, machine: source.host.map { PeerManager.shared.name(of: $0) }) { return moved.showRefusal(reason) }
         switch target {
-        case .tab(let into):
-            guard into !== source, tabs.contains(where: { $0 === into }) else { return }
-            let other = moveFacts(of: into)
-            guard other.host == facts.host else { return moved.showRefusal("\(moved.label) runs on this Mac: it can join only this Mac's tabs.") }
-            if let reason = PaneMove.refusal(of: other, pane: moved.label, machine: into.host.map { PeerManager.shared.name(of: $0) }) { return moved.showRefusal(reason) }
-            join(moved, from: source, into: into, below: below)
+        case .tab(let other):
+            movePane(moved, from: source, into: other, at: .besideFocused(other.focused.id.uuidString.lowercased(), below: below))
+        case .place(let other, let place):
+            movePane(moved, from: source, into: other, at: place)
         case .newTab(let surface):
+            if let reason = moveRefusal(of: moved, from: source, into: nil) { return moved.showRefusal(reason) }
             intoTabOfItsOwn(moved, from: source, in: surface)
+        case .newTabAt(let surface, let gap):
+            if let reason = moveRefusal(of: moved, from: source, into: nil) { return moved.showRefusal(reason) }
+            intoTabOfItsOwn(moved, from: source, in: surface, atGap: gap)
         case .newWindow(let display):
+            if let reason = moveRefusal(of: moved, from: source, into: nil) { return moved.showRefusal(reason) }
             // The window is made once the move is sure to happen.
             intoTabOfItsOwn(moved, from: source, in: openWindow(on: display))
+        case .newWindowAt(let wanted):
+            if let reason = moveRefusal(of: moved, from: source, into: nil) { return moved.showRefusal(reason) }
+            intoTabOfItsOwn(moved, from: source, in: openWindow(wanted: wanted))
         case .window:
             return
         }
     }
 
-    /// The pane joins `target` beside its focused pane, or below it, and `source` closes if that was its last pane.
-    private func join(_ moved: ClaudeSession, from source: ClaudeTab, into target: ClaudeTab, below: Bool) {
+    private func movePane(_ moved: ClaudeSession, from source: ClaudeTab, into other: ClaudeTab, at place: PaneMove.Place) {
+        guard other !== source, tabs.contains(where: { $0 === other }) else { return }
+        if let reason = moveRefusal(of: moved, from: source, into: other) { return moved.showRefusal(reason) }
+        join(moved, from: source, into: other, at: place)
+    }
+
+    /// The pane joins `target` at `place`, and `source` closes if that was its last pane. The picker's place is beside the target's focused pane, or below it. At the centre of one of
+    /// the target's panes (`.swap`) the two panes trade tabs and places, and neither tab closes.
+    private func join(_ moved: ClaudeSession, from source: ClaudeTab, into target: ClaudeTab, at place: PaneMove.Place) {
         let movedID = moved.id.uuidString.lowercased()
-        var sessions = target.sessionsByID
+        var sessions = target.sessionsByID, sourceSessions = source.sessionsByID
         sessions[movedID] = moved
-        // The layouts, worked out and the target's tree built before anything is touched: a move that can't be made leaves both tabs as they were, and says so.
-        guard let arrangement = PaneMove.arrange(movedID, from: source.root.layout.idLayout, into: target.root.layout.idLayout,
-                                                 at: .besideFocused(target.focused.id.uuidString.lowercased(), below: below)),
-              PaneNode.build(arrangement.target, sessions: sessions) != nil else {
+        // A swap's other pane leaves the target as the pane joins it and takes the pane's place in the source: the sessions each tab is laid out with.
+        var traded: ClaudeSession?
+        if case .swap(let with) = place {
+            traded = sessions.removeValue(forKey: with.lowercased())
+            sourceSessions.removeValue(forKey: movedID)
+            if let traded { sourceSessions[with.lowercased()] = traded }
+        }
+        // The layouts, worked out and both trees built before anything is touched: a move that can't be made leaves both tabs as they were, and says so.
+        guard let arrangement = PaneMove.arrange(movedID, from: source.root.layout.idLayout, into: target.root.layout.idLayout, at: place),
+              PaneNode.build(arrangement.target, sessions: sessions) != nil,
+              arrangement.source.map({ PaneNode.build($0, sessions: sourceSessions) != nil }) ?? true else {
             NSLog("Varnick: no layout holds pane \(movedID) in tab \(target.id.uuidString.lowercased()): the move was refused")
             return moved.showRefusal("That tab's layout couldn't take the pane. Nothing was moved.")
         }
@@ -55,31 +81,52 @@ extension LauncherModel {
         surface(of: target).strip.closeList()
         source.restore()
         target.restore()
-        // The origin of the tab it joins (before it joins), and the marks a session left on it: a move is the user's act.
+        // The origin of the tab it joins (before it joins; a traded pane's own place is no longer there to give one), and the marks a session left on it: a move is the user's act.
         let oldOrigin = moved.record.origin
-        let origin = PaneMove.origin(of: oldOrigin, joining: target.sessions.filter(\.runsInZmx).map(\.record.origin))
+        let origin = PaneMove.origin(of: oldOrigin, joining: target.sessions.filter { $0 !== traded && $0.runsInZmx }.map(\.record.origin))
+        var tradedOrigin: (old: String?, new: String?)?
+        if let traded {
+            let next = PaneMove.origin(of: traded.record.origin, joining: source.sessions.filter { $0 !== moved && $0.runsInZmx }.map(\.record.origin))
+            tradedOrigin = (traded.record.origin, next)
+            userTakes(traded, leaving: target, joining: source)
+            traded.takeOrigin(next)
+        }
         userTakes(moved, leaving: source, joining: target)
         moved.takeOrigin(origin)
         let emptied = arrangement.source == nil
-        if !emptied { _ = source.remove(moved, focusing: false) }
+        let sourceLostFocus = source.focused === moved
+        if traded != nil, let next = arrangement.source {
+            source.rearrange(to: next, using: sourceSessions)
+        } else if !emptied {
+            _ = source.remove(moved, focusing: false)
+        }
         target.rearrange(to: arrangement.target, using: sessions)
-        target.objectWillChange.send()   // the strip measures the pane count
+        // The strips measure the pane counts.
+        target.objectWillChange.send()
+        source.objectWillChange.send()
+        // Where the pane was, the one that came takes the tab's focus, without the keyboard: that goes with the moved pane.
+        if let traded, sourceLostFocus { source.select(traded) }
         target.select(moved)
         // The conversation is the target's now, and a tab left with nothing hands over what it held, after the target's own (not newest first overall). What the cap of 50 drops is in
         // no tab's history: the source goes with it, and search's `session_tabs` keeps naming that tab.
         if moved.isClaude { hold(moved.record.conversationID, title: moved.record.title, folder: moved.record.directory, in: target) }
+        if let traded, traded.isClaude { hold(traded.record.conversationID, title: traded.record.title, folder: traded.record.directory, in: source) }
         if emptied {
             target.history = TabHistory.appending(target.history, source.history)
             for held in source.history where target.history.contains(where: { $0.conversation == held.conversation }) { claim(held.conversation, for: target.id) }
             dropMovedOutTab(source)
         }
-        settleMove(of: moved, into: target, origin: (oldOrigin, origin))
+        settleMove(of: moved, into: target, origin: (oldOrigin, origin), alongside: traded.map { (pane: $0, tab: source, origin: tradedOrigin) })
     }
 
     /// The pane becomes a tab of its own in `surface`: the tab itself moves when it is the pane's only one. Its origin stays as it was, the way a tab moving keeps its own: a tab of
-    /// its own has no pane to take one from (`PaneMove.origin`).
-    private func intoTabOfItsOwn(_ moved: ClaudeSession, from source: ClaudeTab, in surface: TabSurface) {
-        guard source.sessions.count > 1 else { return move(source, to: surface) }
+    /// its own has no pane to take one from (`PaneMove.origin`). A drop on a strip puts it at `gap` among all the tabs (`moveTab`), which a tab already holding only this pane takes too.
+    private func intoTabOfItsOwn(_ moved: ClaudeSession, from source: ClaudeTab, in surface: TabSurface, atGap gap: Int? = nil) {
+        guard source.sessions.count > 1 else {
+            move(source, to: surface)
+            if let gap { moveTab(source, toGap: gap) }
+            return
+        }
         pendingSplit = nil
         surface.strip.closeList()
         self.surface(of: source).strip.closeList()
@@ -91,6 +138,7 @@ extension LauncherModel {
         // A window ⌘⇧N made and not yet filled is an ordinary window with a tab in it.
         surface.isNew = false
         tabs.append(tab)
+        if let gap { moveTab(tab, toGap: gap) }
         settleMove(of: moved, into: tab, origin: nil)
     }
 
@@ -120,14 +168,19 @@ extension LauncherModel {
 
     /// After a move: strips, one save, search's tab of the conversations that moved, the target shown with the pane focused, the zmx label, and a look a moment later that the pane's
     /// view came across.
-    private func settleMove(of moved: ClaudeSession, into target: ClaudeTab, origin: (old: String?, new: String?)?) {
+    private func settleMove(of moved: ClaudeSession, into target: ClaudeTab, origin: (old: String?, new: String?)?,
+                            alongside traded: (pane: ClaudeSession, tab: ClaudeTab, origin: (old: String?, new: String?)?)? = nil) {
         refreshStrips()
         saveSessions()
         // At once, as a rename or a close writes them, so a tab closed before the next sync still groups its conversations.
-        HistorySync.keepTabs(SessionTabs.entries(of: target.id, name: target.name, history: target.history, records: target.root.layout.records), databasePath: store.path)
+        for tab in [target] + (traded.map { [$0.tab] } ?? []) {
+            HistorySync.keepTabs(SessionTabs.entries(of: tab.id, name: tab.name, history: tab.history, records: tab.root.layout.records), databasePath: store.path)
+        }
         activate(target)
-        if let origin, moved.runsInZmx, Zmx.isAvailable, PaneMove.relabels(from: origin.old, to: origin.new) { relabel(moved, origin: origin.new) }
-        verifyArrival(of: moved, in: target)
+        for (pane, tab, origin) in [(moved, target, origin)] + (traded.map { [($0.pane, $0.tab, $0.origin)] } ?? []) {
+            if let origin, pane.runsInZmx, Zmx.isAvailable, PaneMove.relabels(from: origin.old, to: origin.new) { relabel(pane, origin: origin.new) }
+            verifyArrival(of: pane, in: tab)
+        }
     }
 
     /// Writes the new tab's origin on the pane's zmx session. A failure is said on the pane, since a tab made for another machine then wouldn't end whole when that machine closes it.

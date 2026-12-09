@@ -22,8 +22,17 @@ final class TabDrag: ObservableObject {
     private var dragEnded = Date.distantPast
     /// Esc: the drag goes on to its end and does nothing (as `PaneDrag.cancel`).
     private(set) var cancelled = false
-    /// What follows the pointer once a header tab is dragged out of its strip (`TabDragOut.swift`), and the strip a drop would go into.
+    /// What follows the pointer once a header tab is dragged out of its strip (`TabDragOut.swift`), and the strip a drop would go into. A pane dragged out of its tab uses the same ghost
+    /// (`PaneDragAcross.swift`).
     let ghost = TabDragGhost()
+    /// A pane being dragged is over this tab in a strip, which it would join: drawn outlined (`ReorderableTab`).
+    @Published var paneTab: ClaudeTab?
+    /// A pane being dragged is over this strip between or after its tabs: the bar shows at the gap, counted among the strip's tabs (`TabDropMarker`).
+    struct PaneGap {
+        weak var strip: TabStrip?
+        let index: Int
+    }
+    @Published var paneGap: PaneGap?
     private weak var highlighted: TabStrip?
 
     var isActive: Bool { dragged != nil && !cancelled }
@@ -35,6 +44,13 @@ final class TabDrag: ObservableObject {
             strip?.isDropTarget = true
             highlighted = strip
         }
+        if let words { ghost.show(title: words.title, hint: words.hint, near: mouse) } else { ghost.hide() }
+    }
+
+    /// A pane dragged out of its tab is over `tab` in a strip, or over a gap of `gap`'s strip (neither: nothing in a strip), and the ghost says what a drop would do (nil: hidden).
+    func paneOver(tab: ClaudeTab?, gap: PaneGap?, ghost words: (title: String, hint: String)?, near mouse: NSPoint) {
+        if paneTab !== tab { paneTab = tab }
+        if paneGap?.strip !== gap?.strip || paneGap?.index != gap?.index { paneGap = gap }
         if let words { ghost.show(title: words.title, hint: words.hint, near: mouse) } else { ghost.hide() }
     }
 
@@ -99,10 +115,10 @@ extension View {
         modifier(ReorderableTab(tab: tab, among: tabs ?? model.tabs, model: model, drag: model.tabDrag, axis: axis, place: place, enabled: enabled, detachingFrom: detachingFrom))
     }
 
-    /// Container of draggable tabs: shows where the dragged tab will land.
+    /// Container of draggable tabs: shows where the dragged tab, or a pane dragged over a gap of `strip` (`TabDrag.paneGap`), will land.
     /// `tabs` are the ones in the container, which begin at `base` among all the tabs.
-    func tabDropMarker(_ drag: TabDrag, in tabs: [ClaudeTab], base: Int = 0, axis: Axis) -> some View {
-        modifier(TabDropMarker(drag: drag, tabs: tabs, base: base, axis: axis))
+    func tabDropMarker(_ drag: TabDrag, in tabs: [ClaudeTab], base: Int = 0, axis: Axis, strip: TabStrip? = nil) -> some View {
+        modifier(TabDropMarker(drag: drag, tabs: tabs, base: base, axis: axis, strip: strip))
     }
 }
 
@@ -119,6 +135,12 @@ private struct ReorderableTab: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(drag.dragged === tab ? 0.4 : 1)
+            // A pane dragged here joins this tab.
+            .overlay {
+                if drag.paneTab === tab {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2).allowsHitTesting(false)
+                }
+            }
             .background(GeometryReader { geo in
                 Color.clear.preference(key: TabFrames.self,
                                        value: [tab.viewID: geo.frame(in: .named(TabDrag.space))])
@@ -161,13 +183,20 @@ private struct TabDropMarker: ViewModifier {
     let tabs: [ClaudeTab]
     let base: Int
     let axis: Axis
+    let strip: TabStrip?
 
     /// Where the bar goes: along the axis, and across it the middle of the tab's row (a header that wraps has several). Nil when dropping there
-    /// changes nothing.
+    /// changes nothing. A pane's gap is drawn where the drag put it: it holds back the gaps that change nothing (`PaneMove.GapDrop`).
     private var position: (along: CGFloat, across: CGFloat)? {
-        guard let dropped = drag.gap, let tab = drag.dragged, let from = tabs.firstIndex(where: { $0 === tab }) else { return nil }
-        let gap = dropped - base
-        guard gap != from, gap != from + 1, (0...tabs.count).contains(gap) else { return nil }
+        let gap: Int
+        if let pane = drag.paneGap, let strip, pane.strip === strip {
+            gap = pane.index - base
+            guard (0...tabs.count).contains(gap) else { return nil }
+        } else {
+            guard let dropped = drag.gap, let tab = drag.dragged, let from = tabs.firstIndex(where: { $0 === tab }) else { return nil }
+            gap = dropped - base
+            guard gap != from, gap != from + 1, (0...tabs.count).contains(gap) else { return nil }
+        }
         // The header strip has 4pt between tabs; the list rows touch.
         let inset: CGFloat = axis == .horizontal ? 2 : 0
         let edge: CGFloat, middle: CGFloat

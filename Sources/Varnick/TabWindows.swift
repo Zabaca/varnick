@@ -256,6 +256,13 @@ enum MoveTarget: Equatable {
     case tab(ClaudeTab)
     /// A pane's: a tab of its own in a window.
     case newTab(TabSurface)
+    // The drag's (`PaneDragAcross.swift`), which the picker never lists:
+    /// A pane's: another tab, at the place a drop on one of its panes says (an edge, the centre, a band).
+    case place(ClaudeTab, PaneMove.Place)
+    /// A pane's: a tab of its own in a window, at a place among all the tabs.
+    case newTabAt(TabSurface, gap: Int)
+    /// A pane's: a tab of its own in a new window where it was let go.
+    case newWindowAt(TabWindowPlacement.Wanted)
 
     static func == (lhs: MoveTarget, rhs: MoveTarget) -> Bool {
         switch (lhs, rhs) {
@@ -263,6 +270,9 @@ enum MoveTarget: Equatable {
         case (.window(let a), .window(let b)): a === b
         case (.tab(let a), .tab(let b)): a === b
         case (.newTab(let a), .newTab(let b)): a === b
+        case (.place(let a, let p), .place(let b, let q)): a === b && p == q
+        case (.newTabAt(let a, let i), .newTabAt(let b, let j)): a === b && i == j
+        case (.newWindowAt(let a), .newWindowAt(let b)): a == b
         default: false
         }
     }
@@ -671,7 +681,7 @@ extension LauncherModel {
         switch target {
         case .window(let surface): move(picker.tab, to: surface)
         case .newWindow(let display): move(picker.tab, to: openWindow(on: display))
-        case .tab, .newTab: break
+        case .tab, .newTab, .place, .newTabAt, .newWindowAt: break
         }
     }
 

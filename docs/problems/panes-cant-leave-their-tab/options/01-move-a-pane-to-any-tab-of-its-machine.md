@@ -254,3 +254,27 @@ Where the build of slice 1 on branch `move-pane` went past or away from what is 
 - **A one-pane tab's lock refuses the move too.** The spec leaves a locked tab's own pane unsaid; Move tab, which the refusal points to, moves the whole tab.
 - **A paired Mac follows a pane only when the host lists it running in another tab,** and never for a tab still waiting for its host id: a session resumed there is listed idle first, and the tab made for it has no listing yet.
 - **The emptied tab's history goes after the target's own,** not merged newest first: the moved conversation first, then the target's, then the source's, up to the cap of 50. What the cap drops is in no tab's history, since the source tab is dropped, and search's `session_tabs` keeps naming that tab.
+
+## As built, slice 2
+
+The drag, on branch `pane-drag`: a pane dragged by its grip past its tab's panes goes into a tab of the Space, as a tab of its own or into a window of its own, through the same move as the picker. What was built against the spec, and where it went past or away from it.
+
+**Built as written**
+- The grip is on every pane, a tab's only pane included.
+- Within the source tab the drag is what it was. Past the tab's panes the pointer is read on the screen each move, against the Space's visible windows front to back: a tab in a strip, else a strip's gaps, else a window's panes area, else nothing. The part of a window that is neither (its header, its file tree) takes nothing, the source window's included.
+- Over another window's panes the zones are that tab's own: its bands, the sides and the centre of the pane under the pointer, drawn by its overlay and previewing where the dragged pane would sit. An edge splits that pane at half each, a band runs the pane along that side of the tab, and the centre swaps the two panes across the tabs: each takes the other's tab and place, and neither tab closes.
+- Over a tab in a strip (any strip's, the source's own included) the tab is outlined and the pane joins it beside its focused pane. Between or after a strip's tabs an accent bar shows and the pane becomes a tab of its own there. Over no window a window of its own opens where the pane was let go.
+- A ghost follows the pointer and says what a drop does, or why a target refuses. Esc cancels, and so does a drop on the dragged pane, on a part of a window that takes nothing or where no zone is highlighted.
+- The drop is `movePane` a turn after the gesture ends, so the checks, the marks, the origin, the history and the emptied tab are the picker's. Across machines it refuses as slice 1 does.
+
+**Built differently from this text**
+- **A new window made by a drop is sized as a tab's drop makes it,** 900 by 640 (or four fifths of the display) with the pointer over the middle of its top edge, and not filling the display. The spec says "a new window on that display"; this is the nearest existing drop, and Move pane's own "new window" row still fills a display.
+- **A target that refuses draws no zones.** The ghost says why, and a drop says it on the pane. The cases are a tab of another machine, a tab another machine controls, a tab being closed, a run nobody opened and the voice session's (the picker leaves the last three out of its list; the drag, which can't hide a tab under the pointer, refuses them).
+- **The ghost is two lines and a little larger,** which the tab drag's ghost shares: a refusal is a sentence.
+- **The centre swap's focus.** In the tab the moved pane left, the pane that came in takes the focus when the moved one had it, without the keyboard, which goes with the moved pane.
+- **No drag past the tab's panes while the launcher's overlay is up,** since the strips report the overlay's list then; the within-tab drag goes on. No drag starts under the Restart or Quit card, as under a picker.
+- **Esc cancels the active drag of any tab,** not only the key window's, since the pointer may be over another window.
+- **A one-pane tab dropped on a gap in its own strip reorders itself,** the one case of a drop that moves no pane. The ghost says "Reorder tabs", and at the two gaps beside the tab, where it would stay, the bar and the ghost are hidden and a drop does nothing (`PaneMove.GapDrop`).
+- **The drop choice is checked by `make check-move`,** not `check-windows` as the testing section says: `PaneMove.DropSpot`, `PaneMove.GapDrop` and `PaneMove.refusal` with a target.
+- **The cross-machine sentence** for this Mac's pane over a paired Mac's tab ends "Drop it on a strip to give it a tab of its own", which works from this slice. A pane of another machine's tab is refused outright until slice 3, whose sentence the spec gives.
+- **A pane of another machine's tab can be dragged within its tab as before, but not out of it:** every target past the panes refuses with slice 1's sentence until slice 3.

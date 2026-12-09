@@ -185,6 +185,15 @@ final class TabStrip: ObservableObject {
         guard let view = probe, let window = view.window else { return nil }
         return window.convertToScreen(view.convert(view.bounds, to: nil))
     }
+    /// Where each tab the strip shows is on screen now (AppKit's screen space): the frames the tabs report in the strip's own space, which has its origin at the top left of the view `screenRect`
+    /// reads (`TabDropMarker`'s space is laid on the strip's tabs, which lie at that corner).
+    func tabRects() -> [(tab: ClaudeTab, rect: CGRect)] {
+        guard let area = screenRect(), let frames = model?.tabDrag.frames else { return [] }
+        return tabs.compactMap { tab in
+            frames[tab.viewID].map { (tab, CGRect(x: area.minX + $0.minX, y: area.maxY - $0.maxY, width: $0.width, height: $0.height)) }
+        }
+    }
+
     /// The tabs the strip lays out, in its order: the window's own. The run, the drops and the list all
     /// count within this array. Set by `refresh`.
     @Published private(set) var tabs: [ClaudeTab] = []
@@ -346,7 +355,7 @@ struct TabStripView: View {
                         }
                     }
                 }
-                .tabDropMarker(model.tabDrag, in: shown, base: run.lowerBound, axis: .horizontal)
+                .tabDropMarker(model.tabDrag, in: shown, base: run.lowerBound, axis: .horizontal, strip: strip)
             }
     }
 

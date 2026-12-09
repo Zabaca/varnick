@@ -2337,8 +2337,9 @@ final class LauncherModel: ObservableObject {
 
     /// Esc while a pane is being dragged: the drag goes on to its end and drops nothing. False when there is no drag to cancel.
     func cancelPaneDrag(_ event: NSEvent) -> Bool {
+        // Any tab's: the drag may be over another window, and the key window isn't known to be the one it began in.
         guard Int(event.keyCode) == kVK_Escape, event.modifierFlags.intersection(KeyCombo.relevant).isEmpty,
-              let drag = activeTab?.paneDrag, drag.isActive else { return false }
+              let drag = tabs.lazy.map(\.paneDrag).first(where: \.isActive) else { return false }
         drag.cancel()
         return true
     }
@@ -2397,7 +2398,16 @@ final class LauncherModel: ObservableObject {
         tab.onMove = { [weak self, weak tab] moved, change in
             if let self, let tab { self.movePane(moved, in: tab, change) }
         }
-        tab.paneDrag.isBlocked = { [weak self] in self?.pendingSplit != nil || self?.pendingMove != nil }
+        tab.paneDrag.isBlocked = { [weak self] in self?.pendingSplit != nil || self?.pendingMove != nil || self?.askingRestart == true || self?.askingQuit == true }
+        // Past the tab's panes the drag reads the screen: another tab in any window of the Space, a strip, a window of its own (`PaneDragAcross.swift`).
+        tab.paneDrag.reaching = { [weak self, weak tab] moved in
+            guard let self, let tab else { return .own }
+            return self.paneDragReach(moved, from: tab)
+        }
+        tab.paneDrag.landing = { [weak self, weak tab] moved, reach in
+            if let self, let tab { self.paneDragLand(moved, from: tab, over: reach) }
+        }
+        tab.paneDrag.leaving = { [weak self] in self?.paneDragLeft() }
         // Keeps the tab as it is, for Completed or an ended card; Done has done so already.
         tab.onClosing = { [weak self, weak tab] in
             guard let self, let tab, self.closing[tab.id] == nil else { return }

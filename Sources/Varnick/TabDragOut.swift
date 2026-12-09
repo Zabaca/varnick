@@ -21,7 +21,8 @@ final class TabDragGhost {
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(words.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Text(words.hint).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                // Two lines: a pane's drag says why a target refuses it, in a sentence.
+                Text(words.hint).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 10)
             .frame(width: TabDragGhost.size.width, height: TabDragGhost.size.height, alignment: .leading)
@@ -30,7 +31,7 @@ final class TabDragGhost {
         }
     }
 
-    static let size = CGSize(width: 250, height: 40)
+    static let size = CGSize(width: 280, height: 54)
     private let words = Words()
     private var window: NSPanel?
 
@@ -72,8 +73,8 @@ final class TabDragGhost {
 }
 
 extension LauncherModel {
-    /// A tab dragged out of a strip goes elsewhere only while nothing is over the view: not a picker, nor the Restart or Quit card.
-    private var canDropTabsElsewhere: Bool { pendingSplit == nil && pendingMove == nil && !askingQuit && !askingRestart }
+    /// A tab dragged out of a strip, or a pane dragged out of its tab (`PaneDragAcross.swift`), goes elsewhere only while nothing is over the view: not a picker, nor the Restart or Quit card.
+    var canDropTabsElsewhere: Bool { pendingSplit == nil && pendingMove == nil && !askingQuit && !askingRestart }
 
     /// Where a strip is on screen, in AppKit's screen space: a surface that shows tabs, by its strip; one that doesn't (an empty tab window), by the whole
     /// window, so a tab can still be dropped into it.
@@ -99,7 +100,7 @@ extension LauncherModel {
                           own: ObjectIdentifier(from), ownWindow: WindowRect(own.window.frame))
     }
 
-    private func describe(_ surface: TabSurface) -> String {
+    func describe(_ surface: TabSurface) -> String {
         "the window on " + (surface.window?.screen?.localizedName ?? "another display")
     }
 
