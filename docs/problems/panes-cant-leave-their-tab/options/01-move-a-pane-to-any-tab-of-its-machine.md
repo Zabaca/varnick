@@ -1,0 +1,240 @@
+---
+problem: panes-cant-leave-their-tab
+title: Move a pane to any tab of the machine it runs on, by key and then by drag, and into a tab of its own anywhere
+summary: Recommended. A pane moves to another tab without ending, and the tab it leaves closes if the pane was its last. Three slices. First Move pane (⌘⌥⇧N), a picker of this Mac's other tabs, new tabs and new windows. Then a drag by the grip into a tab in any window, onto a strip as a tab of its own, or onto the desktop as a new window, with the zones the drag within a tab already shows. Then paired machines, through one new request, so a machine's tabs give and take panes among themselves. A pane never joins a tab of another machine; that drop is refused with the reason. Any pane can still become a tab of its own in any window here, since windows are this Mac's.
+status: proposed
+---
+
+## Solution
+
+**What a move is.** The pane leaves its tab and joins another, in one step.
+- It carries on as it was: Claude mid-turn with its background work, a shell's running command, a page with a form half filled, an app's server, a file at its place.
+- Nothing is started, ended or resumed.
+- The keyboard follows it: the target tab comes up in its window with the pane focused.
+- The tab it left keeps its other panes, the one that grows into the space taking focus, as when a pane closes.
+- **The tab it left closes if the pane was its last** (the user's decision 1).
+  - Nothing ended, so the tab goes into no Recent, no ended card and no Completed.
+  - Its history joins the target tab's.
+  - A tab of one pane moved to a new tab or a new window is simply the tab moving, with its name and history, as a tab dragged out of its strip moves today.
+
+**Move pane (⌘⌥⇧N), the first slice.** A picker over the focused pane, like the move picker's card, lists in order:
+1. every other tab in a strip of the Space, the key window's first, each with its window and its pane count;
+2. a new tab in each window, the panel's strip included;
+3. a new window on each display.
+
+The keys:
+- ↑ and ↓ move, and 1 to 9 pick a row.
+- ↩ puts the pane beside the target tab's focused pane, side by side at half; ⇧↩ puts it below that pane, stacked.
+- esc cancels.
+- A tab that can't take the pane (another machine controls it) is listed with that reason as its detail, and choosing it beeps.
+
+**The drag, the second slice.** The grip shows on every pane, a one-pane tab's included. Within the tab, the drag is what it is today. Once the pointer leaves the tab's panes, what is under it decides:
+
+| Under the pointer | What shows | What the drop does |
+|---|---|---|
+| **Another window's tab** | That tab's bands and the zones of the pane under the pointer, drawn there exactly as within a tab | The edge splits that pane on that side, half each. The centre swaps the two panes, each into the other's tab. A band runs the pane along that whole side of that tab, at half. |
+| **A tab in a strip** (any strip, its own included) | The tab outlined, as the tab drag outlines a strip | The pane joins that tab beside its focused pane, as ↩ in the picker does |
+| **A strip, between or after its tabs** | The accent bar where a tab would land | A new tab holding the pane, there |
+| **Outside every window of the Space** | Nothing over the windows | A new window on that display, with a new tab holding the pane |
+| **The source window outside its panes and strip** (the file tree, the projects column, the header) | Nothing | Nothing |
+
+- **A ghost** follows the pointer: the pane's name and what a drop would do ("Into ‹tab› in the window on ‹display›", "New tab in the panel", "New window on ‹display›"). It also gives the reason when a target is locked or on another machine.
+- **Esc cancels**, and so does a drop on the dragged pane or where nothing is highlighted.
+- **The source tab stays on screen for the whole drag.** A strip's tab is a target, never a tab shown on hover: hiding the source would cancel the gesture.
+
+**Paired machines, the third slice.**
+- **A pane of another machine's tab moves to another of that machine's tabs,** or to a tab of its own there, from the picker or the drag. That machine makes the move, so every Mac, the phone and the board see it.
+- **A tab of its own can be put in any window here.** Windows are this Mac's alone, so a paired machine's pane can sit in a window beside this Mac's tabs.
+- **A pane never joins a tab of another machine.** The picker doesn't list such tabs. The drag's ghost says "‹pane› runs on ‹Mac›: it can join only ‹Mac›'s tabs. Drop it on a strip to give it a tab of its own."
+
+## Trade-offs
+
+- **Decision 2 holds where a pane can really move.** A paired machine's tabs give and take panes among themselves, and its panes can be put in any window here. It doesn't hold across machines: no local pane goes into a paired machine's tab, and none of its panes into a tab here. Options 02 and 03 are the two honest ways across, each with a cost.
+- **Nothing ends,** which is the point of a move. Nothing is copied or resumed either.
+- **The keyboard path ships first and alone.** It needs no geometry, and the drag builds on the same move.
+- **No new rule for the board, notices, search or the phone.** Each already finds a pane's tab when it looks.
+- **The grip on every pane** covers a little more: a lone Claude pane now shows it on hover too.
+- **A drop on a tab in a strip** places the pane by a rule, beside the focused pane. To choose the place, drop on the tab where it shows in another window, or move the pane again within the tab.
+- **A paired Mac viewing a tab needs a fix** to follow a move made on the tab's host, even for the first slice's local moves.
+- **One new request, and the headless relay reinstalled,** for the third slice. No protocol bump.
+
+## User Stories
+
+1. As the user, I want to drag a pane from a tab in one window into a tab in another window, beside or below a pane I choose.
+2. As the user, I want to move the focused pane to another tab from the keyboard.
+3. As the user, I want to pull a pane out into a tab of its own, in this window, another window or a new window.
+4. As the user, I want the pane to carry on as it was: Claude mid-turn, a shell's command, a page's state.
+5. As the user, I want the tab I emptied to close, with nothing left behind in Recent or the board.
+6. As the user, I want the keyboard to land in the moved pane.
+7. As the user, I want the new arrangement back after a restart.
+8. As the user, I want a paired machine's tabs to give and take panes, made on that machine so every device sees it.
+9. As the user, I want a paired machine's pane in a window here, as a tab of its own.
+10. As the user, I want to be told why a drop or a pick is refused: a tab another machine controls, or a pane that runs on another machine.
+11. As the user viewing a paired machine's tab, I want a move made there to show here without a stale or doubled pane.
+
+## Implementation Decisions
+
+**Three slices, each shippable.**
+1. **Move pane by key between this Mac's tabs.** It brings the move, the tab bookkeeping, the picker and the viewer fix. Until slice 3, a pane of another machine's tab is refused with a sentence, and that machine's tabs aren't listed.
+2. **The drag** across tabs, windows, strips and the desktop.
+3. **Paired machines:** the new request on a Mac host and a headless host, and both the picker and the drag offering the same machine's tabs.
+
+**One move in the model.** It is the only way a pane changes tab. The picker, the drop and a host answering the request all call it.
+- **Its input:** the pane and a target. The target is one of:
+  - a pane of a tab and a side;
+  - a band of a tab;
+  - a swap with a pane of another tab;
+  - beside or below a tab's focused pane;
+  - a new tab in a window;
+  - a new window on a display.
+- **The checks, before anything changes:**
+  - the layout lock of both tabs;
+  - neither tab closing (a Done or a × under way);
+  - neither tab a run nobody opened, nor the voice session's.
+- **Then, in one main-actor step:**
+  - maximize lets go in both tabs;
+  - the source is laid out without the pane, and the target with it;
+  - each terminal gets at most one resize;
+  - the target is shown through `activate` in its window, with the pane focused;
+  - the model saves once.
+- **The source's focus** goes to the pane that grows into the space, without the keyboard, since the keyboard goes with the moved pane.
+
+**One pure rule for the two layouts**, beside the layout rules the drag within a tab uses:
+- the target with the pane added beside a pane on a side, or along a band;
+- a swap across two layouts;
+- the source with the pane removed.
+- Within a tab, the existing rules stay as they are.
+- The zone reading in another tab is the same pure function, given that tab's frames and no dragged pane, so what is drawn and what takes the drop can't disagree there either.
+- No check covers the layout rules today. These new ones get cases in a check target, since there is no test target.
+
+**The tab it leaves**
+- **Emptied, it is removed from the tab list** with the exit handler's invariants:
+  - nothing points at it (the key window's tab, the selection, the tab being renamed);
+  - its window shows the neighbour the tab move picks, or stays empty, or the panel shows its search.
+  - It goes into no Recent, ended card or Completed.
+  - Its history joins the target's, newest first, at most 50.
+  - Its name goes.
+- **A one-pane tab** moved to a new tab or a new window is the tab move (`move(_:to:)`), keeping its id, name, history and saved window.
+- **Search's tab entries** for the conversations that moved are written at once, as a rename or a close writes them.
+
+**What moves with the pane** (the problem's "What a move changes")
+- **Tab history:** the moved Claude pane's conversation is claimed by the target at the save, by the history rules. Earlier conversations stay where they were left, unless the source closes and its history joins the target.
+- **Opened-by marks:** a move is the user's act.
+  - The moved pane becomes the user's, as a focus makes it.
+  - Every mark naming it is cleared, in both tabs.
+  - So a move never gives a session the right to end a tab or close a pane.
+- **Origin:** the moved pane takes the target tab's origin, in its record and its zmx label, as `pane_open`'s pane does in a tab another machine controls. A tab made for another machine then still ends whole when that machine closes it. This matters only for a tab made for another machine. The label is written with zmx's `set`, which `take` uses for the control label; setting the origin label that way is inferred, not done today.
+- **The projects row:** the existing rules. The source keeps its row unless its anchor pane left. A Claude pane moved into a tab with none takes the target's row over, and showing the target moves the column's choice to it.
+- **The board, notices, app messages, Scratch areas, watches:** nothing to do. Each is kept by the pane's id, or finds the pane's tab when it looks (verified).
+
+**A Mac viewing another machine's tab follows the move.** This lands in slice 1, since a local move here changes what a paired Mac sees.
+- When it takes in a host's listing, a Claude or terminal pane that the host now lists in another of its tabs leaves this tab:
+  - it moves to that tab's view when that tab is open here, as the same session, keeping its card's live screen;
+  - otherwise it closes silently, as a card closing ends nothing.
+- Removals come before additions, so no pane is in two tabs here.
+- A Mac can only see a move on the host while it views without control: the host's own lock refuses a move into or out of a tab another machine controls.
+
+**The picker is the move picker with what it moves.** Its state holds a tab or a pane. So every guard that holds back keys, dividers, drags, Panel access, the window-focus keys and the overlay while the move picker is up holds for it, with no new flag.
+
+**The drag reuses the tab drag-out's machinery.**
+- **Within the source tab,** the drag is the tab's own, as today.
+- **Once the pointer leaves the source's panes,** the model reads it in screen space each move, as the tab drag does. It checks the visible windows of the Space front to back: their strips, then their panes areas. It sets the reading on the target tab's own drag, so that tab's overlay draws its bands, zones and preview, and clears it on leaving.
+- **Each panes area reports its screen rectangle** through a probe asked of AppKit, as each strip does.
+- **The ghost is the tab drag's ghost window.**
+- **Esc** goes through the key monitor to the source tab's drag, and hides the ghost.
+- **The drop happens a turn after the gesture ends,** as the tab drag's does, so no view is torn down inside the gesture.
+- **No drag starts** while a picker, the Restart card or the Quit card is up.
+
+**Shortcut.** Move pane to another tab, in Settings › Shortcuts › Splits. Default ⌘⌥⇧N, which yields to a key the user already gave another action, as the window keys do.
+
+**Paired machines (slice 3)**
+- **A new request, for a listed Mac only, as `arrange` is.** It names the source tab, the pane, and the target tab, or none for a new tab, with the target's layout holding the pane.
+- **The host checks:**
+  - control of both tabs, as `arrange` does, a new tab counting as the asker's;
+  - that the target's layout holds the target's panes plus this one, each once.
+- **Then it moves the pane.**
+  - A Mac host uses the same move.
+  - A headless host, under its state lock, rewrites the pane's record to name the new tab and both tabs' layouts.
+  - Either answers with the new tab's id when it made one.
+- **On this Mac:** the move is applied to the views at once, and listings of both tabs are held back until the host answers, as for a split. A refusal shows on the pane, and the next listing puts the host's layout back.
+- **No protocol bump.** An older host answers "Unknown request", read as "upgrade that host". The headless relay is reinstalled with its Upgrade button.
+- **The phone and Panel access get no way to move a pane.**
+
+**State and persistence**
+- **No new saved field.** A pane's record moves from one saved tab's layout to another's, and an emptied tab is dropped, so an older build reads the file as it is.
+- **A pane of a paired machine in a tab of its own** is saved as another machine's tab, with its window. An older build ignores the window, as for any tab.
+- **The shortcut** is one more saved binding, as Move tab's was.
+- **A headless host's files keep their shape.**
+
+**Several Spaces, with no main window** (option 01 of `tabs-tied-to-one-window`, slice 2, a direction)
+- **The targets are tabs and windows of the Space on screen.** The panel is one window among them, with its strip, and only its own row ("a new tab in the panel") names it. A Space with no main window drops that row and changes nothing else.
+- **Nothing about windows is saved per pane.** A pane joins whatever Space its target tab is in.
+- **A pane can't go to a tab on a Space not showing.** It goes with its tab, or moves to a tab of this Space first. That matches slice 2's move picker, which lists only the current Space's windows.
+
+## Testing Decisions
+
+- **No test target.** The new layout rule gets a check target's cases:
+  - into each side of a pane, and each band;
+  - a swap across two layouts;
+  - the source losing its last pane;
+  - a nested source;
+  - fractions untouched elsewhere.
+- **Build:** `make build`, then the `make check-*` targets (`check-windows` for the drop choice).
+- **By hand, after the user restarts Varnick:**
+  - **Panes alive.** Move each of these by the picker and by a drop into a tab in another window on another display:
+    - a Claude pane mid-turn with a background shell;
+    - a terminal running `top`;
+    - a page with a form half filled;
+    - an app;
+    - a file;
+    - the Transcript.
+
+    Each carries on, typing goes to it, and a terminal is resized once (`VARNICK_LOG_RESIZE=1`).
+  - **The emptied tab** closes. It is not in Recent or on the board, its window shows its neighbour, and its history is in the target's.
+  - **A one-pane tab** dropped on another window's strip moves whole, keeping its name.
+  - **Zones in another window:** each side, the centre (a swap across tabs) and each band preview what they do.
+  - **Strips:** a drop on a tab joins it beside its focused pane, and a drop between tabs makes a new tab there. The desktop makes a new window on the display dropped on.
+  - **Esc mid-drag,** and a drop where nothing is highlighted, change nothing.
+  - **Locked:** a tab another machine controls refuses in the picker, in the ghost and on the pane.
+  - **Restart:** both tabs come back as moved.
+  - **A paired Mac viewing** the source and the target sees the pane move within about 5 s, never doubled.
+  - **Slice 3:**
+    - a pane moved between two tabs of a paired Mac, and of a headless host, in control of both; the phone's switcher follows;
+    - a paired Mac's pane dropped on a strip here becomes its own tab in that window, still on its host;
+    - a cross-machine drop is refused with the sentence.
+
+## Out of Scope
+
+- Moving a pane across machines (options 02 and 03).
+- A session moving panes (Panel access), the phone moving panes, and undo.
+- Moving several panes at once, or merging a whole tab into another.
+- Showing a strip's tab on hover mid-drag.
+- Moving a pane to a tab on another Space (not built).
+
+## Further Notes
+
+- **The user's decisions of 2026-12-08, relayed by the lead:**
+  1. a tab whose last pane is moved away closes;
+  2. a paired machine's tabs take part, "let them give or take panes", over the lead's suggestion to leave them out.
+- **ADR:** once accepted, ADR 0034 gets an amendment for slice 3. A pane moves between tabs of its host through the new request, and a tab is still one machine's.
+- **CONTEXT.md:** the Pane and Tab entries say a pane can move to another tab of its host, and that the tab it leaves closes when it was the last.
+- **where-it-breaks to update:**
+  - **Sessions and tabs:** the one move; the emptied tab that goes into no closed list; the marks and the origin a move clears or sets.
+  - **Windows:** the pane drag across windows reads the pointer as the tab drag does, and the source tab stays shown.
+  - **Peers:** the new request, and a viewer moving a pane a listing places in another tab.
+- **Verified in the code at 7592938:**
+  - the drag and its rules are per tab, and the drop refuses a pane not in the tab;
+  - the grip shows only in a tab of several panes;
+  - the tab drag reads the pointer in screen space and makes windows at the drop;
+  - a pane's process, folder and environment name no tab;
+  - the history, board and notice rules find the tab when they run;
+  - a tab never holds panes of two machines;
+  - `arrange` takes only the same panes;
+  - a headless record names its tab;
+  - `pane_open` gives the tab's origin in a controlled tab;
+  - ⌘⌥⇧N is not a Varnick default.
+- **Inferred, not tried:**
+  - the grip's gesture keeps reporting over another window;
+  - a Chromium page survives the move into another window;
+  - a paired Mac viewing would show a stale or doubled pane without the fix;
+  - the origin label can be set with zmx's `set`.
