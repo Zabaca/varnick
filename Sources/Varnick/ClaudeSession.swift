@@ -2031,13 +2031,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         onKept()
     }
 
-    /// The window of the tab this pane is in: a tab window's, else the panel.
+    /// The window of the tab this pane is in.
     private var hostingWindow: NSWindow? {
-        if let model = PeerManager.shared.model, let tab = model.tabs.first(where: { $0.contains(self) }) {
-            let surface = model.surface(of: tab)
-            if !surface.isPanel { return surface.window }
-        }
-        return NSApp.windows.first { $0 is LauncherPanel }
+        guard let model = PeerManager.shared.model, let tab = model.tabs.first(where: { $0.contains(self) }) else { return nil }
+        return model.surface(of: tab).window
     }
 
     func focus() {
@@ -2238,7 +2235,7 @@ final class HostContainer: NSView {
 struct ClaudePane: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject var tab: ClaudeTab
-    /// The panel or the tab window this pane is in: its strip.
+    /// The tab window this pane is in: its strip.
     @ObservedObject var surface: TabSurface
     @ObservedObject private var strip: TabStrip
     @ObservedObject private var hiddenList: StripList
@@ -2257,7 +2254,6 @@ struct ClaudePane: View {
     }
 
     var body: some View {
-        let panel = surface.isPanel
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 // The strip fills what the pills and the close button leave, and reports only its width; the header's empty part drags the window.
@@ -2269,7 +2265,7 @@ struct ClaudePane: View {
                 ForEach([pills.host ?? tab.focused.hostName.map { LauncherModel.peerPrefix + $0 },
                          pills.project ?? "#" + tab.focused.record.folderName,
                          pills.agent].compactMap { $0 }, id: \.self) { WordBadge(text: $0).layoutPriority(1) }
-                if !panel { WindowCloseButton(model: model, surface: surface).layoutPriority(1) }
+                WindowCloseButton(model: model, surface: surface).layoutPriority(1)
             }
             .font(.system(size: 11.5))
             .padding(.horizontal, 10)

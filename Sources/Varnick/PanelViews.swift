@@ -47,8 +47,8 @@ enum PanelViews {
     /// Every adopter, in the order the server lists their tools. A view joins by adopting the protocol and being added here.
     static let all: [any PanelAccessView.Type] = [BoardPanelView.self, PanePanelView.self]
 
-    /// What `keys` presses into: the view on the panel as `LauncherView` picks it, with what lies over it first (the Restart Varnick card, the
-    /// Quit card, the split picker, the tab's rename field). Settings and a tab take none; the search has no tool, so it answers for keys alone.
+    /// What `keys` presses into: the view that has the keyboard, with what lies over it first (the Restart Varnick card, the Quit card, the pickers, the tab's rename field).
+    /// Settings, Resources and a tab take none; the launcher's search has no tool, so it answers for keys alone.
     @MainActor static func onScreen(_ model: LauncherModel) -> any PanelKeyView {
         if model.askingRestart { return NoKeys("The Restart Varnick card is showing: ask the user to answer it first") }
         // A session must never answer it: ↩ would quit Varnick.
@@ -57,12 +57,12 @@ enum PanelViews {
         if model.pendingMove != nil { return NoKeys("The move picker is showing: ask the user to answer it first") }
         if model.renamingTab != nil { return NoKeys("A tab is being renamed: ask the user to finish first") }
         if let list = model.openStripList { return NoKeys("The \(list.name) is showing: ask the user to answer it first") }
-        if model.overlayBoard { return NoKeys("The session board is up over a window, for the user: ask them to close it first") }
         if model.showingSettings { return NoKeys("Settings is showing: its switches govern sessions, so a session may not press keys there") }
-        if model.showingBoard { return BoardPanelView(model: model) }
+        if model.overlayBoard { return BoardPanelView(model: model) }
         if model.showingResources { return NoKeys("Resources is showing: its keys close tabs, so a session may not press keys there") }
-        if model.panelTab != nil { return PanePanelView(model: model) }
-        return SearchPanelView(model: model)
+        if model.overlayLauncher { return SearchPanelView(model: model) }
+        if model.keySurface.shown != nil { return PanePanelView(model: model) }
+        return NoKeys("No view with a keyboard here takes keys from a session: the window shows no tab, and the launcher and the board are the user's to open")
     }
 
     /// The adopter and the kind of tool a name is: `board_read` is the board's read, `board_act` its actions (only if it has any).

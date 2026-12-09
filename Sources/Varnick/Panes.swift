@@ -391,7 +391,7 @@ final class ClaudeTab: ObservableObject {
     let files = FileTree()
     /// The conversations it has held, newest first (`TabHistory`); the model keeps it (`LauncherModel.noteHistories`) and it is saved with the tab.
     var history: [HeldConversation] = []
-    /// The tab window the tab is in (`TabSurface.id`); nil is the panel. A tab is in one window at a time, and only `LauncherModel.move` sets this once the
+    /// The tab window the tab is in (`TabSurface.id`); nil is a tab in none: a run nobody has opened, or one a file saved before windows held every tab. A tab is in one window at a time, and only `LauncherModel.move` sets this once the
     /// tab is open: the strips list tabs by it and `activate` shows a tab in its window.
     var windowID: UUID?
     /// Layout changed (divider moved); the model saves.

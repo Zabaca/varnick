@@ -1,7 +1,7 @@
 import Foundation
 
 /// The small rules of a stranger's first hour with the installed app (step 7 of `released-but-not-launched`), pure so `make check-first-run` can run them
-/// over made-up values: what a pane's shell is given that the app's own launch gave it (`paneVariables`), the one line on an empty panel (`hint`), when
+/// over made-up values: what a pane's shell is given that the app's own launch gave it (`paneVariables`), the one line under an empty launcher (`hint`), when
 /// Open at login says its copy can't be found (`loginItemNote`), and what Settings › Peers says of an installed copy (`installedBuildLine`).
 public enum FirstRun {
     // MARK: A pane's environment
@@ -19,13 +19,13 @@ public enum FirstRun {
         return entries
     }
 
-    // MARK: The line on the empty panel
+    // MARK: The line under the empty launcher
 
-    /// The one quiet line under the search field while the panel has nothing else to show and the hotkey has never been used: the hotkey as it is set now
-    /// (`hotkey`, its label, nil when it is unbound) and that the icon in the menu bar opens the panel too.
+    /// The one quiet line under the search field while the launcher has nothing else to show and the hotkey has never been used: the hotkey as it is set now
+    /// (`hotkey`, its label, nil when it is unbound) and that the icon in the menu bar opens Varnick too.
     public static func hint(hotkey: String?) -> String {
-        if let hotkey, !hotkey.isEmpty { return "\(hotkey) shows and hides this panel from any app. The Varnick icon in the menu bar opens it too." }
-        return "The Varnick icon in the menu bar opens this panel."
+        if let hotkey, !hotkey.isEmpty { return "\(hotkey) shows and hides Varnick from any app. The Varnick icon in the menu bar opens it too." }
+        return "The Varnick icon in the menu bar opens Varnick."
     }
 
     // MARK: Open at login

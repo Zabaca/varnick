@@ -33,7 +33,7 @@ extension LauncherModel {
         case .newWindow(let display):
             // The window is made once the move is sure to happen.
             intoTabOfItsOwn(moved, from: source, in: openWindow(on: display))
-        case .window, .panel:
+        case .window:
             return
         }
     }
@@ -126,7 +126,6 @@ extension LauncherModel {
         // At once, as a rename or a close writes them, so a tab closed before the next sync still groups its conversations.
         HistorySync.keepTabs(SessionTabs.entries(of: target.id, name: target.name, history: target.history, records: target.root.layout.records), databasePath: store.path)
         activate(target)
-        if surface(of: target).isPanel { showSpace(panelSurface, false) }
         if let origin, moved.runsInZmx, Zmx.isAvailable, PaneMove.relabels(from: origin.old, to: origin.new) { relabel(moved, origin: origin.new) }
         verifyArrival(of: moved, in: target)
     }

@@ -94,7 +94,7 @@ extension PanelAccess {
 
         // A paired Mac's start of a new tab is the sibling: the tab joins the strip without being shown, and the session starts at once.
         let session = model.makeSession(record, resuming: false, query: "")
-        // In the strip of the caller's window, or the panel's when the caller is in the panel (the option's recommendation, the problem's Left to decide 7).
+        // In the strip of the caller's window, not shown; a caller in no window (a run nobody opened) lands it by `landingWindow`.
         model.addTab(PaneNode(session: session), show: false, in: model.surface(of: openerTab))
         session.start()
 

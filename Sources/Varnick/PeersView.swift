@@ -92,7 +92,7 @@ struct PeersSettingsView: View {
             PhonePageSettingsSection(visible: panelVisible)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
-            if let panel = note.object as? LauncherPanel { panelVisible = panel.occlusionState.contains(.visible) }
+            if let window = note.object as? SearchOverlayWindow { panelVisible = window.occlusionState.contains(.visible) }
         }
         .task {
             OriginWatch.shared.fetchNow()

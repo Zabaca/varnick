@@ -345,7 +345,7 @@ enum ScreenMCP {
                 "note": ["type": "string", "description": "What the sign says, a short sentence (cut to \(ScreenAccess.signNote) characters)."],
              ], required: ["note"]),
         tool(.click, "Clicks for the user, after showing the arrow on the target for \(clickLead) second\(clickLead == 1 ? "" : "s"). It then brings the target's app "
-             + "and window forward, and refuses if the app does not come forward or Varnick's own panel is over the point (ask the user "
+             + "and window forward, and refuses if the app does not come forward or one of Varnick's own windows is over the point (ask the user "
              + "to move or hide it). With an id it presses the control, or clicks its centre when it cannot be pressed or is in a web "
              + "page (the centre is read again after the app comes forward, so look again after a scroll); with a point it left-clicks "
              + "there. Nothing asks first. It reports what it did, not that it worked: look again to see.",

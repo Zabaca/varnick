@@ -68,15 +68,10 @@ enum Theme {
 
 struct LauncherView: View {
     @ObservedObject var model: LauncherModel
-    /// The launcher's overlay (`SearchOverlay`): only the search, in a window of its own over a window's tabs.
-    var overlay = false
     @FocusState private var focused: Bool
 
+    /// The launcher: only the search, in the overlay's window over a window's tabs (or over the main display).
     var body: some View {
-        if overlay { overlayBody } else { panelBody }
-    }
-
-    private var overlayBody: some View {
         searchContent
             // The window's height is what the list wants, cut at the display's edge (`SearchOverlay.height`); the ground fills it.
             .frame(width: LauncherModel.panelWidth, alignment: .top)
@@ -92,30 +87,6 @@ struct LauncherView: View {
                 RoundedRectangle(cornerRadius: Theme.corner, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
             }
-    }
-
-    private var panelBody: some View {
-        Group {
-            if model.showingBoard {
-                SessionBoardView(board: model.board) { model.closeBoard() }
-            } else if let tab = model.panelTab {
-                ClaudePane(model: model, tab: tab, surface: model.panelSurface)
-            } else {
-                searchContent
-            }
-        }
-        // Search is fixed-size; the terminal fills whatever size the window is given.
-        .frame(width: model.panelShowsTerminal ? nil : LauncherModel.panelWidth,
-               height: model.panelShowsTerminal ? nil : model.panelHeight, alignment: .top)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background {
-            ZStack {
-                VisualEffect()
-                Color(nsColor: .windowBackgroundColor).opacity(0.72)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.corner, style: .continuous))
-        .overlay { KeyEdge(surface: model.panelSurface) }
     }
 
     private var searchContent: some View {
@@ -185,12 +156,9 @@ struct LauncherView: View {
     /// focus synchronously is dropped.
     private func focusSearch() {
         DispatchQueue.main.async {
-            // The panel's search stands down while an overlay is up: making the panel key would take the keyboard from the overlay, which then closes (`spaceWindowBecameKey`).
-            if !overlay, model.overlaySurface != nil { return }
-            // The overlay's own window for the overlay's search, the panel's for the panel's: the other is not where this field is.
-            let home = NSApp.windows.first(where: { overlay ? $0 is SearchOverlayWindow : $0 is LauncherPanel })
+            let home = NSApp.windows.first(where: { $0 is SearchOverlayWindow })
             if let home, home.isVisible {
-                // Not while another app is the active one: the panel, which stays up there, taking the key window would take the keyboard from it.
+                // Not while another app is the active one: the overlay, which stays up there, taking the key window would take the keyboard from it.
                 if NSApp.isActive { home.makeKey() }
                 home.makeFirstResponder(nil)
             }
@@ -1259,17 +1227,13 @@ struct RecentTabRow: View {
     }
 }
 
-/// Drags the panel from empty chrome (search bar margins, footer, Claude header).
+/// Drags a tab window from empty chrome (the Claude header).
 /// SwiftUI content doesn't pass clicks to isMovableByWindowBackground, so do it by hand.
-/// Double-click puts the panel back in its default spot; a tab window is placed by its wish and stays where the user put it.
+/// A tab window is placed by its wish and stays where the user put it, so a double-click does nothing more.
 struct WindowDragArea: NSViewRepresentable {
     final class DragView: NSView {
         override func mouseDown(with event: NSEvent) {
-            if event.clickCount == 2 {
-                if window is LauncherPanel { (NSApp.delegate as? AppDelegate)?.resetPanelPosition() }
-            } else {
-                window?.performDrag(with: event)
-            }
+            if event.clickCount < 2 { window?.performDrag(with: event) }
         }
     }
     func makeNSView(context: Context) -> DragView { DragView() }

@@ -69,16 +69,16 @@ enum FindMCP {
         ], required: ["conversation"])
 
     private static let openTool = tool(open,
-        summary: "Opens a result of `find` as pressing Return on its row does in the panel. Give `conversation` (a session) or `address` (a page or bookmark that `find` can "
+        summary: "Opens a result of `find` as pressing Return on its row does in the launcher. Give `conversation` (a session) or `address` (a page or bookmark that `find` can "
             + "find: nothing else is opened). A session: its tab comes up if it is open here, a paired Mac's open tab opens on cards, a closed tab is reopened whole from "
             + "Completed, Recent or the ended cards, and with no tab left the conversation is resumed in a new tab, in its own folder, as its agent, on the Mac that holds it. "
-            + "That starts Claude on the user's plan and can bring a tab to the front while the panel is up. Refused while the panel is hidden, Settings, the Restart Varnick "
-            + "card or the split picker shows, for a moment after the user pressed a key in the panel, and for this session's own conversation. A page: it opens in the user's "
-            + "default browser with their cookies, behind the app in front (the panel is not hidden and the browser is not brought forward), so it is there when they switch "
-            + "to it. With `place` (beside or below) the result opens next to this session's own pane instead, placed as `pane_open` places a pane, with focus and the panel "
-            + "as they were and working with the panel hidden: a session is resumed in a new Claude pane there (never skipping permission checks when this session does not; "
+            + "That starts Claude on the user's plan and can bring a tab to the front while Varnick is up. Refused while Varnick is hidden, Settings, the Restart Varnick "
+            + "card or a picker shows, for a moment after the user pressed a key in Varnick, and for this session's own conversation. A page: it opens in the user's "
+            + "default browser with their cookies, behind the app in front (Varnick is not hidden and the browser is not brought forward), so it is there when they switch "
+            + "to it. With `place` (beside or below) the result opens next to this session's own pane instead, placed as `pane_open` places a pane, with focus and Varnick "
+            + "as they were and working with Varnick hidden: a session is resumed in a new Claude pane there (never skipping permission checks when this session does not; "
             + "refused for a conversation already open in a pane here, which `show` brings up, and for a paired Mac's, which needs the form without `place`), a page in a "
-            + "Browser pane. In a tab another Mac or a device controls, `place` adds the pane for that machine (it shows there within about 5 seconds); without it the result opens on this Mac's screen, not in front of that user, and the reply says so (a session also needs the panel up, which that user cannot do). Open only what the user asked for or the work plainly needs. It never ends, marks or types into a session.",
+            + "Browser pane. In a tab another Mac or a device controls, `place` adds the pane for that machine (it shows there within about 5 seconds); without it the result opens on this Mac's screen, not in front of that user, and the reply says so (a session also needs Varnick up, which that user cannot do). Open only what the user asked for or the work plainly needs. It never ends, marks or types into a session.",
         properties: [
             "conversation": ["type": "string", "description": "A session's conversation id, from `find`."],
             "address": ["type": "string", "description": "A page's or bookmark's address, from `find`."],

@@ -3,7 +3,7 @@ import SwiftUI
 import VarnickPeer
 
 // Spaces (option 06 of `tabs-tied-to-one-window`, slice (a)): several named sets of tab windows, one on screen. A switch orders one Space's windows out and another's in, and every session
-// runs on. The panel is in no Space and shows over every one until slice (d). The rules that need no window are `Spaces` in VarnickPeer (checked by `make check-windows`); this orders
+// runs on. The rules that need no window are `Spaces` in VarnickPeer (checked by `make check-windows`); this orders
 // windows, keys them and draws. Where-it-breaks.md, Windows, has what a change here must keep.
 
 extension LauncherModel {
@@ -17,8 +17,8 @@ extension LauncherModel {
 
     func spaceName(of surface: TabSurface) -> String { spaces.first { $0.id == surface.space }?.name ?? currentSpace.name }
 
-    /// The panel is in every Space (through slice (c)); a tab window is in its own.
-    func isInCurrentSpace(_ surface: TabSurface) -> Bool { surface.isPanel || surface.space == currentSpaceID }
+    /// The stage is over every Space (it is no window of one); a tab window is in its own.
+    func isInCurrentSpace(_ surface: TabSurface) -> Bool { surface.isStage || surface.space == currentSpaceID }
 
     /// The name of the Space `tab` lives on when it is not the one on screen: what a session's `show` and `find_open` refuse with, since no tool switches Space.
     func otherSpaceName(of tab: ClaudeTab) -> String? {
@@ -33,14 +33,14 @@ extension LauncherModel {
     /// Switches to Space `id` and gives the keyboard to `keying`, else the window last keyed there (`Spaces.switching`). With Varnick hidden only the Space changes.
     func switchSpace(to id: UUID, keying requested: TabSurface? = nil) {
         guard id != currentSpaceID, spaces.contains(where: { $0.id == id }) else { return }
-        let up = SessionBoard.panelIsVisible
-        // Read before the overlay closes: ordering out the window that has the keyboard hands it to the panel.
+        let up = VarnickShown.isUp
+        // Read before the overlay closes: ordering out the window that has the keyboard hands it to another window.
         let keyedHere = lastKeyed
         let leaving = currentSpaceID
         tabDrag.cancel()
         for tab in tabs { tab.paneDrag.cancel() }
         closeSearchOverlay()
-        // The panel's own search is no longer aimed at a window of the Space left: a prompt would open there and switch back. A rename ends without taking the keyboard.
+        // The launcher is no longer aimed at a window of the Space left: a prompt would open there and switch back. A rename ends without taking the keyboard.
         searchTarget = nil
         endSpaceRename(refocusing: false)
         pendingSplit = nil
@@ -51,24 +51,24 @@ extension LauncherModel {
             return (window, space)
         }
         let there = keyedInSpace[id].map { $0.id.map { Spaces.Place.window($0) } ?? .panel }
-        let plan = Spaces.switching(to: id, windows: located, lastKeyed: there)
+        let plan = Spaces.switching(to: id, windows: located, lastKeyed: there, panelExists: false)
         if up { for window in plan.out { windowSurfaces.first { $0.id == window }?.window?.orderOut(nil) } }
-        // AppKit hands the keyboard on as a window goes (to the panel, which stays up): the window it was in is where a switch back gives it.
+        // AppKit hands the keyboard on as a window goes: the window it was in is where a switch back gives it.
         keyedInSpace[leaving] = keyedHere
         currentSpaceID = id
         // Their display may have gone or come back while they were out: they show where the rule puts them now.
         replaceWindows()
         var target = requested
         if target == nil {
-            if case .window(let window)? = plan.keyboard { target = windowSurfaces.first { $0.id == window } } else { target = panelSurface }
+            if case .window(let window)? = plan.keyboard { target = windowSurfaces.first { $0.id == window } } else { target = stageSurface }
         }
         keyedInSpace[id] = target
         saveSessions()
         if up {
             for window in plan.in where window != target?.id { windowSurfaces.first { $0.id == window }?.window?.orderFrontRegardless() }
         }
-        showSpace(target ?? panelSurface, false)
-        moveCardOverlay(to: target ?? panelSurface)
+        showSpace(target ?? stageSurface)
+        moveCardOverlay(to: target ?? stageSurface)
     }
 
     /// `activate`'s switch: a tab to be shown in a window of another Space switches there first. Nothing else switches Space for a tab (a session's `show` refuses instead).
@@ -92,7 +92,7 @@ extension LauncherModel {
             return false
         }
         // Read before the launcher's overlay closes with the switch.
-        let up = SessionBoard.panelIsVisible
+        let up = VarnickShown.isUp
         let asked = (overlaySurface ?? searchTarget).flatMap { displayID(of: $0) }
         let key = up ? displayID(of: keySurface) : nil
         let display = Spaces.displayForNewSpace(askedFrom: asked, key: key, among: Self.currentDisplays())
@@ -100,7 +100,9 @@ extension LauncherModel {
         spaces.append(space)
         switchSpace(to: space.id)
         if let display {
-            showSpace(openWindow(on: display), false)
+            // The switch brought up the launcher over the main display, as it does for any Space with no window: the blank window takes its place.
+            closeSearchOverlay()
+            showSpace(openWindow(on: display))
         }
         saveSessions()
         return true
@@ -173,9 +175,9 @@ extension LauncherModel {
         Spaces.deletion(of: space.id, among: spaces, current: currentSpaceID, tabs: tabCount(in: space.id))
     }
 
-    /// The window the launcher was asked from, nil when that is the panel or none.
+    /// The window the launcher was asked from, nil when that is the stage (no window) or none.
     var windowAskedFrom: TabSurface? {
-        (overlaySurface ?? searchTarget).flatMap { $0.isPanel ? nil : $0 }
+        (overlaySurface ?? searchTarget).flatMap { $0.isStage ? nil : $0 }
     }
 
     func moveRefusal(into space: Space) -> String? {

@@ -1,7 +1,7 @@
 import AppKit
 import Carbon
 
-// `keys` (Panel access, ADR 0031, option 02 of `sessions-cant-read-or-drive-varnick`): text and key combos pressed into the panel's own key
+// `keys` (Panel access, ADR 0031, option 02 of `sessions-cant-read-or-drive-varnick`): text and key combos pressed into Varnick's own key
 // path. Each is made as a key event for the panel's window and handed to `NSApp.sendEvent`, which runs it through the panel's key monitor
 // (`main.swift`), the view's handler and the first responder, as a key of the user's goes. No `CGEvent` is made and no permission is
 // involved; the event reaches no other app. What is checked, and why, is in where-it-breaks.md, Panel access.
@@ -219,7 +219,7 @@ struct NoKeys: PanelKeyView {
 }
 
 /// The search: text, arrows and ⇥ are the field's. ↩ is refused where it would start a session, turn on the microphone or record the screen, or open a page in the
-/// browser, and esc because it hides the panel, which a session may not do.
+/// browser, and esc because it closes the launcher (or hides Varnick, with no window), which a session may not do.
 struct SearchPanelView: PanelKeyView {
     let model: LauncherModel
 
@@ -232,7 +232,7 @@ struct SearchPanelView: PanelKeyView {
             if key.modifiers.contains(.control), Int(key.keyCode) == kVK_ANSI_R { return "\(key.label) renames a Space, which a session may not do" }
             if key.modifiers.contains(.command), Int(key.keyCode) == kVK_Delete { return "\(key.label) deletes a Space, which a session may not do" }
         }
-        if key.isEscape { return "\(key.label) hides the panel, which a session may not do" }
+        if key.isEscape { return "\(key.label) closes the launcher or hides Varnick, which a session may not do" }
         guard key.isReturn else { return nil }
         // ⌘↩ copies a link or starts a session, ⌥↩ and ⌃↩ are not the field's.
         if !key.modifiers.subtracting(.shift).isEmpty { return "\(key.label) in the search copies a link or starts a session" }
@@ -258,7 +258,7 @@ struct SearchPanelView: PanelKeyView {
 // MARK: The call
 
 extension PanelAccess {
-    /// Presses `text`, then `keys`, into the view the panel shows. One action at a time across all sessions (`ScreenAccess`'s queue). Every
+    /// Presses `text`, then `keys`, into the view that has the keyboard. One action at a time across all sessions (`ScreenAccess`'s queue). Every
     /// key is gated on the main actor right before it is sent, with nothing awaited between the gate and `sendEvent`: the first failure
     /// stops the call and the reply says how far it got.
     func keys(_ args: PanelArguments, _ model: LauncherModel, caller: UUID, arrived: ContinuousClock.Instant) async throws -> Answered {
@@ -298,20 +298,20 @@ extension PanelAccess {
     /// The gate and the post, in one synchronous turn. Nil once the key is sent, else why it was not.
     private func send(_ key: PanelKey, _ model: LauncherModel, caller: UUID, first: Bool) -> String? {
         guard mayAct(caller: caller) else { return "This pane is no longer one a session may act from" }
-        // A card, Settings, Resources or the board over a window has the keyboard, not the panel: a session is told what it is before it is told about the keyboard.
+        // A card, Settings, Resources or the board over a window has the keyboard: a session is told what it is before it is told about the keyboard.
         if model.overlaySurface != nil || model.cardIsUp, let why = PanelViews.onScreen(model).refusal(of: key) { return why }
-        // Not key means the keyboard is the user's elsewhere; Varnick not active means the panel behind another app. Neither is brought up.
-        guard let window = panelWindow, window.isVisible, window.isKeyWindow, NSApp.isActive else {
-            return "The panel is not up with the keyboard (hidden, or another app is in front): keys never brings it up, so ask the user to open it"
+        // Not key means the keyboard is the user's elsewhere; Varnick not active means its windows are behind another app. Neither is brought up.
+        guard let window = varnickKeyWindow, NSApp.isActive else {
+            return "Varnick is not up with the keyboard (hidden, or another app is in front): keys never brings it up, so ask the user to open it"
         }
-        if userTypedRecently { return "the user typed in the panel" }
+        if userTypedRecently { return "the user typed in Varnick" }
         // A key of the user's still waiting in the queue is typing that the monitor has not stamped yet.
         if let waiting = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .default, dequeue: false),
            waiting.window === window, !isPosted(waiting) {
-            return "the user typed in the panel"
+            return "the user typed in Varnick"
         }
         // Composing at the start is the user's; later it may be the call's own characters, which the call reports, and the view's text rules apply.
-        if first, (window.firstResponder as? NSTextView)?.hasMarkedText() == true { return "an input method is composing text in the panel" }
+        if first, (window.firstResponder as? NSTextView)?.hasMarkedText() == true { return "an input method is composing text in Varnick" }
         if let why = PanelKeys.neverSent(key) ?? PanelViews.onScreen(model).refusal(of: key) { return why }
         let uptime = ProcessInfo.processInfo.systemUptime
         let stamp = max(uptime, (postedStamps.last ?? 0) + PanelKeys.stampGap)

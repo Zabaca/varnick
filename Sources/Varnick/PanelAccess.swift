@@ -120,13 +120,13 @@ struct PanelIDs<Target: Hashable> {
 final class PanelAccess {
     static let shared = PanelAccess()
 
-    /// How long after a key the user pressed in the panel `show` is refused: they are typing there.
+    /// How long after a key the user pressed in Varnick `show` is refused: they are typing there.
     nonisolated static let typingQuiet: Duration = .seconds(2)
     private var lastKey: ContinuousClock.Instant?
     /// The address `find_open` last opened in the browser and when: asked again within a few seconds, it is not opened twice.
     var lastFoundPage: (address: String, at: ContinuousClock.Instant)?
 
-    /// The panel's key monitor says a key came in. Only the time is kept, and only for the user's: one `keys` posted (`PanelKeys`, told by the
+    /// Varnick's key monitor says a key came in. Only the time is kept, and only for the user's: one `keys` posted (`PanelKeys`, told by the
     /// stamp it gave the event, which survives a re-post) is not.
     func noteKey(_ event: NSEvent) {
         if isPosted(event) { return }
@@ -143,7 +143,7 @@ final class PanelAccess {
     /// The timestamps of the key-downs `keys` made, kept a minute so a copy of one posted again later is still known.
     var postedStamps: [TimeInterval] = []
 
-    /// Whether the user pressed a key in the panel within `typingQuiet`.
+    /// Whether the user pressed a key in Varnick within `typingQuiet`.
     var userTypedRecently: Bool { lastKey.map { $0.duration(to: .now) < Self.typingQuiet } ?? false }
 
     /// Each calling pane's ids: held in memory only, kept for the pane's life, and dropped once it has gone.
@@ -304,46 +304,33 @@ final class PanelAccess {
 
     // MARK: show
 
-    /// Changes the view through the model's own functions; never shows, hides, pins or activates the panel, takes the keyboard or clears a
-    /// query. Returns the reply and the kind of the argument acted on, for the log.
+    /// Changes the view through the model's own functions; never shows, hides, pins or activates Varnick, takes the keyboard or clears a
+    /// query. Returns the reply and the kind of the argument acted on, for the log. The search and the session board are overlays that take the keyboard, so a session does not
+    /// open them: only a `pane` or a `command` that opens a tab.
     private func show(_ args: PanelArguments, _ model: LauncherModel, caller: UUID) throws -> (String, String) {
-        let given = ["view", "pane", "command"].filter { !(args[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+        let given = ["pane", "command"].filter { !(args[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
         guard given.count == 1, let kind = given.first, let value = args[kind]?.trimmingCharacters(in: .whitespaces) else {
-            throw PanelRefusal.bad("Give one of view, pane or command")
+            throw PanelRefusal.bad("Give one of pane or command")
         }
-        let window = panelWindow
-        let visible = window?.isVisible == true
-        // The keyboard moves only if the panel already has it, and Varnick is the active app: the panel, which stays up behind another app, is key in its
-        // own window only, and a focus change there would bring Varnick up over the app the user is typing in.
-        let key = window?.isKeyWindow == true && NSApp.isActive
-        // A tab coming up or going away under a hidden panel is not proven to leave every terminal's size alone: only a visible panel gets it.
+        let visible = VarnickShown.isUp
+        // The keyboard moves only if a window of Varnick's already has it, and Varnick is the active app: its windows stay up behind another app, and a focus change there would bring
+        // Varnick up over the app the user is typing in.
+        let key = varnickKeyWindow != nil && NSApp.isActive
+        // A tab coming up or going away under hidden windows is not proven to leave every terminal's size alone: only shown windows get it.
         var opensTab = false
-        // The tab a `pane` shows, when it is in a tab window: it comes up there, without the keyboard.
+        // The tab a `pane` shows: it comes up in its own window, without the keyboard.
         var windowTab: ClaudeTab?
-        // Resolved before anything changes, so a refusal leaves the panel as it was.
+        // Resolved before anything changes, so a refusal leaves Varnick as it was.
         let act: () -> Void
         switch kind {
-        case "view":
-            switch value.lowercased() {
-            case "search":
-                act = {
-                    model.hideBoard()
-                    model.hideResources()
-                    // With a tab showing the search takes its place; with none it is already underneath and its query stays. The keyboard
-                    // moves to it only if the panel already has the keyboard.
-                    if model.panelTab != nil { model.showSearch(focusing: key) } else if key { model.focusSearchField() }
-                }
-            case "board": act = { model.showBoard(.sessions) }
-            case "problems": throw PanelRefusal.problemsRemoved
-            default: throw PanelRefusal.bad("view is search or board")
-            }
         case "pane":
             let target = try self.target(value, caller: caller)
             opensTab = true
             if let tab = model.tabs.first(where: { $0.id == target || $0.sessions.contains { $0.id == target } }) {
                 // A tab on a Space that isn't showing is the user's to bring up: no tool switches Space.
                 if let name = model.otherSpaceName(of: tab) { throw PanelRefusal.bad(LauncherModel.otherSpaceRefusal(name)) }
-                if !model.surface(of: tab).isPanel { windowTab = tab }
+                // A run nobody has opened has no window yet: it is shown where the landing rule puts it.
+                windowTab = tab
             }
             // A card's id is its tab's (ADR 0032): the tab comes up with its most urgent session focused. A session's is its pane's.
             if model.tabs.contains(where: { $0.id == target }) {
@@ -369,8 +356,8 @@ final class PanelAccess {
         }
         // The user's own state comes first: what shows over the view, then their typing.
         try refuseWhileBusy(model)
-        if !visible, opensTab || model.panelShowsTerminal {
-            throw PanelRefusal.bad("Varnick is hidden, and doesn't swap a terminal's tab under a hidden panel or tab window: ask the user to open it first")
+        if !visible, opensTab || model.windowSurfaces.contains(where: { $0.shown != nil }) {
+            throw PanelRefusal.bad("Varnick is hidden, and doesn't swap a terminal's tab under a hidden window: ask the user to open it first")
         }
         model.sessionIsChangingView = true
         act()
@@ -378,16 +365,16 @@ final class PanelAccess {
         if let tab = windowTab {
             // `activate` focuses the tab's pane in its window, which only matters to the user when that window already has the keyboard.
             let keyed = model.surface(of: tab).window?.isKeyWindow == true
-            let note = keyed ? "It is in its own window, which already had the keyboard: the focus there is on this tab's pane now."
+            let note = keyed ? "It is in a window that already had the keyboard: the focus there is on this tab's pane now."
                              : "It is in its own window, which did not come forward and did not take the keyboard."
             return (tabLines(tab, caller: caller).joined(separator: "\n") + "\n" + note, kind)
         }
         let showing = Self.showingBlock(of: panelText(model, caller: caller)) ?? "Shown."
-        return (showing + (visible ? "" : "\nThe panel is hidden, so this is there when the user opens it."), kind)
+        return (showing + (visible ? "" : "\nVarnick is hidden, so this is there when the user opens it."), kind)
     }
 
-    /// Refuses a call that changes what the panel shows (`show`, `find_open`) while something the user is answering is over the view, or they are
-    /// typing in the panel: Settings, the Restart Varnick card, the Quit card, the split picker, the strip's list, then a key within `typingQuiet`.
+    /// Refuses a call that changes what Varnick shows (`show`, `find_open`) while something the user is answering is over the view, or they are
+    /// typing in it: Settings, the Restart Varnick card, the Quit card, the split picker, the strip's list, then a key within `typingQuiet`.
     func refuseWhileBusy(_ model: LauncherModel) throws {
         if model.showingSettings { throw PanelRefusal.bad("Settings is showing: ask the user to close it first") }
         if model.showingResources { throw PanelRefusal.bad("Resources is showing: ask the user to close it first") }
@@ -401,7 +388,7 @@ final class PanelAccess {
         }
         if let list = model.openStripList { throw PanelRefusal.bad("The \(list.name) is showing: ask the user to answer it first") }
         if let lastKey, lastKey.duration(to: .now) < Self.typingQuiet {
-            throw PanelRefusal.bad("The user pressed a key in the panel a moment ago and may be typing there: try again in a few seconds")
+            throw PanelRefusal.bad("The user pressed a key in Varnick a moment ago and may be typing there: try again in a few seconds")
         }
     }
 
@@ -415,28 +402,30 @@ final class PanelAccess {
 
     // MARK: panel
 
-    var panelWindow: LauncherPanel? { NSApp.windows.first { $0 is LauncherPanel } as? LauncherPanel }
+    /// The window of Varnick's that has the keyboard: a tab window or the overlay. Nil when the keyboard is in another app, or in a window that is not Varnick's.
+    var varnickKeyWindow: NSWindow? {
+        guard let key = NSApp.keyWindow, key.isVisible, key is TabWindow || key is SearchOverlayWindow else { return nil }
+        return key
+    }
 
-    /// What the panel shows, in the order the view picks it (`LauncherView`), and what has the keyboard (the order the key monitor and
-    /// the cards give it). Never the search field's text.
+    /// What Varnick shows, in the order the key monitor and the cards give the keyboard, and what has it: the tab on screen in the window with the keyboard (else the window that last
+    /// had it in this Space), then what lies over it. Never the search field's text.
     private func panelText(_ model: LauncherModel, caller: UUID) -> String {
-        let window = panelWindow
-        var lines = ["Panel: " + [window?.isVisible == true ? "visible" : "hidden", window?.isKeyWindow == true ? "key" : "not key",].joined(separator: ", ")]
-        // The Space on screen (option 06 of `tabs-tied-to-one-window`): the panel is in none and shows over every one; no tool switches Space.
-        lines.append("Space: \(model.currentSpace.name) (the current one; the panel shows over every Space). Spaces: " + model.spaces.map(\.name).joined(separator: ", "))
-        // The base view, then what lies over it.
+        let window = varnickKeyWindow
+        var lines = ["Varnick: " + [VarnickShown.isUp ? "shown" : "hidden", window != nil ? "has the keyboard" : "not key"].joined(separator: ", ")]
+        // The Space on screen (option 06 of `tabs-tied-to-one-window`); no tool switches Space.
+        lines.append("Space: \(model.currentSpace.name) (the current one). Spaces: " + model.spaces.map(\.name).joined(separator: ", "))
+        // The base view, then what lies over it: the tab the key window shows.
         var focus: String
         var listsCaller = false
-        if model.showingBoard {
-            lines += boardLines(model, caller: caller)
-            focus = "the session board"
-        } else if let tab = model.panelTab {
+        let base = (window as? TabWindow)?.surface ?? model.overlaySurface.flatMap { $0.isStage ? nil : $0 } ?? model.keyTarget(nil)
+        if let tab = base.shown {
             lines += tabLines(tab, caller: caller)
             listsCaller = tab.sessions.contains { $0.id == caller }
             focus = tab.focused.id == caller ? "the pane of this session" : "the pane \(id(for: tab.focused.id, caller: caller))"
         } else {
-            lines.append("Showing: the search (\(Self.modeText(model.mode)); the field is \(model.query.isEmpty ? "empty" : "not empty"))")
-            focus = "the search field"
+            lines.append("Showing: nothing" + (base.isStage ? " (no window in this Space)" : " (a window with no tab)"))
+            focus = "nothing"
         }
         // The caller's own pane id whatever shows, so it can `show` its pane back without a `board_read`, and the panes of its own tab (none of
         // another's): the ids of panes it opened before a restart, which the board does not list, come from here.
@@ -456,16 +445,19 @@ final class PanelAccess {
             lines.append("Over it: the \(list.name)")
             focus = "the \(list.name)"
         }
-        // The launcher's overlay is over a window, the panel or a tab window, and has its own field: that window's tab is still beneath it.
-        // Settings, Resources and the cards are overlays too (a card is told below, by which one it is).
+        // The launcher's overlay is over a window, or over the main display when the Space has none, and has its own field: that window's tab is still beneath it.
+        // The session board, Settings, Resources and the cards are overlays too (a card is told below, by which one it is).
         if let over = model.overlaySurface, model.overlayContent != .card {
-            let what: String = switch model.overlayContent {
-            case .board: "the session board"
+            var what: String = switch model.overlayContent {
+            case .board: "the session board" + (model.board.tab == .sessions ? ", Sessions tab" : ", Runs tab")
             case .settings: "Settings"
             case .resources: "Resources"
-            case .launcher, .card: "the launcher (the search)"
+            case .launcher, .card: "the launcher (the search: \(Self.modeText(model.mode)); the field is \(model.query.isEmpty ? "empty" : "not empty"))"
             }
-            lines.append("Over it: " + what + ", over " + (over.isPanel ? "the panel" : "a tab window"))
+            if model.overlayBoard, model.board.tab == .sessions, let selected = model.board.selection.flatMap({ id in model.board.cards.first { $0.id == id } }) {
+                what += "; selected card: \(id(for: selected.id, caller: caller)) \"\(selected.title)\""
+            }
+            lines.append("Over it: " + what + ", over " + (over.isStage ? "the main display (no window)" : "a window"))
             focus = model.overlayContent == .launcher ? "the launcher's search field" : what
         }
         if model.askingRestart {
@@ -476,14 +468,14 @@ final class PanelAccess {
             lines.append("Over it: the Quit card")
             focus = "the Quit card"
         }
-        // Each tab window is a place a tab shows, apart from the panel: the display it is on, its tab, and whether it has the keyboard.
+        // Each window is a place a tab shows: the display it is on, its tab, and whether it has the keyboard.
         for surface in model.windowSurfaces {
             let place = surface.window?.screen.map(\.localizedName) ?? surface.wanted.displayName ?? "no display"
             let tab = surface.shown.map { "\"\($0.name ?? $0.focused.label)\" (\(id(for: $0.focused.id, caller: caller)))" } ?? "no tab"
             let space = "Space \(model.spaceName(of: surface))" + (surface.space == model.currentSpaceID ? "" : ", which isn't showing")
             lines.append("Tab window on \(place) (\(space)): \(tab)" + (surface.window?.isKeyWindow == true ? ", key" : ""))
         }
-        lines.append("Focus: " + (window?.isKeyWindow == true || model.overlayHasKeyboard ? focus : "none now, the panel is not key (it would be \(focus))"))
+        lines.append("Focus: " + (window != nil ? focus : "none now, Varnick is not key (it would be \(focus))"))
         return lines.joined(separator: "\n")
     }
 
@@ -525,16 +517,4 @@ final class PanelAccess {
         return "Claude"
     }
 
-    /// The board: its tab and the selected card.
-    private func boardLines(_ model: LauncherModel, caller: UUID) -> [String] {
-        let board = model.board
-        switch board.tab {
-        case .sessions:
-            let selected = board.selection.flatMap { id in board.cards.first { $0.id == id } }
-                .map { "selected card: \(self.id(for: $0.id, caller: caller)) \"\($0.title)\"" } ?? "no card selected"
-            return ["Showing: the session board, Sessions tab (\(selected))"]
-        case .runs:
-            return ["Showing: the session board, Runs tab"]
-        }
-    }
 }

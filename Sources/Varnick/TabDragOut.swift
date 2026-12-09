@@ -58,7 +58,7 @@ final class TabDragGhost {
         panel.contentView = host
         panel.isReleasedWhenClosed = false
         panel.isFloatingPanel = true
-        // Over the panel, the cards and the overlay.
+        // Over the tab windows, the cards and the overlay.
         panel.level = SearchOverlayWindow.overlayLevel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         panel.hidesOnDeactivate = false
@@ -75,8 +75,8 @@ extension LauncherModel {
     /// A tab dragged out of a strip goes elsewhere only while nothing is over the view: not a picker, nor the Restart or Quit card.
     private var canDropTabsElsewhere: Bool { pendingSplit == nil && pendingMove == nil && !askingQuit && !askingRestart }
 
-    /// Where a strip is on screen, in AppKit's screen space: a surface that shows tabs, by its strip; one that doesn't (an empty tab window, the panel showing the search or the
-    /// board), by the whole window, so a tab can still be dropped into it.
+    /// Where a strip is on screen, in AppKit's screen space: a surface that shows tabs, by its strip; one that doesn't (an empty tab window), by the whole
+    /// window, so a tab can still be dropped into it.
     private func dropRect(of surface: TabSurface, in window: NSWindow) -> CGRect? {
         guard showsTabs(on: surface) else { return window.frame }
         return surface.strip.screenRect()
@@ -85,12 +85,11 @@ extension LauncherModel {
     /// What letting go at `mouse` would do, for a tab dragged from `from`'s strip. Front window first, so a window over another's strip takes the drop.
     private func dropTarget(from: TabSurface, at mouse: NSPoint) -> TabDrop<ObjectIdentifier> {
         guard canDropTabsElsewhere else { return .ownStrip }
-        // The panel's window is not its surface's (`TabSurface.window` is a tab window's), and a window's own is found by its surface: each in front-to-back order.
-        let panelWindow = NSApp.windows.first { $0 is LauncherPanel }
+        // Each window in front-to-back order.
         let front = NSApp.orderedWindows
         func rank(_ window: NSWindow) -> Int { front.firstIndex(of: window) ?? Int.max }
         let up = surfaces.compactMap { surface -> (surface: TabSurface, window: NSWindow)? in
-            guard let window = surface.isPanel ? panelWindow : surface.window, window.isVisible else { return nil }
+            guard let window = surface.window, window.isVisible else { return nil }
             return (surface, window)
         }.sorted { rank($0.window) < rank($1.window) }
         let areas = up.compactMap { entry in dropRect(of: entry.surface, in: entry.window).map { (surface: entry.surface, rect: $0) } }
@@ -101,7 +100,7 @@ extension LauncherModel {
     }
 
     private func describe(_ surface: TabSurface) -> String {
-        surface.isPanel ? "the panel" : "the window on " + (surface.window?.screen?.localizedName ?? "another display")
+        "the window on " + (surface.window?.screen?.localizedName ?? "another display")
     }
 
     /// The tab is being dragged and the pointer is where it is: the ghost says what a drop would do, and a strip it would go into is outlined. `.ownStrip` is a reorder,
@@ -114,7 +113,7 @@ extension LauncherModel {
         case .ownStrip:
             tabDrag.point(at: nil, ghost: nil, near: mouse)
         case .strip(let id):
-            let target = surfaces.first { ObjectIdentifier($0) == id } ?? panelSurface
+            let target = surfaces.first { ObjectIdentifier($0) == id } ?? stageSurface
             tabDrag.point(at: showsTabs(on: target) ? target.strip : nil, ghost: (name, "Move into " + describe(target)), near: mouse)
         case .newWindow:
             let display = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }?.localizedName

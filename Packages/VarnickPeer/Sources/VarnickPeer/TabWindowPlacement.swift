@@ -300,14 +300,13 @@ public enum WindowTabs {
         tabs.filter { owner(of: $0.window, windows: windows) == window }.map(\.id)
     }
 
-    /// The window a tab is in: the one it names when that window exists, else nil, which is the panel.
+    /// The window a tab is in: the one it names when that window exists, else nil: no window (a tab an older file left in the panel, or a run nobody has opened).
     public static func owner(of window: UUID?, windows: Set<UUID>) -> UUID? {
         guard let window, windows.contains(window) else { return nil }
         return window
     }
 
-    /// Where a new tab lands: in `wanted` (the window the search was brought up for, or the window of the session that opens it) while that window
-    /// exists, else in the panel (nil).
+    /// Where a tab lands when it is moved to a window that exists: `wanted` while that window exists, else nil. A new tab goes through `Stage.landing`, which never leaves one in no window.
     public static func landing(_ wanted: UUID?, windows: Set<UUID>) -> UUID? { owner(of: wanted, windows: windows) }
 
     /// Whether a window is still the empty one ⌘⇧N made for the launcher: made new and holding no tab yet. It is not saved, and it is closed when the launcher goes without a tab put in it.

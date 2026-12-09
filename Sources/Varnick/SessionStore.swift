@@ -381,8 +381,8 @@ struct SessionStore {
         var history: [HeldConversation]?
         /// A tab of another machine's: this Mac was in control of it when it was saved. The host's next listing says whether it still is.
         var inControl: Bool?
-        /// The tab window the tab is in (`State.windows`); none is the panel. Optional so older files load, which put every tab in the panel; a window that
-        /// is not in `State.windows` is the panel's too (`WindowTabs.owner`).
+        /// The tab window the tab is in (`State.windows`); none is no window. Optional so older files load, which put every tab in the panel: a build that reads one homes those
+        /// tabs in a new window (`LauncherModel.homeSavedStrays`); a window that is not in `State.windows` is none too (`WindowTabs.owner`).
         var window: UUID?
 
         init(id: UUID? = nil, layout: PaneLayout, focused: UUID? = nil, name: String? = nil, showsFiles: Bool? = nil,
@@ -570,7 +570,13 @@ struct SessionStore {
         guard let data = try? Data(contentsOf: url) else { return State() }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(State.self, from: data)
+        guard let state = try? decoder.decode(State.self, from: data) else {
+            // The first save after this writes an empty state over the file: a copy is kept beside it, once, so the tabs in it can be read back by hand or by a build that decodes it.
+            let kept = url.deletingLastPathComponent().appendingPathComponent("sessions.unreadable.json")
+            if !FileManager.default.fileExists(atPath: kept.path) { try? data.write(to: kept, options: .atomic) }
+            return nil
+        }
+        return state
     }
 
     func save(_ state: State) {

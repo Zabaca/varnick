@@ -132,7 +132,7 @@ extension PanelAccess {
             later = " \(kind == .app ? "Its page is a Chromium page" : "It is a Chromium page"), made once the pane is on screen and Chromium is up, usually a few seconds: call pane_read on it again shortly: that read serves the CDP endpoint (opening serves none) and gives it with the target, and \(ChromiumEngine.cdpStopText)"
                 + " (until then it says Chromium is starting or the pane is not shown yet), and again if the user has not opened the tab yet."
         }
-        return Answered(text: "Opened \(id(for: pane.id, caller: caller.id)), a \(Self.kindText(pane)), \(place.rawValue) this pane. It is not focused: focus and the panel are as they were.\(where_)\(later)",
+        return Answered(text: "Opened \(id(for: pane.id, caller: caller.id)), a \(Self.kindText(pane)), \(place.rawValue) this pane. It is not focused: focus and Varnick are as they were.\(where_)\(later)",
                         action: kind.rawValue + elsewhere)
     }
 

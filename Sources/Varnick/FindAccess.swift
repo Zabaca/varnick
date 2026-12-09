@@ -169,10 +169,10 @@ extension PanelAccess {
         let paneHere = { model.paneOn(row.sessionID) }
 
         guard let place else {
-            // What Return does, so the refusals are `show`'s: it changes what the panel shows.
-            guard panelWindow?.isVisible == true else {
-                throw PanelRefusal.bad("The panel is hidden, and opening a session changes what it shows"
-                                       + (controlledBy == nil ? ": ask the user to open the panel first" : " (nobody can open it from a tab another device controls): use place: beside to put it in this tab"))
+            // What Return does, so the refusals are `show`'s: it changes what Varnick shows.
+            guard VarnickShown.isUp else {
+                throw PanelRefusal.bad("Varnick is hidden, and opening a session changes what it shows"
+                                       + (controlledBy == nil ? ": ask the user to open Varnick first" : " (nobody can open it from a tab another device controls): use place: beside to put it in this tab"))
             }
             try refuseWhileBusy(model)
             let target = model.groupedByTab([row]).first { $0.isSession } ?? row
@@ -217,7 +217,7 @@ extension PanelAccess {
         let pane = model.addPane(record, app: nil, beside: session, in: tab, axis: place.axis, controller: controller, resuming: true)
         let where_ = controller.map { " This tab is controlled by \(PeerManager.shared.name(of: $0)), so the pane is in the tab for it and shows there within about 5 seconds." }
             ?? (model.isShownInVisibleWindow(tab) ? "" : " It is there when the user opens the tab.")
-        return Answered(text: "Resumed beside this pane as \(id(for: pane.id, caller: caller)). It is not focused: focus and the panel are as they were.\(where_)",
+        return Answered(text: "Resumed beside this pane as \(id(for: pane.id, caller: caller)). It is not focused: focus and Varnick are as they were.\(where_)",
                         action: "session " + place.rawValue + (controller == nil ? "" : " controlled"))
     }
 
@@ -227,7 +227,7 @@ extension PanelAccess {
             throw PanelRefusal.bad("That address is not a page or bookmark in the user's history or bookmarks. Addresses come from find")
         }
         guard let place else {
-            if userTypedRecently { throw PanelRefusal.bad("The user pressed a key in the panel a moment ago and may be typing there: try again in a few seconds") }
+            if userTypedRecently { throw PanelRefusal.bad("The user pressed a key in Varnick a moment ago and may be typing there: try again in a few seconds") }
             if let last = lastFoundPage, last.address == url.absoluteString, last.at.duration(to: .now) < Self.pageReopenQuiet {
                 return Answered(text: "That address was opened a moment ago. Nothing was opened again.", action: "page" + (controlledBy == nil ? "" : " controlled"))
             }
@@ -235,7 +235,7 @@ extension PanelAccess {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = false
             NSWorkspace.shared.open(url, configuration: configuration) { _, _ in }
-            return Answered(text: "Opened in the user's default browser, behind the app in front. The panel was not hidden and the browser was not brought forward: "
+            return Answered(text: "Opened in the user's default browser, behind the app in front. Varnick was not hidden and the browser was not brought forward: "
                             + "the page is there when the user switches to it." + Self.controlledNote(controlledBy),
                             action: "page" + (controlledBy == nil ? "" : " controlled"))
         }

@@ -3,11 +3,11 @@ import SwiftUI
 import VarnickPeer
 
 // The launcher as an overlay (option 01 of `tabs-tied-to-one-window`): ⌘N or a strip's + brings the search up over the window it was
-// asked in, in a window of its own, so no window's tabs are hidden by it. The same window holds the session board, Settings, Resources and the Restart, update and Quit cards (slice (c) of
-// option 06), one at a time. Where-it-breaks.md, Windows, has the rules a change here must keep.
+// asked in, in a window of its own, so no window's tabs are hidden by it. The same window holds the session board, Settings, Resources and the Restart, update and Quit cards (slices (c)
+// and (d) of option 06), one at a time. With no window to go over it is over the main display (the stage). Where-it-breaks.md, Windows, has the rules a change here must keep.
 
-/// A floating, non-activating panel one level above the launcher's, so above every window of the Space and the Chromium pages in them. Made once; `AppDelegate.presentOverlay`
-/// puts a search view in it each time it comes up.
+/// A floating, non-activating panel one level above the tab windows', so above every window of the Space and the Chromium pages in them. Made once; `AppDelegate.presentOverlay`
+/// puts a view in it each time it comes up. Nothing else floats above a tab window, so the overlay is the topmost of Varnick's windows.
 final class SearchOverlayWindow: NSPanel {
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: LauncherModel.panelWidth, height: LauncherModel.searchHeight),
@@ -26,9 +26,9 @@ final class SearchOverlayWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-    /// One above the panel's (`LauncherPanel.floatingLevel`), which is one above the tab windows'.
-    static let overlayLevel = NSWindow.Level(rawValue: LauncherPanel.floatingLevel.rawValue + 1)
-    /// A standard window to a window manager, as the panel is.
+    /// One above the tab windows' (`.floating`).
+    static let overlayLevel = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+    /// A standard window to a window manager, as the panel was.
     override func accessibilitySubrole() -> NSAccessibility.Subrole? { .standardWindow }
 
     /// Set while a page is being made under the overlay (`stayingOpen`): the keyboard going to the page's window is not the person leaving, so the Quit card is not cancelled by it
@@ -124,16 +124,17 @@ extension LauncherModel {
     /// Whether the keyboard is in the overlay.
     var overlayHasKeyboard: Bool { overlaySurface != nil && NSApp.keyWindow is SearchOverlayWindow }
 
-    /// The launcher comes up over `surface`. A tab started from it opens in `surface` (`searchTarget`; the panel's is nil). A second ask moves it.
+    /// The launcher comes up over `surface`, or over the main display when that is the stage. A tab started from it opens in `surface` (`searchTarget`; the stage's is nil: it lands by
+    /// `landingWindow`). A second ask moves it.
     func openSearchOverlay(over surface: TabSurface) {
         guard Overlays.mayOpen(.launcher, whileCardUp: cardIsUp) else { return NSSound.beep() }
         closeSearchOverlay()
         pendingSplit = nil
         pendingMove = nil
         for each in surfaces { each.strip.closeList() }
-        searchTarget = surface.isPanel ? nil : surface
+        searchTarget = surface.isStage ? nil : surface
         overlaySurface = surface
-        // The tab on screen under it is the row the list has highlighted, as the panel's search has it.
+        // The tab on screen under it is the row the list has highlighted.
         if let active = surface.shown, let i = shownTabs.firstIndex(where: { $0 === active }) { sessionSelection = i }
         reset()
         startSummaryTicker()
@@ -149,17 +150,17 @@ extension LauncherModel {
         pendingSplit = nil
         pendingMove = nil
         for each in surfaces { each.strip.closeList() }
-        searchTarget = surface.isPanel ? nil : surface
+        searchTarget = surface.isStage ? nil : surface
         overlaySurface = surface
         overlayContent = .board
         board.appear()
         presentOverlay(surface)
     }
 
-    /// The window an overlay with no window of its own to ask goes over: the one that has the keyboard, else the panel (the menu, a notice, Sparkle's installer).
+    /// The window an overlay with no window of its own to ask goes over: the one that has the keyboard, else the stage (the menu, a notice, Sparkle's installer).
     var overlayAnchor: TabSurface { overlaySurface ?? keySurface }
 
-    /// Settings, Resources or a card, up over `surface`: the panel's views as the overlay, one at a time. Whatever overlay was up closes first (the launcher's search and the board go, a
+    /// Settings, Resources or a card, up over `surface`: one at a time. Whatever overlay was up closes first (the launcher's search and the board go, a
     /// window ⌘⇧N made with nothing in it with them). A card is never replaced: while one is asked this does nothing, and the user answers it.
     func openViewOverlay(_ content: OverlayContent, over surface: TabSurface) {
         guard Overlays.mayOpen(content.rule, whileCardUp: cardIsUp) else { return NSSound.beep() }
@@ -169,14 +170,14 @@ extension LauncherModel {
         for each in surfaces { each.strip.closeList() }
         searchTarget = nil
         Settings.shared.recording = nil
-        // Closing the launcher over a window ⌘⇧N made and left empty closes that window: the view goes over the panel then.
+        // Closing the launcher over a window ⌘⇧N made and left empty closes that window: the view goes over the window that has the keyboard then.
         overlaySurface = keyTarget(surface)
         overlayContent = content
-        if content == .resources, SessionBoard.panelIsVisible { resources.appear() }
-        presentOverlay(overlaySurface ?? panelSurface)
+        if content == .resources, VarnickShown.isUp { resources.appear() }
+        presentOverlay(overlaySurface ?? stageSurface)
     }
 
-    /// A card was just asked (`askRestart`, `askQuit`): the overlay over the window that has the keyboard, else the panel. One already up keeps its place and takes the new text.
+    /// A card was just asked (`askRestart`, `askQuit`): the overlay over the window that has the keyboard, else the main display. One already up keeps its place and takes the new text.
     func openCardOverlay() {
         guard cardIsUp else { return }
         if overlayCard, let over = overlaySurface { return presentOverlay(over) }
@@ -189,14 +190,14 @@ extension LauncherModel {
         Settings.shared.recording = nil
         overlaySurface = keyTarget(over)
         overlayContent = .card
-        presentOverlay(overlaySurface ?? panelSurface)
+        presentOverlay(overlaySurface ?? stageSurface)
     }
 
-    /// A Space switch ordered the window a waiting card is over out (or put another in front): the card goes over the window with the keyboard now, or the panel.
+    /// A Space switch ordered the window a waiting card is over out (or put another in front): the card goes over the window with the keyboard now, or the main display.
     func moveCardOverlay(to surface: TabSurface) {
         guard overlayCard, cardIsUp else { return }
         overlaySurface = keyTarget(surface)
-        presentOverlay(overlaySurface ?? panelSurface)
+        presentOverlay(overlaySurface ?? stageSurface)
     }
 
     /// The card was answered (or the Space hid under it): its overlay goes, the keyboard back to the window under it if it had it. Another card still asked keeps it.
@@ -205,27 +206,17 @@ extension LauncherModel {
         closeSearchOverlay(keying: overlaySurface)
     }
 
-    /// ⌘⇧B in `surface`'s window, or `!kanban` in the launcher's overlay over it. The board's overlay closes; the panel's own board closes or takes the keyboard; the launcher's
-    /// overlay is swapped for the board over its window (the one ⌘⇧N came from, if it was a new window, which closes); else the overlay over `surface`, but the panel's own board
-    /// where the panel has no tab to hide.
+    /// ⌘⇧B in `surface`'s window, or `!kanban` in the launcher's overlay over it. The board's overlay closes; the launcher's overlay is swapped for the board over its window (the
+    /// one ⌘⇧N came from, if it was a new window, which closes); else the board's overlay over `surface`.
     func toggleBoard(from surface: TabSurface) {
         if overlayBoard { return closeSearchOverlay(keying: overlaySurface) }
-        if showingBoard {
-            if overlaySurface != nil { return closeSearchOverlay(keying: panelSurface) }
-            return surface.isPanel ? toggleBoard() : showSpace(panelSurface, false)
-        }
-        if let over = overlaySurface {
+        if let over = overlaySurface, overlayLauncher {
+            // A window ⌘⇧N made closes with its launcher; the board goes over the window it was pressed in.
             let target = over.isNew ? cameBack(from: over) : over
-            closeSearchOverlay(keying: target)
-            return toggleBoard(from: target)
+            if over.isNew { closeSearchOverlay(keying: target) }
+            return openBoardOverlay(over: target)
         }
-        if surface.isPanel, panelTab == nil || coversTabs { return toggleBoard() }
         openBoardOverlay(over: surface)
-    }
-
-    /// Closes the overlay if it holds the launcher (what the panel's own search replaces); the board's, Settings', Resources' and a card's stay.
-    func closeLauncherOverlay(keying surface: TabSurface? = nil) {
-        if overlayLauncher { closeSearchOverlay(keying: surface) }
     }
 
     /// The overlay closes, and the keyboard goes to `surface`'s window if the overlay had it; nil leaves it to whoever shows next. What was typed and `searchTarget` go with it.
@@ -234,7 +225,6 @@ extension LauncherModel {
     /// may lose it.
     func closeSearchOverlay(keying surface: TabSurface? = nil) {
         guard let over = overlaySurface, Overlays.mayClose(overlayContent.rule, whileCardUp: cardIsUp) else { return }
-        let hadKeyboard = overlayHasKeyboard
         overlaySurface = nil
         searchTarget = nil
         let unfilled = WindowTabs.isPendingNew(made: over.isNew, tabs: tabs(in: over).count)
@@ -252,14 +242,15 @@ extension LauncherModel {
         case .card: break
         }
         settleNewWindow(over, keying: heir)
-        // The panel's own search is what the keyboard came back to when the panel has no tab to take it: its field takes focus again.
-        if hadKeyboard, content != .launcher, content != .board, let heir, heir.isPanel, !panelShowsTerminal { focusSearchField() }
+        // Closed for good over the stage (the caller keying the stage, as esc and the view's own close do; a swap or a switch names nobody): with no window Varnick has nothing left to
+        // show, so it hides, and the show shortcut brings the launcher up again. A card's answer decides for itself (`AppDelegate.cardAnsweredNo`).
+        if over.isStage, surface?.isStage == true, content != .card, currentSpaceWindows.isEmpty, VarnickShown.isUp, !cardIsUp { onDismiss() }
     }
 
-    /// Esc: an overlay closes and the keyboard goes back to the pane that had it; the panel's own search hides the Space, as it always did. In the `:` list the first press
-    /// only clears back to the plain prompt.
+    /// Esc: an overlay closes and the keyboard goes back to the pane that had it; closed over the stage it hides Varnick. In the `:` list the first press only clears back to the
+    /// plain prompt.
     func escapeSearch() {
-        // Only the launcher's field calls this: a card or a view of the panel's has its own keys.
+        // Only the launcher's field calls this: a card or a view has its own keys.
         if renamingSpace != nil { return endSpaceRename() }
         if mode == .spaces { return clearSpaceQuery() }
         if let over = overlaySurface { closeSearchOverlay(keying: over) } else { onDismiss() }

@@ -2,8 +2,8 @@ import Foundation
 
 // The pure rules of Spaces (option 06 of `tabs-tied-to-one-window`, slice (a)), so `make check-windows` can run them over made-up ids and displays with no screen: what a switch
 // orders out and in and who gets the keyboard, a closed window's heir, the `:` list's rows, a new Space's name and display, which Space a ⌃⌥ digit reaches, and the fallbacks when
-// saved state is read. The app only orders windows, keys them and draws. A window is any `Hashable` id (the app's is a tab window's UUID); the panel, which is in no Space until
-// slice (d), is `Place.panel`.
+// saved state is read. The app only orders windows, keys them and draws. A window is any `Hashable` id (the app's is a tab window's UUID); the stage, which holds no window, is `Place.panel` (the case's name is from before slice (d) of the
+// option retired the panel).
 
 /// A named set of Varnick windows (CONTEXT.md, Space), as it is saved.
 public struct Space: Codable, Equatable, Identifiable {
@@ -57,7 +57,7 @@ public enum Spaces {
 
     // MARK: The keyboard and the windows
 
-    /// Where the keyboard is, or goes: a window, or the panel.
+    /// Where the keyboard is, or goes: a window, or the stage (the panel before slice (d)).
     public enum Place<W: Hashable>: Hashable {
         case window(W)
         case panel
@@ -180,10 +180,10 @@ public enum Spaces {
         return .allowed(switchTo: spaces[at > 0 ? at - 1 : at + 1].id)
     }
 
-    /// Why ⇧↩ can't move the window the launcher was asked from into `target`, nil when it can. `windowSpace` is that window's Space, nil when it was asked from the panel (or no
-    /// window), which is in no Space; `pendingNew` is a window ⌘⇧N made that holds no tab yet.
+    /// Why ⇧↩ can't move the window the launcher was asked from into `target`, nil when it can. `windowSpace` is that window's Space, nil when it was asked over no window (the
+    /// stage); `pendingNew` is a window ⌘⇧N made that holds no tab yet.
     public static func moveRefusal(windowSpace: UUID?, pendingNew: Bool, to target: UUID) -> String? {
-        guard let windowSpace else { return "Ask from a tab window: the panel stays over every Space" }
+        guard let windowSpace else { return "Ask from a window: with no window open there is nothing to move" }
         if pendingNew { return "This window has no tab yet" }
         if windowSpace == target { return "This window is already in that Space" }
         return nil
