@@ -298,6 +298,38 @@ let boardBig = BoardOverlay.frame(over: WindowRect(x: 1500, y: 200, width: 900, 
 expect("the frame over a window takes the remembered size, centred and kept on the display", boardBig.width == 1200 && boardBig.height == 900
        && boardBig.x >= right.visible.x && boardBig.maxX <= right.visible.maxX && boardBig.y >= right.visible.y && boardBig.maxY <= right.visible.maxY, "\(boardBig)")
 
+// The board's edges: one band where the cursor and the drag agree. A window 800 by 600 (y up): 6 pt along each edge, a 14 pt square at each corner, nothing elsewhere.
+func edgeHit(_ x: Double, _ y: Double) -> BoardEdges.Edge? { BoardEdges.hit(at: (x, y), width: 800, height: 600) }
+expect("the middle of the board takes no drag", edgeHit(400, 300) == nil && edgeHit(7, 300) == nil && edgeHit(793, 300) == nil && edgeHit(400, 7) == nil && edgeHit(400, 593) == nil)
+expect("a band 6 pt deep along each edge holds the pointer", edgeHit(0, 300) == .left && edgeHit(5.9, 300) == .left && edgeHit(794, 300) == .right && edgeHit(799.9, 300) == .right
+       && edgeHit(400, 0) == .bottom && edgeHit(400, 5.9) == .bottom && edgeHit(400, 594) == .top && edgeHit(400, 599.9) == .top)
+expect("the band stops at 6 pt, so the content just inside it is clear", edgeHit(6, 300) == nil && edgeHit(793.9, 300) == nil && edgeHit(400, 6) == nil && edgeHit(400, 593.9) == nil)
+expect("a 14 pt square at each corner takes both edges", edgeHit(0, 0) == [.left, .bottom] && edgeHit(13.9, 13.9) == [.left, .bottom] && edgeHit(799, 0) == [.right, .bottom]
+       && edgeHit(0, 599) == [.left, .top] && edgeHit(786, 586) == [.right, .top])
+expect("past the square an edge is the edge alone", edgeHit(2, 14) == .left && edgeHit(14, 2) == .bottom && edgeHit(798, 585.9) == .right && edgeHit(785.9, 598) == .top && edgeHit(786, 598) == [.right, .top])
+expect("the corner square is 14 pt: diagonally inside it a corner is grabbed, at 14 pt on both axes it is not", edgeHit(10, 10) == [.left, .bottom] && edgeHit(14, 14) == nil)
+expect("outside the window nothing is grabbed", edgeHit(-1, 300) == nil && edgeHit(400, -0.5) == nil && edgeHit(800, 300) == nil && edgeHit(400, 600) == nil)
+
+let dragStart = WindowRect(x: 500, y: 300, width: 900, height: 700)
+let dragLeast = (width: 760.0, height: 600.0), dragMost = (width: 1920.0, height: 1080.0)
+func dragged(_ edges: BoardEdges.Edge, _ dx: Double, _ dy: Double) -> WindowRect {
+    BoardEdges.frame(dragging: edges, from: dragStart, by: (dx, dy), least: dragLeast, most: dragMost)
+}
+expect("the right edge grows the width and keeps the left and the height", dragged(.right, 100, 40) == WindowRect(x: 500, y: 300, width: 1000, height: 700))
+expect("the left edge keeps the right: dragged left it grows, the window's left moving with the pointer", dragged(.left, -100, 40) == WindowRect(x: 400, y: 300, width: 1000, height: 700))
+expect("the top edge (y up) grows the height and keeps the bottom", dragged(.top, 40, 80) == WindowRect(x: 500, y: 300, width: 900, height: 780))
+expect("the bottom edge keeps the top: dragged down it grows", dragged(.bottom, 40, -80) == WindowRect(x: 500, y: 220, width: 900, height: 780))
+expect("a corner moves both its edges and keeps the opposite corner", dragged([.left, .top], -50, 30) == WindowRect(x: 450, y: 300, width: 950, height: 730)
+       && dragged([.right, .bottom], 50, -30) == WindowRect(x: 500, y: 270, width: 950, height: 730))
+expect("it is never smaller than the least, the opposite edge staying put",
+       dragged(.left, 400, 0) == WindowRect(x: 640, y: 300, width: 760, height: 700) && dragged(.top, 0, -500) == WindowRect(x: 500, y: 300, width: 900, height: 600)
+       && dragged([.right, .bottom], -900, 900) == WindowRect(x: 500, y: 400, width: 760, height: 600))
+expect("it is never larger than the most, the opposite edge staying put",
+       dragged(.right, 5000, 0) == WindowRect(x: 500, y: 300, width: 1920, height: 700) && dragged(.left, -5000, 0) == WindowRect(x: -520, y: 300, width: 1920, height: 700)
+       && dragged(.bottom, 0, -5000) == WindowRect(x: 500, y: -80, width: 900, height: 1080))
+expect("a drag that has not moved gives the frame it started with", dragged([.left, .bottom], 0, 0) == dragStart)
+expect("a most below the least is the least", BoardEdges.frame(dragging: .right, from: dragStart, by: (500, 0), least: dragLeast, most: (width: 500, height: 400)).width == 760)
+
 // MARK: Spaces (option 06, slice (a))
 
 func sid(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))! }
