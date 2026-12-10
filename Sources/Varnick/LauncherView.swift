@@ -27,6 +27,9 @@ enum Theme {
     /// Text on a filled accent or orange badge.
     static let onAccent = Color.black.opacity(0.85)
 
+    /// A Space's colour wherever one is drawn: its chip and dot on the board, and the `:name` badge on a window's strip.
+    static let spaceTint = sourceColor("transcript")
+
     static func sourceColor(_ source: String) -> Color {
         switch source {
         case "chrome": Color(red: 0.38, green: 0.68, blue: 0.98)

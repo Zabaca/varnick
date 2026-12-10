@@ -23,9 +23,7 @@ final class TabSurface: ObservableObject {
     /// main display, and what the keyboard is "in" when no window of Varnick's has it.
     let id: UUID?
     var isStage: Bool { id == nil }
-    /// The Space a tab window is in (option 06 of `tabs-tied-to-one-window`), saved with it; nil for the stage. Set when the surface is made and, in slice (b), when a window is moved to
-    /// another Space.
-    /// Published so the window's strip says it (`Spaces.stripWord`) and follows a move to another Space.
+    /// The Space a tab window is in (option 06 of `tabs-tied-to-one-window`), saved with it; nil for the stage. Set when the surface is made and when the window is moved to another Space. Published so the window's strip follows a move (`Spaces.stripWord`).
     @Published var space: UUID?
     /// A line the window says for a few seconds (a close it refused, and why), under its tab.
     @Published var note: String?

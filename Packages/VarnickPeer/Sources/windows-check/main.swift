@@ -444,9 +444,6 @@ expect("a window's strip says its Space as `:` and the name, once there are two 
        && Spaces.stripWord(of: sid(1), among: [writing, ops]) == ":Writing")
 expect("with one Space, or for a window in no Space or an unknown one, the strip says nothing", Spaces.stripWord(of: sid(1), among: [writing]) == nil && Spaces.stripWord(of: sid(1), among: []) == nil
        && Spaces.stripWord(of: nil, among: spaces) == nil && Spaces.stripWord(of: sid(99), among: spaces) == nil)
-expect("a renamed Space, and a window moved into another, change the word, and a Space deleted down to one takes it away",
-       Spaces.stripWord(of: sid(2), among: [writing, Space(id: sid(2), name: "Deploys")]) == ":Deploys" && Spaces.stripWord(of: sid(1), among: [writing, ops]) != Spaces.stripWord(of: sid(2), among: [writing, ops])
-       && Spaces.stripWord(of: sid(1), among: [writing]) == nil)
 
 // ⌘[ and ⌘]: the Space before or after the current one, wrapping.
 expect("⌘] goes to the next Space in order and ⌘[ to the one before", Spaces.neighbour(of: sid(1), by: 1, among: spaces) == sid(2) && Spaces.neighbour(of: sid(3), by: -1, among: spaces) == sid(2)

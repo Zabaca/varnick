@@ -931,7 +931,7 @@ private struct BoardCardView: View {
             if !card.pills.words.isEmpty || spaceName != nil {
                 HStack(spacing: 6) {
                     SessionPillBadges(pills: card.pills, hostName: card.hostName)
-                    if let spaceName { WordBadge(text: spaceName, tint: Theme.sourceColor("transcript")).lineLimit(1).truncationMode(.tail) }
+                    if let spaceName { WordBadge(text: spaceName, tint: Theme.spaceTint).lineLimit(1).truncationMode(.tail) }
                 }
             }
             HStack(spacing: 6) {
@@ -1044,7 +1044,7 @@ private struct BoardSpaceList: View {
         }
         return Button { board.choose(row) } label: {
             HStack(spacing: 6) {
-                Circle().fill(current ? Theme.sourceColor("transcript") : .clear).frame(width: 6, height: 6)
+                Circle().fill(current ? Theme.spaceTint : .clear).frame(width: 6, height: 6)
                 Text(title).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 2)
                 if let digit { ShortcutHint(label: "", action: digit) }
