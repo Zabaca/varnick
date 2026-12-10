@@ -186,6 +186,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // A split's divider takes the pointer within a zone around it, before the pane under it does (`DividerGrab`).
         NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
             guard let self, self.model.surface(for: event.window) != nil else { return event }
+            // Under the overlay a divider's zone takes nothing (`SearchOverlayWindow.shields` drops the same moves in `sendEvent`; monitor order against it is undocumented).
+            if SearchOverlayWindow.shields(event) { return nil }
             return self.model.grabDivider(event)
         }
 

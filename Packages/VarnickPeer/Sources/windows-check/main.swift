@@ -343,6 +343,34 @@ expect("with no display only the least cuts", dragged(.right, 5000, 0, within: n
 expect("a display smaller than the least gives the least", BoardEdges.frame(dragging: .right, from: dragStart, by: (500, 0), least: dragLeast, within: WindowRect(x: 0, y: 0, width: 500, height: 400)).width == 760)
 expect("a drag that has not moved gives the frame it started with", dragged([.left, .bottom], 0, 0) == dragStart)
 
+// The pointer shield: while an overlay is up, a window beneath it hears no move, enter or cursor update at a point the overlay covers (ADR 0055, amendment of 2026-12-10, third).
+// The overlay is 800 by 600 at (100, 200) on a display 1440 by 900 at the origin, corners rounded by 12.
+let shieldFrame = WindowRect(x: 100, y: 200, width: 800, height: 600)
+let shieldDisplay = WindowRect(x: 0, y: 0, width: 1440, height: 900)
+func shielded(_ event: PointerShield.Event, _ x: Double, _ y: Double, place: PointerShield.Place = .beneath, overlay: WindowRect? = shieldFrame, display: WindowRect? = shieldDisplay) -> Bool {
+    PointerShield.drops(event, place: place, overlay: overlay, display: display, radius: 12, pointer: (x, y))
+}
+expect("a move, an enter and a cursor update for a window beneath are dropped where the overlay covers the pointer",
+       shielded(.moved, 500, 500) && shielded(.entered, 500, 500) && shielded(.cursorUpdate, 500, 500))
+expect("they are not dropped outside the overlay's frame, so the window beneath behaves as it did",
+       !shielded(.moved, 99, 500) && !shielded(.moved, 900, 500) && !shielded(.moved, 500, 199) && !shielded(.moved, 500, 800) && !shielded(.cursorUpdate, 50, 50))
+expect("the frame's own edge is covered on its low sides and not past its high ones, as a window's is", shielded(.moved, 100, 500) && shielded(.moved, 500, 200) && !shielded(.moved, 900, 500) && !shielded(.moved, 500, 800))
+expect("the transparent corners are no window's: a move there is the window beneath's", !shielded(.moved, 100, 200) && !shielded(.moved, 101, 201) && shielded(.moved, 112, 212) && shielded(.moved, 899, 700))
+expect("an exit that ends a hover is never dropped, or a hover could be left on where the overlay holds the pointer past the window's edge",
+       !shielded(.exited(endsHover: true), 500, 500) && !shielded(.exited(endsHover: true), 100, 500) && !shielded(.exited(endsHover: true), 50, 50))
+expect("an exit that only ends a cursor update is dropped under the overlay, where it would set a cursor, and not outside it",
+       shielded(.exited(endsHover: false), 500, 500) && !shielded(.exited(endsHover: false), 50, 50) && !shielded(.exited(endsHover: false), 101, 201))
+expect("a click, a drag, a scroll or a key is never the shield's", !shielded(.other, 500, 500) && !shielded(.other, 100, 500))
+expect("the overlay's own events are never dropped, nor those of a window at its level or above it",
+       !shielded(.moved, 500, 500, place: .overlay) && !shielded(.cursorUpdate, 500, 500, place: .overlay) && !shielded(.moved, 500, 500, place: .levelOrAbove) && !shielded(.entered, 500, 500, place: .levelOrAbove))
+expect("with no overlay shown nothing is dropped", !shielded(.moved, 500, 500, overlay: nil) && !shielded(.entered, 500, 500, overlay: nil) && !shielded(.cursorUpdate, 500, 500, overlay: nil))
+expect("the frame is in screen coordinates: an overlay on a display left of the origin shields there",
+       shielded(.moved, -1000, 0, overlay: WindowRect(x: -1500, y: -300, width: 800, height: 600), display: WindowRect(x: -1920, y: -200, width: 1920, height: 1080))
+       && !shielded(.moved, 100, 0, overlay: WindowRect(x: -1500, y: -300, width: 800, height: 600), display: WindowRect(x: -1920, y: -200, width: 1920, height: 1080)))
+expect("an overlay dragged partly onto another display shields only the part on its own display",
+       shielded(.moved, 1400, 500, overlay: WindowRect(x: 1200, y: 200, width: 800, height: 600)) && !shielded(.moved, 1600, 500, overlay: WindowRect(x: 1200, y: 200, width: 800, height: 600))
+       && shielded(.moved, 1600, 500, overlay: WindowRect(x: 1200, y: 200, width: 800, height: 600), display: nil))
+
 // MARK: Spaces (option 06, slice (a))
 
 func sid(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))! }
