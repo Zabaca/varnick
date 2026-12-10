@@ -38,6 +38,7 @@ final class SearchOverlayWindow: NSPanel {
         limits = (least, visible)
         // Moves reach the window itself only if it asks for them (a tab window does, for `DividerGrab`).
         acceptsMouseMovedEvents = true
+        CursorTrace.boardOpened(self)
     }
 
     /// Every other content keeps its own size and has no band (the launcher's height follows its list).
@@ -46,6 +47,7 @@ final class SearchOverlayWindow: NSPanel {
         giveCursorBack()
         limits = nil
         acceptsMouseMovedEvents = false
+        CursorTrace.boardClosed()
     }
 
     /// Told with the size the board's overlay has when the person lets go of the band after moving an edge: that is the size the board has from now on. Only a drag does this; a frame the app sets does not.
@@ -64,7 +66,9 @@ final class SearchOverlayWindow: NSPanel {
     private var holdsCursor = false
 
     override func sendEvent(_ event: NSEvent) {
-        if let limits, handleBand(event, limits) { return }
+        let took = limits.map { handleBand(event, $0) } ?? false
+        CursorTrace.overlayGot(event, bandOn: limits != nil, took: took)
+        if took { return }
         super.sendEvent(event)
     }
 
@@ -94,7 +98,10 @@ final class SearchOverlayWindow: NSPanel {
         case .leftMouseUp:
             guard let held = press else { return false }
             press = nil
-            if held.moved { boardResized?(frame.size) }
+            if held.moved {
+                boardResized?(frame.size)
+                CursorTrace.boardFrame(self, "after a drag of the band")
+            }
             // Still in the band: it keeps the cursor. Let go outside it, and the content under the pointer has the cursor again.
             if let edges = edges(at: event.locationInWindow) { takeCursor(edges) } else { giveCursorBack() }
             return true
@@ -118,14 +125,17 @@ final class SearchOverlayWindow: NSPanel {
     }
 
     private func takeCursor(_ edges: BoardEdges.Edge) {
-        Self.cursor(for: edges).set()
+        let cursor = Self.cursor(for: edges)
+        cursor.set()
         holdsCursor = true
+        CursorTrace.bandSet(cursor, edges: edges)
     }
 
     /// The pointer is over nothing of the band again: the cursor is the content's, set once. Its cursor rects are asked again, since a view the pointer never left would not set its own.
     private func giveCursorBack() {
         guard holdsCursor else { return }
         holdsCursor = false
+        CursorTrace.bandGaveBack()
         NSCursor.arrow.set()
         resetCursorRects()
     }
@@ -133,6 +143,7 @@ final class SearchOverlayWindow: NSPanel {
     override func orderOut(_ sender: Any?) {
         press = nil
         giveCursorBack()
+        CursorTrace.boardClosed()
         super.orderOut(sender)
     }
 

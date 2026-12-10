@@ -1111,6 +1111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 frame = CGRect(BoardOverlay.frame(over: WindowRect(over), size: size, within: WindowRect(screen.visibleFrame)))
             }
             window.setFrame(frame, display: true)
+            CursorTrace.boardFrame(window, "as opened")
             window.invalidateShadow()
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
@@ -1486,6 +1487,8 @@ if let refusal = AccountLock.refusal(AccountLock.acquire(
 
 MainActor.assumeIsolated {
     let app = VarnickApplication.shared
+    // Off unless the `cursorTrace` default is set (CursorTrace.swift).
+    CursorTrace.start()
     let delegate = AppDelegate()
     app.delegate = delegate
     // The app's own copy of the custom-apps skill, linked for Claude Code as `make skill-link` does for a checkout. The tasks skill, which an earlier
