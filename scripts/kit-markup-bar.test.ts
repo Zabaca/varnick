@@ -50,12 +50,18 @@ setTimeout(async () => {
   q("mark").click(); note("on again, marks shown");
   const tools = ["pen", "note", "undo", "clear", "view", "send"].map((w) => [w, rect(q(w))]);
   const swatches = [...document.querySelectorAll('.k-mk [data-mk="ink"]')].map((b) => rect(b));
-  document.body.insertAdjacentHTML("beforeend", "<pre id=out>" + JSON.stringify({ states, tools, swatches, coarse: matchMedia('(pointer: coarse)').matches }) + "</pre>");
+  const grip = q("move"), pev = (t, x, y) => grip.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, bubbles: true }));
+  const moved = { start: rect(q("bar")) };
+  pev("pointerdown", 20, 300); pev("pointermove", 60, 250); moved.right40Up50 = rect(q("bar"));
+  pev("pointermove", -99999, -99999); moved.farTopLeft = rect(q("bar")); moved.flipped = document.querySelector(".k-mk").getAttribute("data-flip");
+  pev("pointermove", 99999, 99999); moved.farBottomRight = rect(q("bar")); pev("pointerup", 99999, 99999);
+  grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); moved.back = rect(q("bar"));
+  document.body.insertAdjacentHTML("beforeend", "<pre id=out>" + JSON.stringify({ states, moved, tools, swatches, coarse: matchMedia('(pointer: coarse)').matches }) + "</pre>");
 }, 300);
 `;
 
 type Box = { x: number; y: number; w: number; h: number };
-type Seen = { states: { state: string; mark: Box; bar: Box; send: Box | null }[]; tools: [string, Box][]; swatches: Box[]; coarse: boolean };
+type Seen = { states: { state: string; mark: Box; bar: Box; send: Box | null }[]; moved: Record<string, Box> & { flipped: string }; tools: [string, Box][]; swatches: Box[]; coarse: boolean };
 
 /** Drives the bar in a window of the size, with a finger as the pointer when `coarse`. */
 async function measure(width: number, height: number, coarse = false): Promise<Seen> {
@@ -107,6 +113,21 @@ describe.skipIf(!browser)("the bar in a real browser", () => {
       for (const s of seen.states) if (s.send) expect(s.send.x).toBeGreaterThan(first.mark.x + first.mark.w - 1);
       if (width < 600) expect(sizes["on"].h).toBeGreaterThan(sizes["off"].h);
       else expect(sizes["on"].h).toBe(sizes["off"].h);
+    }, 20_000);
+  }
+
+  for (const [width, height] of [[1280, 600], [390, 500]]) {
+    test(`the bar moves with the handle at ${width} wide, stays whole on the screen at every edge, and a double click puts it back`, async () => {
+      const { moved } = await measure(width, height);
+      // Right by 40, unless the bar is already near the right edge (a narrow window), where it stops at the edge.
+      expect(moved.right40Up50.x).toBeCloseTo(Math.min(moved.start.x + 40, width - moved.start.w), 0);
+      expect(moved.right40Up50.y).toBeCloseTo(moved.start.y - 50, 0);
+      expect(moved.farTopLeft.x).toBe(0);
+      expect(moved.farTopLeft.y).toBe(0);
+      expect(moved.flipped).toBe("true");
+      expect(moved.farBottomRight.x + moved.farBottomRight.w).toBeCloseTo(width, 0);
+      expect(moved.farBottomRight.y + moved.farBottomRight.h).toBeCloseTo(height, 0);
+      expect(moved.back).toEqual(moved.start);
     }, 20_000);
   }
 

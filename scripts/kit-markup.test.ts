@@ -956,6 +956,86 @@ describe("what the bar remembers", () => {
   });
 });
 
+describe("moving the bar", () => {
+  const barOf = (page: ReturnType<typeof load>) => page.find("bar")[0];
+  const handle = (page: ReturnType<typeof load>) => page.find("move")[0];
+
+  test("the handle is the first control, so Mark stays beside it; the bar starts in its corner", () => {
+    const page = load({ build: figure() });
+    expect(barOf(page).children[0]).toBe(handle(page));
+    expect(barOf(page).children[1]).toBe(page.find("mark")[0]);
+    expect(barOf(page).style.left ?? "").toBe("");
+    expect(barOf(page).style.bottom ?? "").toBe("");
+  });
+
+  test("dragging the handle moves the bar by how far the pointer went, up and right being positive, and it holds still when the pointer is let go", () => {
+    const page = load({ build: figure() });
+    const first = at(40, 700);
+    handle(page).dispatch("pointerdown", first);
+    expect(page.snapshot().drawing).toBe(true);
+    handle(page).dispatch("pointermove", { ...first, clientX: 140, clientY: 600 });
+    expect(barOf(page).style.left).toContain("+ 100px");
+    expect(barOf(page).style.bottom).toContain("+ 100px");
+    handle(page).dispatch("pointerup", first);
+    expect(page.snapshot().drawing).toBe(false);
+    // A move with no press under it does nothing.
+    handle(page).dispatch("pointermove", { ...first, clientX: 500, clientY: 100 });
+    expect(barOf(page).style.left).toContain("+ 100px");
+  });
+
+  test("the place is kept in the tab, and a double click puts the bar back", () => {
+    const page = load({ build: figure() });
+    const first = at(40, 700);
+    handle(page).dispatch("pointerdown", first);
+    handle(page).dispatch("pointermove", { ...first, clientX: 90, clientY: 650 });
+    handle(page).dispatch("pointerup", first);
+    const again = load({ storage: page.storage, session: page.session, build: figure() });
+    expect(barOf(again).style.left).toContain("+ 50px");
+    expect(barOf(again).style.bottom).toContain("+ 50px");
+    handle(again).dispatch("dblclick");
+    expect(barOf(again).style.left).toBe("");
+    expect(barOf(again).style.bottom).toBe("");
+    const third = load({ storage: page.storage, session: page.session, build: figure() });
+    expect(barOf(third).style.left).toBe("");
+  });
+
+  test("the arrow keys move it by 16, or 64 with Shift", () => {
+    const page = load({ build: figure() });
+    const key = handle(page).dispatch("keydown", { key: "ArrowRight" });
+    expect(key.defaultPrevented).toBe(true);
+    handle(page).dispatch("keydown", { key: "ArrowUp", shiftKey: true });
+    expect(barOf(page).style.left).toContain("+ 16px");
+    expect(barOf(page).style.bottom).toContain("+ 64px");
+    expect(handle(page).dispatch("keydown", { key: "a" }).defaultPrevented).toBe(false);
+  });
+
+  test("the bar is held on the screen, and the view menu opens below it near the top", () => {
+    const page = load({ build: figure() });
+    const bar = barOf(page);
+    // The stand-in has no layout, so the bar's box is set by hand: 300 wide, 50 tall, bottom left at (12, 788) before any move.
+    const box = () => {
+      const x = parseFloat(/\+ (-?[\d.]+)px/.exec(bar.style.left ?? "")?.[1] ?? "0");
+      const y = parseFloat(/\+ (-?[\d.]+)px/.exec(bar.style.bottom ?? "")?.[1] ?? "0");
+      return { left: 12 + x, top: 800 - 12 - y - 50, width: 300, height: 50 };
+    };
+    bar.getBoundingClientRect = () => {
+      const r = box();
+      return { ...r, right: r.left + r.width, bottom: r.top + r.height };
+    };
+    const first = at(40, 700);
+    handle(page).dispatch("pointerdown", first);
+    handle(page).dispatch("pointermove", { ...first, clientX: -900, clientY: -900 });
+    expect(box().left).toBe(0);
+    expect(box().top).toBe(0);
+    expect(page.layer()!.attrs["data-flip"]).toBe("true");
+    handle(page).dispatch("pointermove", { ...first, clientX: 5000, clientY: 5000 });
+    expect(box().left + 300).toBe(1000);
+    expect(box().top + 50).toBe(800);
+    expect(page.layer()!.attrs["data-flip"]).toBe("false");
+    handle(page).dispatch("pointerup", first);
+  });
+});
+
 describe("a stylus", () => {
   test("once used, draws alone and a finger scrolls", () => {
     const page = load({ build: figure() });

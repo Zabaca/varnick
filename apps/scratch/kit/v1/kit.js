@@ -187,12 +187,13 @@
     let queued = false;
     let live = null; // the stroke being drawn
     let drag = null; // the note's box being moved
+    let moving = null; // the bar being moved: where the press began and where the bar was
     let typing = null; // the note being written
     let pressing = null; // an Undo press under way: a note emptied by the blur it causes is the undo (a press: { removed })
     const stores = new Map();
     const overlays = new Map();
     const uiKey = () => "k-mark-ui:" + win.location.pathname;
-    const ui = { on: true, tool: "pen", colour: "red", hide: false, notes: true, last: false, stylus: false };
+    const ui = { on: true, tool: "pen", colour: "red", hide: false, notes: true, last: false, stylus: false, x: 0, y: 0 };
     let menuOpen = false; // the view menu, never kept
 
     // Where a note's box goes: beside its pin, on the side with more room, and never over the pin. A box the user moved keeps where it was dropped (`saved`, fractions of the
@@ -520,6 +521,7 @@
       clear: ["M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"],
       eye: ["M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z", "M12 9a3 3 0 100 6 3 3 0 000-6z"],
       send: ["M4 12l16-8-6 16-3-7-7-1z"],
+      move: ["M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"],
     };
     function icon(name) {
       const svg = doc.createElementNS(SVG, "svg");
@@ -632,12 +634,72 @@
           sync();
         }
       });
+      // The handle moves the bar: drag it, or focus it and press an arrow key; a double press puts the bar back at the bottom left.
+      b.move = button("move", "Move the toolbar: drag it, or use the arrow keys; double-click puts it back", () => {}, { label: "Move the toolbar", art: "move" });
+      b.move.addEventListener("pointerdown", (ev) => {
+        if (ev.button > 0) return;
+        ev.preventDefault();
+        try { b.move.setPointerCapture(ev.pointerId); } catch { /* a pointer that is already gone; the move still follows the handle */ }
+        moving = { id: ev.pointerId, px: ev.clientX, py: ev.clientY, x: ui.x, y: ui.y };
+      });
+      b.move.addEventListener("pointermove", (ev) => {
+        if (!moving || ev.pointerId !== moving.id) return;
+        ui.x = moving.x + (ev.clientX - moving.px);
+        ui.y = moving.y - (ev.clientY - moving.py);
+        placeBar();
+      });
+      const dropBar = (ev) => {
+        if (!moving || ev.pointerId !== moving.id) return;
+        moving = null;
+        saveUi();
+      };
+      b.move.addEventListener("pointerup", dropBar);
+      b.move.addEventListener("pointercancel", dropBar);
+      b.move.addEventListener("dblclick", () => { ui.x = 0; ui.y = 0; placeBar(); saveUi(); });
+      b.move.addEventListener("keydown", (ev) => {
+        const step = ev.shiftKey ? 64 : 16;
+        const by = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[ev.key];
+        if (!by) return;
+        ev.preventDefault();
+        ui.x += by[0];
+        ui.y += by[1];
+        placeBar();
+        saveUi();
+      });
       const wrap = doc.createElement("div");
       wrap.setAttribute("data-mk", "bar");
-      wrap.append(b.mark, b.tools, b.send, status);
+      wrap.append(b.move, b.mark, b.tools, b.send, status);
       root.append(wrap);
       doc.documentElement.append(root);
-      bar = { b, status };
+      bar = { b, status, wrap };
+      placeBar();
+    }
+    // Puts the bar where the user left it, and keeps all of it on the screen: the bar is fixed by its left and bottom edges, so x and y are how far it has moved right and up from the
+    // corner. The view menu opens below the bar instead of above it when the bar is too near the top for it.
+    function placeBar() {
+      if (!bar) return;
+      const { wrap } = bar;
+      if (!Number.isFinite(ui.x)) ui.x = 0;
+      if (!Number.isFinite(ui.y)) ui.y = 0;
+      const move = () => {
+        // Inline, over the stylesheet's corner: the same safe-area gaps, plus how far the bar has been moved.
+        wrap.style.left = ui.x ? `calc(12px + env(safe-area-inset-left, 0px) + ${ui.x}px)` : "";
+        wrap.style.bottom = ui.y ? `calc(12px + env(safe-area-inset-bottom, 0px) + ${ui.y}px)` : "";
+      };
+      move();
+      const r = wrap.getBoundingClientRect();
+      const w = doc.documentElement.clientWidth || win.innerWidth;
+      const h = win.innerHeight;
+      if (r.width && r.height) {
+        const dx = r.left < 0 ? -r.left : r.right > w ? w - r.right : 0;
+        const dy = r.top < 0 ? r.top : r.bottom > h ? r.bottom - h : 0;
+        if (dx || dy) {
+          ui.x += dx;
+          ui.y += dy;
+          move();
+        }
+      }
+      root.setAttribute("data-flip", String(wrap.getBoundingClientRect().top < 200));
     }
     function set(patch) {
       // A word from the last Send is not kept past turning Mark on or off.
@@ -688,6 +750,7 @@
       b.count.hidden = !waiting;
       b.send.setAttribute("aria-label", waiting ? `Send, ${waiting} unsent mark${waiting === 1 ? "" : "s"}` : "Send");
       b.send.hidden = !ui.on && !waiting;
+      if (ui.x || ui.y) placeBar();
     }
 
     // Send: a short text through Scratch's own route, only when the user presses it. The strokes themselves are not sent; the session reads them from the page.
@@ -793,7 +856,7 @@
         page: { title: doc.title || "", path: win.location.pathname },
         viewport: { w: win.innerWidth, h: win.innerHeight },
         scroll: { x: win.scrollX || 0, y: win.scrollY || 0 },
-        drawing: !!live || !!drag,
+        drawing: !!live || !!drag || !!moving,
         typing: !!typing,
         elements: targets.map((t) => ({ key: t.key, name: t.name, index: t.index, label: t.label, present: t.el.isConnected !== false, box: boxOf(t.el) })),
         marks,
@@ -835,6 +898,7 @@
       doc.addEventListener("pointerdown", onPress, true);
       doc.addEventListener("scroll", schedule, true);
       win.addEventListener("resize", schedule);
+      win.addEventListener("resize", placeBar);
       timer = win.setInterval(schedule, 600);
       win.__varnickMarkup = snapshot;
     }
@@ -844,12 +908,13 @@
       doc.removeEventListener("pointerdown", onPress, true);
       doc.removeEventListener("scroll", schedule, true);
       win.removeEventListener("resize", schedule);
+      win.removeEventListener("resize", placeBar);
       win.clearInterval(timer);
       if (root) root.remove();
       if (sheet) sheet.remove();
       root = sheet = bar = null;
       overlays.clear();
-      live = drag = typing = null;
+      live = drag = moving = typing = null;
       menuOpen = false;
       delete win.__varnickMarkup;
     }
