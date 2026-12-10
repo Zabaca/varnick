@@ -1,71 +1,46 @@
 import Foundation
 
-// The pure rules of the session board's quick view (ADR 0055's amendments of 2026-12-10, fourth and fifth), so `make check-windows` can run them with no screen: what a click, space, esc and a move of
+// The pure rules of the session board's quick view (ADR 0055's amendments of 2026-12-10, fourth and sixth), so `make check-windows` can run them with no screen: what a click, space, esc and a move of
 // the selection do to the selection and the view, and where the popup lies over the board. The board only calls these and draws.
 
 public enum BoardQuickView {
-    /// A first tap on a card whose view change waits for the double-click interval: the card, and whether the view is open once it has settled, decided from the state before the tap.
-    public struct Pending: Equatable {
-        public var card: UUID
-        public var open: Bool
-
-        public init(card: UUID, open: Bool) {
-            self.card = card
-            self.open = open
-        }
-    }
-
-    /// What the board holds of it: the selected card, whether the view of it is open, the tap whose view change waits (`pending`), and the card tapped within the system's double-click interval
-    /// (`tapped`), so a second tap opens the session even after the view has settled. None is remembered between openings.
+    /// What the board holds of it: the selected card, whether the view of it is open, and the card whose first tap is waiting for a second (`pending`; its view opens when the wait ends). None is
+    /// remembered between openings. A tap can only land on a card while the view is closed: an open view has the dimmed board over the cards, which a click closes (`dimClicked`).
     public struct State: Equatable {
         public var selection: UUID?
         public var open: Bool
-        public var pending: Pending?
-        public var tapped: UUID?
+        public var pending: UUID?
 
-        public init(selection: UUID? = nil, open: Bool = false, pending: Pending? = nil, tapped: UUID? = nil) {
+        public init(selection: UUID? = nil, open: Bool = false, pending: UUID? = nil) {
             self.selection = selection
             self.open = open
             self.pending = pending
-            self.tapped = tapped
         }
 
         public var shows: Bool { open && selection != nil }
     }
 
-    /// What a click, once it has settled, does to the view: it opens on the card, or on the selected card while its view is open, it closes.
-    public static func click(_ card: UUID, in state: State) -> State {
-        State(selection: card, open: !(state.selection == card && state.open))
-    }
-
     public enum Tap: Equatable {
-        /// A first tap: the card is selected now, and the view changes only if no second tap comes (`settle`), so the card does not move under a double click.
+        /// A first tap: the card is selected now, and the view opens on it only if no second tap comes (`settle`), so the card does not move under a double click.
         case waitForSecondTap
-        /// A second tap on the card within the double-click interval: it opens the session, and a view change still waiting is dropped.
+        /// A second tap on the card within the wait: it opens the session, and the view's opening is dropped.
         case doubleTap
     }
 
-    /// A tap (a click without a drag) on a card. What the view will be is decided here, from the state before the tap: a click on another card leaves the view open on it, and only a click on
-    /// the selected card with its view open closes it.
+    /// A tap (a click without a drag) on a card.
     public static func tap(_ card: UUID, in state: State) -> (state: State, tap: Tap) {
-        state.tapped == card
+        state.pending == card
             ? (State(selection: card, open: state.open), .doubleTap)
-            : (State(selection: card, open: state.open, pending: Pending(card: card, open: click(card, in: state).open), tapped: card), .waitForSecondTap)
+            : (State(selection: card, open: state.open, pending: card), .waitForSecondTap)
     }
 
-    /// The wait for a second tap is over (a short one, `settleDelay`, not the system's whole interval): the view takes the outcome the tap decided, unless the selection moved, space was pressed
+    /// The wait for a second tap is over (`settleDelay`, or the system's double-click interval when that is shorter): the view opens on the card, unless the selection moved, space was pressed
     /// or a second tap came meanwhile.
     public static func settle(_ card: UUID, in state: State) -> State {
-        guard let pending = state.pending, pending.card == card, state.selection == card else { return state }
-        return State(selection: card, open: pending.open, tapped: state.tapped)
+        state.pending == card && state.selection == card ? State(selection: card, open: true) : state
     }
 
-    /// The system's double-click interval is over: a tap now is a first tap again.
-    public static func forget(_ state: State) -> State {
-        State(selection: state.selection, open: state.open, pending: state.pending)
-    }
-
-    /// How long the view waits for a second tap: the system's interval, which is the user's setting and can be long, cut to this.
+    /// How long the view waits for a second tap: the system's double-click interval, which is the user's setting and can be long, cut to this.
     public static let settleDelay = 0.5
 
     /// Space: opens the view on the selected card, or closes it, at once. With no card selected there is nothing to show, so it stays closed.
@@ -79,8 +54,7 @@ public enum BoardQuickView {
     /// The selection moved (an arrow, a card leaving the board, a Space row chosen): the view stays open and follows it, and closes when no card is selected. A click waiting on another
     /// card is dropped.
     public static func selecting(_ selection: UUID?, in state: State) -> State {
-        State(selection: selection, open: state.open && selection != nil, pending: state.pending?.card == selection ? state.pending : nil,
-              tapped: state.tapped == selection ? state.tapped : nil)
+        State(selection: selection, open: state.open && selection != nil, pending: state.pending == selection ? state.pending : nil)
     }
 
     public enum Escape: Equatable { case cancelQuestion, closeView, closeBoard }

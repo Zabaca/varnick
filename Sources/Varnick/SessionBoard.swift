@@ -235,15 +235,21 @@ final class SessionBoard: ObservableObject {
             if !settingQuick { setQuick(BoardQuickView.selecting(selection, in: quickState)) }
         }
     }
-    /// The quick view (ADR 0055's amendment of 2026-12-10, fourth and fifth) is open on the selected card. Never saved: each opening of the board starts with it closed. Sessions tab only.
+    /// The quick view (ADR 0055's amendment of 2026-12-10, fourth and sixth) is open on the selected card. Never saved: each opening of the board starts with it closed. Sessions tab only.
     @Published private(set) var quickOpen = false
     /// What the quick view draws: the selected card's screen as it was at the last tick. Kept in memory while the view shows, never logged or saved; nil while it is closed.
     @Published private(set) var quickScreen: QuickScreen?
-    /// A first tap's view change that waits, the card tapped within the double-click interval, and the wait for both (`BoardQuickView.tap`).
-    private var quickPending: BoardQuickView.Pending?
-    private var quickTapped: UUID?
+    /// The card whose first tap waits for a second, and the wait (`BoardQuickView.tap`).
+    private var quickPending: UUID?
     private var quickTimer: Task<Void, Never>?
     private var settingQuick = false
+    /// The reads of zmx for a shown card whose session is live with no terminal attached (`QuickZmxReads`); each ends by drawing the view again, and it stops with the view.
+    private lazy var zmxReads: QuickZmxReads = {
+        let reads = QuickZmxReads()
+        reads.changed = { [weak self] in self?.readQuickScreen() }
+        reads.sessionGone = { [weak self] in self?.model?.checkZmx() }
+        return reads
+    }()
 
     struct Question: Equatable {
         let id: UUID
@@ -273,7 +279,7 @@ final class SessionBoard: ObservableObject {
     func cards(in column: Column) -> [Card] { cards.filter { $0.column == column } }
 
     private var quickState: BoardQuickView.State {
-        BoardQuickView.State(selection: selection, open: quickOpen, pending: quickPending, tapped: quickTapped)
+        BoardQuickView.State(selection: selection, open: quickOpen, pending: quickPending)
     }
 
     /// The one place the view's state is written (the rules are `BoardQuickView`'s): its screen is read once, whatever changed.
@@ -282,9 +288,8 @@ final class SessionBoard: ObservableObject {
         if selection != next.selection { selection = next.selection }
         if quickOpen != next.open { quickOpen = next.open }
         quickPending = next.pending
-        quickTapped = next.tapped
         settingQuick = false
-        if next.pending == nil, next.tapped == nil { quickTimer?.cancel() }
+        if next.pending == nil { quickTimer?.cancel() }
         readQuickScreen()
     }
 
@@ -294,22 +299,17 @@ final class SessionBoard: ObservableObject {
         return visibleCards.first { $0.id == selection }
     }
 
-    /// A click without a drag on a card. The card is selected at once; the view changes after `BoardQuickView.settleDelay` (or the system's double-click interval when that is shorter) with no
-    /// second tap, so a double click finds the card where it was, and a second tap within the system's interval opens the session.
+    /// A click without a drag on a card. The card is selected at once; the view opens after `BoardQuickView.settleDelay` (or the system's double-click interval when that is shorter) with no
+    /// second tap, so a double click finds the card where it was, and a second tap within the wait opens the session.
     func tap(_ id: UUID) {
         let result = BoardQuickView.tap(id, in: quickState)
         setQuick(result.state)
         guard result.tap == .waitForSecondTap else { return open(id) }
         quickTimer?.cancel()
         quickTimer = Task { [weak self] in
-            let interval = NSEvent.doubleClickInterval
-            let delay = min(interval, BoardQuickView.settleDelay)
-            try? await Task.sleep(for: .seconds(delay))
+            try? await Task.sleep(for: .seconds(min(NSEvent.doubleClickInterval, BoardQuickView.settleDelay)))
             guard !Task.isCancelled, let self else { return }
             self.setQuick(BoardQuickView.settle(id, in: self.quickState))
-            try? await Task.sleep(for: .seconds(interval - delay))
-            guard !Task.isCancelled else { return }
-            self.setQuick(BoardQuickView.forget(self.quickState))
         }
     }
 
@@ -320,9 +320,11 @@ final class SessionBoard: ObservableObject {
     /// A click on the dim behind the popup (`BoardQuickView.dimClicked`).
     func dimClicked() { setQuick(BoardQuickView.dimClicked(quickState)) }
 
-    /// Reads the shown card's screen again: at each tick, and when the view opens or follows the selection to another card. It only draws; nothing is kept once the view is closed.
+    /// Reads the shown card's screen again: at each tick, when a read of zmx ends, and when the view opens or follows the selection to another card. It only draws; nothing is kept once the
+    /// view is closed (a closed view, or a card of another kind, ends the reads of zmx and drops what they read).
     private func readQuickScreen() {
-        let next = quickCard.flatMap { card in model.map { QuickScreen.read(of: card, in: $0) } }
+        let next = quickCard.flatMap { card in model.map { QuickScreen.read(of: card, in: $0, reads: zmxReads) } }
+        if next == nil { zmxReads.want(nil) }
         if next != quickScreen { quickScreen = next }
     }
 
@@ -813,7 +815,7 @@ struct SessionBoardView: View {
                                 let place = BoardQuickView.frame(boardWidth: geometry.size.width, areaHeight: geometry.size.height)
                                 ZStack(alignment: .topLeading) {
                                     Self.dim.contentShape(Rectangle()).onTapGesture { board.dimClicked() }
-                                    BoardQuickPane(board: board, card: quick, now: context.date)
+                                    BoardQuickPopup(board: board, card: quick, now: context.date)
                                         .frame(width: place.width, height: place.height)
                                         .offset(x: place.left, y: place.top)
                                 }

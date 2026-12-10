@@ -584,28 +584,19 @@ expect("a window that is not the Space's last closes whatever it holds", Stage.c
 expect("with no panel, the last window closed empty leaves a blank stage and holding tabs is refused", Spaces.heir(closing: windowA, order: [windowA], holdsTabs: false, panelExists: false) == .stage && Spaces.heir(closing: windowA, order: [windowA], holdsTabs: true, panelExists: false) == .refused)
 expect("a switch to a Space with no window gives the keyboard to nobody once the panel is gone", Spaces.switching(to: sid(1), windows: [(id: "h", space: sid(2))], lastKeyed: nil, panelExists: false).keyboard == nil)
 
-// The session board's quick view (ADR 0055's amendments of 2026-12-10, fourth and fifth).
+// The session board's quick view (ADR 0055's amendments of 2026-12-10, fourth and sixth).
 typealias Q = BoardQuickView
 let quickA = sid(201), quickB = sid(202)
-expect("a settled click selects the card and opens the view on it", Q.click(quickA, in: Q.State()) == Q.State(selection: quickA, open: true) && Q.click(quickA, in: Q.State(selection: quickB, open: false)) == Q.State(selection: quickA, open: true))
-expect("a settled click on another card with the view open moves it there and keeps it open", Q.click(quickB, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickB, open: true))
-expect("a settled click on the selected card with its view open closes the view and keeps the selection", Q.click(quickA, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickA, open: false))
-expect("a settled click on the selected card whose view is closed opens it", Q.click(quickA, in: Q.State(selection: quickA, open: false)).open)
 let firstTap = Q.tap(quickA, in: Q.State())
 expect("a first tap selects the card at once and leaves the view as it was, waiting for a second tap", firstTap.tap == .waitForSecondTap
-       && firstTap.state == Q.State(selection: quickA, open: false, pending: Q.Pending(card: quickA, open: true), tapped: quickA))
-let viewOnA = Q.State(selection: quickA, open: true), closedOnA = Q.State(selection: quickA, open: false)
-expect("one click on another card with the view open settles to the view open on that card", Q.settle(quickB, in: Q.tap(quickB, in: viewOnA).state) == Q.State(selection: quickB, open: true, tapped: quickB))
-expect("one click on the selected card with the view open settles to the view closed", Q.settle(quickA, in: Q.tap(quickA, in: viewOnA).state) == Q.State(selection: quickA, open: false, tapped: quickA))
-expect("one click on the selected card with the view closed settles to open", Q.settle(quickA, in: Q.tap(quickA, in: closedOnA).state).open)
-expect("one click with no card selected settles to open on it", Q.settle(quickA, in: Q.tap(quickA, in: Q.State()).state) == Q.State(selection: quickA, open: true, tapped: quickA))
-expect("one click on another card with the view closed settles to open", Q.settle(quickB, in: Q.tap(quickB, in: closedOnA).state).open)
+       && firstTap.state == Q.State(selection: quickA, open: false, pending: quickA))
+let closedOnA = Q.State(selection: quickA, open: false)
+expect("one click settles to the view open on that card, whether another card was selected, the same one, or none", Q.settle(quickA, in: Q.tap(quickA, in: closedOnA).state) == Q.State(selection: quickA, open: true)
+       && Q.settle(quickB, in: Q.tap(quickB, in: closedOnA).state) == Q.State(selection: quickB, open: true) && Q.settle(quickA, in: firstTap.state) == Q.State(selection: quickA, open: true))
 expect("a second tap in time is a double tap: the view is as it was, and nothing is left waiting", Q.tap(quickA, in: firstTap.state).tap == .doubleTap && Q.tap(quickA, in: firstTap.state).state == Q.State(selection: quickA, open: false)
        && Q.settle(quickA, in: Q.tap(quickA, in: firstTap.state).state) == Q.State(selection: quickA, open: false))
-expect("a double tap with the view open leaves it open, not toggled, so nothing moves before the session opens", Q.tap(quickA, in: Q.tap(quickA, in: viewOnA).state).state == viewOnA)
-let settledA = Q.settle(quickA, in: firstTap.state)
-expect("a second tap after the view has settled but within the system's interval still opens the session", Q.tap(quickA, in: settledA).tap == .doubleTap && Q.tap(quickA, in: settledA).state == Q.State(selection: quickA, open: true))
-expect("once the system's interval is over a tap is a first tap again", Q.tap(quickA, in: Q.forget(settledA)).tap == .waitForSecondTap && Q.forget(settledA) == Q.State(selection: quickA, open: true))
+expect("once the wait has settled the view is open and a tap is no longer waiting: the cards are under the dim, so a second tap there is a click on the dim", Q.settle(quickA, in: firstTap.state).pending == nil
+       && Q.dimClicked(Q.settle(quickA, in: firstTap.state)) == Q.State(selection: quickA))
 expect("the selection moving before the wait ends drops the click: the timer finds nothing to do", Q.settle(quickA, in: Q.selecting(quickB, in: firstTap.state)) == Q.State(selection: quickB, open: false))
 expect("space before the wait ends shows the view at once and the timer then does nothing", Q.space(firstTap.state) == Q.State(selection: quickA, open: true) && Q.settle(quickA, in: Q.space(firstTap.state)) == Q.State(selection: quickA, open: true))
 expect("a tap on another card replaces the click waiting, so the first card's timer does nothing", Q.settle(quickA, in: Q.tap(quickB, in: firstTap.state).state) == Q.tap(quickB, in: firstTap.state).state
@@ -613,7 +604,7 @@ expect("a tap on another card replaces the click waiting, so the first card's ti
 expect("the wait for a second tap is cut to half a second", Q.settleDelay == 0.5)
 expect("space opens the view on the selected card and closes it again", Q.space(Q.State(selection: quickA, open: false)) == Q.State(selection: quickA, open: true) && Q.space(Q.State(selection: quickA, open: true)) == Q.State(selection: quickA, open: false))
 expect("space with no card selected opens nothing", Q.space(Q.State()) == Q.State() && !Q.space(Q.State()).shows)
-expect("closing keeps the selection and drops a click waiting", Q.closed(Q.State(selection: quickA, open: true, pending: Q.Pending(card: quickA, open: false), tapped: quickA)) == Q.State(selection: quickA))
+expect("closing keeps the selection and drops a click waiting", Q.closed(Q.State(selection: quickA, open: true, pending: quickA)) == Q.State(selection: quickA))
 expect("a move of the selection keeps the view open and follows it", Q.selecting(quickB, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickB, open: true))
 expect("a move of the selection does not open a closed view", Q.selecting(quickB, in: Q.State(selection: quickA, open: false)) == Q.State(selection: quickB, open: false))
 expect("no card selected (an empty Space, the board closing) closes the view, so a later selection does not bring it back", Q.selecting(nil, in: Q.State(selection: quickA, open: true)) == Q.State() && !Q.selecting(quickA, in: Q.selecting(nil, in: Q.State(selection: quickA, open: true))).open)
@@ -633,13 +624,35 @@ expect("a board too narrow for 600 keeps the clearance at each side, and one too
        && Q.frame(boardWidth: 760, areaHeight: 30).height == 0 && Q.frame(boardWidth: 20, areaHeight: 500).width == 0)
 expect("a click on the dimmed board closes the view, keeps the selection and drops a click waiting, so nothing under it is selected or opened",
        Q.dimClicked(Q.State(selection: quickA, open: true)) == Q.State(selection: quickA) && !Q.dimClicked(Q.State(selection: quickA, open: true)).shows
-       && Q.dimClicked(Q.State(selection: quickA, open: true, pending: Q.Pending(card: quickA, open: false), tapped: quickA)) == Q.State(selection: quickA))
+       && Q.dimClicked(Q.State(selection: quickA, open: true, pending: quickA)) == Q.State(selection: quickA))
 // The screen's scroll: a new height is the screen changing; the same height says where the user is.
 expect("a new screen height follows the bottom while the user is there, and scrolls to the end", Q.follow(following: true, height: 400, lastHeight: 300, maxY: 400, viewport: 300) == (true, true))
 expect("the first measure follows and scrolls to the end", Q.follow(following: true, height: 400, lastHeight: nil, maxY: 400, viewport: 300) == (true, true))
 expect("a new screen height does not move a user who has scrolled up, and does not make them follow", Q.follow(following: false, height: 400, lastHeight: 300, maxY: 400, viewport: 300) == (false, false))
 expect("the same height with the bottom above the view's: the user has scrolled up, and nothing scrolls", Q.follow(following: true, height: 400, lastHeight: 400, maxY: 520, viewport: 300) == (false, false))
 expect("the same height with the bottom in view: the user is back at the bottom and follows again", Q.follow(following: false, height: 400, lastHeight: 400, maxY: 301, viewport: 300) == (true, false))
+// A restored pane with no terminal attached yet (ADR 0055's amendment of 2026-12-10, fifth): its screen is read from zmx while its session is live.
+expect("a restored pane whose zmx session is live on this Mac has its screen read from zmx", Q.unopened(onPeer: false, zmxHasSession: true) == .reads)
+expect("a restored pane whose zmx session is gone resumes when its tab is opened, and keeps that line", Q.unopened(onPeer: false, zmxHasSession: false) == .resumes && Q.resumesLine == "This session resumes when its tab is opened.")
+expect("a pane on another machine's session is never read from this Mac's zmx, whatever zmx lists, and keeps the line it had",
+       Q.unopened(onPeer: true, zmxHasSession: true) == .opensFirst && Q.unopened(onPeer: true, zmxHasSession: false) == .opensFirst
+       && Q.opensFirstLine == "This session is running. Its screen shows once its tab has been opened.")
+expect("nothing read yet draws the muted Reading… line, and a first failure the unreadable one", Q.drawn(Q.Read()) == .reading && Q.drawn(Q.Read().after(nil, at: Date())) == .unreadable && Q.readingLine == "Reading…")
+let readAt = Date(timeIntervalSince1970: 1_000)
+let readOnce = Q.Read().after("claude\n> hi", at: readAt)
+expect("a good read draws the screen with the time it was read, and clears the failures", Q.drawn(readOnce) == .screen("claude\n> hi", stale: false) && readOnce.readAt == readAt && readOnce.failures == 0)
+let failedAfter = readOnce.after(nil, at: readAt.addingTimeInterval(5))
+expect("a failed read keeps the last text for the card, draws it as stale and keeps the time of the good read", Q.drawn(failedAfter) == .screen("claude\n> hi", stale: true) && failedAfter.readAt == readAt && failedAfter.failures == 1)
+expect("the next good read after failures draws a current screen again", Q.drawn(failedAfter.after("claude\n> ok", at: readAt.addingTimeInterval(10))) == .screen("claude\n> ok", stale: false))
+expect("a blank screen is a read, not a failure", Q.drawn(Q.Read().after("", at: readAt)) == .screen("", stale: false))
+expect("failures with no text ever read count up and stay unreadable", Q.drawn(Q.Read().after(nil, at: readAt).after(nil, at: readAt)) == .unreadable && Q.Read().after(nil, at: readAt).after(nil, at: readAt).failures == 2)
+expect("a read that works is made again every 2.5 s", Q.nextDelay(failures: 0) == 2.5 && Q.refreshDelay == 2.5)
+expect("failures back off 5, 10, 20, then 30 s and stay there, so zmx is never asked in a tight loop", [1, 2, 3, 4, 5, 50].map(Q.nextDelay) == [5, 10, 20, 30, 30, 30])
+expect("a read is given 3 s, shorter than the first retry", Q.readTimeout == 3 && Q.readTimeout < Q.nextDelay(failures: 1))
+expect("the grid is the one zmx holds for the session, whatever the pane's own terminal is", Q.grid(zmx: PeerGrid(cols: 132, rows: 40), pane: (80, 24)) == PeerGrid(cols: 132, rows: 40))
+expect("without zmx's grid the pane's own is widened to 200 by 50, since a narrower grid breaks the rows again and too few rows cut the top", Q.grid(zmx: nil, pane: (80, 24)) == PeerGrid(cols: 200, rows: 50)
+       && Q.grid(zmx: nil, pane: (0, 0)) == PeerGrid(cols: 200, rows: 50))
+expect("without zmx's grid a pane's own terminal that is already larger is kept", Q.grid(zmx: nil, pane: (240, 70)) == PeerGrid(cols: 240, rows: 70))
 
 // The session board's Space filter (ADR 0058's amendment of 2026-12-09).
 typealias BF = BoardSpaces.Filter

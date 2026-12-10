@@ -69,7 +69,7 @@ Varnick's view, an **Overlay** over a window, of the **Tab**s with a Claude pane
 _Avoid_: Kanban (the command's name), dashboard; "card" alone, which is a pane's **Card**
 
 **Quick view**:
-A popup over the dimmed **Session board**'s Sessions tab that shows the selected card's session screen without opening it, read only, as Quick Look does in the Finder ([ADR 0055](docs/adr/0055-tabs-live-in-windows-beside-the-panel-the-space-always-floats-together-and-the-launcher-and-the-board-are-overlays.md)'s amendments of 2026-12-10, fourth and fifth).
+A popup over the dimmed **Session board**'s Sessions tab that shows the selected card's session screen without opening it, read only, as Quick Look does in the Finder ([ADR 0055](docs/adr/0055-tabs-live-in-windows-beside-the-panel-the-space-always-floats-together-and-the-launcher-and-the-board-are-overlays.md)'s amendments of 2026-12-10, fourth and sixth).
 _Avoid_: Preview, peek, pane
 
 **Resources**:

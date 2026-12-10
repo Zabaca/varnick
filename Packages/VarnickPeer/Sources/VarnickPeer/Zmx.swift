@@ -335,18 +335,49 @@ public enum Zmx {
     ///
     /// The window size is read before and after the history; if a resize came between them the history
     /// is taken once more, and a grid still moving is left out, so a screen never goes with the wrong grid.
-    static func screen(of name: String) -> PeerScreen? {
-        let path = terminalPath(of: name)
+    /// `seconds`, when given, is the time all of zmx's answers together may take; a zmx that has not answered by then gives nil.
+    static func screen(of name: String, within seconds: TimeInterval? = nil) -> PeerScreen? {
+        let deadline = seconds.map { Date().addingTimeInterval($0) }
+        let left = { () -> TimeInterval? in deadline.map { max(0.05, $0.timeIntervalSinceNow) } }
+        return history(of: name, terminal: terminalPath(of: name, timeout: left()), left: left)
+    }
+
+    /// `screen(of:)` from the history on: `terminal` is the device whose size gives the grid (nil when it could not be found), `left` the time zmx may still take.
+    private static func history(of name: String, terminal path: String?, left: () -> TimeInterval?) -> PeerScreen? {
         var before = path.flatMap(windowSize)
         var screen: PeerScreen?
         for _ in 0..<2 {
-            guard let vt = run(["history", name, "--vt"]) else { return nil }
+            guard let vt = run(["history", name, "--vt"], timeout: left()) else { return nil }
             let after = path.flatMap(windowSize)
             screen = PeerScreen(text: FrozenScreen.prepare(vt), grid: after)
             if after == before { return screen }
             before = after
         }
         return screen.map { PeerScreen(text: $0.text, grid: nil) }
+    }
+
+    /// What a read of a pane's session for the board's quick view found.
+    public enum ScreenRead: Equatable, Sendable {
+        case screen(PeerScreen)
+        /// zmx answered `ls` and lists no such session: it has ended.
+        case notListed
+        /// zmx is missing, did not answer within the time, or failed: nothing is known of the session.
+        case failed
+    }
+
+    /// A pane's session's screen as `zmx history --vt` prints it, with the grid the session's terminal holds, for the board's quick view of a pane that has no
+    /// terminal attached yet (ADR 0055's amendments of 2026-12-10, fifth and sixth). It attaches nothing and writes nothing: `zmx ls` (the session's pid, for its
+    /// terminal), one `zmx history` (two when a resize came between) and a read of the terminal's window size. It is no client, so it takes no control, moves
+    /// nobody else's and never resizes the session. `.notListed` only when `zmx ls` came back without the session. Blocks: never on the main thread.
+    public static func readScreen(ofPane id: UUID, within seconds: TimeInterval) -> ScreenRead {
+        guard isAvailable else { return .failed }
+        let name = sessionName(id)
+        let deadline = Date().addingTimeInterval(seconds)
+        let left = { () -> TimeInterval? in max(0.05, deadline.timeIntervalSinceNow) }
+        guard let listed = listing(timeout: left()) else { return .failed }
+        guard let session = listed.first(where: { $0.name == name }) else { return .notListed }
+        let path = session["pid"].flatMap { Int32($0) }.flatMap(controllingTerminalPath)
+        return history(of: name, terminal: path, left: left).map(ScreenRead.screen) ?? .failed
     }
 
     /// The pid `zmx ls` gives for a running session: its program (the Phone page server's Bun, which its shell execs). Read only; nil when zmx can't be asked
@@ -356,8 +387,8 @@ public enum Zmx {
     }
 
     /// The device of the session's terminal, through the pid `zmx ls` gives. Blocks on zmx.
-    static func terminalPath(of name: String) -> String? {
-        let pid = listing()?.first { $0.name == name }?["pid"].flatMap { Int32($0) }
+    static func terminalPath(of name: String, timeout: TimeInterval? = nil) -> String? {
+        let pid = listing(timeout: timeout)?.first { $0.name == name }?["pid"].flatMap { Int32($0) }
         return pid.flatMap(controllingTerminalPath)
     }
 
