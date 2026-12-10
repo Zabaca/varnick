@@ -337,9 +337,18 @@ public enum Zmx {
     /// is taken once more, and a grid still moving is left out, so a screen never goes with the wrong grid.
     /// `seconds`, when given, is the time all of zmx's answers together may take; a zmx that has not answered by then gives nil.
     static func screen(of name: String, within seconds: TimeInterval? = nil) -> PeerScreen? {
+        let left = timeLeft(in: seconds)
+        return history(of: name, terminal: terminalPath(of: name, timeout: left()), left: left)
+    }
+
+    /// What is left of `seconds` when asked (never under 0.05), or nil for no limit.
+    private static func timeLeft(in seconds: TimeInterval?) -> () -> TimeInterval? {
         let deadline = seconds.map { Date().addingTimeInterval($0) }
-        let left = { () -> TimeInterval? in deadline.map { max(0.05, $0.timeIntervalSinceNow) } }
-        let path = terminalPath(of: name, timeout: left())
+        return { deadline.map { max(0.05, $0.timeIntervalSinceNow) } }
+    }
+
+    /// `screen(of:)` from the history on: `terminal` is the device whose size gives the grid (nil when it could not be found), `left` the time zmx may still take.
+    private static func history(of name: String, terminal path: String?, left: () -> TimeInterval?) -> PeerScreen? {
         var before = path.flatMap(windowSize)
         var screen: PeerScreen?
         for _ in 0..<2 {
@@ -352,12 +361,27 @@ public enum Zmx {
         return screen.map { PeerScreen(text: $0.text, grid: nil) }
     }
 
+    /// What a read of a pane's session for the board's quick view found.
+    public enum ScreenRead: Equatable, Sendable {
+        case screen(PeerScreen)
+        /// zmx answered `ls` and lists no such session: it has ended.
+        case notListed
+        /// zmx is missing, did not answer within the time, or failed: nothing is known of the session.
+        case failed
+    }
+
     /// A pane's session's screen as `zmx history --vt` prints it, with the grid the session's terminal holds, for the board's quick view of a pane that has no
-    /// terminal attached yet (ADR 0055's amendment of 2026-12-10, fifth). It attaches nothing and writes nothing: `zmx ls` (the session's pid, for its
+    /// terminal attached yet (ADR 0055's amendments of 2026-12-10, fifth and sixth). It attaches nothing and writes nothing: `zmx ls` (the session's pid, for its
     /// terminal), one `zmx history` (two when a resize came between) and a read of the terminal's window size. It is no client, so it takes no control, moves
-    /// nobody else's and never resizes the session. Nil when zmx is missing, has no such session or did not answer within `seconds`. Blocks: never on the main thread.
-    public static func readScreen(ofPane id: UUID, within seconds: TimeInterval) -> PeerScreen? {
-        isAvailable ? screen(of: sessionName(id), within: seconds) : nil
+    /// nobody else's and never resizes the session. `.notListed` only when `zmx ls` came back without the session. Blocks: never on the main thread.
+    public static func readScreen(ofPane id: UUID, within seconds: TimeInterval) -> ScreenRead {
+        guard isAvailable else { return .failed }
+        let name = sessionName(id)
+        let left = timeLeft(in: seconds)
+        guard let listed = listing(timeout: left()) else { return .failed }
+        guard let session = listed.first(where: { $0.name == name }) else { return .notListed }
+        let path = session["pid"].flatMap { Int32($0) }.flatMap(controllingTerminalPath)
+        return history(of: name, terminal: path, left: left).map(ScreenRead.screen) ?? .failed
     }
 
     /// The pid `zmx ls` gives for a running session: its program (the Phone page server's Bun, which its shell execs). Read only; nil when zmx can't be asked

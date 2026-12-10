@@ -584,28 +584,29 @@ expect("a window that is not the Space's last closes whatever it holds", Stage.c
 expect("with no panel, the last window closed empty leaves a blank stage and holding tabs is refused", Spaces.heir(closing: windowA, order: [windowA], holdsTabs: false, panelExists: false) == .stage && Spaces.heir(closing: windowA, order: [windowA], holdsTabs: true, panelExists: false) == .refused)
 expect("a switch to a Space with no window gives the keyboard to nobody once the panel is gone", Spaces.switching(to: sid(1), windows: [(id: "h", space: sid(2))], lastKeyed: nil, panelExists: false).keyboard == nil)
 
-// The session board's quick view (ADR 0055's amendment of 2026-12-10, fourth).
+// The session board's quick view (ADR 0055's amendments of 2026-12-10, fourth and sixth).
 typealias Q = BoardQuickView
 let quickA = sid(201), quickB = sid(202)
-expect("a settled click selects the card and opens the view on it", Q.click(quickA, in: Q.State()) == Q.State(selection: quickA, open: true) && Q.click(quickA, in: Q.State(selection: quickB, open: false)) == Q.State(selection: quickA, open: true))
-expect("a settled click on another card with the view open moves it there and keeps it open", Q.click(quickB, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickB, open: true))
-expect("a settled click on the selected card with its view open closes the view and keeps the selection", Q.click(quickA, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickA, open: false))
-expect("a settled click on the selected card whose view is closed opens it", Q.click(quickA, in: Q.State(selection: quickA, open: false)).open)
 let firstTap = Q.tap(quickA, in: Q.State())
 expect("a first tap selects the card at once and leaves the view as it was, waiting for a second tap", firstTap.tap == .waitForSecondTap
-       && firstTap.state == Q.State(selection: quickA, open: false, pending: Q.Pending(card: quickA, open: true), tapped: quickA))
-let viewOnA = Q.State(selection: quickA, open: true), closedOnA = Q.State(selection: quickA, open: false)
-expect("one click on another card with the view open settles to the view open on that card", Q.settle(quickB, in: Q.tap(quickB, in: viewOnA).state) == Q.State(selection: quickB, open: true, tapped: quickB))
-expect("one click on the selected card with the view open settles to the view closed", Q.settle(quickA, in: Q.tap(quickA, in: viewOnA).state) == Q.State(selection: quickA, open: false, tapped: quickA))
-expect("one click on the selected card with the view closed settles to open", Q.settle(quickA, in: Q.tap(quickA, in: closedOnA).state).open)
-expect("one click with no card selected settles to open on it", Q.settle(quickA, in: Q.tap(quickA, in: Q.State()).state) == Q.State(selection: quickA, open: true, tapped: quickA))
-expect("one click on another card with the view closed settles to open", Q.settle(quickB, in: Q.tap(quickB, in: closedOnA).state).open)
+       && firstTap.state == Q.State(selection: quickA, open: false, pending: quickA, tapped: quickA))
+let closedOnA = Q.State(selection: quickA, open: false)
+expect("one click settles to the view open on that card, whether another card was selected, the same one, or none", Q.settle(quickA, in: Q.tap(quickA, in: closedOnA).state) == Q.State(selection: quickA, open: true, tapped: quickA)
+       && Q.settle(quickB, in: Q.tap(quickB, in: closedOnA).state) == Q.State(selection: quickB, open: true, tapped: quickB) && Q.settle(quickA, in: firstTap.state) == Q.State(selection: quickA, open: true, tapped: quickA))
 expect("a second tap in time is a double tap: the view is as it was, and nothing is left waiting", Q.tap(quickA, in: firstTap.state).tap == .doubleTap && Q.tap(quickA, in: firstTap.state).state == Q.State(selection: quickA, open: false)
        && Q.settle(quickA, in: Q.tap(quickA, in: firstTap.state).state) == Q.State(selection: quickA, open: false))
-expect("a double tap with the view open leaves it open, not toggled, so nothing moves before the session opens", Q.tap(quickA, in: Q.tap(quickA, in: viewOnA).state).state == viewOnA)
 let settledA = Q.settle(quickA, in: firstTap.state)
-expect("a second tap after the view has settled but within the system's interval still opens the session", Q.tap(quickA, in: settledA).tap == .doubleTap && Q.tap(quickA, in: settledA).state == Q.State(selection: quickA, open: true))
-expect("once the system's interval is over a tap is a first tap again", Q.tap(quickA, in: Q.forget(settledA)).tap == .waitForSecondTap && Q.forget(settledA) == Q.State(selection: quickA, open: true))
+expect("once the interval is over a tap is a first tap again", Q.forget(settledA) == Q.State(selection: quickA, open: true) && Q.tap(quickA, in: Q.forget(closedOnA)).tap == .waitForSecondTap)
+// The cards are under the dim while the view is open, so a slow double click's second click lands on the dim.
+let tapPoint = (x: 400.0, y: 300.0)
+expect("two points within 5 pt are a double click in place, farther apart are not", Q.near(tapPoint, (x: 400, y: 300)) && Q.near(tapPoint, (x: 403, y: 304)) && Q.near(tapPoint, (x: 405, y: 300))
+       && !Q.near(tapPoint, (x: 406, y: 300)) && !Q.near(tapPoint, (x: 404, y: 304)) && !Q.near(tapPoint, (x: 100, y: 300)))
+expect("a click on the dim at the place of a tap on the selected card, inside its interval, is the second click: it opens the session", Q.dimClicked(settledA, nearTap: true).click == .openSession && Q.dimClicked(settledA, nearTap: true).state == Q.State(selection: quickA))
+expect("a click on the dim elsewhere, inside the interval, only closes the view", Q.dimClicked(settledA, nearTap: false) == (Q.State(selection: quickA), .closeView))
+expect("a click on the dim at the same place after the interval (or with the interval equal to the wait, over as the view settles) closes the view", Q.dimClicked(Q.forget(settledA), nearTap: true) == (Q.State(selection: quickA), .closeView))
+expect("with the interval longer than the wait the tap is kept once the view has settled", Q.settle(quickA, in: firstTap.state).tapped == quickA && Q.forget(Q.settle(quickA, in: firstTap.state)).tapped == nil)
+expect("a click on the dim in place after a tap on another card, or with nothing tapped or selected, only closes the view", Q.dimClicked(Q.State(selection: quickB, open: true, tapped: quickA), nearTap: true).click == .closeView
+       && Q.dimClicked(Q.State(selection: quickA, open: true), nearTap: true).click == .closeView && Q.dimClicked(Q.State(selection: nil, open: true), nearTap: true).click == .closeView)
 expect("the selection moving before the wait ends drops the click: the timer finds nothing to do", Q.settle(quickA, in: Q.selecting(quickB, in: firstTap.state)) == Q.State(selection: quickB, open: false))
 expect("space before the wait ends shows the view at once and the timer then does nothing", Q.space(firstTap.state) == Q.State(selection: quickA, open: true) && Q.settle(quickA, in: Q.space(firstTap.state)) == Q.State(selection: quickA, open: true))
 expect("a tap on another card replaces the click waiting, so the first card's timer does nothing", Q.settle(quickA, in: Q.tap(quickB, in: firstTap.state).state) == Q.tap(quickB, in: firstTap.state).state
@@ -613,22 +614,28 @@ expect("a tap on another card replaces the click waiting, so the first card's ti
 expect("the wait for a second tap is cut to half a second", Q.settleDelay == 0.5)
 expect("space opens the view on the selected card and closes it again", Q.space(Q.State(selection: quickA, open: false)) == Q.State(selection: quickA, open: true) && Q.space(Q.State(selection: quickA, open: true)) == Q.State(selection: quickA, open: false))
 expect("space with no card selected opens nothing", Q.space(Q.State()) == Q.State() && !Q.space(Q.State()).shows)
-expect("closing keeps the selection and drops a click waiting", Q.closed(Q.State(selection: quickA, open: true, pending: Q.Pending(card: quickA, open: false), tapped: quickA)) == Q.State(selection: quickA))
+expect("closing keeps the selection and drops a click waiting", Q.closed(Q.State(selection: quickA, open: true, pending: quickA, tapped: quickA)) == Q.State(selection: quickA))
+expect("a question asked on a card closes the view that would cover it, keeping the selection", Q.asked(Q.State(selection: quickA, open: true)) == Q.State(selection: quickA) && !Q.asked(Q.State(selection: quickA, open: true)).shows)
 expect("a move of the selection keeps the view open and follows it", Q.selecting(quickB, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickB, open: true))
 expect("a move of the selection does not open a closed view", Q.selecting(quickB, in: Q.State(selection: quickA, open: false)) == Q.State(selection: quickB, open: false))
 expect("no card selected (an empty Space, the board closing) closes the view, so a later selection does not bring it back", Q.selecting(nil, in: Q.State(selection: quickA, open: true)) == Q.State() && !Q.selecting(quickA, in: Q.selecting(nil, in: Q.State(selection: quickA, open: true))).open)
 expect("the view shows only while open with a card selected", Q.State(selection: quickA, open: true).shows && !Q.State(selection: quickA, open: false).shows && !Q.State(selection: nil, open: true).shows)
 expect("esc answers a question first, then closes the view, then the board", Q.escape(questionAsked: true, viewOpen: true) == .cancelQuestion && Q.escape(questionAsked: false, viewOpen: true) == .closeView
        && Q.escape(questionAsked: false, viewOpen: false) == .closeBoard && Q.escape(questionAsked: true, viewOpen: false) == .cancelQuestion)
-// The board opens at 760 wide (`LauncherModel.panelWidth`); the Space list and its rule take 197.
-expect("the view is 38% of the board and at least 340 wide", Q.layout(boardWidth: 1400, listWidth: 0).width == 532 && Q.layout(boardWidth: 1000, listWidth: 0).width == 380 && Q.layout(boardWidth: 760, listWidth: 0).width == 340)
-expect("on a wide board the view sits beside the columns, which keep their minimum", !Q.layout(boardWidth: 1400, listWidth: 197).overlays && !Q.layout(boardWidth: 1000, listWidth: 0).overlays
-       && 1400 - 197 - Q.layout(boardWidth: 1400, listWidth: 197).width >= Q.columnsMinimum)
-expect("the columns' minimum is three columns of 130, their gaps and their padding", Q.columnsMinimum == 418.0)
-expect("on the board's opening size the view sits beside the columns with no Space list, and lies over them with it", !Q.layout(boardWidth: 760, listWidth: 0).overlays && Q.layout(boardWidth: 760, listWidth: 197).overlays)
-expect("with no Space list the view goes from over to beside at the width where the columns keep their minimum", Q.layout(boardWidth: 757, listWidth: 0).overlays && !Q.layout(boardWidth: 758, listWidth: 0).overlays)
-expect("with the Space list, a board too narrow for beside has the view over the columns, and the list keeps its width", Q.layout(boardWidth: 900, listWidth: 197).overlays && !Q.layout(boardWidth: 1000, listWidth: 197).overlays)
-expect("the view is never wider than the room beside the Space list", Q.layout(boardWidth: 400, listWidth: 197).width == 203 && Q.layout(boardWidth: 300, listWidth: 400).width == 0)
+// The popup's frame, in the board below its 57-point header: the board opens at 760 x 600 (`LauncherModel.panelWidth`, `boardHeight`), so 760 x 543 there, and 1220 x 650 makes 1220 x 593.
+let popupSmall = Q.frame(boardWidth: 760, areaHeight: 543), popupLarge = Q.frame(boardWidth: 1220, areaHeight: 593)
+expect("on a wide board the popup is inset 12% from each side, centred", abs(popupLarge.left - 146.4) < 1e-9 && abs(popupLarge.width - 927.2) < 1e-9 && abs(popupLarge.left * 2 + popupLarge.width - 1220) < 1e-9)
+expect("on the smallest board it is 600 wide, so the screen keeps an 80-column width, and is centred with smaller insets", popupSmall.width == 600 && popupSmall.left == 80 && popupSmall.left < 0.12 * 760 && popupSmall.left * 2 + popupSmall.width == 760)
+expect("it begins 12 below the header and ends 24 above the bottom", popupSmall.top == 12 && popupSmall.height == 507 && popupLarge.top == 12 && popupLarge.height == 557)
+expect("it stays clear of the resize band at the sides and bottom, at every size", [(760.0, 543.0), (800.0, 560.0), (1000.0, 700.0), (1220.0, 593.0), (2400.0, 1300.0)].allSatisfy { size in
+    let f = Q.frame(boardWidth: size.0, areaHeight: size.1)
+    return f.left >= BoardEdges.cornerSize && size.0 - (f.left + f.width) >= BoardEdges.cornerSize && size.1 - (f.top + f.height) >= BoardEdges.cornerSize })
+expect("the insets are 12% from the width where that leaves 600, and 600 wide below it", Q.frame(boardWidth: 780, areaHeight: 500).width == 600 && Q.frame(boardWidth: 1000, areaHeight: 500).width == 760)
+expect("a board too narrow for 600 keeps the clearance at each side, and one too short for it has no height", Q.frame(boardWidth: 500, areaHeight: 500).width == 452 && Q.frame(boardWidth: 500, areaHeight: 500).left == 24
+       && Q.frame(boardWidth: 760, areaHeight: 30).height == 0 && Q.frame(boardWidth: 20, areaHeight: 500).width == 0)
+expect("a click on the dimmed board closes the view, keeps the selection and drops a click waiting, so nothing under it is selected or opened",
+       Q.dimClicked(Q.State(selection: quickA, open: true), nearTap: false) == (Q.State(selection: quickA), .closeView) && !Q.dimClicked(Q.State(selection: quickA, open: true), nearTap: false).state.shows
+       && Q.dimClicked(Q.State(selection: quickA, open: true, pending: quickA), nearTap: false) == (Q.State(selection: quickA), .closeView))
 // The screen's scroll: a new height is the screen changing; the same height says where the user is.
 expect("a new screen height follows the bottom while the user is there, and scrolls to the end", Q.follow(following: true, height: 400, lastHeight: 300, maxY: 400, viewport: 300) == (true, true))
 expect("the first measure follows and scrolls to the end", Q.follow(following: true, height: 400, lastHeight: nil, maxY: 400, viewport: 300) == (true, true))

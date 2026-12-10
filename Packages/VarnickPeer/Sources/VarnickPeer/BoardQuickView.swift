@@ -1,29 +1,19 @@
 import Foundation
 
-// The pure rules of the session board's quick view (ADR 0055's amendment of 2026-12-10), so `make check-windows` can run them with no screen: what a click, space, esc and a move of
-// the selection do to the selection and the view, and how wide the view is and whether it sits beside the columns or over them. The board only calls these and draws.
+// The pure rules of the session board's quick view (ADR 0055's amendments of 2026-12-10, fourth and sixth), so `make check-windows` can run them with no screen: what a click, space, esc and a move of
+// the selection do to the selection and the view, and where the popup lies over the board. The board only calls these and draws.
 
 public enum BoardQuickView {
-    /// A first tap on a card whose view change waits for the double-click interval: the card, and whether the view is open once it has settled, decided from the state before the tap.
-    public struct Pending: Equatable {
-        public var card: UUID
-        public var open: Bool
-
-        public init(card: UUID, open: Bool) {
-            self.card = card
-            self.open = open
-        }
-    }
-
-    /// What the board holds of it: the selected card, whether the view of it is open, the tap whose view change waits (`pending`), and the card tapped within the system's double-click interval
-    /// (`tapped`), so a second tap opens the session even after the view has settled. None is remembered between openings.
+    /// What the board holds of it: the selected card, whether the view of it is open, the card whose first tap's view opening waits (`pending`), and the card tapped within the system's
+    /// double-click interval (`tapped`), so a second tap opens the session even after the view has settled. None is remembered between openings. A tap lands on a card only while the view is
+    /// closed: an open view has the dimmed board over the cards, so a second tap after the view has settled lands on the dim (`dimClicked`).
     public struct State: Equatable {
         public var selection: UUID?
         public var open: Bool
-        public var pending: Pending?
+        public var pending: UUID?
         public var tapped: UUID?
 
-        public init(selection: UUID? = nil, open: Bool = false, pending: Pending? = nil, tapped: UUID? = nil) {
+        public init(selection: UUID? = nil, open: Bool = false, pending: UUID? = nil, tapped: UUID? = nil) {
             self.selection = selection
             self.open = open
             self.pending = pending
@@ -33,31 +23,24 @@ public enum BoardQuickView {
         public var shows: Bool { open && selection != nil }
     }
 
-    /// What a click, once it has settled, does to the view: it opens on the card, or on the selected card while its view is open, it closes.
-    public static func click(_ card: UUID, in state: State) -> State {
-        State(selection: card, open: !(state.selection == card && state.open))
-    }
-
     public enum Tap: Equatable {
-        /// A first tap: the card is selected now, and the view changes only if no second tap comes (`settle`), so the card does not move under a double click.
+        /// A first tap: the card is selected now, and the view opens on it only if no second tap comes (`settle`), so the card does not move under a double click.
         case waitForSecondTap
-        /// A second tap on the card within the double-click interval: it opens the session, and a view change still waiting is dropped.
+        /// A second tap on the card within the double-click interval: it opens the session, and a view opening still waiting is dropped.
         case doubleTap
     }
 
-    /// A tap (a click without a drag) on a card. What the view will be is decided here, from the state before the tap: a click on another card leaves the view open on it, and only a click on
-    /// the selected card with its view open closes it.
+    /// A tap (a click without a drag) on a card.
     public static func tap(_ card: UUID, in state: State) -> (state: State, tap: Tap) {
         state.tapped == card
             ? (State(selection: card, open: state.open), .doubleTap)
-            : (State(selection: card, open: state.open, pending: Pending(card: card, open: click(card, in: state).open), tapped: card), .waitForSecondTap)
+            : (State(selection: card, open: state.open, pending: card, tapped: card), .waitForSecondTap)
     }
 
-    /// The wait for a second tap is over (a short one, `settleDelay`, not the system's whole interval): the view takes the outcome the tap decided, unless the selection moved, space was pressed
-    /// or a second tap came meanwhile.
+    /// The wait for a second tap is over (`settleDelay`, or the system's interval when that is shorter): the view opens on the card, unless the selection moved, space was pressed or a second
+    /// tap came meanwhile.
     public static func settle(_ card: UUID, in state: State) -> State {
-        guard let pending = state.pending, pending.card == card, state.selection == card else { return state }
-        return State(selection: card, open: pending.open, tapped: state.tapped)
+        state.pending == card && state.selection == card ? State(selection: card, open: true, tapped: state.tapped) : state
     }
 
     /// The system's double-click interval is over: a tap now is a first tap again.
@@ -65,7 +48,7 @@ public enum BoardQuickView {
         State(selection: state.selection, open: state.open, pending: state.pending)
     }
 
-    /// How long the view waits for a second tap: the system's interval, which is the user's setting and can be long, cut to this.
+    /// How long the view waits for a second tap: the system's double-click interval, which is the user's setting and can be long, cut to this.
     public static let settleDelay = 0.5
 
     /// Space: opens the view on the selected card, or closes it, at once. With no card selected there is nothing to show, so it stays closed.
@@ -79,7 +62,7 @@ public enum BoardQuickView {
     /// The selection moved (an arrow, a card leaving the board, a Space row chosen): the view stays open and follows it, and closes when no card is selected. A click waiting on another
     /// card is dropped.
     public static func selecting(_ selection: UUID?, in state: State) -> State {
-        State(selection: selection, open: state.open && selection != nil, pending: state.pending?.card == selection ? state.pending : nil,
+        State(selection: selection, open: state.open && selection != nil, pending: state.pending == selection ? state.pending : nil,
               tapped: state.tapped == selection ? state.tapped : nil)
     }
 
@@ -90,32 +73,51 @@ public enum BoardQuickView {
         questionAsked ? .cancelQuestion : viewOpen ? .closeView : .closeBoard
     }
 
-    // MARK: Width
+    // MARK: Place
 
-    /// The view takes this share of the board's width, and at least `paneMinimum` points.
-    public static let paneShare = 0.38
-    public static let paneMinimum = 340.0
-    /// The narrowest a column is left at when the view sits beside the columns (the lead's figure: a card's title, pills and turn each truncate). Three columns, the gaps between them
-    /// and the padding on each side of them (`columnGap`, `columnsPadding`, which the board draws with) make `columnsMinimum`.
-    public static let columnMinimum = 130.0
-    public static let columnGap = 8.0
-    public static let columnsPadding = 6.0
+    /// The popup is this share of the board's width from each side, so it takes the middle 76%; the least it is wide (it fits an 80-column screen with its padding), so on a narrow board it
+    /// takes smaller side insets; and the least it keeps clear of the board's sides and bottom, past the band the board's edges take for resizing (`BoardEdges.cornerSize`, with room beside it).
+    public static let sideShare = 0.12
+    public static let widthMinimum = 600.0
+    public static let clearance = BoardEdges.cornerSize + 10
+    public static let topGap = 12.0
 
-    public static var columnsMinimum: Double { 3 * columnMinimum + 2 * columnGap + 2 * columnsPadding }
-
-    public struct Layout: Equatable {
+    public struct Frame: Equatable {
+        public var left: Double
+        public var top: Double
         public var width: Double
-        /// It lies over the right-hand part of the columns instead of taking room from them.
-        public var overlays: Bool
+        public var height: Double
     }
 
-    /// The view's width and place for a board `boardWidth` points wide whose Space list (with its rule) takes `listWidth` (0 when it is not shown): beside the columns when they keep at
-    /// least `columnsMinimum`, else over their right-hand part. Never wider than the room the columns have, so it never covers the Space list.
-    public static func layout(boardWidth: Double, listWidth: Double) -> Layout {
-        let room = max(0, boardWidth - listWidth)
-        let width = min(max(boardWidth * paneShare, paneMinimum), room)
-        return Layout(width: width, overlays: room - width < columnsMinimum)
+    /// Where the popup lies, in the board below its header, which is `boardWidth` by `areaHeight`: centred, `sideShare` in from each side but `widthMinimum` wide if the board allows, and never
+    /// closer than `clearance` to a side; from `topGap` below the header down to `clearance` above the bottom.
+    public static func frame(boardWidth: Double, areaHeight: Double) -> Frame {
+        let width = min(max(boardWidth * (1 - 2 * sideShare), widthMinimum), max(0, boardWidth - 2 * clearance))
+        return Frame(left: (boardWidth - width) / 2, top: topGap, width: width, height: max(0, areaHeight - topGap - clearance))
     }
+
+    public enum DimClick: Equatable {
+        case closeView
+        /// The second click of a slow double click, after the view has settled.
+        case openSession
+    }
+
+    /// How far apart, in points, two clicks may be and still be a double click in place (the order of the system's own tolerance).
+    public static let doubleClickRadius = 5.0
+
+    public static func near(_ a: (x: Double, y: Double), _ b: (x: Double, y: Double)) -> Bool {
+        let dx = a.x - b.x, dy = a.y - b.y
+        return dx * dx + dy * dy <= doubleClickRadius * doubleClickRadius
+    }
+
+    /// A click on the dimmed board behind the popup closes the view and does nothing else (the card or the Space row under it is neither selected nor opened), except as the second click of a
+    /// double click in place: within the double-click interval of a tap on the selected card (`tapped`), at the point of that tap (`nearTap`, from `near`), it opens the session.
+    public static func dimClicked(_ state: State, nearTap: Bool) -> (state: State, click: DimClick) {
+        nearTap && state.selection != nil && state.tapped == state.selection ? (State(selection: state.selection), .openSession) : (closed(state), .closeView)
+    }
+
+    /// A question shown on a card (Done or Restart on a working session) closes the view, which would cover it.
+    public static func asked(_ state: State) -> State { closed(state) }
 
     // MARK: Scroll
 

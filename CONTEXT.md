@@ -69,8 +69,8 @@ Varnick's view, an **Overlay** over a window, of the **Tab**s with a Claude pane
 _Avoid_: Kanban (the command's name), dashboard; "card" alone, which is a pane's **Card**
 
 **Quick view**:
-A pane on the right of the **Session board**'s Sessions tab that shows the selected card's session screen without opening it, read only ([ADR 0055](docs/adr/0055-tabs-live-in-windows-beside-the-panel-the-space-always-floats-together-and-the-launcher-and-the-board-are-overlays.md)'s amendment of 2026-12-10, fourth).
-_Avoid_: Preview, peek, popover
+A popup over the dimmed **Session board**'s Sessions tab that shows the selected card's session screen without opening it, read only, as Quick Look does in the Finder ([ADR 0055](docs/adr/0055-tabs-live-in-windows-beside-the-panel-the-space-always-floats-together-and-the-launcher-and-the-board-are-overlays.md)'s amendments of 2026-12-10, fourth and sixth).
+_Avoid_: Preview, peek, pane
 
 **Resources**:
 Varnick's view, an **Overlay**, of what Varnick's memory is made of, opened by ⌘⇧M or `!resources` (also `!memory`): the total and its process count, the same processes grouped by kind, the app's own memory split into on-device models and the rest, then the **Tab**s that run on this Mac biggest first, each opening into its **Pane**s and their processes and each with a Close that does what the tab's × does, and below them what Varnick runs that belongs to no tab, the tabs of other machines open here (where they run, with no figures from the host) and, greyed, Claude Code outside Varnick. Every figure is a footprint, the figure Activity Monitor's Memory column shows, and every process is counted once, by ancestry from the pane's zmx session, never by name. Settings › Resources shows the same table. It reads the processes only while it shows.
