@@ -69,7 +69,7 @@ Varnick's view, an **Overlay** over a window, of the **Tab**s with a Claude pane
 _Avoid_: Kanban (the command's name), dashboard; "card" alone, which is a pane's **Card**
 
 **Quick view**:
-A pane on the right of the **Session board**'s Sessions tab that shows the selected card's session without opening it: its title, project and **Space** chips, its state, then its screen as plain text, read only. A click on a card, or space, opens it; the same click, space or esc closes it, and the arrows move it to another card. It sits beside the columns when the board is wide enough, else lies over their right-hand part. Never remembered between openings; its text is only drawn, never logged, saved or sent ([ADR 0055](docs/adr/0055-tabs-live-in-windows-beside-the-panel-the-space-always-floats-together-and-the-launcher-and-the-board-are-overlays.md)'s amendment of 2026-12-10).
+A pane on the right of the **Session board**'s Sessions tab that shows the selected card's session screen without opening it, read only ([ADR 0055](docs/adr/0055-tabs-live-in-windows-beside-the-panel-the-space-always-floats-together-and-the-launcher-and-the-board-are-overlays.md)'s amendment of 2026-12-10, third).
 _Avoid_: Preview, peek, popover
 
 **Resources**:
