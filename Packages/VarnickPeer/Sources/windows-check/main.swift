@@ -597,13 +597,16 @@ expect("a second tap in time is a double tap: the view is as it was, and nothing
        && Q.settle(quickA, in: Q.tap(quickA, in: firstTap.state).state) == Q.State(selection: quickA, open: false))
 let settledA = Q.settle(quickA, in: firstTap.state)
 expect("once the interval is over a tap is a first tap again", Q.forget(settledA) == Q.State(selection: quickA, open: true) && Q.tap(quickA, in: Q.forget(closedOnA)).tap == .waitForSecondTap)
-// The cards are under the dim while the view is open, so a slow double click's second tap lands on the dim.
-expect("a click on the dim within the double-click interval of a tap on the selected card is the second tap: it opens the session", Q.dimClicked(settledA).click == .openSession && Q.dimClicked(settledA).state == Q.State(selection: quickA))
-expect("with the interval longer than the wait, the view has settled and the dim click still opens the session until the interval ends, and closes the view after", Q.settle(quickA, in: firstTap.state).tapped == quickA
-       && Q.dimClicked(Q.settle(quickA, in: firstTap.state)).click == .openSession && Q.dimClicked(Q.forget(Q.settle(quickA, in: firstTap.state))).click == .closeView)
-expect("with the interval equal to the wait, it is over as the view settles, so a dim click closes the view", Q.dimClicked(Q.forget(Q.settle(quickA, in: firstTap.state))) == (Q.State(selection: quickA), .closeView))
-expect("a click on the dim after a tap on another card, or with nothing tapped, only closes the view", Q.dimClicked(Q.State(selection: quickB, open: true, tapped: quickA)).click == .closeView && Q.dimClicked(Q.State(selection: quickA, open: true)).click == .closeView
-       && Q.dimClicked(Q.State(selection: nil, open: true)).click == .closeView)
+// The cards are under the dim while the view is open, so a slow double click's second click lands on the dim.
+let tapPoint = (x: 400.0, y: 300.0)
+expect("two points within 5 pt are a double click in place, farther apart are not", Q.near(tapPoint, (x: 400, y: 300)) && Q.near(tapPoint, (x: 403, y: 304)) && Q.near(tapPoint, (x: 405, y: 300))
+       && !Q.near(tapPoint, (x: 406, y: 300)) && !Q.near(tapPoint, (x: 404, y: 304)) && !Q.near(tapPoint, (x: 100, y: 300)))
+expect("a click on the dim at the place of a tap on the selected card, inside its interval, is the second click: it opens the session", Q.dimClicked(settledA, nearTap: true).click == .openSession && Q.dimClicked(settledA, nearTap: true).state == Q.State(selection: quickA))
+expect("a click on the dim elsewhere, inside the interval, only closes the view", Q.dimClicked(settledA, nearTap: false) == (Q.State(selection: quickA), .closeView))
+expect("a click on the dim at the same place after the interval (or with the interval equal to the wait, over as the view settles) closes the view", Q.dimClicked(Q.forget(settledA), nearTap: true) == (Q.State(selection: quickA), .closeView))
+expect("with the interval longer than the wait the tap is kept once the view has settled", Q.settle(quickA, in: firstTap.state).tapped == quickA && Q.forget(Q.settle(quickA, in: firstTap.state)).tapped == nil)
+expect("a click on the dim in place after a tap on another card, or with nothing tapped or selected, only closes the view", Q.dimClicked(Q.State(selection: quickB, open: true, tapped: quickA), nearTap: true).click == .closeView
+       && Q.dimClicked(Q.State(selection: quickA, open: true), nearTap: true).click == .closeView && Q.dimClicked(Q.State(selection: nil, open: true), nearTap: true).click == .closeView)
 expect("the selection moving before the wait ends drops the click: the timer finds nothing to do", Q.settle(quickA, in: Q.selecting(quickB, in: firstTap.state)) == Q.State(selection: quickB, open: false))
 expect("space before the wait ends shows the view at once and the timer then does nothing", Q.space(firstTap.state) == Q.State(selection: quickA, open: true) && Q.settle(quickA, in: Q.space(firstTap.state)) == Q.State(selection: quickA, open: true))
 expect("a tap on another card replaces the click waiting, so the first card's timer does nothing", Q.settle(quickA, in: Q.tap(quickB, in: firstTap.state).state) == Q.tap(quickB, in: firstTap.state).state
@@ -631,8 +634,8 @@ expect("the insets are 12% from the width where that leaves 600, and 600 wide be
 expect("a board too narrow for 600 keeps the clearance at each side, and one too short for it has no height", Q.frame(boardWidth: 500, areaHeight: 500).width == 452 && Q.frame(boardWidth: 500, areaHeight: 500).left == 24
        && Q.frame(boardWidth: 760, areaHeight: 30).height == 0 && Q.frame(boardWidth: 20, areaHeight: 500).width == 0)
 expect("a click on the dimmed board closes the view, keeps the selection and drops a click waiting, so nothing under it is selected or opened",
-       Q.dimClicked(Q.State(selection: quickA, open: true)) == (Q.State(selection: quickA), .closeView) && !Q.dimClicked(Q.State(selection: quickA, open: true)).state.shows
-       && Q.dimClicked(Q.State(selection: quickA, open: true, pending: quickA)) == (Q.State(selection: quickA), .closeView))
+       Q.dimClicked(Q.State(selection: quickA, open: true), nearTap: false) == (Q.State(selection: quickA), .closeView) && !Q.dimClicked(Q.State(selection: quickA, open: true), nearTap: false).state.shows
+       && Q.dimClicked(Q.State(selection: quickA, open: true, pending: quickA), nearTap: false) == (Q.State(selection: quickA), .closeView))
 // The screen's scroll: a new height is the screen changing; the same height says where the user is.
 expect("a new screen height follows the bottom while the user is there, and scrolls to the end", Q.follow(following: true, height: 400, lastHeight: 300, maxY: 400, viewport: 300) == (true, true))
 expect("the first measure follows and scrolls to the end", Q.follow(following: true, height: 400, lastHeight: nil, maxY: 400, viewport: 300) == (true, true))

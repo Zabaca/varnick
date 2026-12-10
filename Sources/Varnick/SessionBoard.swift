@@ -242,6 +242,8 @@ final class SessionBoard: ObservableObject {
     /// The card whose first tap's view opening waits, the card tapped within the double-click interval, and the wait for both (`BoardQuickView.tap`).
     private var quickPending: UUID?
     private var quickTapped: UUID?
+    /// Where the pointer was on that tap (screen points), for the dim click that may be its double click's second (`BoardQuickView.dimClicked`).
+    private var quickTapPoint = NSEvent.mouseLocation
     private var quickTimer: Task<Void, Never>?
     private var settingQuick = false
     /// The reads of zmx for a shown card whose session is live with no terminal attached (`QuickZmxReads`); each ends by drawing the view again, and it stops with the view.
@@ -305,6 +307,7 @@ final class SessionBoard: ObservableObject {
     /// second tap, so a double click finds the card where it was, and a second tap within the system's interval opens the session (on a card, or on the dim over it once the view has shown).
     func tap(_ id: UUID) {
         let result = BoardQuickView.tap(id, in: quickState)
+        if result.tap == .waitForSecondTap { quickTapPoint = NSEvent.mouseLocation }
         setQuick(result.state)
         guard result.tap == .waitForSecondTap else { return open(id) }
         quickTimer?.cancel()
@@ -325,7 +328,8 @@ final class SessionBoard: ObservableObject {
     func closeQuick() { setQuick(BoardQuickView.closed(quickState)) }
 
     func dimClicked() {
-        let result = BoardQuickView.dimClicked(quickState)
+        let here = NSEvent.mouseLocation
+        let result = BoardQuickView.dimClicked(quickState, nearTap: BoardQuickView.near((here.x, here.y), (quickTapPoint.x, quickTapPoint.y)))
         setQuick(result.state)
         if result.click == .openSession, let selection { open(selection) }
     }

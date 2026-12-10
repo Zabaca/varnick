@@ -98,14 +98,22 @@ public enum BoardQuickView {
 
     public enum DimClick: Equatable {
         case closeView
-        /// The view has settled but the card was tapped within the double-click interval: the click is the second tap of a slow double click.
+        /// The second click of a slow double click, after the view has settled.
         case openSession
     }
 
-    /// A click on the dimmed board behind the popup closes the view and does nothing else (the card or the Space row under it is neither selected nor opened), except within the double-click
-    /// interval of a tap on the selected card: then it is that double click's second tap, which opens the session.
-    public static func dimClicked(_ state: State) -> (state: State, click: DimClick) {
-        state.selection != nil && state.tapped == state.selection ? (State(selection: state.selection), .openSession) : (closed(state), .closeView)
+    /// How far apart, in points, two clicks may be and still be a double click in place (the order of the system's own tolerance).
+    public static let doubleClickRadius = 5.0
+
+    public static func near(_ a: (x: Double, y: Double), _ b: (x: Double, y: Double)) -> Bool {
+        let dx = a.x - b.x, dy = a.y - b.y
+        return dx * dx + dy * dy <= doubleClickRadius * doubleClickRadius
+    }
+
+    /// A click on the dimmed board behind the popup closes the view and does nothing else (the card or the Space row under it is neither selected nor opened), except as the second click of a
+    /// double click in place: within the double-click interval of a tap on the selected card (`tapped`), at the point of that tap (`nearTap`, from `near`), it opens the session.
+    public static func dimClicked(_ state: State, nearTap: Bool) -> (state: State, click: DimClick) {
+        nearTap && state.selection != nil && state.tapped == state.selection ? (State(selection: state.selection), .openSession) : (closed(state), .closeView)
     }
 
     /// A question shown on a card (Done or Restart on a working session) closes the view, which would cover it.
