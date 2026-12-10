@@ -229,6 +229,15 @@ public enum Spaces {
         return nil
     }
 
+    // MARK: The window strip
+
+    /// The word a tab window's strip shows for its Space: `:` and the Space's name, only while there are two or more Spaces. Nil with one Space, or for a window in no Space or one that is not
+    /// in `spaces`. ADR 0058's amendment of 2026-12-10 has the rule's account.
+    public static func stripWord(of space: UUID?, among spaces: [Space]) -> String? {
+        guard spaces.count >= 2, let name = spaces.first(where: { $0.id == space })?.name else { return nil }
+        return ":" + name
+    }
+
     // MARK: Keys
 
     /// The ⌃⌥ digits registered: one for each Space that exists, up to nine, and none while there is only one Space (user's rule of 2026-12-08, set by the coordinator on their behalf):

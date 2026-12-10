@@ -439,6 +439,12 @@ expect("a digit past the last Space reaches none, and one in range reaches that 
 expect("only the digits with a Space behind them are registered, up to nine", Spaces.registeredKeys(spaceCount: 2) == [1, 2] && Spaces.registeredKeys(spaceCount: 3) == [1, 2, 3] && Spaces.registeredKeys(spaceCount: 12) == Array(1...9))
 expect("with one Space (or none) no digit is registered, so the keys stay with the apps that have them", Spaces.registeredKeys(spaceCount: 1).isEmpty && Spaces.registeredKeys(spaceCount: 0).isEmpty)
 
+// The Space word on a tab window's strip.
+expect("a window's strip says its Space as `:` and the name, once there are two or more Spaces", Spaces.stripWord(of: sid(2), among: spaces) == ":Ops" && Spaces.stripWord(of: sid(3), among: spaces) == ":Ops review"
+       && Spaces.stripWord(of: sid(1), among: [writing, ops]) == ":Writing")
+expect("with one Space, or for a window in no Space or an unknown one, the strip says nothing", Spaces.stripWord(of: sid(1), among: [writing]) == nil && Spaces.stripWord(of: sid(1), among: []) == nil
+       && Spaces.stripWord(of: nil, among: spaces) == nil && Spaces.stripWord(of: sid(99), among: spaces) == nil)
+
 // ⌘[ and ⌘]: the Space before or after the current one, wrapping.
 expect("⌘] goes to the next Space in order and ⌘[ to the one before", Spaces.neighbour(of: sid(1), by: 1, among: spaces) == sid(2) && Spaces.neighbour(of: sid(3), by: -1, among: spaces) == sid(2)
        && Spaces.neighbour(of: sid(2), by: 1, among: spaces) == sid(3))
