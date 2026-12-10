@@ -20,17 +20,10 @@ public enum BoardEdges {
     public static let edgeWidth = 6.0
     public static let cornerSize = 14.0
 
-    /// Whether `point` (in the window) is in a window `width` by `height` with corners rounded by `radius`: the shape that takes the pointer, the transparent corners being no window's.
-    public static func isInside(_ point: (x: Double, y: Double), width: Double, height: Double, radius: Double) -> Bool {
-        guard point.x >= 0, point.y >= 0, point.x < width, point.y < height else { return false }
-        let centre = (x: min(max(point.x, radius), width - radius), y: min(max(point.y, radius), height - radius))
-        return (point.x - centre.x) * (point.x - centre.x) + (point.y - centre.y) * (point.y - centre.y) <= radius * radius
-    }
-
     /// What a pointer at `point` (in the window) of a window `width` by `height` with corners rounded by `radius` grabs: one edge in the band along it, two in the square at a corner, nothing
     /// elsewhere, and nothing outside the window or its rounded corners (no window is there to take the press).
     public static func hit(at point: (x: Double, y: Double), width: Double, height: Double, radius: Double) -> Edge? {
-        guard isInside(point, width: width, height: height, radius: radius) else { return nil }
+        guard PointerShield.contains(point, in: WindowRect(x: 0, y: 0, width: width, height: height), radius: radius) else { return nil }
         func side(_ along: Double, _ length: Double, _ reach: Double, low: Edge, high: Edge) -> Edge {
             along < reach ? low : along >= length - reach ? high : []
         }
