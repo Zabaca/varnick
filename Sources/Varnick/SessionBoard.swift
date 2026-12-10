@@ -235,12 +235,13 @@ final class SessionBoard: ObservableObject {
             if !settingQuick { setQuick(BoardQuickView.selecting(selection, in: quickState)) }
         }
     }
-    /// The quick view (ADR 0055's amendment of 2026-12-10, fourth and sixth) is open on the selected card. Never saved: each opening of the board starts with it closed. Sessions tab only.
+    /// The quick view (ADR 0055's amendments of 2026-12-10, fourth and sixth) is open on the selected card. Never saved: each opening of the board starts with it closed. Sessions tab only.
     @Published private(set) var quickOpen = false
     /// What the quick view draws: the selected card's screen as it was at the last tick. Kept in memory while the view shows, never logged or saved; nil while it is closed.
     @Published private(set) var quickScreen: QuickScreen?
-    /// The card whose first tap waits for a second, and the wait (`BoardQuickView.tap`).
+    /// The card whose first tap's view opening waits, the card tapped within the double-click interval, and the wait for both (`BoardQuickView.tap`).
     private var quickPending: UUID?
+    private var quickTapped: UUID?
     private var quickTimer: Task<Void, Never>?
     private var settingQuick = false
     /// The reads of zmx for a shown card whose session is live with no terminal attached (`QuickZmxReads`); each ends by drawing the view again, and it stops with the view.
@@ -279,7 +280,7 @@ final class SessionBoard: ObservableObject {
     func cards(in column: Column) -> [Card] { cards.filter { $0.column == column } }
 
     private var quickState: BoardQuickView.State {
-        BoardQuickView.State(selection: selection, open: quickOpen, pending: quickPending)
+        BoardQuickView.State(selection: selection, open: quickOpen, pending: quickPending, tapped: quickTapped)
     }
 
     /// The one place the view's state is written (the rules are `BoardQuickView`'s): its screen is read once, whatever changed.
@@ -288,8 +289,9 @@ final class SessionBoard: ObservableObject {
         if selection != next.selection { selection = next.selection }
         if quickOpen != next.open { quickOpen = next.open }
         quickPending = next.pending
+        quickTapped = next.tapped
         settingQuick = false
-        if next.pending == nil { quickTimer?.cancel() }
+        if next.pending == nil, next.tapped == nil { quickTimer?.cancel() }
         readQuickScreen()
     }
 
@@ -300,16 +302,21 @@ final class SessionBoard: ObservableObject {
     }
 
     /// A click without a drag on a card. The card is selected at once; the view opens after `BoardQuickView.settleDelay` (or the system's double-click interval when that is shorter) with no
-    /// second tap, so a double click finds the card where it was, and a second tap within the wait opens the session.
+    /// second tap, so a double click finds the card where it was, and a second tap within the system's interval opens the session (on a card, or on the dim over it once the view has shown).
     func tap(_ id: UUID) {
         let result = BoardQuickView.tap(id, in: quickState)
         setQuick(result.state)
         guard result.tap == .waitForSecondTap else { return open(id) }
         quickTimer?.cancel()
         quickTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(min(NSEvent.doubleClickInterval, BoardQuickView.settleDelay)))
+            let interval = NSEvent.doubleClickInterval
+            let delay = min(interval, BoardQuickView.settleDelay)
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self else { return }
             self.setQuick(BoardQuickView.settle(id, in: self.quickState))
+            try? await Task.sleep(for: .seconds(interval - delay))
+            guard !Task.isCancelled else { return }
+            self.setQuick(BoardQuickView.forget(self.quickState))
         }
     }
 
@@ -317,8 +324,17 @@ final class SessionBoard: ObservableObject {
     /// then): SwiftUI says when a drag begins but not whether it ended, so a view opening mid-drag is never wanted.
     func closeQuick() { setQuick(BoardQuickView.closed(quickState)) }
 
-    /// A click on the dim behind the popup (`BoardQuickView.dimClicked`).
-    func dimClicked() { setQuick(BoardQuickView.dimClicked(quickState)) }
+    func dimClicked() {
+        let result = BoardQuickView.dimClicked(quickState)
+        setQuick(result.state)
+        if result.click == .openSession, let selection { open(selection) }
+    }
+
+    /// A question on a card (Done or Restart on a working session) shows on the card, which the popup would cover, so the view closes (`BoardQuickView.asked`).
+    private func ask(_ question: Question) {
+        confirming = question
+        setQuick(BoardQuickView.asked(quickState))
+    }
 
     /// Reads the shown card's screen again: at each tick, when a read of zmx ends, and when the view opens or follows the selection to another card. It only draws; nothing is kept once the
     /// view is closed (a closed view, or a card of another kind, ends the reads of zmx and drops what they read).
@@ -680,7 +696,7 @@ final class SessionBoard: ObservableObject {
             return
         }
         if card.asksBeforeDone, confirming != Question(id: id, kind: .done) {
-            confirming = Question(id: id, kind: .done)
+            ask(Question(id: id, kind: .done))
             return
         }
         confirming = nil
@@ -698,7 +714,7 @@ final class SessionBoard: ObservableObject {
               model?.canRestart(id) == true else { return }
         selection = id
         if card.asksBeforeDone, confirming != Question(id: id, kind: .restart) {
-            confirming = Question(id: id, kind: .restart)
+            ask(Question(id: id, kind: .restart))
             return
         }
         confirming = nil
@@ -713,7 +729,7 @@ final class SessionBoard: ObservableObject {
               card.column != .completed else { return false }
         if card.asksBeforeDone {
             selection = id
-            confirming = Question(id: id, kind: .done)
+            ask(Question(id: id, kind: .done))
         } else {
             done(id)
         }

@@ -337,9 +337,14 @@ public enum Zmx {
     /// is taken once more, and a grid still moving is left out, so a screen never goes with the wrong grid.
     /// `seconds`, when given, is the time all of zmx's answers together may take; a zmx that has not answered by then gives nil.
     static func screen(of name: String, within seconds: TimeInterval? = nil) -> PeerScreen? {
-        let deadline = seconds.map { Date().addingTimeInterval($0) }
-        let left = { () -> TimeInterval? in deadline.map { max(0.05, $0.timeIntervalSinceNow) } }
+        let left = timeLeft(in: seconds)
         return history(of: name, terminal: terminalPath(of: name, timeout: left()), left: left)
+    }
+
+    /// What is left of `seconds` when asked (never under 0.05), or nil for no limit.
+    private static func timeLeft(in seconds: TimeInterval?) -> () -> TimeInterval? {
+        let deadline = seconds.map { Date().addingTimeInterval($0) }
+        return { deadline.map { max(0.05, $0.timeIntervalSinceNow) } }
     }
 
     /// `screen(of:)` from the history on: `terminal` is the device whose size gives the grid (nil when it could not be found), `left` the time zmx may still take.
@@ -372,8 +377,7 @@ public enum Zmx {
     public static func readScreen(ofPane id: UUID, within seconds: TimeInterval) -> ScreenRead {
         guard isAvailable else { return .failed }
         let name = sessionName(id)
-        let deadline = Date().addingTimeInterval(seconds)
-        let left = { () -> TimeInterval? in max(0.05, deadline.timeIntervalSinceNow) }
+        let left = timeLeft(in: seconds)
         guard let listed = listing(timeout: left()) else { return .failed }
         guard let session = listed.first(where: { $0.name == name }) else { return .notListed }
         let path = session["pid"].flatMap { Int32($0) }.flatMap(controllingTerminalPath)
