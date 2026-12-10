@@ -584,7 +584,7 @@ expect("a window that is not the Space's last closes whatever it holds", Stage.c
 expect("with no panel, the last window closed empty leaves a blank stage and holding tabs is refused", Spaces.heir(closing: windowA, order: [windowA], holdsTabs: false, panelExists: false) == .stage && Spaces.heir(closing: windowA, order: [windowA], holdsTabs: true, panelExists: false) == .refused)
 expect("a switch to a Space with no window gives the keyboard to nobody once the panel is gone", Spaces.switching(to: sid(1), windows: [(id: "h", space: sid(2))], lastKeyed: nil, panelExists: false).keyboard == nil)
 
-// The session board's quick view (ADR 0055's amendment of 2026-12-10, fourth).
+// The session board's quick view (ADR 0055's amendments of 2026-12-10, fourth and fifth).
 typealias Q = BoardQuickView
 let quickA = sid(201), quickB = sid(202)
 expect("a settled click selects the card and opens the view on it", Q.click(quickA, in: Q.State()) == Q.State(selection: quickA, open: true) && Q.click(quickA, in: Q.State(selection: quickB, open: false)) == Q.State(selection: quickA, open: true))
@@ -620,15 +620,20 @@ expect("no card selected (an empty Space, the board closing) closes the view, so
 expect("the view shows only while open with a card selected", Q.State(selection: quickA, open: true).shows && !Q.State(selection: quickA, open: false).shows && !Q.State(selection: nil, open: true).shows)
 expect("esc answers a question first, then closes the view, then the board", Q.escape(questionAsked: true, viewOpen: true) == .cancelQuestion && Q.escape(questionAsked: false, viewOpen: true) == .closeView
        && Q.escape(questionAsked: false, viewOpen: false) == .closeBoard && Q.escape(questionAsked: true, viewOpen: false) == .cancelQuestion)
-// The board opens at 760 wide (`LauncherModel.panelWidth`); the Space list and its rule take 197.
-expect("the view is 38% of the board and at least 340 wide", Q.layout(boardWidth: 1400, listWidth: 0).width == 532 && Q.layout(boardWidth: 1000, listWidth: 0).width == 380 && Q.layout(boardWidth: 760, listWidth: 0).width == 340)
-expect("on a wide board the view sits beside the columns, which keep their minimum", !Q.layout(boardWidth: 1400, listWidth: 197).overlays && !Q.layout(boardWidth: 1000, listWidth: 0).overlays
-       && 1400 - 197 - Q.layout(boardWidth: 1400, listWidth: 197).width >= Q.columnsMinimum)
-expect("the columns' minimum is three columns of 130, their gaps and their padding", Q.columnsMinimum == 418.0)
-expect("on the board's opening size the view sits beside the columns with no Space list, and lies over them with it", !Q.layout(boardWidth: 760, listWidth: 0).overlays && Q.layout(boardWidth: 760, listWidth: 197).overlays)
-expect("with no Space list the view goes from over to beside at the width where the columns keep their minimum", Q.layout(boardWidth: 757, listWidth: 0).overlays && !Q.layout(boardWidth: 758, listWidth: 0).overlays)
-expect("with the Space list, a board too narrow for beside has the view over the columns, and the list keeps its width", Q.layout(boardWidth: 900, listWidth: 197).overlays && !Q.layout(boardWidth: 1000, listWidth: 197).overlays)
-expect("the view is never wider than the room beside the Space list", Q.layout(boardWidth: 400, listWidth: 197).width == 203 && Q.layout(boardWidth: 300, listWidth: 400).width == 0)
+// The popup's frame, in the board below its 57-point header: the board opens at 760 x 600 (`LauncherModel.panelWidth`, `boardHeight`), so 760 x 543 there, and 1220 x 650 makes 1220 x 593.
+let popupSmall = Q.frame(boardWidth: 760, areaHeight: 543), popupLarge = Q.frame(boardWidth: 1220, areaHeight: 593)
+expect("on a wide board the popup is inset 12% from each side, centred", abs(popupLarge.left - 146.4) < 1e-9 && abs(popupLarge.width - 927.2) < 1e-9 && abs(popupLarge.left * 2 + popupLarge.width - 1220) < 1e-9)
+expect("on the smallest board it is 600 wide, so the screen keeps an 80-column width, and is centred with smaller insets", popupSmall.width == 600 && popupSmall.left == 80 && popupSmall.left < 0.12 * 760 && popupSmall.left * 2 + popupSmall.width == 760)
+expect("it begins 12 below the header and ends 24 above the bottom", popupSmall.top == 12 && popupSmall.height == 507 && popupLarge.top == 12 && popupLarge.height == 557)
+expect("it stays clear of the resize band at the sides and bottom, at every size", [(760.0, 543.0), (800.0, 560.0), (1000.0, 700.0), (1220.0, 593.0), (2400.0, 1300.0)].allSatisfy { size in
+    let f = Q.frame(boardWidth: size.0, areaHeight: size.1)
+    return f.left >= BoardEdges.cornerSize && size.0 - (f.left + f.width) >= BoardEdges.cornerSize && size.1 - (f.top + f.height) >= BoardEdges.cornerSize })
+expect("the insets are 12% from the width where that leaves 600, and 600 wide below it", Q.frame(boardWidth: 780, areaHeight: 500).width == 600 && Q.frame(boardWidth: 1000, areaHeight: 500).width == 760)
+expect("a board too narrow for 600 keeps the clearance at each side, and one too short for it has no height", Q.frame(boardWidth: 500, areaHeight: 500).width == 452 && Q.frame(boardWidth: 500, areaHeight: 500).left == 24
+       && Q.frame(boardWidth: 760, areaHeight: 30).height == 0 && Q.frame(boardWidth: 20, areaHeight: 500).width == 0)
+expect("a click on the dimmed board closes the view, keeps the selection and drops a click waiting, so nothing under it is selected or opened",
+       Q.dimClicked(Q.State(selection: quickA, open: true)) == Q.State(selection: quickA) && !Q.dimClicked(Q.State(selection: quickA, open: true)).shows
+       && Q.dimClicked(Q.State(selection: quickA, open: true, pending: Q.Pending(card: quickA, open: false), tapped: quickA)) == Q.State(selection: quickA))
 // The screen's scroll: a new height is the screen changing; the same height says where the user is.
 expect("a new screen height follows the bottom while the user is there, and scrolls to the end", Q.follow(following: true, height: 400, lastHeight: 300, maxY: 400, viewport: 300) == (true, true))
 expect("the first measure follows and scrolls to the end", Q.follow(following: true, height: 400, lastHeight: nil, maxY: 400, viewport: 300) == (true, true))

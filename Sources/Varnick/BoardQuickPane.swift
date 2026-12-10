@@ -41,13 +41,12 @@ struct QuickScreen: Equatable {
     private static func none(_ why: String) -> QuickScreen { QuickScreen(text: nil, caption: why) }
 }
 
-/// The quick view: a pane on the board's right that shows the selected card's session without opening it. The title, project and Space, the state, then the session's screen, read only, and the
-/// keys that work with it open. `raised` is the view lying over the columns, which gives it a shadow.
+/// The quick view: a popup over the dimmed board (`SessionBoardView` places it, `BoardQuickView.frame`) that shows the selected card's session without opening it. The title, project and Space,
+/// the state, then the session's screen, read only, and the keys that work with it open.
 struct BoardQuickPane: View {
     @ObservedObject var board: SessionBoard
     let card: SessionBoard.Card
     let now: Date
-    let raised: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -58,11 +57,11 @@ struct BoardQuickPane: View {
             footer
         }
         .background(Theme.cardFill, in: shape)
-        .overlay(shape.strokeBorder(Color.primary.opacity(raised ? 0.2 : 0.12), lineWidth: 1))
+        .overlay(shape.strokeBorder(Color.primary.opacity(0.2), lineWidth: 1))
         .clipShape(shape)
-        .shadow(color: .black.opacity(raised ? 0.35 : 0), radius: 14, y: 4)
-        // Clear of the resize band the board's overlay takes along its edges and corners (`BoardEdges`).
-        .padding(EdgeInsets(top: BoardEdges.edgeWidth, leading: raised ? 0 : 2, bottom: BoardEdges.cornerSize, trailing: BoardEdges.cornerSize))
+        // Takes the clicks that land on it, so none falls through to the dim behind, which closes the view.
+        .contentShape(shape)
+        .shadow(color: .black.opacity(0.5), radius: 24, y: 8)
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }

@@ -1,7 +1,7 @@
 import Foundation
 
-// The pure rules of the session board's quick view (ADR 0055's amendment of 2026-12-10), so `make check-windows` can run them with no screen: what a click, space, esc and a move of
-// the selection do to the selection and the view, and how wide the view is and whether it sits beside the columns or over them. The board only calls these and draws.
+// The pure rules of the session board's quick view (ADR 0055's amendments of 2026-12-10, fourth and fifth), so `make check-windows` can run them with no screen: what a click, space, esc and a move of
+// the selection do to the selection and the view, and where the popup lies over the board. The board only calls these and draws.
 
 public enum BoardQuickView {
     /// A first tap on a card whose view change waits for the double-click interval: the card, and whether the view is open once it has settled, decided from the state before the tap.
@@ -90,32 +90,32 @@ public enum BoardQuickView {
         questionAsked ? .cancelQuestion : viewOpen ? .closeView : .closeBoard
     }
 
-    // MARK: Width
+    // MARK: Place
 
-    /// The view takes this share of the board's width, and at least `paneMinimum` points.
-    public static let paneShare = 0.38
-    public static let paneMinimum = 340.0
-    /// The narrowest a column is left at when the view sits beside the columns (the lead's figure: a card's title, pills and turn each truncate). Three columns, the gaps between them
-    /// and the padding on each side of them (`columnGap`, `columnsPadding`, which the board draws with) make `columnsMinimum`.
-    public static let columnMinimum = 130.0
-    public static let columnGap = 8.0
-    public static let columnsPadding = 6.0
+    /// The popup is this share of the board's width from each side, so it takes the middle 76%; the least it is wide (it fits an 80-column screen with its padding), so on a narrow board it
+    /// takes smaller side insets; and the least it keeps clear of the board's sides and bottom, past the band the board's edges take for resizing (`BoardEdges.cornerSize`, with room beside it).
+    public static let sideShare = 0.12
+    public static let widthMinimum = 600.0
+    public static let clearance = BoardEdges.cornerSize + 10
+    /// How far below the board's header the popup begins.
+    public static let topGap = 12.0
 
-    public static var columnsMinimum: Double { 3 * columnMinimum + 2 * columnGap + 2 * columnsPadding }
-
-    public struct Layout: Equatable {
+    public struct Frame: Equatable {
+        public var left: Double
+        public var top: Double
         public var width: Double
-        /// It lies over the right-hand part of the columns instead of taking room from them.
-        public var overlays: Bool
+        public var height: Double
     }
 
-    /// The view's width and place for a board `boardWidth` points wide whose Space list (with its rule) takes `listWidth` (0 when it is not shown): beside the columns when they keep at
-    /// least `columnsMinimum`, else over their right-hand part. Never wider than the room the columns have, so it never covers the Space list.
-    public static func layout(boardWidth: Double, listWidth: Double) -> Layout {
-        let room = max(0, boardWidth - listWidth)
-        let width = min(max(boardWidth * paneShare, paneMinimum), room)
-        return Layout(width: width, overlays: room - width < columnsMinimum)
+    /// Where the popup lies, in the board below its header, which is `boardWidth` by `areaHeight`: centred, `sideShare` in from each side but `widthMinimum` wide if the board allows, and never
+    /// closer than `clearance` to a side; from `topGap` below the header down to `clearance` above the bottom.
+    public static func frame(boardWidth: Double, areaHeight: Double) -> Frame {
+        let width = min(max(boardWidth * (1 - 2 * sideShare), widthMinimum), max(0, boardWidth - 2 * clearance))
+        return Frame(left: (boardWidth - width) / 2, top: topGap, width: width, height: max(0, areaHeight - topGap - clearance))
     }
+
+    /// A click on the dimmed board behind the popup: it only closes the view, so the card or the Space row under it is neither selected nor opened.
+    public static func dimClicked(_ state: State) -> State { closed(state) }
 
     // MARK: Scroll
 

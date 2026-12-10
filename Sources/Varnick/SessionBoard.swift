@@ -235,7 +235,7 @@ final class SessionBoard: ObservableObject {
             if !settingQuick { setQuick(BoardQuickView.selecting(selection, in: quickState)) }
         }
     }
-    /// The quick view (ADR 0055's amendment of 2026-12-10, fourth) is open on the selected card. Never saved: each opening of the board starts with it closed. Sessions tab only.
+    /// The quick view (ADR 0055's amendment of 2026-12-10, fourth and fifth) is open on the selected card. Never saved: each opening of the board starts with it closed. Sessions tab only.
     @Published private(set) var quickOpen = false
     /// What the quick view draws: the selected card's screen as it was at the last tick. Kept in memory while the view shows, never logged or saved; nil while it is closed.
     @Published private(set) var quickScreen: QuickScreen?
@@ -313,8 +313,12 @@ final class SessionBoard: ObservableObject {
         }
     }
 
-    /// Closes the view, keeping the card selected. A dragged card closes it too: SwiftUI says when a drag begins but not whether it ended, so it cannot be brought back after.
+    /// Closes the view, keeping the card selected. A card dragged while a first tap's view change waits drops that change (a card cannot be dragged under the dim, so the view is never open
+    /// then): SwiftUI says when a drag begins but not whether it ended, so a view opening mid-drag is never wanted.
     func closeQuick() { setQuick(BoardQuickView.closed(quickState)) }
+
+    /// A click on the dim behind the popup (`BoardQuickView.dimClicked`).
+    func dimClicked() { setQuick(BoardQuickView.dimClicked(quickState)) }
 
     /// Reads the shown card's screen again: at each tick, and when the view opens or follows the selection to another card. It only draws; nothing is kept once the view is closed.
     private func readQuickScreen() {
@@ -756,6 +760,9 @@ struct SessionBoardView: View {
     @ObservedObject var board: SessionBoard
     let close: () -> Void
 
+    /// What lies over the board behind the quick view popup.
+    private static let dim = Color.black.opacity(0.5)
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 14) {
@@ -778,6 +785,8 @@ struct SessionBoardView: View {
             .padding(.horizontal, Theme.gutter)
             .frame(height: LauncherModel.searchHeight)
             .background(WindowDragArea())
+            // The popup dims the header with the rest of the board, but the header keeps its buttons and its drag.
+            .overlay { if board.quickCard != nil { Self.dim.allowsHitTesting(false) } }
             Theme.hairline.frame(height: 1)
 
             switch board.tab {
@@ -785,28 +794,29 @@ struct SessionBoardView: View {
                 // The times count from the clock, so they redraw each second without the board publishing.
                 GeometryReader { geometry in
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let quick = board.quickCard
-                        let layout = BoardQuickView.layout(boardWidth: geometry.size.width,
-                                                           listWidth: board.showsSpaceList ? BoardSpaceList.width + 1 : 0)
                         HStack(alignment: .top, spacing: 0) {
                             if board.showsSpaceList {
                                 BoardSpaceList(board: board)
                                 Theme.hairline.frame(width: 1)
                             }
-                            HStack(alignment: .top, spacing: BoardQuickView.columnGap) {
+                            HStack(alignment: .top, spacing: 8) {
                                 ForEach(SessionBoard.Column.allCases) { column in
                                     BoardColumn(board: board, column: column, now: context.date)
                                 }
                             }
-                            .padding(BoardQuickView.columnsPadding)
+                            .padding(6)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                            if let quick, !layout.overlays {
-                                BoardQuickPane(board: board, card: quick, now: context.date, raised: false).frame(width: layout.width)
-                            }
                         }
-                        .overlay(alignment: .trailing) {
-                            if let quick, layout.overlays {
-                                BoardQuickPane(board: board, card: quick, now: context.date, raised: true).frame(width: layout.width)
+                        // The quick view is a popup over the dimmed board; a click on the dim closes it and goes no further (`BoardQuickView.dimClicked`).
+                        .overlay {
+                            if let quick = board.quickCard {
+                                let place = BoardQuickView.frame(boardWidth: geometry.size.width, areaHeight: geometry.size.height)
+                                ZStack(alignment: .topLeading) {
+                                    Self.dim.contentShape(Rectangle()).onTapGesture { board.dimClicked() }
+                                    BoardQuickPane(board: board, card: quick, now: context.date)
+                                        .frame(width: place.width, height: place.height)
+                                        .offset(x: place.left, y: place.top)
+                                }
                             }
                         }
                     }
