@@ -407,7 +407,9 @@ final class VarnickApplication: NSApplication {
     override func sendEvent(_ event: NSEvent) {
         if RunLoopGate.handle(event) { return }
         // A window beneath the overlay hears no move, enter or cursor update at a point the overlay covers (`SearchOverlayWindow.shields`).
-        if SearchOverlayWindow.shields(event) { return }
+        let dropped = SearchOverlayWindow.shields(event)
+        CursorTrace.pointer(event, dropped: dropped)
+        if dropped { return }
         let wasHandling = handlingSendEvent
         handlingSendEvent = true
         defer { handlingSendEvent = wasHandling }
