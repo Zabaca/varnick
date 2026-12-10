@@ -244,6 +244,12 @@ final class SessionBoard: ObservableObject {
     private var quickTapped: UUID?
     private var quickTimer: Task<Void, Never>?
     private var settingQuick = false
+    /// The reads of zmx for a shown card whose session is live with no terminal attached (`QuickZmxReads`); each ends by drawing the view again, and it stops with the view.
+    private lazy var zmxReads: QuickZmxReads = {
+        let reads = QuickZmxReads()
+        reads.changed = { [weak self] in self?.readQuickScreen() }
+        return reads
+    }()
 
     struct Question: Equatable {
         let id: UUID
@@ -316,9 +322,11 @@ final class SessionBoard: ObservableObject {
     /// Closes the view, keeping the card selected. A dragged card closes it too: SwiftUI says when a drag begins but not whether it ended, so it cannot be brought back after.
     func closeQuick() { setQuick(BoardQuickView.closed(quickState)) }
 
-    /// Reads the shown card's screen again: at each tick, and when the view opens or follows the selection to another card. It only draws; nothing is kept once the view is closed.
+    /// Reads the shown card's screen again: at each tick, when a read of zmx ends, and when the view opens or follows the selection to another card. It only draws; nothing is kept once the
+    /// view is closed (a closed view, or a card of another kind, ends the reads of zmx and drops what they read).
     private func readQuickScreen() {
-        let next = quickCard.flatMap { card in model.map { QuickScreen.read(of: card, in: $0) } }
+        let next = quickCard.flatMap { card in model.map { QuickScreen.read(of: card, in: $0, reads: zmxReads) } }
+        if next == nil { zmxReads.want(nil) }
         if next != quickScreen { quickScreen = next }
     }
 

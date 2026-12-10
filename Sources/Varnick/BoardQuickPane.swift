@@ -10,8 +10,12 @@ struct QuickScreen: Equatable {
     var caption: String
 
     /// The screen of the card's most urgent session, in the pane that session has here: a live terminal as it is now, a pane showing a card with the screen the card holds (and when it
-    /// stopped). A closed card, a paired Mac's tab with no pane here, and a pane that has not started have none.
-    @MainActor static func read(of card: SessionBoard.Card, in model: LauncherModel) -> QuickScreen {
+    /// stopped). A restored pane with no terminal attached yet whose zmx session is live shows what zmx holds of the session (`QuickZmxReads`); one whose session is gone, or runs on another
+    /// machine, says why in one line. A closed card and a paired Mac's tab with no pane here have none.
+    @MainActor static func read(of card: SessionBoard.Card, in model: LauncherModel, reads: QuickZmxReads) -> QuickScreen {
+        // Only the case that reads zmx keeps its reads going; every other way out ends them.
+        var reading = false
+        defer { if !reading { reads.want(nil) } }
         if card.hasNoPane { return none("A tab of a paired Mac that no tab here shows: its screen is not on this Mac.") }
         if card.closed != nil { return none("This tab is closed, so there is no screen to show.") }
         guard let session = model.tabs.lazy.flatMap(\.sessions).first(where: { $0.id == card.lead.id }) else {
@@ -30,9 +34,21 @@ struct QuickScreen: Equatable {
         }
         guard session.started else {
             // `SessionBoard.line(for:)`'s own test for a restored pane whose zmx session is gone.
-            return none(!session.isOnPeer && !model.hasZmxSession(session)
-                ? "This session resumes when its tab is opened."
-                : "This session is running. Its screen shows once its tab has been opened.")
+            switch BoardQuickView.unopened(onPeer: session.isOnPeer, zmxHasSession: model.hasZmxSession(session)) {
+            case .resumes: return none(BoardQuickView.resumesLine)
+            case .opensFirst: return none(BoardQuickView.opensFirstLine)
+            case .reads:
+                reading = true
+                reads.want(session)
+                switch BoardQuickView.drawn(reads.read) {
+                case .reading: return none(BoardQuickView.readingLine)
+                case .unreadable: return none(BoardQuickView.unreadableLine)
+                case .screen(let text, let stale):
+                    let when = reads.read.readAt.map { $0.formatted(date: .omitted, time: .shortened) } ?? ""
+                    return QuickScreen(text: text.isEmpty ? nil : text,
+                                       caption: (stale ? "Last read at \(when) · it could not be read since" : "Screen now") + which)
+                }
+            }
         }
         let text = PanePanelView.rows(of: session.view.getTerminal())
         return QuickScreen(text: text.isEmpty ? nil : text, caption: "Screen now" + which)
