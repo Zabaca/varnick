@@ -95,6 +95,10 @@
   background: rgb(22 24 32 / .98); box-shadow: 0 6px 24px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .08);
 }
 .k-mk [data-mk="bar"] [data-mk="menu"] button { justify-content: space-between; gap: 16px; width: 100%; padding: 0 12px; }
+.k-mk[data-flip="true"] [data-mk="menu"] { bottom: auto; top: calc(100% + 8px); }
+/* The handle that moves the bar: the first control of the bottom line, so Mark stays beside it wherever the bar is. */
+.k-mk [data-mk="bar"] button[data-mk="move"] { min-width: 16px; width: 16px; padding: 0; cursor: grab; touch-action: none; opacity: .7; }
+.k-mk [data-mk="bar"] button[data-mk="move"]:active { cursor: grabbing; }
 .k-mk [data-mk="state"] { opacity: .7; font-weight: 500; }
 
 .k-mk [data-mk="status"] { flex-basis: 100%; text-align: left; font-size: 12px; opacity: .85; padding: 0 4px 2px; }
@@ -104,6 +108,7 @@
 @media (pointer: coarse) {
   .k-mk [data-mk="bar"] [data-mk="switch"] button { min-width: 40px; min-height: 40px; }
   .k-mk [data-mk="bar"] button[data-c] { width: 40px; min-width: 40px; }
+  .k-mk [data-mk="bar"] button[data-mk="move"] { width: 40px; min-width: 40px; }
 }
 
 @media print { .k-mk { display: none; } }
