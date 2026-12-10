@@ -31,19 +31,122 @@ final class SearchOverlayWindow: NSPanel {
     /// A standard window to a window manager, as the panel was.
     override func accessibilitySubrole() -> NSAccessibility.Subrole? { .standardWindow }
 
-    /// The session board's overlay is dragged by its edges and corners between `least` and `most`, as a tab window is (the same borderless, non-activating panel with `.resizable`: nothing
-    /// that closes it or gives it the keyboard changes). Set before the frame is, by `AppDelegate.presentOverlay`, on each content.
-    func resizable(from least: NSSize, to most: NSSize) {
-        styleMask.insert(.resizable)
-        minSize = least
-        maxSize = most
+    /// The board's overlay takes a resize band along its edges and corners (`BoardEdges`; the panel is not `.resizable`, ADR 0055, amendment of 2026-12-10, second). The frame stays between `least`
+    /// and `visible`, the display it opened on. Set before the frame is, by `AppDelegate.presentOverlay`, on each content.
+    func showBand(least: NSSize, within visible: NSRect?) {
+        hideBand()
+        limits = (least, visible)
+        // Moves reach the window itself only if it asks for them (a tab window does, for `DividerGrab`).
+        acceptsMouseMovedEvents = true
     }
 
-    /// Every other content keeps its own size: no edge takes the pointer, and the board's limits no longer hold the next frame (the launcher's height follows its list).
-    func fixedSize() {
-        styleMask.remove(.resizable)
-        minSize = .zero
-        maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    /// Every other content keeps its own size and has no band (the launcher's height follows its list).
+    func hideBand() {
+        press = nil
+        giveCursorBack()
+        limits = nil
+        acceptsMouseMovedEvents = false
+    }
+
+    /// Told with the size the board's overlay has when the person lets go of the band after moving an edge: that is the size the board has from now on. Only a drag does this; a frame the app sets does not.
+    var boardResized: ((NSSize) -> Void)?
+
+    private var limits: (least: NSSize, visible: NSRect?)?
+
+    /// A press that began in the band, until the button goes up. The pointer is read on the screen, not in the window, which moves under it as it is dragged.
+    private struct Press {
+        let edges: BoardEdges.Edge
+        let frame: NSRect
+        let pointer: NSPoint
+        var moved = false
+    }
+    private var press: Press?
+    private var holdsCursor = false
+
+    override func sendEvent(_ event: NSEvent) {
+        if let limits, handleBand(event, limits) { return }
+        super.sendEvent(event)
+    }
+
+    /// Whether the band took `event`: a press, a drag or a release that began in it, and the pointer moving in it. An event the band takes goes no further, so nothing under it moves the cursor or hears the click.
+    private func handleBand(_ event: NSEvent, _ limits: (least: NSSize, visible: NSRect?)) -> Bool {
+        switch event.type {
+        case .leftMouseDown:
+            // A press whose release never came (the button went up elsewhere) is over.
+            press = nil
+            guard let edges = edges(at: event.locationInWindow) else { return false }
+            press = Press(edges: edges, frame: frame, pointer: NSEvent.mouseLocation)
+            takeCursor(edges)
+            return true
+        case .leftMouseDragged:
+            guard var held = press else { return false }
+            let pointer = NSEvent.mouseLocation
+            let moved = BoardEdges.frame(dragging: held.edges, from: WindowRect(held.frame), by: (pointer.x - held.pointer.x, pointer.y - held.pointer.y),
+                                         least: (limits.least.width, limits.least.height), within: limits.visible.map { WindowRect($0) })
+            let target = CGRect(moved)
+            if target != frame {
+                held.moved = true
+                press = held
+                setFrame(target, display: true)
+            }
+            takeCursor(held.edges)
+            return true
+        case .leftMouseUp:
+            guard let held = press else { return false }
+            press = nil
+            if held.moved { boardResized?(frame.size) }
+            // Still in the band: it keeps the cursor. Let go outside it, and the content under the pointer has the cursor again.
+            if let edges = edges(at: event.locationInWindow) { takeCursor(edges) } else { giveCursorBack() }
+            return true
+        case .mouseMoved, .cursorUpdate:
+            // A cursor update is the content's own area asking for its cursor as the pointer enters it, where the band lies inside that area: the band answers it first.
+            guard press == nil else { return true }
+            let point = event.type == .cursorUpdate ? mouseLocationOutsideOfEventStream : event.locationInWindow
+            guard let edges = edges(at: point) else {
+                giveCursorBack()
+                return false
+            }
+            takeCursor(edges)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func edges(at point: NSPoint) -> BoardEdges.Edge? {
+        BoardEdges.hit(at: (point.x, point.y), width: frame.width, height: frame.height, radius: Theme.corner)
+    }
+
+    private func takeCursor(_ edges: BoardEdges.Edge) {
+        Self.cursor(for: edges).set()
+        holdsCursor = true
+    }
+
+    /// The pointer is over nothing of the band again: the cursor is the content's, set once. Its cursor rects are asked again, since a view the pointer never left would not set its own.
+    private func giveCursorBack() {
+        guard holdsCursor else { return }
+        holdsCursor = false
+        NSCursor.arrow.set()
+        resetCursorRects()
+    }
+
+    override func orderOut(_ sender: Any?) {
+        press = nil
+        giveCursorBack()
+        super.orderOut(sender)
+    }
+
+    /// The cursor for an edge or a corner. A corner's diagonal is `NSCursor.frameResize`, macOS 15 and later; macOS 14 has no public one, so a crosshair.
+    private static func cursor(for edges: BoardEdges.Edge) -> NSCursor {
+        guard edges.movesWidth, edges.movesHeight else { return edges.movesWidth ? .resizeLeftRight : .resizeUpDown }
+        guard #available(macOS 15.0, *) else { return .crosshair }
+        let position: NSCursor.FrameResizePosition = switch (edges.contains(.left), edges.contains(.top)) {
+        case (true, true): .topLeft
+        case (false, true): .topRight
+        case (true, false): .bottomLeft
+        case (false, false): .bottomRight
+        }
+        return NSCursor.frameResize(position: position, directions: .all)
     }
 
     /// Set while a page is being made under the overlay (`stayingOpen`): the keyboard going to the page's window is not the person leaving, so the Quit card is not cancelled by it
@@ -140,7 +243,7 @@ extension LauncherModel {
         return (saved[0], saved[1])
     }
 
-    /// Only the person's drag of an edge saves it (`AppDelegate.windowDidEndLiveResize`): a frame the app sets is not what they chose.
+    /// Only the person's drag of an edge saves it (`SearchOverlayWindow.boardResized`): a frame the app sets is not what they chose.
     func rememberBoardSize(_ size: NSSize) {
         UserDefaults.standard.set([Double(size.width), Double(size.height)], forKey: Self.boardSizeKey)
     }

@@ -1051,16 +1051,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         overlayResignedKey()
     }
 
-    /// The board's overlay was dragged out or in by an edge: the new shape's shadow (the window is clear and rounded, and caches it).
+    /// The board's overlay was dragged out or in by its band: the new shape's shadow (the window is clear and rounded, and caches it).
     func windowDidResize(_ notification: Notification) {
         guard let overlay, notification.object as? NSWindow === overlay else { return }
         overlay.invalidateShadow()
-    }
-
-    /// The person let go of an edge of the board's overlay: that size is the board's from now on. Only a drag does this (a frame the app sets, in `presentOverlay`, ends no live resize).
-    func windowDidEndLiveResize(_ notification: Notification) {
-        guard let overlay, notification.object as? NSWindow === overlay, model.overlayBoard else { return }
-        model.rememberBoardSize(overlay.frame.size)
     }
 
     // MARK: The launcher's overlay
@@ -1075,6 +1069,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let overlay { window = overlay } else {
             window = SearchOverlayWindow()
             window.delegate = self
+            // The person let go of the board's edge: that size is the board's from now on. A frame the app sets, in `presentOverlay`, tells nothing.
+            window.boardResized = { [weak self] size in self?.model.rememberBoardSize(size) }
             overlay = window
         }
         // A new view each time: its `onAppear` puts the keyboard in the field, and a view left in the hidden window would answer the model's changes meanwhile.
@@ -1104,10 +1100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let visible = screen.map { WindowRect($0.visibleFrame) }
                 let least = Overlays.boardSize(remembered: nil, smallest: size, within: visible)
                 size = Overlays.boardSize(remembered: model.rememberedBoardSize, smallest: size, within: visible)
-                window.resizable(from: NSSize(width: least.width, height: least.height),
-                                 to: screen?.visibleFrame.size ?? NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+                window.showBand(least: NSSize(width: least.width, height: least.height), within: screen?.visibleFrame)
             } else {
-                window.fixedSize()
+                window.hideBand()
             }
             var frame = NSRect(x: window.frame.minX, y: window.frame.minY, width: size.width, height: size.height)
             if let over, let screen {
@@ -1121,7 +1116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if model.overlayContent == .card { window.orderFrontRegardless() }
             return
         }
-        window.fixedSize()
+        window.hideBand()
         var top = NSPoint(x: window.frame.minX, y: window.frame.maxY)
         var height = model.searchPanelHeight
         if let over, let screen {
