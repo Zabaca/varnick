@@ -2260,6 +2260,9 @@ struct ClaudePane: View {
 
     /// The pane's own space, for the hidden tabs' list to sit under its chip.
     static let space = "claudePane"
+    /// The Space word's widest, and the narrowest pane that still shows it: under it the word is dropped before any other badge or tab is narrowed.
+    static let spaceWordMaxWidth: CGFloat = 140
+    static let spaceWordMinPane: CGFloat = 480
 
     init(model: LauncherModel, tab: ClaudeTab, surface: TabSurface) {
         self.model = model
@@ -2281,6 +2284,11 @@ struct ClaudePane: View {
                 ForEach([pills.host ?? tab.focused.hostName.map { LauncherModel.peerPrefix + $0 },
                          pills.project ?? "#" + tab.focused.record.folderName,
                          pills.agent].compactMap { $0 }, id: \.self) { WordBadge(text: $0).layoutPriority(1) }
+                // The window's Space, last, a label only (`Spaces.stripWord`): the board's Space chip's tint, so a Space looks alike in both. It shares the strip's priority, so it narrows with the
+                // strip, and goes altogether when the window is too narrow to leave the tabs their room.
+                if let word = Spaces.stripWord(of: surface.space, among: model.spaces), surface.paneWidth >= Self.spaceWordMinPane {
+                    WordBadge(text: word, tint: Theme.sourceColor("transcript")).lineLimit(1).truncationMode(.tail).frame(maxWidth: Self.spaceWordMaxWidth)
+                }
                 WindowCloseButton(model: model, surface: surface).layoutPriority(1)
             }
             .font(.system(size: 11.5))
