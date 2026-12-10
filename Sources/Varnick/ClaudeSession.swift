@@ -2285,7 +2285,7 @@ struct ClaudePane: View {
                          pills.agent].compactMap { $0 }, id: \.self) { WordBadge(text: $0).layoutPriority(1) }
                 // The window's Space, last, a label only (`Spaces.stripWord`; ADR 0058's amendment of 2026-12-10).
                 if let word = Spaces.stripWord(of: surface.space, among: model.spaces) {
-                    WordBadge(text: word, tint: Theme.spaceTint).lineLimit(1).truncationMode(.tail).frame(maxWidth: Self.spaceWordMaxWidth).layoutPriority(1)
+                    WordBadge(text: word, tint: Theme.spaceTint).lineLimit(1).truncationMode(.tail).frame(maxWidth: Self.spaceWordMaxWidth).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
                 }
                 WindowCloseButton(model: model, surface: surface).layoutPriority(1)
             }
