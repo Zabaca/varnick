@@ -31,3 +31,12 @@ The user asked to switch tabs from a window with ⌘ and a number. Nine more act
 
 - **⌘9 is the last tab, whatever the count,** as browsers do, not the 9th.
 - **A number with no tab is not taken:** the key goes on to the pane. A window with a tab for the number takes the key from the pane, so a page or program that used ⌘1 to ⌘9 itself loses them until the user rebinds the actions.
+
+## Amendment, 2026-12-10: the session board's overlay is resized by its edges
+
+The user asked whether the board could be resized: with the Spaces list down its left side (196 pt of the overlay's 760) the three columns are narrow and card titles are cut. The board's overlay (⌘⇧B) is now dragged by its edges and corners, as a tab window is: `SearchOverlayWindow` is the same borderless, non-activating panel, given `.resizable` while it holds the board and not otherwise. The columns and cards take the width and height added; the Spaces list keeps its width. What follows was decided by the lead session coordinating the work, on the user's behalf and not in their words; the user may reverse any of it:
+
+- **Only the board resizes** (Sessions and Runs). The launcher, Settings, Resources and the cards keep their sizes, and switching content puts the window back to that content's own.
+- **One size is remembered for the board,** across openings and restarts, in `UserDefaults` (`boardOverlaySize`, written only when the person lets go of an edge): not per Space, display or window.
+- **Smallest size: the size it had** (760 by 600). **Largest: the visible area of the display it opens on** (the window's, or the main display's over the stage; not the window's own size). A remembered size past that display is cut for that opening only and not rewritten (`Overlays.boardSize`, checked by `make check-windows`).
+- **It opens where it did** (centred on the window it was asked in, kept on the display) at the remembered size; an edge resizes it as a window's does. Moving it by the header was already so and is unchanged. No new key and no Settings row.

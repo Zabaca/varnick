@@ -1051,6 +1051,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         overlayResignedKey()
     }
 
+    /// The board's overlay was dragged out or in by an edge: the new shape's shadow (the window is clear and rounded, and caches it).
+    func windowDidResize(_ notification: Notification) {
+        guard let overlay, notification.object as? NSWindow === overlay else { return }
+        overlay.invalidateShadow()
+    }
+
+    /// The person let go of an edge of the board's overlay: that size is the board's from now on. Only a drag does this (a frame the app sets, in `presentOverlay`, ends no live resize).
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let overlay, notification.object as? NSWindow === overlay, model.overlayBoard else { return }
+        model.rememberBoardSize(overlay.frame.size)
+    }
+
     // MARK: The launcher's overlay
 
     /// The launcher's overlay (`LauncherModel.openSearchOverlay`): made once and kept; it is up exactly while `model.overlaySurface` is set.
@@ -1084,8 +1096,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let screen = under?.screen ?? NSScreen.screens.first ?? NSScreen.main
         let over: NSRect? = under?.frame ?? screen?.visibleFrame
         if model.overlayContent != .launcher {
-            // The board, Settings, Resources or a card: its own size, centred on the window it was asked in, cut down to that window's display (`BoardOverlay.frame`).
-            let size = model.overlayViewSize
+            // The board, Settings, Resources or a card: its own size, centred on the window it was asked in, cut down to that window's display (`BoardOverlay.frame`). The board's is the
+            // one the user dragged it to (`Overlays.boardSize`), cut to that display for this opening only; its edges take the pointer between today's size and the display's. The display
+            // is the window's, or the main one's for the stage, never the window's own size: a small tab window does not make a small board.
+            var size = model.overlayViewSize
+            if model.overlayBoard {
+                let visible = screen.map { WindowRect($0.visibleFrame) }
+                let least = Overlays.boardSize(remembered: nil, smallest: size, within: visible)
+                size = Overlays.boardSize(remembered: model.rememberedBoardSize, smallest: size, within: visible)
+                window.resizable(from: NSSize(width: least.width, height: least.height),
+                                 to: screen?.visibleFrame.size ?? NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+            } else {
+                window.fixedSize()
+            }
             var frame = NSRect(x: window.frame.minX, y: window.frame.minY, width: size.width, height: size.height)
             if let over, let screen {
                 frame = CGRect(BoardOverlay.frame(over: WindowRect(over), size: size, within: WindowRect(screen.visibleFrame)))
@@ -1098,6 +1121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if model.overlayContent == .card { window.orderFrontRegardless() }
             return
         }
+        window.fixedSize()
         var top = NSPoint(x: window.frame.minX, y: window.frame.maxY)
         var height = model.searchPanelHeight
         if let over, let screen {
