@@ -24,6 +24,18 @@ public enum Overlays {
         content == .card && quitAsked
     }
 
+    /// The size the session board opens at: the size the user last dragged it to (`remembered`, nil when never, or unreadable), at least `smallest` (the size it has when nobody
+    /// resized it) and at most the display's visible area. A display smaller than `smallest` wins over it, as `BoardOverlay.frame` cut it before the board resized. Only the size
+    /// opened is cut: what is remembered is left as the user set it, so the larger display gets it back. With no display (`visible` nil) nothing cuts it from above.
+    public static func boardSize(remembered: (width: Double, height: Double)?, smallest: (width: Double, height: Double),
+                                 within visible: WindowRect?) -> (width: Double, height: Double) {
+        func axis(_ wanted: Double?, _ least: Double, _ most: Double?) -> Double {
+            let size = wanted.flatMap { $0.isFinite ? $0 : nil } ?? least
+            return min(max(size, least), most ?? .greatestFiniteMagnitude)
+        }
+        return (axis(remembered?.width, smallest.width, visible?.width), axis(remembered?.height, smallest.height, visible?.height))
+    }
+
     /// An overlay that holds a card with none asked: it shows nothing and nothing in it answers, so it closes.
     public static func isEmptyCard(_ content: Content, restartAsked: Bool, quitAsked: Bool) -> Bool {
         content == .card && !restartAsked && !quitAsked

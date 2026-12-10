@@ -275,6 +275,29 @@ expect("on a display smaller than it, it is cut down to the display", boardSmall
 let boardCorner = BoardOverlay.frame(over: WindowRect(x: 3000, y: -100, width: 400, height: 300), size: boardSize, within: right.visible)
 expect("a window at the display's corner leaves it inside the display", boardCorner.maxX == right.visible.maxX && boardCorner.y == right.visible.y, "\(boardCorner)")
 
+// The board's remembered size: never below today's, never past the display it opens on, and what is remembered is not rewritten by either cut.
+let boardBase = (width: 760.0, height: 600.0)
+let boardLarge = right.visible
+func sameSize(_ a: (width: Double, height: Double), _ b: (width: Double, height: Double)) -> Bool { a.width == b.width && a.height == b.height }
+expect("with nothing remembered the board is today's size", sameSize(Overlays.boardSize(remembered: nil, smallest: boardBase, within: boardLarge), boardBase))
+expect("a remembered size within the display is kept", sameSize(Overlays.boardSize(remembered: (1100, 800), smallest: boardBase, within: boardLarge), (1100, 800)))
+expect("a remembered size below today's is raised to it on each side", sameSize(Overlays.boardSize(remembered: (500, 900), smallest: boardBase, within: boardLarge), (760, 900))
+       && sameSize(Overlays.boardSize(remembered: (900, 300), smallest: boardBase, within: boardLarge), (900, 600)))
+let tall = (width: boardLarge.width + 500, height: boardLarge.height + 500)
+expect("a remembered size past the display is cut to its visible area", sameSize(Overlays.boardSize(remembered: tall, smallest: boardBase, within: boardLarge), (boardLarge.width, boardLarge.height)))
+expect("the cut is of the size opened, not of the remembered one, which the next, larger display gets whole", tall.width > boardLarge.width
+       && sameSize(Overlays.boardSize(remembered: tall, smallest: boardBase, within: WindowRect(x: 0, y: 0, width: tall.width + 1, height: tall.height + 1)), tall))
+expect("a display smaller than today's size wins over it", sameSize(Overlays.boardSize(remembered: (900, 700), smallest: boardBase, within: tiny.visible), (tiny.visible.width, tiny.visible.height))
+       && sameSize(Overlays.boardSize(remembered: nil, smallest: boardBase, within: tiny.visible), (tiny.visible.width, tiny.visible.height)))
+expect("a remembered size that is not a size (zero, negative, not a number) is today's", sameSize(Overlays.boardSize(remembered: (0, -5), smallest: boardBase, within: boardLarge), boardBase)
+       && sameSize(Overlays.boardSize(remembered: (.nan, .infinity), smallest: boardBase, within: boardLarge), boardBase))
+expect("with no display only the least cuts", sameSize(Overlays.boardSize(remembered: (5000, 4000), smallest: boardBase, within: nil), (5000, 4000))
+       && sameSize(Overlays.boardSize(remembered: (10, 10), smallest: boardBase, within: nil), boardBase))
+let boardOpened = Overlays.boardSize(remembered: (1200, 900), smallest: boardBase, within: boardLarge)
+let boardBig = BoardOverlay.frame(over: WindowRect(x: 1500, y: 200, width: 900, height: 640), size: boardOpened, within: right.visible)
+expect("the frame over a window takes the remembered size, centred and kept on the display", boardBig.width == 1200 && boardBig.height == 900
+       && boardBig.x >= right.visible.x && boardBig.maxX <= right.visible.maxX && boardBig.y >= right.visible.y && boardBig.maxY <= right.visible.maxY, "\(boardBig)")
+
 // MARK: Spaces (option 06, slice (a))
 
 func sid(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))! }

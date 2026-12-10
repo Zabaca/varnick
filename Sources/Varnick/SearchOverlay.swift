@@ -31,6 +31,21 @@ final class SearchOverlayWindow: NSPanel {
     /// A standard window to a window manager, as the panel was.
     override func accessibilitySubrole() -> NSAccessibility.Subrole? { .standardWindow }
 
+    /// The session board's overlay is dragged by its edges and corners between `least` and `most`, as a tab window is (the same borderless, non-activating panel with `.resizable`: nothing
+    /// that closes it or gives it the keyboard changes). Set before the frame is, by `AppDelegate.presentOverlay`, on each content.
+    func resizable(from least: NSSize, to most: NSSize) {
+        styleMask.insert(.resizable)
+        minSize = least
+        maxSize = most
+    }
+
+    /// Every other content keeps its own size: no edge takes the pointer, and the board's limits no longer hold the next frame (the launcher's height follows its list).
+    func fixedSize() {
+        styleMask.remove(.resizable)
+        minSize = .zero
+        maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    }
+
     /// Set while a page is being made under the overlay (`stayingOpen`): the keyboard going to the page's window is not the person leaving, so the Quit card is not cancelled by it
     /// and no overlay closes because a window of the Space became key (`AppDelegate.windowDidResignKey`, `LauncherModel.spaceWindowBecameKey`).
     nonisolated(unsafe) static var keepingKeyboard = false
@@ -118,6 +133,20 @@ extension LauncherModel.OverlayContent {
 }
 
 extension LauncherModel {
+    /// The size the user last dragged the board's overlay to, one for the board (not per Space or display); nil until they have. Cut to the smallest and to a display when it opens
+    /// (`Overlays.boardSize`), never rewritten by that.
+    var rememberedBoardSize: (width: Double, height: Double)? {
+        guard let saved = UserDefaults.standard.array(forKey: Self.boardSizeKey) as? [Double], saved.count == 2 else { return nil }
+        return (saved[0], saved[1])
+    }
+
+    /// Only the person's drag of an edge saves it (`AppDelegate.windowDidEndLiveResize`): a frame the app sets is not what they chose.
+    func rememberBoardSize(_ size: NSSize) {
+        UserDefaults.standard.set([Double(size.width), Double(size.height)], forKey: Self.boardSizeKey)
+    }
+
+    private static let boardSizeKey = "boardOverlaySize"
+
     /// The most height the launcher takes on a fresh `?` search (the results and footer); the list shown first can be taller, and the larger is the room kept on the display.
     static let overlayReserve = searchHeight + 1 + resultsHeight + 1 + footerHeight
 

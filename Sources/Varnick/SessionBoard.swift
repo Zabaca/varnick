@@ -725,7 +725,7 @@ struct SessionBoardView: View {
                         }
                         .padding(6)
                     }
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             case .runs:
                 RunsBoardView(board: board.runs)
