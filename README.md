@@ -41,7 +41,7 @@
   by what Claude is doing in it. No macOS notification permission is asked for.
 - **Find any session or page by describing it.** Every Claude Code session you've had is listed and searchable, by
   words, and by meaning once you download the 650 MB search model (only when you ask). So is a Chrome history archive on your Mac that outlives Chrome's own.
-- **Reach a session on another machine, or from your phone.** Pair your other Macs over SSH, or a headless x86_64
+- **Reach a session on another machine, or from your phone.** Pair your other Macs over SSH, or a headless x86_64 or aarch64
   Linux host (set up from a source checkout, with Swift, `apt` and passwordless `sudo` on it). The phone page, served to
   your own devices over Tailscale, lists your sessions, takes notifications and has a voice mode.
 - **Ask out loud.** In Settings, turn on Listening and Hey Varnick (both off until you do;

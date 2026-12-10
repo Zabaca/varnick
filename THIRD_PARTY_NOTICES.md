@@ -131,8 +131,8 @@ checked against a pinned SHA-256 in `scripts/remote/install-peer.sh`:
 
 | Component | Licence | Read from |
 |---|---|---|
-| zmx 0.8.1, Linux x86_64 | MIT, Copyright 2025 Eric Bower | `LICENSE` at the `v0.8.1` tag; the tarball's SHA-256 matches the installer's |
-| Bun 1.3.14, Linux x64, only with `--page` and only when the host has none | MIT for Bun itself, with statically linked libraries under their own licences, JavaScriptCore among them under the LGPL | `LICENSE.md` at the `bun-v1.3.14` tag; the libraries and their terms are listed there |
+| zmx 0.8.1, Linux x86_64 or aarch64 | MIT, Copyright 2025 Eric Bower | `LICENSE` at the `v0.8.1` tag; each tarball's SHA-256 matches the installer's |
+| Bun 1.3.14, Linux x64 or aarch64, only with `--page` and only when the host has none | MIT for Bun itself, with statically linked libraries under their own licences, JavaScriptCore among them under the LGPL | `LICENSE.md` at the `bun-v1.3.14` tag; the libraries and their terms are listed there |
 
 The Swift toolchain the installer builds with is installed by the user, and the relay is linked with
 the Swift standard library statically. That library's licence was not read from its source and is not

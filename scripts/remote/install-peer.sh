@@ -24,12 +24,32 @@
 # that read stdin would take the rest of it. The functions above `main` only define what it calls.
 
 # The Phone page's Bun, pinned: the page is checked against one Bun, and a download is only installed when it matches
-# the release's published SHA-256 (SHASUMS256.txt, bun-linux-x64.zip; the AVX2 build, which the host's CPU must have). A Bun
+# the release's published SHA-256 (SHASUMS256.txt; on x86_64 the AVX2 build, which the host's CPU must have). A Bun
 # that is already there is kept whatever its version. The far half reports the pin (BUNPIN) and the version found (BUN), so
 # no other script holds the number.
 BUN_VERSION=1.3.14
-BUN_SHA256=951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f
-BUN_URL="https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/bun-linux-x64.zip"
+# zmx, pinned like the Makefile's macOS one: a release that changes zmx's protocol can't talk to daemons the
+# previous one started. Its hash is the release's published .sha256 for the tarball.
+ZMX_VERSION=0.8.1
+# The two architectures zmx and Bun both release for, each with its own downloads and hashes. ARCH is also the
+# name in GCC's library folder (/usr/lib/gcc/$ARCH-linux-gnu). Empty on any other machine, which `main` refuses.
+# Called first in `main`, like everything that runs.
+set_arch() {
+  case "$(uname -m)" in
+    x86_64)
+      ARCH=x86_64
+      BUN_DIR=bun-linux-x64
+      BUN_SHA256=951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f
+      ZMX_SHA256=dfd75720b942466f28870731cc86dbc07afa72fb8f3bd5eeb4ff707e4eecebe8 ;;
+    aarch64)
+      ARCH=aarch64
+      BUN_DIR=bun-linux-aarch64
+      BUN_SHA256=a27ffb63a8310375836e0d6f668ae17fa8d8d18b88c37c821c65331973a19a3b
+      ZMX_SHA256=943eb44c812333fd450da12097521afd3339436e86f8c2ac618b905c4c9ece68 ;;
+    *) ARCH="" BUN_DIR="" BUN_SHA256="" ZMX_SHA256="" ;;
+  esac
+  BUN_URL="https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/$BUN_DIR.zip"
+}
 PAGE_UNIT=varnick-phone-page.service
 # The automations' timer and the service it starts (ADR 0009's amendment, ADR 0040): the service runs `varnick-peer tick`, the host's firing step.
 TICK_SERVICE=varnick-automations.service
@@ -50,17 +70,17 @@ adopt_runtime_dir() {
 ensure_bun() {
   local bin="${1:-$HOME/.bun/bin/bun}" work found fetched=no
   if [ ! -x "$bin" ]; then
-    if [ "$(uname -m)" != x86_64 ]; then
-      echo "only x86_64 Linux is supported (Bun's release here); this machine is $(uname -m)"
+    if [ -z "$ARCH" ]; then
+      echo "only x86_64 and aarch64 Linux are supported (Bun's releases here); this machine is $(uname -m)"
     elif ! command -v unzip >/dev/null 2>&1; then
       echo "unzip isn't installed here, and unpacking Bun's release needs it (apt install unzip)"
     else
       work=$(mktemp -d "${TMPDIR:-/tmp}/varnick-bun.XXXXXX")
       if curl -fsSL --retry 2 -o "$work/bun.zip" "$BUN_URL" \
          && [ "$(sha256sum "$work/bun.zip" | awk '{print $1}')" = "$BUN_SHA256" ] \
-         && (cd "$work" && unzip -q bun.zip) && [ -f "$work/bun-linux-x64/bun" ] \
+         && (cd "$work" && unzip -q bun.zip) && [ -f "$work/$BUN_DIR/bun" ] \
          && mkdir -p "$(dirname "$bin")" \
-         && install -m 755 "$work/bun-linux-x64/bun" "$bin.new" && mv -f "$bin.new" "$bin"; then
+         && install -m 755 "$work/$BUN_DIR/bun" "$bin.new" && mv -f "$bin.new" "$bin"; then
         fetched=yes
       else
         echo "Bun $BUN_VERSION couldn't be fetched and checked against its pinned SHA-256"
@@ -436,15 +456,12 @@ acquire_lock() {
 }
 
 main() {
+  set_arch
   ROOT="$HOME/.varnick"
   SRC="$ROOT/src"
   SWIFT="$HOME/.local/share/swiftly/bin/swift"
   LINK="$HOME/.local/bin/varnick-peer"
-  # Pinned like the Makefile's macOS one: a release that changes zmx's protocol can't talk to daemons the
-  # previous one started. The hash is the release's published .sha256 for the Linux x86_64 tarball.
-  ZMX_VERSION=0.8.1
-  ZMX_SHA256=dfd75720b942466f28870731cc86dbc07afa72fb8f3bd5eeb4ff707e4eecebe8
-  ZMX_ASSET="zmx-$ZMX_VERSION-linux-x86_64.tar.gz"
+  ZMX_ASSET="zmx-$ZMX_VERSION-linux-$ARCH.tar.gz"
   ZMX_URL="https://github.com/neurosnap/zmx/releases/download/v$ZMX_VERSION/$ZMX_ASSET"
 
   # A port that isn't digits would be a different mount than the one meant: stop before anything is done.
@@ -486,7 +503,7 @@ main() {
 
   : "${COMMIT:?}"
   mkdir -p "$ROOT"
-  if [ "$(uname -m)" != x86_64 ]; then echo "SWIFT=unsupported"; echo "only x86_64 Linux is supported (zmx's release here); this machine is $(uname -m)"; return 0; fi
+  if [ -z "$ARCH" ]; then echo "SWIFT=unsupported"; echo "only x86_64 and aarch64 Linux are supported (zmx's releases here); this machine is $(uname -m)"; return 0; fi
   [ -f "$INCOMING" ] || { echo "SHIPPED=missing"; return 0; }
 
   # 2. Swift. Installed once by hand: swiftly's own system packages need sudo.
@@ -533,7 +550,7 @@ main() {
   if [ "$BUILD_STATUS" != 0 ]; then
     # The spike's verified fix when the 14 dev package isn't enough: GCC 13's folder holds a libstdc++.
     FALLBACK=gcc13
-    build -Xlinker -L/usr/lib/gcc/x86_64-linux-gnu/13; BUILD_STATUS=$?
+    build -Xlinker "-L/usr/lib/gcc/$ARCH-linux-gnu/13"; BUILD_STATUS=$?
   fi
   if [ "$BUILD_STATUS" != 0 ] || [ ! -x "$BIN" ]; then
     echo "BUILT=failed"
