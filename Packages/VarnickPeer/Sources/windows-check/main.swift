@@ -505,6 +505,30 @@ expect("a window that is not the Space's last closes whatever it holds", Stage.c
 expect("with no panel, the last window closed empty leaves a blank stage and holding tabs is refused", Spaces.heir(closing: windowA, order: [windowA], holdsTabs: false, panelExists: false) == .stage && Spaces.heir(closing: windowA, order: [windowA], holdsTabs: true, panelExists: false) == .refused)
 expect("a switch to a Space with no window gives the keyboard to nobody once the panel is gone", Spaces.switching(to: sid(1), windows: [(id: "h", space: sid(2))], lastKeyed: nil, panelExists: false).keyboard == nil)
 
+// The session board's quick view (ADR 0055's amendment of 2026-12-10).
+typealias Q = BoardQuickView
+let quickA = sid(201), quickB = sid(202)
+expect("a click selects the card and opens the view on it", Q.click(quickA, in: Q.State()) == Q.State(selection: quickA, open: true) && Q.click(quickA, in: Q.State(selection: quickB, open: false)) == Q.State(selection: quickA, open: true))
+expect("a click on another card with the view open moves it there and keeps it open", Q.click(quickB, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickB, open: true))
+expect("a click on the selected card with its view open closes the view and keeps the selection", Q.click(quickA, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickA, open: false))
+expect("a click on the selected card whose view is closed opens it", Q.click(quickA, in: Q.State(selection: quickA, open: false)).open)
+expect("space opens the view on the selected card and closes it again", Q.space(Q.State(selection: quickA, open: false)) == Q.State(selection: quickA, open: true) && Q.space(Q.State(selection: quickA, open: true)) == Q.State(selection: quickA, open: false))
+expect("space with no card selected opens nothing", Q.space(Q.State()) == Q.State() && !Q.space(Q.State()).shows)
+expect("a move of the selection keeps the view open and follows it", Q.selecting(quickB, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickB, open: true))
+expect("a move of the selection does not open a closed view", Q.selecting(quickB, in: Q.State(selection: quickA, open: false)) == Q.State(selection: quickB, open: false))
+expect("no card selected (an empty Space, the board closing) closes the view, so a later selection does not bring it back", Q.selecting(nil, in: Q.State(selection: quickA, open: true)) == Q.State() && !Q.selecting(quickA, in: Q.selecting(nil, in: Q.State(selection: quickA, open: true))).open)
+expect("the view shows only while open with a card selected", Q.State(selection: quickA, open: true).shows && !Q.State(selection: quickA, open: false).shows && !Q.State(selection: nil, open: true).shows)
+expect("esc answers a question first, then closes the view, then the board", Q.escape(questionAsked: true, viewOpen: true) == .cancelQuestion && Q.escape(questionAsked: false, viewOpen: true) == .closeView
+       && Q.escape(questionAsked: false, viewOpen: false) == .closeBoard && Q.escape(questionAsked: true, viewOpen: false) == .cancelQuestion)
+// The board opens at 760 wide (`LauncherModel.panelWidth`); the Space list and its rule take 197.
+expect("the view is 38% of the board and at least 340 wide", Q.layout(boardWidth: 1400, listWidth: 0).width == 532 && Q.layout(boardWidth: 1000, listWidth: 0).width == 380 && Q.layout(boardWidth: 760, listWidth: 0).width == 340)
+expect("on a wide board the view sits beside the columns, which keep their minimum", !Q.layout(boardWidth: 1400, listWidth: 197).overlays && !Q.layout(boardWidth: 1000, listWidth: 0).overlays
+       && 1400 - 197 - Q.layout(boardWidth: 1400, listWidth: 197).width >= Q.columnsMinimum)
+expect("on the board's opening size the view lies over the columns, with or without the Space list", Q.layout(boardWidth: 760, listWidth: 0).overlays && Q.layout(boardWidth: 760, listWidth: 197).overlays)
+expect("the view goes from beside to over at the width where the columns would fall under their minimum", !Q.layout(boardWidth: 900, listWidth: 0).overlays && Q.layout(boardWidth: 877, listWidth: 0).overlays && !Q.layout(boardWidth: 878, listWidth: 0).overlays
+       && Q.columnsMinimum == 3 * 170 + 2 * 8 + 12)
+expect("the view is never wider than the room beside the Space list, and the list keeps its width", Q.layout(boardWidth: 400, listWidth: 197).width == 203 && Q.layout(boardWidth: 300, listWidth: 400).width == 0)
+
 // The session board's Space filter (ADR 0058's amendment of 2026-12-09).
 typealias BF = BoardSpaces.Filter
 let boardSpaces = [writing, ops, research]
