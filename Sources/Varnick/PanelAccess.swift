@@ -459,7 +459,7 @@ final class PanelAccess {
             case .launcher, .card: "the launcher (the search: \(Self.modeText(model.mode)); the field is \(model.query.isEmpty ? "empty" : "not empty"))"
             }
             if model.overlayBoard, model.board.tab == .sessions, let selected = model.board.selection.flatMap({ id in model.board.cards.first { $0.id == id } }) {
-                what += "; selected card: \(id(for: selected.id, caller: caller)) \"\(selected.title)\""
+                what += "; selected card: \(id(for: selected.id, caller: caller)) \"\(selected.title)\"" + (model.board.quickOpen ? ", its quick view open" : "")
             }
             lines.append("Over it: " + what + ", over " + (over.isStage ? "the main display (no window)" : "a window"))
             focus = model.overlayContent == .launcher ? "the launcher's search field" : what

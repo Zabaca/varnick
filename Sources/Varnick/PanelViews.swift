@@ -117,7 +117,7 @@ struct BoardPanelView: PanelAccessView {
         }
     }
 
-    /// The board takes its arrows, Tab and esc, and ↩ on a card that only shows a pane open here. D and R are Done and Restart: they end or restart
+    /// The board takes its arrows, Tab, space (the quick view) and esc, and ↩ on a card that only shows a pane open here. D and R are Done and Restart: they end or restart
     /// another session. ↩ elsewhere would resume a session or open a paired Mac's (`SessionBoard.returnRefusal`).
     @MainActor func refusal(of key: PanelKey) -> String? {
         guard key.modifiers.isEmpty else { return nil }
