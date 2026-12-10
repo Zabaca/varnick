@@ -82,12 +82,13 @@ scripts/install-peer.sh <user>@<host> [--name NAME] [--page | --no-page] [--unin
 
 The installer builds `Packages/VarnickPeer` on the host, so the host needs:
 
-- **x86_64 Linux.** Any other architecture is refused.
+- **x86_64 or aarch64 Linux.** Any other architecture is refused.
 - **Swift from [swiftly](https://www.swift.org/install/linux/), installed by hand** at
   `~/.local/share/swiftly/bin/swift`. The installer stops and says so when it is missing.
 - **A Debian-style system with `apt`, and passwordless `sudo`** for the one package it installs when
-  missing, `libstdc++-14-dev`. If the build still fails to link, it retries once with the x86_64 GCC 13
-  library folder, `/usr/lib/gcc/x86_64-linux-gnu/13`, added to the link line. That is the folder layout of
+  missing, `libstdc++-14-dev`. If the build still fails to link, it retries once with the GCC 13
+  library folder of the host's architecture, `/usr/lib/gcc/x86_64-linux-gnu/13` or
+  `/usr/lib/gcc/aarch64-linux-gnu/13`, added to the link line. That is the folder layout of
   a distribution that ships GCC 13, such as Ubuntu 24.04; this fallback has not been tried here on other
   releases.
 - SSH key login from the Mac, and zmx, which the installer downloads and checks.

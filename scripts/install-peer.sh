@@ -172,7 +172,7 @@ SWIFT=$(printf '%s\n' "$OUT" | marker SWIFT)
 case "$SWIFT" in
   "") die "the far half didn't run (see above)" ;;
   missing) die "Swift isn't on $TARGET: install swiftly and Swift there by hand, from swift.org's Linux install page, then run this again" ;;
-  unsupported) die "$TARGET isn't x86_64 Linux (see above)" ;;
+  unsupported) die "$TARGET isn't x86_64 or aarch64 Linux (see above)" ;;
 esac
 [ "$(printf '%s\n' "$OUT" | marker BUILT)" = ok ] || die "the build on $TARGET failed (see above)"
 [ "$(printf '%s\n' "$OUT" | marker STATIC)" = ok ] || die "the binary links the Swift toolchain's own libraries (see above); nothing was replaced"
