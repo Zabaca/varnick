@@ -39,6 +39,7 @@ const draw = () => {
   ev("pointerdown", r.left + 40, r.top + 60); ev("pointermove", r.left + 160, r.top + 100); ev("pointerup", r.left + 160, r.top + 100);
 };
 setTimeout(async () => {
+  const flipAtLoad = document.querySelector(".k-mk").getAttribute("data-flip");
   note("on");
   q("mark").click(); note("off");
   q("mark").click(); note("on again");
@@ -48,20 +49,23 @@ setTimeout(async () => {
   q("view").click(); note("on, the menu open");
   q("hide").click(); q("view").click(); q("mark").click(); note("off, marks hidden");
   q("mark").click(); note("on again, marks shown");
-  const tools = ["pen", "note", "undo", "clear", "view", "send"].map((w) => [w, rect(q(w))]);
+  const tools = ["move", "pen", "note", "undo", "clear", "view", "send"].map((w) => [w, rect(q(w))]);
   const swatches = [...document.querySelectorAll('.k-mk [data-mk="ink"]')].map((b) => rect(b));
   const grip = q("move"), pev = (t, x, y) => grip.dispatchEvent(new PointerEvent(t, { clientX: x, clientY: y, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, bubbles: true }));
   const moved = { start: rect(q("bar")) };
   pev("pointerdown", 20, 300); pev("pointermove", 60, 250); moved.right40Up50 = rect(q("bar"));
   pev("pointermove", -99999, -99999); moved.farTopLeft = rect(q("bar")); moved.flipped = document.querySelector(".k-mk").getAttribute("data-flip");
   pev("pointermove", 99999, 99999); moved.farBottomRight = rect(q("bar")); pev("pointerup", 99999, 99999);
+  // At the far corner, Mark is pressed off and on again: it must not move, or the second press would land on another control.
+  moved.markOn = rect(q("mark")); q("mark").click(); moved.markOff = rect(q("mark")); q("mark").click(); moved.markOnAgain = rect(q("mark"));
+  
   grip.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); moved.back = rect(q("bar"));
-  document.body.insertAdjacentHTML("beforeend", "<pre id=out>" + JSON.stringify({ states, moved, tools, swatches, coarse: matchMedia('(pointer: coarse)').matches }) + "</pre>");
+  document.body.insertAdjacentHTML("beforeend", "<pre id=out>" + JSON.stringify({ flipAtLoad, states, moved, tools, swatches, coarse: matchMedia('(pointer: coarse)').matches }) + "</pre>");
 }, 300);
 `;
 
 type Box = { x: number; y: number; w: number; h: number };
-type Seen = { states: { state: string; mark: Box; bar: Box; send: Box | null }[]; moved: Record<string, Box> & { flipped: string }; tools: [string, Box][]; swatches: Box[]; coarse: boolean };
+type Seen = { flipAtLoad: string; states: { state: string; mark: Box; bar: Box; send: Box | null }[]; moved: Record<string, Box> & { flipped: string }; tools: [string, Box][]; swatches: Box[]; coarse: boolean };
 
 /** Drives the bar in a window of the size, with a finger as the pointer when `coarse`. */
 async function measure(width: number, height: number, coarse = false): Promise<Seen> {
@@ -123,13 +127,24 @@ describe.skipIf(!browser)("the bar in a real browser", () => {
       expect(moved.right40Up50.x).toBeCloseTo(Math.min(moved.start.x + 40, width - moved.start.w), 0);
       expect(moved.right40Up50.y).toBeCloseTo(moved.start.y - 50, 0);
       expect(moved.farTopLeft.x).toBe(0);
-      expect(moved.farTopLeft.y).toBe(0);
+      // Room is kept above the bar for a status line, so Mark does not move when one comes.
+      expect(moved.farTopLeft.y).toBeGreaterThanOrEqual(0);
+      expect(moved.farTopLeft.y).toBeLessThanOrEqual(20);
       expect(moved.flipped).toBe("true");
-      expect(moved.farBottomRight.x + moved.farBottomRight.w).toBeCloseTo(width, 0);
+      // The room Send would take stays free at the right, so the bar opening with marks waiting never slides.
+      expect(moved.farBottomRight.x + moved.farBottomRight.w).toBeLessThanOrEqual(width);
+      expect(moved.farBottomRight.x + moved.farBottomRight.w).toBeGreaterThan(width - 160);
       expect(moved.farBottomRight.y + moved.farBottomRight.h).toBeCloseTo(height, 0);
       expect(moved.back).toEqual(moved.start);
+      // At the far corner Mark holds still as the bar folds and opens.
+      expect(moved.markOff).toEqual(moved.markOn);
+      expect(moved.markOnAgain).toEqual(moved.markOn);
     }, 20_000);
   }
+
+  test("the view menu opens above the bar in its first corner, as soon as the page has loaded", async () => {
+    expect((await measure(1280, 600)).flipAtLoad).toBe("false");
+  }, 20_000);
 
   test("with a finger as the pointer every control is at least 40 by 40", async () => {
     const seen = await measure(390, 500, true);

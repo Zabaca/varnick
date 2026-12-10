@@ -513,7 +513,7 @@
       o.box.addEventListener("pointercancel", end);
     }
 
-    // The bar: floats at the bottom centre, buttons only. Off, it is the one Mark button (and Send, while marks wait); on, the rest opens beside it in one row, which may wrap on a narrow screen.
+    // The bar: floats at the bottom left, buttons only, and moves by its handle. Off, it is the one Mark button (and Send, while marks wait); on, the rest opens beside it in one row, which may wrap on a narrow screen.
     const ICONS = {
       pen: ["M4 20l4-1L19 8l-3-3L5 16l-1 4z", "M14 7l3 3"],
       note: ["M5 5h14v11h-8l-4 3v-3H5V5z", "M9 9h6M9 12h4"],
@@ -581,7 +581,8 @@
       sheet.setAttribute("rel", "stylesheet");
       sheet.setAttribute("href", STYLES);
       // The layer stays out of sight until its stylesheet is there, so it never shows unstyled.
-      sheet.onload = () => { if (root) root.hidden = false; };
+      // The bar is placed once the stylesheet is there, since before it the bar has no size to hold on the screen.
+      sheet.onload = () => { if (root) { root.hidden = false; placeBar(); saveUi(); } };
       doc.head.append(sheet);
       root = doc.createElement("div");
       root.setAttribute("class", "k-mk");
@@ -674,6 +675,11 @@
       bar = { b, status, wrap };
       placeBar();
     }
+    // A window that is resized pulls the bar back on, and what it settled on is what a reload gets.
+    function onResize() {
+      placeBar();
+      saveUi();
+    }
     // Puts the bar where the user left it, and keeps all of it on the screen: the bar is fixed by its left and bottom edges, so x and y are how far it has moved right and up from the
     // corner. The view menu opens below the bar instead of above it when the bar is too near the top for it.
     function placeBar() {
@@ -687,19 +693,31 @@
         wrap.style.bottom = ui.y ? `calc(12px + env(safe-area-inset-bottom, 0px) + ${ui.y}px)` : "";
       };
       move();
+      // The bar is held on the screen as it is at its widest and tallest (tools out, Send there, a line of status), whatever it is now, so opening it, or a status line coming, never
+      // has to slide it and take Mark from under the pointer.
+      const { tools, send } = bar.b;
+      const was = { tools: tools.hidden, send: send.hidden, status: bar.status.textContent };
+      tools.hidden = send.hidden = false;
+      if (!was.status) bar.status.textContent = " ";
       const r = wrap.getBoundingClientRect();
+      tools.hidden = was.tools;
+      send.hidden = was.send;
+      bar.status.textContent = was.status;
       const w = doc.documentElement.clientWidth || win.innerWidth;
       const h = win.innerHeight;
+      let dx = 0;
+      let dy = 0;
       if (r.width && r.height) {
-        const dx = r.left < 0 ? -r.left : r.right > w ? w - r.right : 0;
-        const dy = r.top < 0 ? r.top : r.bottom > h ? r.bottom - h : 0;
+        dx = r.left < 0 ? -r.left : r.right > w ? w - r.right : 0;
+        dy = r.top < 0 ? r.top : r.bottom > h ? r.bottom - h : 0;
         if (dx || dy) {
           ui.x += dx;
           ui.y += dy;
           move();
         }
       }
-      root.setAttribute("data-flip", String(wrap.getBoundingClientRect().top < 200));
+      // The view menu opens below the bar, not above, when the bar open is too near the top for it.
+      root.setAttribute("data-flip", String(r.top - dy < 200));
     }
     function set(patch) {
       // A word from the last Send is not kept past turning Mark on or off.
@@ -750,7 +768,7 @@
       b.count.hidden = !waiting;
       b.send.setAttribute("aria-label", waiting ? `Send, ${waiting} unsent mark${waiting === 1 ? "" : "s"}` : "Send");
       b.send.hidden = !ui.on && !waiting;
-      if (ui.x || ui.y) placeBar();
+      placeBar();
     }
 
     // Send: a short text through Scratch's own route, only when the user presses it. The strokes themselves are not sent; the session reads them from the page.
@@ -898,7 +916,7 @@
       doc.addEventListener("pointerdown", onPress, true);
       doc.addEventListener("scroll", schedule, true);
       win.addEventListener("resize", schedule);
-      win.addEventListener("resize", placeBar);
+      win.addEventListener("resize", onResize);
       timer = win.setInterval(schedule, 600);
       win.__varnickMarkup = snapshot;
     }
@@ -908,7 +926,7 @@
       doc.removeEventListener("pointerdown", onPress, true);
       doc.removeEventListener("scroll", schedule, true);
       win.removeEventListener("resize", schedule);
-      win.removeEventListener("resize", placeBar);
+      win.removeEventListener("resize", onResize);
       win.clearInterval(timer);
       if (root) root.remove();
       if (sheet) sheet.remove();

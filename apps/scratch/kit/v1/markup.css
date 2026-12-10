@@ -108,6 +108,7 @@
 @media (pointer: coarse) {
   .k-mk [data-mk="bar"] [data-mk="switch"] button { min-width: 40px; min-height: 40px; }
   .k-mk [data-mk="bar"] button[data-c] { width: 40px; min-width: 40px; }
+  .k-mk [data-mk="bar"] button[data-mk="move"] { width: 40px; min-width: 40px; }
 }
 
 @media print { .k-mk { display: none; } }
