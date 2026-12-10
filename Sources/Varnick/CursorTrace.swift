@@ -378,7 +378,8 @@ enum CursorTrace {
         emit(line)
     }
 
-    /// The first ten frames beyond this file's own, each as `module!symbol` (Swift's demangled), or `module!?+offset` where the image has no symbols, as the Chromium engine's has not. No address.
+    /// The first ten frames beyond this file's own, each as `module!symbol` (Swift's demangled). A frame outside Varnick keeps `+offset`: a stripped image, as the
+    /// Chromium engine's is, names its frames after the image or the nearest export, and the offset is what shows that. No address.
     private static func stack() -> String {
         var frames: [String] = []
         for frame in Thread.callStackSymbols {
@@ -392,11 +393,12 @@ enum CursorTrace {
                 offset = String(symbol[plus.upperBound...])
                 symbol = String(symbol[..<plus.lowerBound])
             }
-            if symbol.hasPrefix("0x") { symbol = "?+\(offset)" } else if symbol.hasPrefix("$s") || symbol.hasPrefix("_$s") { symbol = demangled(symbol) ?? symbol }
+            if symbol.hasPrefix("0x") { symbol = "?" } else if symbol.hasPrefix("$s") || symbol.hasPrefix("_$s") { symbol = demangled(symbol) ?? symbol }
             // Swift's thunks between a block and its closure are no one's, and this file's own frames and the block's trampoline come first.
             if symbol.hasPrefix("reabstraction thunk") || symbol.contains("reabstraction thunk helper") { continue }
             if frames.isEmpty, symbol.contains("CursorTrace") || symbol.hasPrefix("__") || symbol.contains("block_invoke") || symbol.contains("lockTrampoline") { continue }
-            frames.append(module + "!" + (symbol.count > 110 ? String(symbol.prefix(110)) + "..." : symbol))
+            let shown = symbol.count > 110 ? String(symbol.prefix(110)) + "..." : symbol
+            frames.append(module + "!" + shown + (module != "Varnick" && !offset.isEmpty ? "+" + offset : ""))
             if frames.count == 10 { break }
         }
         return frames.joined(separator: " < ")
