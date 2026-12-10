@@ -239,8 +239,9 @@ final class SessionBoard: ObservableObject {
     @Published private(set) var quickOpen = false
     /// What the quick view draws: the selected card's screen as it was at the last tick. Kept in memory while the view shows, never logged or saved; nil while it is closed.
     @Published private(set) var quickScreen: QuickScreen?
-    /// The card a first tap waits on a second for, and the wait (`BoardQuickView.tap`).
-    private var quickPending: UUID?
+    /// A first tap's view change that waits, the card tapped within the double-click interval, and the wait for both (`BoardQuickView.tap`).
+    private var quickPending: BoardQuickView.Pending?
+    private var quickTapped: UUID?
     private var quickTimer: Task<Void, Never>?
     private var settingQuick = false
 
@@ -272,7 +273,7 @@ final class SessionBoard: ObservableObject {
     func cards(in column: Column) -> [Card] { cards.filter { $0.column == column } }
 
     private var quickState: BoardQuickView.State {
-        BoardQuickView.State(selection: selection, open: quickOpen, pending: quickPending)
+        BoardQuickView.State(selection: selection, open: quickOpen, pending: quickPending, tapped: quickTapped)
     }
 
     /// The one place the view's state is written (the rules are `BoardQuickView`'s): its screen is read once, whatever changed.
@@ -281,8 +282,9 @@ final class SessionBoard: ObservableObject {
         if selection != next.selection { selection = next.selection }
         if quickOpen != next.open { quickOpen = next.open }
         quickPending = next.pending
+        quickTapped = next.tapped
         settingQuick = false
-        if next.pending == nil { quickTimer?.cancel() }
+        if next.pending == nil, next.tapped == nil { quickTimer?.cancel() }
         readQuickScreen()
     }
 
@@ -292,17 +294,22 @@ final class SessionBoard: ObservableObject {
         return visibleCards.first { $0.id == selection }
     }
 
-    /// A click without a drag on a card. The card is selected at once; the view changes once the double-click interval has passed with no second tap, so a double click finds the card where it
-    /// was, and a second tap in time opens the session.
+    /// A click without a drag on a card. The card is selected at once; the view changes after `BoardQuickView.settleDelay` (or the system's double-click interval when that is shorter) with no
+    /// second tap, so a double click finds the card where it was, and a second tap within the system's interval opens the session.
     func tap(_ id: UUID) {
         let result = BoardQuickView.tap(id, in: quickState)
         setQuick(result.state)
         guard result.tap == .waitForSecondTap else { return open(id) }
         quickTimer?.cancel()
         quickTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+            let interval = NSEvent.doubleClickInterval
+            let delay = min(interval, BoardQuickView.settleDelay)
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self else { return }
             self.setQuick(BoardQuickView.settle(id, in: self.quickState))
+            try? await Task.sleep(for: .seconds(interval - delay))
+            guard !Task.isCancelled else { return }
+            self.setQuick(BoardQuickView.forget(self.quickState))
         }
     }
 
@@ -870,7 +877,7 @@ private struct BoardColumn: View {
                                 .id(card.id)
                                 // One tap gesture, not a simultaneous one: a Button in the card (the question's End it and Keep) takes its tap alone. A second tap in time opens the session (`tap`).
                                 .onTapGesture { board.tap(card.id) }
-                                .draggableToCompleted(card) { if board.quickOpen { board.closeQuick() } }
+                                .draggableToCompleted(card, began: board.closeQuick)
                         }
                     }
                     .padding(.horizontal, 1)
@@ -1103,12 +1110,16 @@ struct WorkingSessionQuestion: View {
 
 private extension View {
     /// A card that isn't done can be dragged to Completed, carrying its id; a Completed card can't be dragged.
-    /// The drag starts after a few points of movement, so the card's clicks still reach it; `began` is told when it moves that far.
+    /// The drag starts after a few points of movement, so the card's clicks still reach it; `began` is called as the drag begins (`onDrag`'s closure, which runs then), as plain text the
+    /// Completed column's `dropDestination(for: String.self)` takes as before.
     @ViewBuilder func draggableToCompleted(_ card: SessionBoard.Card, began: @escaping () -> Void) -> some View {
         if card.column == .completed {
             self
         } else {
-            draggable(card.id.uuidString).simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { _ in began() })
+            onDrag {
+                began()
+                return NSItemProvider(object: card.id.uuidString as NSString)
+            }
         }
     }
 }
