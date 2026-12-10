@@ -33,20 +33,23 @@ BUN_VERSION=1.3.14
 ZMX_VERSION=0.8.1
 # The two architectures zmx and Bun both release for, each with its own downloads and hashes. ARCH is also the
 # name in GCC's library folder (/usr/lib/gcc/$ARCH-linux-gnu). Empty on any other machine, which `main` refuses.
-case "$(uname -m)" in
-  x86_64)
-    ARCH=x86_64
-    BUN_DIR=bun-linux-x64
-    BUN_SHA256=951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f
-    ZMX_SHA256=dfd75720b942466f28870731cc86dbc07afa72fb8f3bd5eeb4ff707e4eecebe8 ;;
-  aarch64|arm64)
-    ARCH=aarch64
-    BUN_DIR=bun-linux-aarch64
-    BUN_SHA256=a27ffb63a8310375836e0d6f668ae17fa8d8d18b88c37c821c65331973a19a3b
-    ZMX_SHA256=943eb44c812333fd450da12097521afd3339436e86f8c2ac618b905c4c9ece68 ;;
-  *) ARCH="" BUN_DIR="" BUN_SHA256="" ZMX_SHA256="" ;;
-esac
-BUN_URL="https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/$BUN_DIR.zip"
+# Called first in `main`, like everything that runs.
+set_arch() {
+  case "$(uname -m)" in
+    x86_64)
+      ARCH=x86_64
+      BUN_DIR=bun-linux-x64
+      BUN_SHA256=951ee2aee855f08595aeec6225226a298d3fea83a3dcd6465c09cbccdf7e848f
+      ZMX_SHA256=dfd75720b942466f28870731cc86dbc07afa72fb8f3bd5eeb4ff707e4eecebe8 ;;
+    aarch64)
+      ARCH=aarch64
+      BUN_DIR=bun-linux-aarch64
+      BUN_SHA256=a27ffb63a8310375836e0d6f668ae17fa8d8d18b88c37c821c65331973a19a3b
+      ZMX_SHA256=943eb44c812333fd450da12097521afd3339436e86f8c2ac618b905c4c9ece68 ;;
+    *) ARCH="" BUN_DIR="" BUN_SHA256="" ZMX_SHA256="" ;;
+  esac
+  BUN_URL="https://github.com/oven-sh/bun/releases/download/bun-v$BUN_VERSION/$BUN_DIR.zip"
+}
 PAGE_UNIT=varnick-phone-page.service
 # The automations' timer and the service it starts (ADR 0009's amendment, ADR 0040): the service runs `varnick-peer tick`, the host's firing step.
 TICK_SERVICE=varnick-automations.service
@@ -453,6 +456,7 @@ acquire_lock() {
 }
 
 main() {
+  set_arch
   ROOT="$HOME/.varnick"
   SRC="$ROOT/src"
   SWIFT="$HOME/.local/share/swiftly/bin/swift"
