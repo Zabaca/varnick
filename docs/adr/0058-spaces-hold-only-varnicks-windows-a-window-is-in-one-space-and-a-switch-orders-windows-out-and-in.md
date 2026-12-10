@@ -98,3 +98,19 @@ Decided by the builder, not in the lead's brief (the brief said to say what the 
 
 - **Panel access:** `board_read` still lists every card, so a session finds the ids of sessions the user's filter hides (they are what `send` and `pane_read` take); its first line says what the list shows while the board is up. The builder proposed this and the lead accepted it at review; that no power is added was the lead's brief. `panel` naming the filter with the board is the builder's alone. The Space of a card is not reported.
 - **The board reads the Spaces afresh at ⌘[ and ⌘]** and at each tick, so a Space made or deleted between ticks does not make a key switch Space instead of stepping the list.
+
+## Amendment, 2026-12-10: a tab window's strip says its Space
+
+The user asked: "in the top bar where we show #launchy and @agents can we also add :space so i can tell which space i'm in". A tab window's header now ends in a `:name` badge, a `WordBadge` after the `#project` and `@agent` ones. The word is `Spaces.stripWord` (`Packages/VarnickPeer`, checked by `make check-windows`); `ClaudePane` draws it. This is the one account of the rule; the guide says what it looks like.
+
+Decided by the lead session coordinating the work, on the user's behalf and not in their words; the user may reverse any of it:
+
+- **The tint is the board's Space colour** (`Theme.spaceTint`, shared with the board's chip and dot), so a Space looks the same in both places.
+- **It follows the window at once:** a window moved to another Space, a Space renamed and a Space deleted by auto-removal each redraw it.
+- **It comes last,** so `#project @agent :space` reads in the order the user wrote it.
+- **It is a label only:** no click, no menu (the neighbouring badges have none either).
+- **It shows only while there are two or more Spaces,** like the ⌃⌥ digits and the board's Space list.
+- **It takes room as the other badges do** (revised from the lead's first brief, which had it the first badge to go on a narrow strip and never pushing the tabs): the same `layoutPriority(1)` as `#project` and `@agent`, at most 120 pt wide, a longer name cut with a tail ellipsis so it never shrinks to a stub. A tab may therefore wrap or move into the +N chip when a second Space appears, exactly as it may when a project or agent badge appears. (A drop below some pane width was built first and removed: a tab window cannot be narrower than it, so it could never fire.)
+- The stage launcher and the overlays have no strip, so nothing changes there.
+
+Decided by the builder: `TabSurface.space` is `@Published`, since a window moved to another Space would otherwise not redraw its strip.

@@ -76,7 +76,7 @@ struct BoardQuickPane: View {
             }
             HStack(spacing: 6) {
                 SessionPillBadges(pills: card.pills, hostName: card.hostName)
-                if let space = board.name(of: card.space) { WordBadge(text: space, tint: Theme.sourceColor("transcript")).lineLimit(1) }
+                if let space = board.name(of: card.space) { WordBadge(text: space, tint: Theme.spaceTint).lineLimit(1) }
             }
             HStack(spacing: 6) {
                 Text(card.turnText(at: now))

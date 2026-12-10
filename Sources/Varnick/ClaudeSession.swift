@@ -2260,6 +2260,8 @@ struct ClaudePane: View {
 
     /// The pane's own space, for the hidden tabs' list to sit under its chip.
     static let space = "claudePane"
+    /// The widest the Space word gets.
+    static let spaceWordMaxWidth: CGFloat = 120
 
     init(model: LauncherModel, tab: ClaudeTab, surface: TabSurface) {
         self.model = model
@@ -2281,6 +2283,10 @@ struct ClaudePane: View {
                 ForEach([pills.host ?? tab.focused.hostName.map { LauncherModel.peerPrefix + $0 },
                          pills.project ?? "#" + tab.focused.record.folderName,
                          pills.agent].compactMap { $0 }, id: \.self) { WordBadge(text: $0).layoutPriority(1) }
+                // The window's Space, last, a label only (`Spaces.stripWord`; ADR 0058's amendment of 2026-12-10).
+                if let word = Spaces.stripWord(of: surface.space, among: model.spaces) {
+                    WordBadge(text: word, tint: Theme.spaceTint).lineLimit(1).truncationMode(.tail).frame(maxWidth: Self.spaceWordMaxWidth).fixedSize(horizontal: true, vertical: false).layoutPriority(1)
+                }
                 WindowCloseButton(model: model, surface: surface).layoutPriority(1)
             }
             .font(.system(size: 11.5))
