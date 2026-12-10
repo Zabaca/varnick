@@ -1111,6 +1111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 frame = CGRect(BoardOverlay.frame(over: WindowRect(over), size: size, within: WindowRect(screen.visibleFrame)))
             }
             window.setFrame(frame, display: true)
+            CursorTrace.boardFrame(window, "as opened")
             window.invalidateShadow()
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)

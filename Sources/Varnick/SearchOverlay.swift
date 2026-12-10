@@ -34,8 +34,7 @@ final class SearchOverlayWindow: NSPanel {
     /// The board's overlay takes a resize band along its edges and corners (`BoardEdges`; the panel is not `.resizable`, ADR 0055, amendment of 2026-12-10, second). The frame stays between `least`
     /// and `visible`, the display it opened on. Set before the frame is, by `AppDelegate.presentOverlay`, on each content.
     func showBand(least: NSSize, within visible: NSRect?) {
-        press = nil
-        giveCursorBack()
+        hideBand()
         limits = (least, visible)
         // Moves reach the window itself only if it asks for them (a tab window does, for `DividerGrab`).
         acceptsMouseMovedEvents = true
@@ -99,7 +98,10 @@ final class SearchOverlayWindow: NSPanel {
         case .leftMouseUp:
             guard let held = press else { return false }
             press = nil
-            if held.moved { boardResized?(frame.size) }
+            if held.moved {
+                boardResized?(frame.size)
+                CursorTrace.boardFrame(self, "after a drag of the band")
+            }
             // Still in the band: it keeps the cursor. Let go outside it, and the content under the pointer has the cursor again.
             if let edges = edges(at: event.locationInWindow) { takeCursor(edges) } else { giveCursorBack() }
             return true
