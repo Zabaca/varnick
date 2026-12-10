@@ -354,7 +354,7 @@ check-update:
 check-first-run:
 	@swift run --package-path Packages/VarnickPeer first-run-check
 
-# The pure rules of tab windows (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of tabs-tied-to-one-window,
+# The pure rules of tab windows (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `PointerShield`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of tabs-tied-to-one-window,
 # slice 1) over made-up displays, with no Varnick and no screen: where a window goes when its display is gone and back and where a new one opens, what a tab dropped at a point does, where the launcher's and the board's overlays go, which window and pane a focus key reaches, and which tabs a strip lists, where a new tab lands, which tab a window shows after one goes and whether a window is a new, empty one. Built the same way as check-slots.
 check-windows:
 	@swift run --package-path Packages/VarnickPeer windows-check

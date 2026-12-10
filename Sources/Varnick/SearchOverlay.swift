@@ -149,6 +149,23 @@ final class SearchOverlayWindow: NSPanel {
         return NSCursor.frameResize(position: position, directions: .all)
     }
 
+    /// Whether `event` is for a window of Varnick's beneath the overlay while the pointer is over the overlay's shape: dropped by `VarnickApplication.sendEvent` (and by the divider's monitor, which
+    /// may run first), so no view beneath moves the cursor or lights a hover under it. One rule for every content: the launcher, the board, Settings, Resources and the cards (`PointerShield`).
+    /// The pointer is read on the screen at the time of the call, not in the event: a cursor update has no point of its own, and a tracking event's may be stale.
+    static func shields(_ event: NSEvent) -> Bool {
+        let kind: PointerShield.Event
+        switch event.type {
+        case .mouseMoved: kind = .moved
+        case .mouseEntered: kind = .entered
+        case .cursorUpdate: kind = .cursorUpdate
+        default: return false
+        }
+        guard let target = event.window, let overlay = NSApp.windows.first(where: { $0 is SearchOverlayWindow && $0.isVisible }) else { return false }
+        let place: PointerShield.Place = target === overlay ? .overlay : target.level.rawValue < overlay.level.rawValue ? .beneath : .levelOrAbove
+        let pointer = NSEvent.mouseLocation
+        return PointerShield.drops(kind, place: place, overlay: WindowRect(overlay.frame), radius: Theme.corner, pointer: (pointer.x, pointer.y))
+    }
+
     /// Set while a page is being made under the overlay (`stayingOpen`): the keyboard going to the page's window is not the person leaving, so the Quit card is not cancelled by it
     /// and no overlay closes because a window of the Space became key (`AppDelegate.windowDidResignKey`, `LauncherModel.spaceWindowBecameKey`).
     nonisolated(unsafe) static var keepingKeyboard = false
