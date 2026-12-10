@@ -1100,10 +1100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let visible = screen.map { WindowRect($0.visibleFrame) }
                 let least = Overlays.boardSize(remembered: nil, smallest: size, within: visible)
                 size = Overlays.boardSize(remembered: model.rememberedBoardSize, smallest: size, within: visible)
-                window.resizable(from: NSSize(width: least.width, height: least.height),
-                                 to: screen?.visibleFrame.size ?? NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+                window.showBand(least: NSSize(width: least.width, height: least.height), within: screen?.visibleFrame)
             } else {
-                window.fixedSize()
+                window.hideBand()
             }
             var frame = NSRect(x: window.frame.minX, y: window.frame.minY, width: size.width, height: size.height)
             if let over, let screen {
@@ -1117,7 +1116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if model.overlayContent == .card { window.orderFrontRegardless() }
             return
         }
-        window.fixedSize()
+        window.hideBand()
         var top = NSPoint(x: window.frame.minX, y: window.frame.maxY)
         var height = model.searchPanelHeight
         if let over, let screen {
