@@ -23,9 +23,7 @@ public enum BoardEdges {
     /// What a pointer at `point` (in the window) of a window `width` by `height` with corners rounded by `radius` grabs: one edge in the band along it, two in the square at a corner, nothing
     /// elsewhere, and nothing outside the window or its rounded corners (no window is there to take the press).
     public static func hit(at point: (x: Double, y: Double), width: Double, height: Double, radius: Double) -> Edge? {
-        guard point.x >= 0, point.y >= 0, point.x < width, point.y < height else { return nil }
-        let centre = (x: min(max(point.x, radius), width - radius), y: min(max(point.y, radius), height - radius))
-        guard (point.x - centre.x) * (point.x - centre.x) + (point.y - centre.y) * (point.y - centre.y) <= radius * radius else { return nil }
+        guard PointerShield.contains(point, in: WindowRect(x: 0, y: 0, width: width, height: height), radius: radius) else { return nil }
         func side(_ along: Double, _ length: Double, _ reach: Double, low: Edge, high: Edge) -> Edge {
             along < reach ? low : along >= length - reach ? high : []
         }

@@ -343,6 +343,34 @@ expect("with no display only the least cuts", dragged(.right, 5000, 0, within: n
 expect("a display smaller than the least gives the least", BoardEdges.frame(dragging: .right, from: dragStart, by: (500, 0), least: dragLeast, within: WindowRect(x: 0, y: 0, width: 500, height: 400)).width == 760)
 expect("a drag that has not moved gives the frame it started with", dragged([.left, .bottom], 0, 0) == dragStart)
 
+// The pointer shield: while an overlay is up, a window beneath it hears no move, enter or cursor update at a point the overlay covers (ADR 0055, amendment of 2026-12-10, third).
+// The overlay is 800 by 600 at (100, 200) on a display 1440 by 900 at the origin, corners rounded by 12.
+let shieldFrame = WindowRect(x: 100, y: 200, width: 800, height: 600)
+let shieldDisplay = WindowRect(x: 0, y: 0, width: 1440, height: 900)
+func shielded(_ event: PointerShield.Event, _ x: Double, _ y: Double, place: PointerShield.Place = .beneath, overlay: WindowRect? = shieldFrame, display: WindowRect? = shieldDisplay) -> Bool {
+    PointerShield.drops(event, place: place, overlay: overlay, display: display, radius: 12, pointer: (x, y))
+}
+expect("a move, an enter and a cursor update for a window beneath are dropped where the overlay covers the pointer",
+       shielded(.moved, 500, 500) && shielded(.entered, 500, 500) && shielded(.cursorUpdate, 500, 500))
+expect("they are not dropped outside the overlay's frame, so the window beneath behaves as it did",
+       !shielded(.moved, 99, 500) && !shielded(.moved, 900, 500) && !shielded(.moved, 500, 199) && !shielded(.moved, 500, 800) && !shielded(.cursorUpdate, 50, 50))
+expect("the frame's own edge is covered on its low sides and not past its high ones, as a window's is", shielded(.moved, 100, 500) && shielded(.moved, 500, 200) && !shielded(.moved, 900, 500) && !shielded(.moved, 500, 800))
+expect("the transparent corners are no window's: a move there is the window beneath's", !shielded(.moved, 100, 200) && !shielded(.moved, 101, 201) && shielded(.moved, 112, 212) && shielded(.moved, 899, 700))
+expect("an exit that ends a hover is never dropped, or a hover could be left on where the overlay holds the pointer past the window's edge",
+       !shielded(.exited(endsHover: true), 500, 500) && !shielded(.exited(endsHover: true), 100, 500) && !shielded(.exited(endsHover: true), 50, 50))
+expect("an exit that only ends a cursor update is dropped under the overlay, where it would set a cursor, and not outside it",
+       shielded(.exited(endsHover: false), 500, 500) && !shielded(.exited(endsHover: false), 50, 50) && !shielded(.exited(endsHover: false), 101, 201))
+expect("a click, a drag, a scroll or a key is never the shield's", !shielded(.other, 500, 500) && !shielded(.other, 100, 500))
+expect("the overlay's own events are never dropped, nor those of a window at its level or above it",
+       !shielded(.moved, 500, 500, place: .overlay) && !shielded(.cursorUpdate, 500, 500, place: .overlay) && !shielded(.moved, 500, 500, place: .levelOrAbove) && !shielded(.entered, 500, 500, place: .levelOrAbove))
+expect("with no overlay shown nothing is dropped", !shielded(.moved, 500, 500, overlay: nil) && !shielded(.entered, 500, 500, overlay: nil) && !shielded(.cursorUpdate, 500, 500, overlay: nil))
+expect("the frame is in screen coordinates: an overlay on a display left of the origin shields there",
+       shielded(.moved, -1000, 0, overlay: WindowRect(x: -1500, y: -300, width: 800, height: 600), display: WindowRect(x: -1920, y: -200, width: 1920, height: 1080))
+       && !shielded(.moved, 100, 0, overlay: WindowRect(x: -1500, y: -300, width: 800, height: 600), display: WindowRect(x: -1920, y: -200, width: 1920, height: 1080)))
+expect("an overlay dragged partly onto another display shields only the part on its own display",
+       shielded(.moved, 1400, 500, overlay: WindowRect(x: 1200, y: 200, width: 800, height: 600)) && !shielded(.moved, 1600, 500, overlay: WindowRect(x: 1200, y: 200, width: 800, height: 600))
+       && shielded(.moved, 1600, 500, overlay: WindowRect(x: 1200, y: 200, width: 800, height: 600), display: nil))
+
 // MARK: Spaces (option 06, slice (a))
 
 func sid(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))! }
@@ -558,6 +586,58 @@ expect("the last window of a Space is closed when empty and refused with the rea
 expect("a window that is not the Space's last closes whatever it holds", Stage.closeRefusal(order: [windowA, windowB], closing: windowA, holdsTabs: true) == nil)
 expect("with no panel, the last window closed empty leaves a blank stage and holding tabs is refused", Spaces.heir(closing: windowA, order: [windowA], holdsTabs: false, panelExists: false) == .stage && Spaces.heir(closing: windowA, order: [windowA], holdsTabs: true, panelExists: false) == .refused)
 expect("a switch to a Space with no window gives the keyboard to nobody once the panel is gone", Spaces.switching(to: sid(1), windows: [(id: "h", space: sid(2))], lastKeyed: nil, panelExists: false).keyboard == nil)
+
+// The session board's quick view (ADR 0055's amendment of 2026-12-10, fourth).
+typealias Q = BoardQuickView
+let quickA = sid(201), quickB = sid(202)
+expect("a settled click selects the card and opens the view on it", Q.click(quickA, in: Q.State()) == Q.State(selection: quickA, open: true) && Q.click(quickA, in: Q.State(selection: quickB, open: false)) == Q.State(selection: quickA, open: true))
+expect("a settled click on another card with the view open moves it there and keeps it open", Q.click(quickB, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickB, open: true))
+expect("a settled click on the selected card with its view open closes the view and keeps the selection", Q.click(quickA, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickA, open: false))
+expect("a settled click on the selected card whose view is closed opens it", Q.click(quickA, in: Q.State(selection: quickA, open: false)).open)
+let firstTap = Q.tap(quickA, in: Q.State())
+expect("a first tap selects the card at once and leaves the view as it was, waiting for a second tap", firstTap.tap == .waitForSecondTap
+       && firstTap.state == Q.State(selection: quickA, open: false, pending: Q.Pending(card: quickA, open: true), tapped: quickA))
+let viewOnA = Q.State(selection: quickA, open: true), closedOnA = Q.State(selection: quickA, open: false)
+expect("one click on another card with the view open settles to the view open on that card", Q.settle(quickB, in: Q.tap(quickB, in: viewOnA).state) == Q.State(selection: quickB, open: true, tapped: quickB))
+expect("one click on the selected card with the view open settles to the view closed", Q.settle(quickA, in: Q.tap(quickA, in: viewOnA).state) == Q.State(selection: quickA, open: false, tapped: quickA))
+expect("one click on the selected card with the view closed settles to open", Q.settle(quickA, in: Q.tap(quickA, in: closedOnA).state).open)
+expect("one click with no card selected settles to open on it", Q.settle(quickA, in: Q.tap(quickA, in: Q.State()).state) == Q.State(selection: quickA, open: true, tapped: quickA))
+expect("one click on another card with the view closed settles to open", Q.settle(quickB, in: Q.tap(quickB, in: closedOnA).state).open)
+expect("a second tap in time is a double tap: the view is as it was, and nothing is left waiting", Q.tap(quickA, in: firstTap.state).tap == .doubleTap && Q.tap(quickA, in: firstTap.state).state == Q.State(selection: quickA, open: false)
+       && Q.settle(quickA, in: Q.tap(quickA, in: firstTap.state).state) == Q.State(selection: quickA, open: false))
+expect("a double tap with the view open leaves it open, not toggled, so nothing moves before the session opens", Q.tap(quickA, in: Q.tap(quickA, in: viewOnA).state).state == viewOnA)
+let settledA = Q.settle(quickA, in: firstTap.state)
+expect("a second tap after the view has settled but within the system's interval still opens the session", Q.tap(quickA, in: settledA).tap == .doubleTap && Q.tap(quickA, in: settledA).state == Q.State(selection: quickA, open: true))
+expect("once the system's interval is over a tap is a first tap again", Q.tap(quickA, in: Q.forget(settledA)).tap == .waitForSecondTap && Q.forget(settledA) == Q.State(selection: quickA, open: true))
+expect("the selection moving before the wait ends drops the click: the timer finds nothing to do", Q.settle(quickA, in: Q.selecting(quickB, in: firstTap.state)) == Q.State(selection: quickB, open: false))
+expect("space before the wait ends shows the view at once and the timer then does nothing", Q.space(firstTap.state) == Q.State(selection: quickA, open: true) && Q.settle(quickA, in: Q.space(firstTap.state)) == Q.State(selection: quickA, open: true))
+expect("a tap on another card replaces the click waiting, so the first card's timer does nothing", Q.settle(quickA, in: Q.tap(quickB, in: firstTap.state).state) == Q.tap(quickB, in: firstTap.state).state
+       && Q.tap(quickB, in: firstTap.state).tap == .waitForSecondTap)
+expect("the wait for a second tap is cut to half a second", Q.settleDelay == 0.5)
+expect("space opens the view on the selected card and closes it again", Q.space(Q.State(selection: quickA, open: false)) == Q.State(selection: quickA, open: true) && Q.space(Q.State(selection: quickA, open: true)) == Q.State(selection: quickA, open: false))
+expect("space with no card selected opens nothing", Q.space(Q.State()) == Q.State() && !Q.space(Q.State()).shows)
+expect("closing keeps the selection and drops a click waiting", Q.closed(Q.State(selection: quickA, open: true, pending: Q.Pending(card: quickA, open: false), tapped: quickA)) == Q.State(selection: quickA))
+expect("a move of the selection keeps the view open and follows it", Q.selecting(quickB, in: Q.State(selection: quickA, open: true)) == Q.State(selection: quickB, open: true))
+expect("a move of the selection does not open a closed view", Q.selecting(quickB, in: Q.State(selection: quickA, open: false)) == Q.State(selection: quickB, open: false))
+expect("no card selected (an empty Space, the board closing) closes the view, so a later selection does not bring it back", Q.selecting(nil, in: Q.State(selection: quickA, open: true)) == Q.State() && !Q.selecting(quickA, in: Q.selecting(nil, in: Q.State(selection: quickA, open: true))).open)
+expect("the view shows only while open with a card selected", Q.State(selection: quickA, open: true).shows && !Q.State(selection: quickA, open: false).shows && !Q.State(selection: nil, open: true).shows)
+expect("esc answers a question first, then closes the view, then the board", Q.escape(questionAsked: true, viewOpen: true) == .cancelQuestion && Q.escape(questionAsked: false, viewOpen: true) == .closeView
+       && Q.escape(questionAsked: false, viewOpen: false) == .closeBoard && Q.escape(questionAsked: true, viewOpen: false) == .cancelQuestion)
+// The board opens at 760 wide (`LauncherModel.panelWidth`); the Space list and its rule take 197.
+expect("the view is 38% of the board and at least 340 wide", Q.layout(boardWidth: 1400, listWidth: 0).width == 532 && Q.layout(boardWidth: 1000, listWidth: 0).width == 380 && Q.layout(boardWidth: 760, listWidth: 0).width == 340)
+expect("on a wide board the view sits beside the columns, which keep their minimum", !Q.layout(boardWidth: 1400, listWidth: 197).overlays && !Q.layout(boardWidth: 1000, listWidth: 0).overlays
+       && 1400 - 197 - Q.layout(boardWidth: 1400, listWidth: 197).width >= Q.columnsMinimum)
+expect("the columns' minimum is three columns of 130, their gaps and their padding", Q.columnsMinimum == 418.0)
+expect("on the board's opening size the view sits beside the columns with no Space list, and lies over them with it", !Q.layout(boardWidth: 760, listWidth: 0).overlays && Q.layout(boardWidth: 760, listWidth: 197).overlays)
+expect("with no Space list the view goes from over to beside at the width where the columns keep their minimum", Q.layout(boardWidth: 757, listWidth: 0).overlays && !Q.layout(boardWidth: 758, listWidth: 0).overlays)
+expect("with the Space list, a board too narrow for beside has the view over the columns, and the list keeps its width", Q.layout(boardWidth: 900, listWidth: 197).overlays && !Q.layout(boardWidth: 1000, listWidth: 197).overlays)
+expect("the view is never wider than the room beside the Space list", Q.layout(boardWidth: 400, listWidth: 197).width == 203 && Q.layout(boardWidth: 300, listWidth: 400).width == 0)
+// The screen's scroll: a new height is the screen changing; the same height says where the user is.
+expect("a new screen height follows the bottom while the user is there, and scrolls to the end", Q.follow(following: true, height: 400, lastHeight: 300, maxY: 400, viewport: 300) == (true, true))
+expect("the first measure follows and scrolls to the end", Q.follow(following: true, height: 400, lastHeight: nil, maxY: 400, viewport: 300) == (true, true))
+expect("a new screen height does not move a user who has scrolled up, and does not make them follow", Q.follow(following: false, height: 400, lastHeight: 300, maxY: 400, viewport: 300) == (false, false))
+expect("the same height with the bottom above the view's: the user has scrolled up, and nothing scrolls", Q.follow(following: true, height: 400, lastHeight: 400, maxY: 520, viewport: 300) == (false, false))
+expect("the same height with the bottom in view: the user is back at the bottom and follows again", Q.follow(following: false, height: 400, lastHeight: 400, maxY: 301, viewport: 300) == (true, false))
 
 // The session board's Space filter (ADR 0058's amendment of 2026-12-09).
 typealias BF = BoardSpaces.Filter

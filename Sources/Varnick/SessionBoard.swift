@@ -230,8 +230,20 @@ final class SessionBoard: ObservableObject {
     /// Cards in tab order; a column is the cards whose `column` it is.
     @Published private(set) var cards: [Card] = []
     @Published var selection: UUID? {
-        didSet { if confirming?.id != selection { confirming = nil } }
+        didSet {
+            if confirming?.id != selection { confirming = nil }
+            if !settingQuick { setQuick(BoardQuickView.selecting(selection, in: quickState)) }
+        }
     }
+    /// The quick view (ADR 0055's amendment of 2026-12-10, fourth) is open on the selected card. Never saved: each opening of the board starts with it closed. Sessions tab only.
+    @Published private(set) var quickOpen = false
+    /// What the quick view draws: the selected card's screen as it was at the last tick. Kept in memory while the view shows, never logged or saved; nil while it is closed.
+    @Published private(set) var quickScreen: QuickScreen?
+    /// A first tap's view change that waits, the card tapped within the double-click interval, and the wait for both (`BoardQuickView.tap`).
+    private var quickPending: BoardQuickView.Pending?
+    private var quickTapped: UUID?
+    private var quickTimer: Task<Void, Never>?
+    private var settingQuick = false
 
     struct Question: Equatable {
         let id: UUID
@@ -259,6 +271,56 @@ final class SessionBoard: ObservableObject {
     private var ticker: Task<Void, Never>?
 
     func cards(in column: Column) -> [Card] { cards.filter { $0.column == column } }
+
+    private var quickState: BoardQuickView.State {
+        BoardQuickView.State(selection: selection, open: quickOpen, pending: quickPending, tapped: quickTapped)
+    }
+
+    /// The one place the view's state is written (the rules are `BoardQuickView`'s): its screen is read once, whatever changed.
+    private func setQuick(_ next: BoardQuickView.State) {
+        settingQuick = true
+        if selection != next.selection { selection = next.selection }
+        if quickOpen != next.open { quickOpen = next.open }
+        quickPending = next.pending
+        quickTapped = next.tapped
+        settingQuick = false
+        if next.pending == nil, next.tapped == nil { quickTimer?.cancel() }
+        readQuickScreen()
+    }
+
+    /// The card the quick view shows: the selected one, while the view is open on the Sessions tab and the Space filter shows it.
+    var quickCard: Card? {
+        guard tab == .sessions, quickOpen, let selection else { return nil }
+        return visibleCards.first { $0.id == selection }
+    }
+
+    /// A click without a drag on a card. The card is selected at once; the view changes after `BoardQuickView.settleDelay` (or the system's double-click interval when that is shorter) with no
+    /// second tap, so a double click finds the card where it was, and a second tap within the system's interval opens the session.
+    func tap(_ id: UUID) {
+        let result = BoardQuickView.tap(id, in: quickState)
+        setQuick(result.state)
+        guard result.tap == .waitForSecondTap else { return open(id) }
+        quickTimer?.cancel()
+        quickTimer = Task { [weak self] in
+            let interval = NSEvent.doubleClickInterval
+            let delay = min(interval, BoardQuickView.settleDelay)
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self else { return }
+            self.setQuick(BoardQuickView.settle(id, in: self.quickState))
+            try? await Task.sleep(for: .seconds(interval - delay))
+            guard !Task.isCancelled else { return }
+            self.setQuick(BoardQuickView.forget(self.quickState))
+        }
+    }
+
+    /// Closes the view, keeping the card selected. A dragged card closes it too: SwiftUI says when a drag begins but not whether it ended, so it cannot be brought back after.
+    func closeQuick() { setQuick(BoardQuickView.closed(quickState)) }
+
+    /// Reads the shown card's screen again: at each tick, and when the view opens or follows the selection to another card. It only draws; nothing is kept once the view is closed.
+    private func readQuickScreen() {
+        let next = quickCard.flatMap { card in model.map { QuickScreen.read(of: card, in: $0) } }
+        if next != quickScreen { quickScreen = next }
+    }
 
     /// What is in force: the list's choice, All while the list is not shown or when the chosen Space has gone (`BoardSpaces.resolved`).
     var filter: BoardSpaces.Filter { BoardSpaces.resolved(chosen, among: spaces) }
@@ -382,6 +444,7 @@ final class SessionBoard: ObservableObject {
         guard next != tab else { return }
         tab = next
         confirming = nil
+        closeQuick()
         guard appeared else { return }
         switch next {
         case .runs:
@@ -394,6 +457,7 @@ final class SessionBoard: ObservableObject {
     func close() {
         appeared = false
         confirming = nil
+        closeQuick()
         stopTicker()
         selection = nil
     }
@@ -431,6 +495,7 @@ final class SessionBoard: ObservableObject {
         if let confirming, !next.contains(where: { $0.id == confirming.id && $0.asksBeforeDone }) { self.confirming = nil }
         if next != cards { cards = next }
         keepSelectionVisible(from: previous)
+        readQuickScreen()
         if tab == .runs { runs.refresh() }
     }
 
@@ -523,8 +588,8 @@ final class SessionBoard: ObservableObject {
     // MARK: Keys
 
     /// The keys the board takes: Tab and ⇧Tab switch tabs; the Runs tab takes the rest while it shows (`RunsBoard.key`). On
-    /// Sessions, ←/→ column, ↑/↓ card, ↩ opens, D, the End session key and the Mark tab done key mark done, R and the
-    /// Restart session key restart, esc cancels a question and otherwise closes. With two or more Spaces ⌘[ and ⌘] (Previous and Next Space) step the Space list instead of switching
+    /// Sessions, ←/→ column, ↑/↓ card, ↩ opens, space shows or hides the quick view of the selected card, D, the End session key and the Mark tab done key mark done, R and the
+    /// Restart session key restart, esc cancels a question, else closes the quick view, else closes the board. With two or more Spaces ⌘[ and ⌘] (Previous and Next Space) step the Space list instead of switching
     /// Space. A modified ↩ is taken and does nothing; anything else goes on.
     func key(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(KeyCombo.relevant)
@@ -539,8 +604,13 @@ final class SessionBoard: ObservableObject {
         let plain = flags.isEmpty
         switch Int(event.keyCode) {
         case kVK_Return, kVK_ANSI_KeypadEnter: if plain { openSelected() }
+        case kVK_Space where plain: setQuick(BoardQuickView.space(quickState))
         case kVK_Escape where plain:
-            if confirming != nil { confirming = nil } else { model?.closeBoard() }
+            switch BoardQuickView.escape(questionAsked: confirming != nil, viewOpen: quickOpen) {
+            case .cancelQuestion: confirming = nil
+            case .closeView: closeQuick()
+            case .closeBoard: model?.closeBoard()
+            }
         case kVK_LeftArrow where plain: selection = Self.moved(selection, in: visibleCards, .left)
         case kVK_RightArrow where plain: selection = Self.moved(selection, in: visibleCards, .right)
         case kVK_UpArrow where plain: selection = Self.moved(selection, in: visibleCards, .up)
@@ -693,6 +763,7 @@ struct SessionBoardView: View {
                 tabButton("Sessions", .sessions)
                 tabButton("Runs", .runs)
                 Spacer()
+                if board.tab == .sessions { KeyHint(label: "Quick view", keys: ["space"]) }
                 KeyHint(label: "Open", keys: ["↩"])
                 if board.tab == .sessions {
                     KeyHint(label: "Restart", keys: ["R"])
@@ -711,21 +782,34 @@ struct SessionBoardView: View {
 
             switch board.tab {
             case .sessions:
-                HStack(alignment: .top, spacing: 0) {
-                    if board.showsSpaceList {
-                        BoardSpaceList(board: board)
-                        Theme.hairline.frame(width: 1)
-                    }
-                    // The times count from the clock, so they redraw each second without the board publishing.
+                // The times count from the clock, so they redraw each second without the board publishing.
+                GeometryReader { geometry in
                     TimelineView(.periodic(from: .now, by: 1)) { context in
-                        HStack(alignment: .top, spacing: 8) {
-                            ForEach(SessionBoard.Column.allCases) { column in
-                                BoardColumn(board: board, column: column, now: context.date)
+                        let quick = board.quickCard
+                        let layout = BoardQuickView.layout(boardWidth: geometry.size.width,
+                                                           listWidth: board.showsSpaceList ? BoardSpaceList.width + 1 : 0)
+                        HStack(alignment: .top, spacing: 0) {
+                            if board.showsSpaceList {
+                                BoardSpaceList(board: board)
+                                Theme.hairline.frame(width: 1)
+                            }
+                            HStack(alignment: .top, spacing: BoardQuickView.columnGap) {
+                                ForEach(SessionBoard.Column.allCases) { column in
+                                    BoardColumn(board: board, column: column, now: context.date)
+                                }
+                            }
+                            .padding(BoardQuickView.columnsPadding)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            if let quick, !layout.overlays {
+                                BoardQuickPane(board: board, card: quick, now: context.date, raised: false).frame(width: layout.width)
                             }
                         }
-                        .padding(6)
+                        .overlay(alignment: .trailing) {
+                            if let quick, layout.overlays {
+                                BoardQuickPane(board: board, card: quick, now: context.date, raised: true).frame(width: layout.width)
+                            }
+                        }
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             case .runs:
                 RunsBoardView(board: board.runs)
@@ -791,9 +875,9 @@ private struct BoardColumn: View {
                                           confirming: board.confirming?.id == card.id ? board.confirming?.kind : nil,
                                           done: { board.done(card.id) }, restart: { board.restart(card.id) }, keep: board.keep)
                                 .id(card.id)
-                                .onTapGesture(count: 2) { board.selection = card.id; board.open(card.id) }
-                                .simultaneousGesture(TapGesture().onEnded { board.selection = card.id })
-                                .draggableToCompleted(card)
+                                // One tap gesture, not a simultaneous one: a Button in the card (the question's End it and Keep) takes its tap alone. A second tap in time opens the session (`tap`).
+                                .onTapGesture { board.tap(card.id) }
+                                .draggableToCompleted(card, began: board.closeQuick)
                         }
                     }
                     .padding(.horizontal, 1)
@@ -1026,8 +1110,16 @@ struct WorkingSessionQuestion: View {
 
 private extension View {
     /// A card that isn't done can be dragged to Completed, carrying its id; a Completed card can't be dragged.
-    /// The drag starts after a few points of movement, so the card's clicks still reach it.
-    @ViewBuilder func draggableToCompleted(_ card: SessionBoard.Card) -> some View {
-        if card.column == .completed { self } else { draggable(card.id.uuidString) }
+    /// The drag starts after a few points of movement, so the card's clicks still reach it; `began` is called as the drag begins (`onDrag`'s closure, which runs then), as plain text the
+    /// Completed column's `dropDestination(for: String.self)` takes as before.
+    @ViewBuilder func draggableToCompleted(_ card: SessionBoard.Card, began: @escaping () -> Void) -> some View {
+        if card.column == .completed {
+            self
+        } else {
+            onDrag {
+                began()
+                return NSItemProvider(object: card.id.uuidString as NSString)
+            }
+        }
     }
 }
