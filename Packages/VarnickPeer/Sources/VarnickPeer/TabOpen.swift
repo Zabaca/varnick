@@ -1,15 +1,17 @@
 import Foundation
 
-// `tab_open` (option 01 of `sessions-cant-start-sessions-in-other-projects`) and the note the session it opens is given (option 04): the parts with no
+// `tab_open` (options 01 and 08 of `sessions-cant-start-sessions-in-other-projects`) and the note the session it opens is given (option 04): the parts with no
 // Varnick in them, so `make check-open` runs them over a table of cases. Which project a word means, a session's name in Claude Code's own file for it,
 // and the paragraph appended to the new session's system prompt. The running Varnick's half is `TabOpening.swift`; the rules are in
 // docs/agents/where-it-breaks.md, Panel access.
 
 /// Which project a `tab_open` word means, as the panel's `#` word does: a bare folder name when no other project has it, else `group/name`; or a
-/// project's folder as an absolute path. Nothing else is a project: a worktree, a folder inside one and Home are not in the list.
+/// project's folder as an absolute path; or Home (option 08), by the word `Home` or by Home's path. Nothing else is a project: a worktree and a folder inside one are not.
 public enum TabOpen {
     public enum Choice: Equatable {
         case found(Project)
+        /// Varnick's Home folder on this Mac. The bare word `home` always means it, so a project whose folder is named home is `group/home`.
+        case home
         /// A bare name that several projects share, with the words that would each name one.
         case ambiguous([String])
         /// A word that names no project, with up to `suggestionCount` projects whose names contain it.
@@ -20,11 +22,15 @@ public enum TabOpen {
 
     public static let suggestionCount = 8
 
-    public static func choose(_ word: String, among projects: [Project]) -> Choice {
+    /// `home` is Home's path, given only by the Mac whose Home it is: with it a path to Home is Home, without it (a host, another machine's answer) any path to a Home is
+    /// not a project. The word `home` is Home either way.
+    public static func choose(_ word: String, among projects: [Project], home: String? = nil) -> Choice {
         var wanted = word.trimmingCharacters(in: .whitespacesAndNewlines)
         if wanted.hasPrefix("#") { wanted.removeFirst() }
+        if wanted.caseInsensitiveCompare("home") == .orderedSame { return .home }
         if wanted.hasPrefix("/") || wanted.hasPrefix("~") {
             let given = forms(of: (wanted as NSString).expandingTildeInPath)
+            if let home, !forms(of: home).isDisjoint(with: given) { return .home }
             let matched = projects.filter { !forms(of: $0.path).isDisjoint(with: given) }
             return matched.count == 1 ? .found(matched[0]) : .notAProject
         }
@@ -51,9 +57,10 @@ public enum TabOpen {
             .prefix(suggestionCount)))
     }
 
-    /// A project's word: its folder's name, or `group/name` when another project has that name.
+    /// A project's word: its folder's name, or `group/name` when another project has that name or it is named home (the bare word is Home's).
     public static func token(for project: Project, among projects: [Project]) -> String {
-        projects.contains { $0.name == project.name && $0.path != project.path } ? "\(project.group)/\(project.name)" : project.name
+        project.name.caseInsensitiveCompare("home") == .orderedSame || projects.contains { $0.name == project.name && $0.path != project.path }
+            ? "\(project.group)/\(project.name)" : project.name
     }
 
     /// A folder as given and as its symlinks resolve, trailing slash left off.

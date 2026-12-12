@@ -502,14 +502,14 @@ behind your work: your windows, the tab you are on and your keyboard stay as the
 and mark it Done apart from the session that opened it. It follows `pane_open`'s permission rule: it skips permission checks only while Skip permissions is on and the session that
 opened it was started skipping them. The session that opened it gets the new session's name, so it can send it work with `SendMessage`, and the new session is told which session opened it
 (its id and name, in one paragraph added to its system prompt, not to your prompt) so it can send its result back; that stops applying once you `/clear` the tab or move it to another conversation.
-A folder Claude Code hasn't trusted yet is refused: open a session there once and accept. It starts only in a project of yours, never in a worktree, a folder inside a project or Home.
+A folder Claude Code hasn't trusted yet is refused: open a session there once and accept. It starts in a project of yours, or in Home on this Mac when the session passes the word `Home` (a project whose folder is named home is then `group/home`); never in a worktree, a folder inside a project or any other folder, and never in another machine's Home.
 
 With **`machine`** (a paired Mac or the headless host, named as the board names it after "on", or by one word of its name) `tab_open` starts the session on that machine, in one of *its* projects:
 the machine hosts the tab and runs the session, so its files are that machine's, and this Mac controls it, as when you type `^machine #project` in the launcher. The tab joins the end of this Mac's
 strip, behind your work, and attaches the first time you show it. It needs messages in both directions, so the session that asks must have `send`, Also between my Macs and hosts must be on, and the
 machine must be ready for messages; each refusal says what to turn on. The new session is told which session opened it and on which machine, and reaches it with `send` to `opener`, across
 restarts. Skip permissions follow this Mac, not the other machine's setting. A fifth tool, **`project_search`**, lists the projects of this Mac or of another machine, each with the word `tab_open`
-takes, its path on that machine, when Claude last used it and whether that machine's Claude Code trusts it, so a session picks the right repository instead of opening everything in Home.
+takes, its path on that machine, when Claude last used it and whether that machine's Claude Code trusts it, so a session picks the right repository instead of opening everything in Home. This Mac's list ends with a line for Home, the word `tab_open` takes for it.
 
 A fourth, **`tab_done`**, lets the session that opened such a tab mark it Done once it has the result, exactly as your own Done does: every pane in the tab closes (a terminal or a page the new session opened beside itself too), the tab
 goes to Completed, where ↩ reopens it whole, and search still finds its sessions. It works only while you have not used the tab: a click in it, a key typed in it, a pane you added or focused, a take over on the phone or another Mac, or

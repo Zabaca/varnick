@@ -220,3 +220,16 @@ What the tools promise and what they do not is in docs/agents/where-it-breaks.md
 ## Amendment: a message to a session can come from an app (2026-11-24)
 
 The channel's messages (the amendment of 2026-11-07) were always another session's. Now a custom app can send one too, for the session its pane was split from ([ADR 0049](0049-an-apps-message-is-the-users-word-a-request-or-a-guests-note-by-the-door-it-came-through.md)). It travels the same queue and channel, under the same switch and limits, but it is not `send`: it is told apart by the request's own key and has no skip rule, and the receiver sees `from_app` and `as`, which say whether it is the user's own words, a request or a guest's note. The channel's instructions gain a paragraph for these, after today's text unchanged. A session started before the amendment is refused app messages, not misled, by a second mark the channel server keeps beside its first.
+
+## Amendment: a session opens a tab in Home on this Mac (2026-12-11)
+
+Option 08 of `sessions-cant-start-sessions-in-other-projects`, built on options 01, 04, 06 and 07, lifts for Home alone the limit the amendment of 2026-11-06 states ("it cannot start one anywhere else"). `tab_open`'s `project` also takes `Home`, or Home's absolute path, and opens the new tab in Varnick's Home folder on this Mac. Worktrees, folders inside a project and every other folder stay refused.
+
+- **Why Home.** The reasons recorded for "only a Project" were the panel's own `#project` rule and that a session must not start Claude in any folder it likes. Home is one fixed folder, Varnick's own, which Varnick marks trusted, and the launcher's new session already starts there whenever no `#project` is typed. A session in a project can now start a session among the user's Home files, which go to Anthropic with what that session reads; the caller could already read them with its own tools, and the helper never skips more permission checks than the caller.
+- **What it does.** Everything the amendment of 2026-11-06 says of a tab in a Project holds for one in Home: at the end of the strip, not brought up, `pane_open`'s permission rule, the opener's note, the opened-by mark and `tab_done`. The folder is made and marked trusted at the open, as every start in Home does it; Home's own agents run.
+- **The word is reserved.** The bare word `Home` means Home, so a Project whose folder is named home is `group/home`; `project_search` on this Mac ends with a line for Home, and a refused name points to it.
+- **Home is this Mac's only.** With `machine` naming another machine, `Home` is refused by this Mac before anything is sent; a host never opens its own Home for a Mac. Each machine's Home is a different folder.
+- **No new route.** The call is the same Panel access request, so the request version and the peer protocol stay, and no saved field is added.
+- **Log.** `tab_open`'s line gains `home`; never a path.
+
+What the tools promise and what they do not is in docs/agents/where-it-breaks.md, Panel access; what they add to what sessions may do is in docs/privacy-and-security.md.

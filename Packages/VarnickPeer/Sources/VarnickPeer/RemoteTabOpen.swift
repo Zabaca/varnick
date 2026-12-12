@@ -119,8 +119,15 @@ public enum ProjectSearch {
     }
 
     /// The answer. `machine` is the name `tab_open` takes there, nil for this Mac. The first word of each line is `tab_open`'s `project`. `items` is the machine's whole list,
-    /// in any order: the answer puts those Claude used most recently first, the rest by name.
-    public static func answer(machine: String?, search: String?, items: [Item], now: Date = Date()) -> String {
+    /// in any order: the answer puts those Claude used most recently first, the rest by name. `home` is this Mac's Home folder, given only for this Mac's own answer (option 08): its
+    /// line comes last in every form of the answer, whatever `search` is, and is no part of the count.
+    public static func answer(machine: String?, search: String?, items: [Item], now: Date = Date(), home: String? = nil) -> String {
+        let text = projectsAnswer(machine: machine, search: search, items: items, now: now)
+        guard let home else { return text }
+        return text + "\nHome · Varnick's Home folder, where a session with no project starts · \(home)"
+    }
+
+    private static func projectsAnswer(machine: String?, search: String?, items: [Item], now: Date) -> String {
         let place = machine.map { "on \($0)" } ?? "on this Mac"
         let word = search?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let all = items.map(\.project)
@@ -217,7 +224,8 @@ public enum RemoteTabOpen {
         case .found(let found): project = found
         case .ambiguous(let forms): return .failure(.ambiguous(forms))
         case .unknown(let near): return .failure(.unknown(near))
-        case .notAProject: return .failure(.notAProject)
+        // A host's Home is its own folder, never opened for a Mac (option 08): the word is refused as a folder that is not a Project.
+        case .notAProject, .home: return .failure(.notAProject)
         }
         if let wanted = agent?.trimmingCharacters(in: .whitespaces), !wanted.isEmpty {
             let found = agentsIn(project.path)

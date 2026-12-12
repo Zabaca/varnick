@@ -344,7 +344,7 @@ Varnick pane can, with no setting to refuse it, through Varnick itself (ADR 0031
 - **search your Claude sessions, browsing history and bookmarks, read other sessions' prompts and Claude's text, and open what they find,** which goes to Anthropic with the session (below);
 - **open panes beside its own:** a terminal, a Claude session that draws on your Claude subscription, a custom app whose code runs outside
   Claude Code's permission checks, a page that loads with your cookies for that site, or a file, and close the ones it opened (the limits are below);
-- **start a Claude session in any of your projects, in a new tab of its own** (`tab_open`): a repository under Settings › Claude › Project folders, behind your work, on your Claude subscription,
+- **start a Claude session in any of your projects, or in Home, in a new tab of its own** (`tab_open`): a repository under Settings › Claude › Project folders, or Varnick's Home folder on this Mac (where your own files and agents are, which go to Anthropic with what that session reads, as they do for a session you start there), behind your work, on your Claude subscription,
   with your Skip permissions setting only when the session that opened it was itself started skipping permission checks. Varnick reads that session's name, and the opener's, from the small file Claude Code keeps
   for each running session, and tells the new session who opened it, adding the opener's name, session id and project to its system prompt, so they go to Anthropic with it;
 - **list the projects of any of your machines, and start a session on another one** (`project_search`, and `tab_open` with `machine`): the names and paths of a paired Mac's or the headless host's projects, with whether
