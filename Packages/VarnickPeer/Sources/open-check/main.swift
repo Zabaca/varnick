@@ -19,6 +19,7 @@ func expect(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = ""
 
 // MARK: Which project a word means
 
+let varnickHome = "/Users/made-up/Library/Application Support/Varnick/Home"
 func project(_ path: String) -> Project { Project(path: path, lastUsed: nil) }
 let kestrel = project("/Users/made-up/Projects/zabaca/kestrel")
 let heron = project("/Users/made-up/Projects/zabaca/heron")
@@ -47,11 +48,33 @@ expect("a project's folder as an absolute path", TabOpen.choose(kestrel.path, am
 expect("a path with a trailing slash", TabOpen.choose(kestrel.path + "/", among: listed) == .found(kestrel))
 expect("a folder inside a project is not a project", TabOpen.choose(kestrel.path + "/Sources", among: listed) == .notAProject)
 expect("a worktree under a project is not a project", TabOpen.choose(kestrel.path + "/.claude/worktrees/x", among: listed) == .notAProject)
-expect("Home is not a project", TabOpen.choose("/Users/made-up", among: listed) == .notAProject)
+expect("the account's home folder is not a project", TabOpen.choose("/Users/made-up", among: listed) == .notAProject
+       && TabOpen.choose("/Users/made-up", among: listed, home: varnickHome) == .notAProject)
 expect("a path with no project listed is not a project", TabOpen.choose("/tmp", among: []) == .notAProject)
 expect("a word names nothing among no projects", TabOpen.choose("kestrel", among: []) == .unknown([]))
 expect("a project's token is its name, or group/name when another has that name",
        TabOpen.token(for: kestrel, among: listed) == "kestrel" && TabOpen.token(for: heron, among: listed) == "zabaca/heron")
+// Home (option 08): the word, and Home's path when this Mac gives it.
+for word in ["Home", "home", "#Home", " HOME ", "#home\n"] {
+    expect("\(word.debugDescription) is Home, with and without Home's path given",
+           TabOpen.choose(word, among: listed) == .home && TabOpen.choose(word, among: listed, home: varnickHome) == .home, "\(TabOpen.choose(word, among: listed))")
+}
+expect("Home's path is Home when given, and not a project when not", TabOpen.choose(varnickHome, among: listed, home: varnickHome) == .home
+       && TabOpen.choose(varnickHome, among: listed) == .notAProject)
+expect("Home's path with a trailing slash, with a ~ and with a link is Home", TabOpen.choose(varnickHome + "/", among: listed, home: varnickHome) == .home
+       && TabOpen.choose("/private/tmp/../tmp", among: listed, home: "/tmp") == .home
+       && TabOpen.choose("~/Library/Application Support/Varnick/Home", among: listed, home: NSHomeDirectory() + "/Library/Application Support/Varnick/Home") == .home)
+expect("a folder inside Home is not a project", TabOpen.choose(varnickHome + "/docs", among: listed, home: varnickHome) == .notAProject)
+expect("a word near Home's is not Home", TabOpen.choose("homes", among: listed, home: varnickHome) == .unknown([]) && TabOpen.choose("hom", among: listed) == .unknown([]))
+let homeProject = project("/Users/made-up/Projects/zabaca/home")
+let withHome = listed + [homeProject]
+expect("with a project named home, the bare word is still Home", TabOpen.choose("home", among: withHome) == .home && TabOpen.choose("Home", among: withHome, home: varnickHome) == .home)
+expect("a project named home is found as group/name and by its path", TabOpen.choose("zabaca/home", among: withHome) == .found(homeProject)
+       && TabOpen.choose("ZABACA/Home", among: withHome, home: varnickHome) == .found(homeProject) && TabOpen.choose(homeProject.path, among: withHome, home: varnickHome) == .found(homeProject))
+expect("a project named home is never given as the bare word", TabOpen.token(for: homeProject, among: withHome) == "zabaca/home"
+       && TabOpen.token(for: project("/p/g/HOME"), among: [project("/p/g/HOME")]) == "g/HOME")
+expect("a near word suggests a project named home by group/name", TabOpen.choose("hom", among: withHome) == .unknown(["zabaca/home"]), "\(TabOpen.choose("hom", among: withHome))")
+expect("Home's path is checked before a listed project with the same path", TabOpen.choose(homeProject.path, among: withHome, home: homeProject.path) == .home)
 let many = (0..<20).map { project("/p/g\($0)/app") }
 if case .unknown(let near) = TabOpen.choose("ap", among: many) {
     expect("suggestions are cut", near.count == TabOpen.suggestionCount, "\(near.count)")
@@ -305,6 +328,23 @@ expect("the list is cut at 50 lines with how many more match", capped.count == 5
 expect("one more match is told in the singular", ProjectSearch.answer(machine: nil, search: nil, items: Array(bulk.prefix(51)), now: now).hasSuffix("1 more match: give `search` a longer word to narrow them."))
 expect("a search word with a line break stays on one line", !ProjectSearch.answer(machine: nil, search: "a\nb", items: deskItems, now: now).split(separator: "\n")[0].contains("\nb"))
 
+// Home's line (option 08 of `sessions-cant-start-sessions-in-other-projects`): last, on this Mac, whatever the word.
+let homeLine = "Home · Varnick's Home folder, where a session with no project starts · \(varnickHome)"
+let withoutHome = ProjectSearch.answer(machine: nil, search: nil, items: deskItems, now: now)
+let withHomeLine = ProjectSearch.answer(machine: nil, search: nil, items: deskItems, now: now, home: varnickHome)
+expect("Home's line is the answer's last, as written", withHomeLine == withoutHome + "\n" + homeLine, withHomeLine)
+expect("the header's count does not include Home", withHomeLine.hasPrefix("Projects on this Mac (5 of 5,"))
+expect("a search word that matches nothing still ends with Home's line",
+       ProjectSearch.answer(machine: nil, search: "zzz", items: deskItems, now: now, home: varnickHome) == ProjectSearch.answer(machine: nil, search: "zzz", items: deskItems, now: now) + "\n" + homeLine)
+expect("a search word that matches Home's name or not ends with it all the same",
+       ProjectSearch.answer(machine: nil, search: "kest", items: deskItems, now: now, home: varnickHome).hasSuffix("\n" + homeLine))
+expect("no projects still ends with Home's line", ProjectSearch.answer(machine: nil, search: nil, items: [], now: now, home: varnickHome).hasSuffix("\n" + homeLine)
+       && ProjectSearch.answer(machine: nil, search: nil, items: [], now: now, home: varnickHome).hasPrefix("No projects on this Mac"))
+let cappedHome = ProjectSearch.answer(machine: nil, search: nil, items: bulk, now: now, home: varnickHome).split(separator: "\n").map(String.init)
+expect("Home's line comes after the more-matches line and is not counted", cappedHome.count == 53 && cappedHome[51].hasPrefix("30 more matches") && cappedHome.last == homeLine && cappedHome[0].contains("(50 of 80,"), "\(cappedHome.count)")
+expect("another machine's answer has no Home line", !ProjectSearch.answer(machine: "the desktop", search: nil, items: deskItems, now: now).contains("Home ·"))
+expect("Home's word is tab_open's project word", TabOpen.choose(homeLine.components(separatedBy: " · ")[0], among: listed, home: varnickHome) == .home)
+
 // What a peer's `projects` line carries, and a build before the field.
 let withTrust = PeerProject(path: "/p/a", lastUsed: nil, trusted: false)
 expect("the trust field survives the wire", PeerJSON.decode(PeerProject.self, from: PeerJSON.line(withTrust)) == withTrust)
@@ -343,6 +383,11 @@ expect("readiness is told before the opener", refusal(decideOpen(ready: false, o
 expect("an ambiguous name is refused with the words that would work", refusal(decideOpen("heron")) == .ambiguous(["personal/heron", "zabaca/heron"]), "\(String(describing: refusal(decideOpen("heron"))))")
 expect("an unknown name is refused with close names", refusal(decideOpen("kest")) == .unknown(["kestrel", "kestrel-tools"]))
 expect("a folder that is not a project there is refused", refusal(decideOpen("/home/made-up/Projects/zabaca/kestrel/Sources")) == .notAProject)
+expect("Home is not a project on a host", refusal(decideOpen("Home")) == .notAProject && refusal(decideOpen("#home")) == .notAProject)
+let hostWithHome = hostProjects + [project("/home/made-up/Projects/zabaca/home")]
+expect("a host's project named home is group/name, and the bare word is still refused",
+       { if case .failure(.notAProject) = RemoteTabOpen.decide(word: "home", among: hostWithHome, agent: nil, ready: true, hasOpener: true, agentsIn: { _ in [] }, trusted: { _ in true }) { true } else { false } }()
+       && { if case .success(let p) = RemoteTabOpen.decide(word: "zabaca/home", among: hostWithHome, agent: nil, ready: true, hasOpener: true, agentsIn: { _ in [] }, trusted: { _ in true }) { p == hostWithHome[4] } else { false } }())
 expect("a project by its absolute path there is found", { if case .success(let p) = decideOpen("/home/made-up/Projects/zabaca/kestrel") { p == hostProjects[0] } else { false } }())
 expect("an agent found there is allowed", { if case .success = decideOpen(agent: "builder") { true } else { false } }())
 expect("an agent not found there is refused with those that are", refusal(decideOpen(agent: "planner")) == .unknownAgent(["builder"]))

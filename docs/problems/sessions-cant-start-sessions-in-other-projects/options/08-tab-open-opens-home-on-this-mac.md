@@ -2,7 +2,7 @@
 problem: sessions-cant-start-sessions-in-other-projects
 title: "`tab_open` opens a session in Home on this Mac, by the word `Home`"
 summary: One more place `tab_open` opens. Its `project` also takes `Home`, or Home's absolute path, and opens the new tab in Varnick's Home folder on this Mac exactly as it opens one in a Project (at the end of the strip, not brought up, under `pane_open`'s permission rule, the new session told who opened it, `tab_done` able to end it). This reverses, for Home alone, the user's decision of 2026-11-06 that `tab_open` starts only in a Project (problem.md, decision 2; option 01, Only a Project), at the user's prompting after a session in Home was refused on 2026-12-11. The bare word `Home` always means Home, so a Project whose folder is named home is `group/home`. `project_search` on this Mac ends with a line for Home. Home on another machine stays refused, by this Mac before anything is sent. No saved field, no protocol change.
-status: accepted
+status: shipped
 ---
 
 ## Solution

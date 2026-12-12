@@ -76,11 +76,12 @@ enum PaneMCP {
 
     private static let tabOpenTool = tool(tabOpen,
         summary: "Opens a new tab at the end of the strip with one Claude session in one of the user's Projects (a repository under Settings > Claude > Project folders, "
-            + "named as the launcher's #project word names it), started at once, and answers the new pane's id (s…) and, for a session that cannot use `send`, the session's name as SendMessage and ListAgents know it. "
+            + "named as the launcher's #project word names it) or in Home, Varnick's own folder on this Mac (the word `Home`), started at once, and answers the new pane's id (s…) and, for a session that cannot use `send`, the session's name as SendMessage and ListAgents know it. "
             + "The tab is not brought up: the windows, the tab on screen and the keyboard stay as they were, and Varnick may be hidden. It joins the window of the session that opened it, wherever that window is (in another Space too). It is an ordinary tab: the user can "
             + "watch it in the strip and on the board, type into it, answer it and mark it Done, which closes it alone; it raises its own notices and lists these tools too. "
-            + "`project` is the folder's name, or group/name when two projects share a name, or the Project's absolute path; a worktree, a folder inside a project, the "
-            + "home folder and any other folder are refused, and so is a folder Claude Code has not trusted yet (the user opens a session there once and accepts). "
+            + "`project` is the folder's name, or group/name when two projects share a name, or the Project's absolute path; `Home` (or Home's absolute path) is Home, so a project whose folder is named home is group/home. "
+            + "Open Home only for work that needs its own files and agents, and a repository's work in its Project. A worktree, a folder inside a project and any other folder are refused, "
+            + "and so is a folder Claude Code has not trusted yet (the user opens a session there once and accepts). "
             + "A new session never skips permission checks when this session does not; otherwise it asks before its tools in its own tab. Its first message is `prompt`, "
             + "or it waits for one. It is told which session opened it and how to reach it (with `send` to `opener` when this session has `send`, else that session's id "
             + "and name), so it can send its result back; it is told nothing else. Open only what the user asked for or the work plainly needs: a Claude session draws on the user's Claude subscription and memory, and "
@@ -94,9 +95,9 @@ enum PaneMCP {
             + "The session runs on that machine, so its files are that machine's, not this Mac's; the tab is in this Mac's strip, controlled from here, not brought up. "
             + "It needs messages both ways: this session must have `send`, Also between my Macs and hosts must be on, and that machine must be ready for messages; each refusal says what to turn on. "
             + "The new session reaches this one with `send` to `opener`, and tab_done ends it as it ends a tab here. The call waits up to 14 seconds for the other machine; if it has not answered by then the reply says so, "
-            + "the tab may still open (it will be on board_read), and you should not call again for the same work. Left out, or naming this Mac, the tab opens here. project_search lists the projects of this Mac or of another machine.",
+            + "the tab may still open (it will be on board_read), and you should not call again for the same work. Left out, or naming this Mac, the tab opens here; Home is this Mac's only, since another machine's Home is another folder, and `Home` with another machine's `machine` is refused. project_search lists the projects of this Mac or of another machine.",
         properties: [
-            "project": ["type": "string", "description": "The Project: its folder's name, or group/name when two projects share a name, or its absolute path (on `machine` when that is given)."],
+            "project": ["type": "string", "description": "The Project: its folder's name, or group/name when two projects share a name (always group/name for one named home), or its absolute path (on `machine` when that is given); or `Home` for Varnick's Home folder on this Mac."],
             "machine": ["type": "string", "description": "A paired Mac or the headless host to open the tab on, named as board_read names it after \"on\", or by one word of its name. Left out, the tab opens on this Mac."],
             "agent": ["type": "string", "description": "A Claude Code agent found in that project's folder, as @name would find it there."],
             "prompt": ["type": "string", "description": "The new session's first message, at most 20000 bytes. Left out, the session waits for one."],
@@ -108,6 +109,7 @@ enum PaneMCP {
             + "then its group, its path on that machine (its files are there, not on this Mac), when Claude last used it, and whether that machine's Claude Code trusts the folder (\"trusted\", \"not trusted\", "
             + "which tab_open on that machine refuses until the user opens a session there once, or \"not known\" for a machine on an older Varnick). Read fresh each time. `machine` is a paired Mac or the headless host, named as "
             + "board_read names it after \"on\" or by one word of its name; left out, this Mac. `search` is matched, ignoring case, against each project's folder name and group. "
+            + "On this Mac the list ends with a line for Home, Varnick's Home folder, whose first word `Home` is what tab_open takes; no other machine's answer has one. "
             + "A machine that is asleep, off the network or not running Varnick is refused in words.",
         properties: [
             "machine": ["type": "string", "description": "A paired Mac or the headless host, named as board_read names it after \"on\", or by one word of its name. Left out, this Mac."],

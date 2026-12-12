@@ -3,7 +3,7 @@ import os
 import VarnickPeer
 
 // `tab_open` (option 01 of `sessions-cant-start-sessions-in-other-projects`) with the note of option 04, the running Varnick's half: a session opens a new
-// tab at the end of the strip with one Claude session in one of the user's Projects, started at once and not brought up, and learns the session's name as
+// tab at the end of the strip with one Claude session in one of the user's Projects, or in Home on this Mac (option 08), started at once and not brought up, and learns the session's name as
 // `SendMessage` knows it. The request is Panel access's (`PanelRequest`); `PanelAccess.panes` routes it here after its own checks; the relay half is
 // `PaneMCP`, and which project a word means, the name file and the note are `TabOpen`, `ClaudeSessionFile` and `OpenerNote` (Packages/VarnickPeer),
 // checked by `make check-open`. The rules are in docs/agents/where-it-breaks.md, Panel access.
@@ -14,13 +14,13 @@ extension PanelAccess {
     static let nameWait: Duration = .seconds(12)
     private static let namePoll: Duration = .milliseconds(100)
 
-    /// The checks come before anything is made, in this order: the arguments, the project (scanned again once if it isn't in the list), the agent, the
-    /// folder's trust, then the opener's name. The calling pane is checked again after each wait, so nothing opens for a session that has gone.
+    /// The checks come before anything is made, in this order: the arguments, the project (scanned again once if it isn't in the list; Home, made and marked trusted,
+    /// needs no scan), the agent, the folder's trust, then the opener's name. The calling pane is checked again after each wait, so nothing opens for a session that has gone.
     func tabOpen(_ args: PanelArguments, _ model: LauncherModel, tab: ClaudeTab, caller: ClaudeSession, controller: String?) async throws -> Answered {
         let began = ContinuousClock.now
         let prompt = try Self.prompt(args)
         guard let word = args["project"]?.trimmingCharacters(in: .whitespacesAndNewlines), !word.isEmpty else {
-            throw PanelRefusal.bad("project is needed: a Project's folder name (group/name when two share a name) or its absolute path")
+            throw PanelRefusal.bad("project is needed: a Project's folder name (group/name when two share a name) or its absolute path, or Home")
         }
 
         // Another machine (option 07 of `sessions-cant-start-sessions-in-other-projects`): it hosts the tab and runs the session, this Mac controls it.
@@ -28,30 +28,42 @@ extension PanelAccess {
             switch try Self.machine(named: machine) {
             case .thisMac: break
             case .peer(let peer):
+                // Home is this Mac's only (option 08): refused here, before the asker's checks, the host's mark and the request.
+                if TabOpen.choose(word, among: []) == .home {
+                    throw PanelRefusal.bad("tab_open opens Home on this Mac only: another machine's Home is another folder, with its own files. Leave `machine` out to open Home here. "
+                                           + "A project there whose folder is named home is group/home; project_search lists them.")
+                }
                 return try await tabOpenOnPeer(peer, word: word, args: args, prompt: prompt, model, tab: tab, caller: caller, controller: controller, began: began)
             }
         }
 
         var projects = model.projects
-        var choice = TabOpen.choose(word, among: projects)
+        let homePath = HomeFolder.path
+        var choice = TabOpen.choose(word, among: projects, home: homePath)
         switch choice {
         case .unknown, .notAProject:
             // A repository cloned since the last scan is found by one fresh scan.
             projects = await model.freshProjects()
             _ = try Self.callingTab(caller.id, model, was: tab)
-            choice = TabOpen.choose(word, among: projects)
-        case .found, .ambiguous: break
+            choice = TabOpen.choose(word, among: projects, home: homePath)
+        case .found, .ambiguous, .home: break
         }
         let project: Project
+        let homeNote = " Varnick's Home folder (\(ClaudeTrust.abbreviated(homePath))) is opened with `Home`."
         switch choice {
         case .found(let found): project = found
+        case .home:
+            // As every start in Home: the folder made and marked trusted, as the launcher's prompt with no project does it.
+            let folder = await Task.detached(operation: { HomeFolder.madeAndTrusted() }).value
+            _ = try Self.callingTab(caller.id, model, was: tab)
+            project = Project(path: folder, lastUsed: nil)
         case .ambiguous(let forms):
             throw PanelRefusal.bad("More than one project has that name. Name one of: " + forms.joined(separator: ", "))
         case .unknown(let near):
             throw PanelRefusal.bad("No project by that name under Settings > Claude > Project folders."
-                                   + (near.isEmpty ? "" : " Projects with a similar name: " + near.joined(separator: ", ") + ".") + " project_search lists this Mac's projects.")
+                                   + (near.isEmpty ? "" : " Projects with a similar name: " + near.joined(separator: ", ") + ".") + " project_search lists this Mac's projects." + homeNote)
         case .notAProject:
-            throw PanelRefusal.bad("That folder is not one of the user's Projects. A Project is a repository under Settings > Claude > Project folders: a worktree, a folder inside a project and the home folder are not.")
+            throw PanelRefusal.bad("That folder is not one of the user's Projects. A Project is a repository under Settings > Claude > Project folders: a worktree and a folder inside a project are not." + homeNote)
         }
 
         var agent: String?
@@ -114,7 +126,8 @@ extension PanelAccess {
         }
 
         let paneID = id(for: session.id, caller: caller.id)
-        var text = "Opened a new tab in \(project.name), not brought up: \(paneID), a Claude session"
+        let isHome = choice == .home
+        var text = "Opened a new tab in \(isHome ? "Home" : project.name), not brought up: \(paneID), a Claude session"
             + (agent.map { " as @\($0)" } ?? "") + ". "
         if callerReceives {
             text += "Send it work with `send` to \(paneID). It was told it can reach this session with `send` to `opener`, and its result comes back as a message from it."
@@ -131,9 +144,9 @@ extension PanelAccess {
         if let controller {
             text += " This tab is controlled by \(PeerManager.shared.name(of: controller)); the new tab is this Mac's own, so the user there finds it in this Mac's open tabs."
         }
-        // The log's words: whether the session's name was found and whether the opener was named, never a project, a prompt, an agent or a name.
-        let action = callerReceives ? "messages" + (controller == nil ? "" : " controlled")
-            : (name == nil ? "unnamed" : "named") + (note.addressed ? " opener" : " no-opener") + (controller == nil ? "" : " controlled")
+        // The log's words: whether the session's name was found, whether the opener was named and whether it was Home, never a project, a prompt, an agent or a name.
+        let action = (callerReceives ? "messages" + (controller == nil ? "" : " controlled")
+            : (name == nil ? "unnamed" : "named") + (note.addressed ? " opener" : " no-opener") + (controller == nil ? "" : " controlled")) + (isHome ? " home" : "")
         return Answered(text: text, action: action)
     }
 }

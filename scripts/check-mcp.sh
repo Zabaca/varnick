@@ -331,9 +331,11 @@ if all(name in pane_described for name in pane_tools):
         fail("tab_open is %s: a required string project and optional string machine, agent and prompt, nothing else (no folder, place or permission argument)" % tab_schema)
     tab_description = pane_described["tab_open"]["description"]
     for phrase in ("not brought up", "Project", "SendMessage", "never skips permission checks when this session does not", "Open only what the user asked for",
-                   "machine", "project_search", "controlled from here", "messages both ways", "opener", "14 seconds", "not call again"):
+                   "machine", "project_search", "controlled from here", "messages both ways", "opener", "14 seconds", "not call again", "`Home`", "group/home", "this Mac's only"):
         if phrase not in tab_description:
             fail("tab_open's description doesn't say %r" % phrase)
+    if "home folder" in tab_description:
+        fail("tab_open's description still says the home folder is refused")
     if "This Mac's projects only" in tab_description:
         fail("tab_open's description still says it opens on this Mac's projects only")
     search_schema = pane_described["project_search"]["inputSchema"]
@@ -341,7 +343,7 @@ if all(name in pane_described for name in pane_tools):
     if search_schema.get("required") is not None or set(search_properties) != {"machine", "search"} or any(search_properties[name].get("type") != "string" for name in search_properties):
         fail("project_search is %s: optional string machine and search, nothing else" % search_schema)
     search_description = pane_described["project_search"]["description"]
-    for phrase in ("tab_open", "most recently", "50", "trusted", "not known", "machine", "search", "path"):
+    for phrase in ("tab_open", "most recently", "50", "trusted", "not known", "machine", "search", "path", "Home"):
         if phrase not in search_description:
             fail("project_search's description doesn't say %r" % phrase)
     if "pane_close does not close it" in tab_description or "tab_done" not in tab_description:
