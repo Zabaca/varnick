@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// At the app's start (`atLaunch`) a database SQLite calls damaged is moved aside, kept under a name with the time, and a new one started
     /// (`DamagedDatabase`), which the user is told once the launch is done; it would otherwise stop every launch. Any other failure still stops,
-    /// and the command-line modes, which may run beside the app, never move it.
+    /// and the command-line modes, which may run beside the app, never move it. Saved tabs the model couldn't read are told the same way.
     func makeModel(atLaunch: Bool = false) {
         DatabaseLocation.makeFolder(supportFolder: SupportFolder.url)
         let path = Self.databasePath
@@ -89,18 +89,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         model = LauncherModel(store: store, embedder: embedder, localReranker: localReranker, textGenerator: textGenerator,
                               embeddingServer: embeddingServer, textGenerationServer: textGenerationServer, claudeCode: claudeCode)
-        if let kept { DispatchQueue.main.async { Self.sayDatabaseKept(kept) } }
+        guard atLaunch else { return }
+        // Said once the launch is done, since nothing else on screen says a kept copy exists.
+        var notices: [(title: String, text: String)] = []
+        if let kept {
+            notices.append(("Varnick's search database was damaged",
+                            "Varnick kept it as \((kept as NSString).lastPathComponent) in \(((kept as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath) and started a new one. "
+                            + "Search fills again from Chrome's history and your Claude Code transcripts; pages Chrome no longer keeps are only in the kept file."))
+        }
+        if let lost = model.savedTabsNotice { notices.append(lost) }
+        if !notices.isEmpty { DispatchQueue.main.async { Self.say(notices) } }
     }
 
-    /// Once, after the launch that moved a damaged database aside (`makeModel`).
-    private static func sayDatabaseKept(_ kept: String) {
+    /// The launch's notices (`makeModel`), one alert each.
+    private static func say(_ notices: [(title: String, text: String)]) {
         NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "Varnick's search database was damaged"
-        alert.informativeText = "Varnick kept it as \((kept as NSString).lastPathComponent) in \(((kept as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath) and started a new one. "
-            + "Search fills again from Chrome's history and your Claude Code transcripts; pages Chrome no longer keeps are only in the kept file. Your tabs are not affected."
-        alert.addButton(withTitle: "OK")
-        alert.runModal()
+        for notice in notices {
+            let alert = NSAlert()
+            alert.messageText = notice.title
+            alert.informativeText = notice.text
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+        }
     }
 
     /// Chrome history into the search database, now and every minute.

@@ -36,7 +36,8 @@ public struct SkippedEntry: Equatable, CustomStringConvertible {
         case .keyNotFound(let key, let context)?: return "no \(key.stringValue)\(place(context.codingPath))"
         case .valueNotFound(_, let context)?: return "a null\(place(context.codingPath))"
         case .typeMismatch(let type, let context)?: return "not a \(type)\(place(context.codingPath))"
-        case .dataCorrupted(let context)?: return context.debugDescription + place(context.codingPath)
+        // Its debug text can quote the value (a date string, say), so only where.
+        case .dataCorrupted(let context)?: return "an unreadable value\(place(context.codingPath))"
         default: return String(describing: type(of: error))
         }
     }
@@ -52,6 +53,16 @@ extension KeyedDecodingContainer {
                 skipped.append(SkippedEntry(key: key.stringValue, index: index, why: entry.failure ?? "unreadable"))
             }
             return entries.compactMap(\.value)
+        } catch {
+            skipped.append(SkippedEntry(key: key.stringValue, index: nil, why: SkippedEntry.why(error)))
+            return nil
+        }
+    }
+
+    /// The value under `key`, or nil when it doesn't decode, which is added to `skipped` (with no place). No key, or null, is nil.
+    public func decodeOne<Value: Decodable>(_ type: Value.Type, forKey key: Key, skipped: inout [SkippedEntry]) -> Value? {
+        do {
+            return try decodeIfPresent(type, forKey: key)
         } catch {
             skipped.append(SkippedEntry(key: key.stringValue, index: nil, why: SkippedEntry.why(error)))
             return nil

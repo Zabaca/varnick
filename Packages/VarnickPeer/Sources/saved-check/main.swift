@@ -34,12 +34,15 @@ struct Entry: Codable, Equatable {
 }
 
 struct Saved: Decodable {
-    enum CodingKeys: String, CodingKey { case entries, absent, empty, notList, nested }
+    enum CodingKeys: String, CodingKey { case entries, absent, empty, notList, nested, one, badOne, noOne }
     var entries: [Entry]?
     var absent: [Entry]?
     var empty: [Entry]?
     var notList: [Entry]?
     var nested: [[Entry]]?
+    var one: UUID?
+    var badOne: UUID?
+    var noOne: UUID?
     var skipped: [SkippedEntry] = []
 
     init(from decoder: Decoder) throws {
@@ -49,6 +52,9 @@ struct Saved: Decodable {
         empty = container.decodeEach(Entry.self, forKey: .empty, skipped: &skipped)
         notList = container.decodeEach(Entry.self, forKey: .notList, skipped: &skipped)
         nested = container.decodeEach([Entry].self, forKey: .nested, skipped: &skipped)
+        one = container.decodeOne(UUID.self, forKey: .one, skipped: &skipped)
+        badOne = container.decodeOne(UUID.self, forKey: .badOne, skipped: &skipped)
+        noOne = container.decodeOne(UUID.self, forKey: .noOne, skipped: &skipped)
     }
 }
 
@@ -62,7 +68,8 @@ let good1 = #"{"id": 1, "when": "2026-12-01T10:00:00Z", "note": "kept"}"#
 let good2 = #"{"id": 4, "when": "2026-12-02T10:00:00Z"}"#
 let saved = decode("""
     {"entries": [\(good1), {"id": "two", "when": "2026-12-01T10:00:00Z"}, {"when": "2026-12-01T10:00:00Z"}, {"id": 3, "when": "yesterday"}, null, 7, \(good2)],
-     "empty": [], "notList": {"id": 1}, "nested": [[\(good1)], [\(good1), {"id": 5}]]}
+     "empty": [], "notList": {"id": 1}, "nested": [[\(good1)], [\(good1), {"id": 5}]],
+     "one": "6F9619FF-8B86-D011-B42D-00C04FC964FF", "badOne": "not-a-uuid"}
     """)
 expect("a file with bad entries still decodes", saved != nil)
 if let saved {
@@ -73,14 +80,19 @@ if let saved {
     let why = Dictionary(saved.skipped.filter { $0.key == "entries" }.map { ($0.index ?? -1, $0.why) }, uniquingKeysWith: { a, _ in a })
     expect("a wrong type says which field", why[1] == "not a Int at id", why[1] ?? "none")
     expect("a missing field says which", why[2] == "no id", why[2] ?? "none")
-    expect("a bad date says so", why[3]?.contains("ISO8601") == true, why[3] ?? "none")
-    expect("the reason quotes no value", !saved.skipped.map(\.description).joined().contains("yesterday") && !saved.skipped.map(\.description).joined().contains("two"),
+    expect("a bad date says only that its value is unreadable, not what the decoder said of it", why[3] == "an unreadable value", why[3] ?? "none")
+    expect("the reason quotes no value", !saved.skipped.map(\.description).joined().contains("yesterday") && !saved.skipped.map(\.description).joined().contains("two") && !saved.skipped.map(\.description).joined().contains("not-a-uuid"),
            saved.skipped.map(\.description).joined(separator: "; "))
     expect("no key is nil, and says nothing", saved.absent == nil && !saved.skipped.contains { $0.key == "absent" })
     expect("an empty list is empty", saved.empty == [])
     expect("a value that is no list is nil", saved.notList == nil)
     expect("a value that is no list is named, with no place", saved.skipped.contains { $0.key == "notList" && $0.index == nil })
     expect("a list of lists drops only the list that fails", saved.nested?.map { $0.map(\.id) } == [[1]] && saved.skipped.contains { $0.key == "nested" && $0.index == 1 })
+    expect("a single value that decodes is read", saved.one == UUID(uuidString: "6F9619FF-8B86-D011-B42D-00C04FC964FF"))
+    expect("a single value that doesn't is none, and named with no place", saved.badOne == nil && saved.skipped.contains { $0.key == "badOne" && $0.index == nil })
+    expect("a bad single value's reason quotes no value", saved.skipped.first { $0.key == "badOne" }.map { !$0.why.contains("not-a-uuid") } == true,
+           saved.skipped.first { $0.key == "badOne" }?.why ?? "none")
+    expect("a single value with no key is none, and says nothing", saved.noOne == nil && !saved.skipped.contains { $0.key == "noOne" })
     expect("a skipped entry reads as key[index]: why", SkippedEntry(key: "tabs", index: 2, why: "no layout").description == "tabs[2]: no layout")
 }
 let clean = decode(#"{"entries": [\#(good1)], "absent": null}"#)

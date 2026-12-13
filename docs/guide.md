@@ -94,7 +94,7 @@ alive without Varnick. Restarting Varnick, updating it, or a crash leaves every 
 reconnects, with its screen, when you next open it. None of them asks about ending a session.
 
 If Varnick cannot read a saved tab at launch (a damaged or newer file), it opens the rest and leaves that one out, keeping a copy of the file first, `sessions.partial-<date>-<time>.json` beside it in
-`~/Library/Application Support/Varnick/`. A file it cannot read at all opens no tabs, and its copy is `sessions.unreadable-<date>-<time>.json`. The sessions themselves still run in zmx. Delete a copy by hand when you no longer need it.
+`~/Library/Application Support/Varnick/`, and says so. A file it cannot read at all opens no tabs, and its copy is `sessions.unreadable-<date>-<time>.json`. The sessions of a tab left out still run in zmx until the next launch, which ends them. Delete a copy by hand when you no longer need it.
 
 If Varnick's search database is damaged, Varnick keeps it as `varnick.unreadable-<date>-<time>.sqlite` in the same folder, starts a new one and says so. Search fills again from Chrome's history and your transcripts; pages Chrome no longer keeps are only in the kept file.
 

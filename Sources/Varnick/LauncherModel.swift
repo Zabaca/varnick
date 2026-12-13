@@ -303,9 +303,11 @@ final class LauncherModel: ObservableObject {
     private let sessionStore = SessionStore()
     /// Set while the app quits, so sessions dying with it stay open for next launch.
     var quitting = false
-    /// sessions.json existed but didn't decode, or an open tab in it didn't (`SessionStore.load(skipped:)`), so tabs it held are lost and nothing
+    /// sessions.json existed but didn't decode, or an open tab in it didn't (`SessionStore.load(report:)`), so tabs it held are lost and nothing
     /// can be said about which panes were open (`cleanUpAfterLastRun` doesn't sweep zmx then).
     private(set) var savedStateFailed = false
+    /// What the app's start tells the user when saved tabs were lost at this launch (`SessionStore.LoadReport.notice`), shown by `AppDelegate.makeModel`.
+    private(set) var savedTabsNotice: (title: String, text: String)?
     /// True once the user moves the selection for the current query; refinement passes
     /// then keep their pick instead of jumping back to the new top result.
     private var userPicked = false
@@ -2601,9 +2603,10 @@ final class LauncherModel: ObservableObject {
     /// Tabs open at the last quit come back, splits included, dormant: each pane
     /// resumes when first shown.
     private func restoreSessions() {
-        var skipped: [SkippedEntry] = []
-        let loaded = sessionStore.load(skipped: &skipped)
-        savedStateFailed = loaded == nil || skipped.contains { ["tabs", "hostTabs", "open"].contains($0.key) }
+        var report = SessionStore.LoadReport()
+        let loaded = sessionStore.load(report: &report)
+        savedStateFailed = report.lostOpenTabs
+        savedTabsNotice = report.notice
         let state = loaded ?? SessionStore.State()
         // The windows first, so each tab finds its own. A tab naming a window that isn't saved, or none (an older build's panel's), is homed below.
         restoreWindows(state.windows ?? [], spaces: state.spaces?.spaces, current: state.currentSpace)
