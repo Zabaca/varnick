@@ -266,7 +266,8 @@ check-messages:
 # line, the command between an app's server and Varnick against a stand-in for Varnick (the value is in no request and no printed line), a listed command run in a
 # scratch folder with the value on its standard input alone, and the Keychain destination against a throwaway keychain file made and deleted here: the item has no
 # trusted reader, a read with no question allowed returns nothing, a value of any length up to the longest is stored whole, and a refused store (too long, a
-# locked keychain) leaves the item that was there as it was. No Varnick, no network, and never the login keychain. Built the same way as check-slots.
+# locked keychain) leaves the item that was there as it was; what a store ended after each of its steps leaves is planted and mended, a put-back that fails
+# is said as it is, and eight stores of one name at once take turns. No Varnick, no network, and never the login keychain. Built the same way as check-slots.
 check-secrets:
 	@swift run --package-path Packages/VarnickPeer secret-check
 

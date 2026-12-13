@@ -475,8 +475,139 @@ if security(["create-keychain", "-p", "check-secrets", keychainFile]).status != 
             let closed = AppSecret.storeInKeychain(name: account, value: value, file: keychainFile)
             expect("a store over \(account), which trusted a program, leaves one that trusts none", closed.stored && trustedReaders(of: account, in: keychainFile) == 0
                 && readSilently(account: account, in: opened).data == nil)
+            // The replaced item is the trusted program's to delete, not this one's (`security` made default-item): it must not stay aside, readable by that program.
+            expect("and the replaced \(account) is gone, not kept aside", items(in: AppSecret.keychainPreviousService, of: opened) == 0 && !closed.line.contains("could not be deleted"), closed.line)
         }
         expect("the readable store is the check's alone: it needs a keychain file by name", items(in: AppSecret.keychainService, of: opened) == 4)
+
+        // What a store that was ended between two steps leaves, planted here as it would be found, and what the next store or a mend makes of it. Every
+        // planted item trusts this program, so the check can say which value ended where; nothing but the check ever reads one.
+        func plant(_ service: String, _ account: String, _ text: String) {
+            var this: SecTrustedApplication?
+            var access: SecAccess?
+            guard SecTrustedApplicationCreateFromPath(nil, &this) == errSecSuccess, let this, SecAccessCreate("check" as CFString, [this] as CFArray, &access) == errSecSuccess, let access else { return }
+            SecItemAdd([kSecClass: kSecClassGenericPassword, kSecUseKeychain: opened, kSecAttrService: service, kSecAttrAccount: account, kSecValueData: Data(text.utf8),
+                        kSecAttrAccess: access] as CFDictionary, nil)
+        }
+        func text(_ service: String, _ account: String) -> String? {
+            let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
+                                        kSecMatchSearchList as String: [opened], kSecReturnData as String: true]
+            var out: CFTypeRef?
+            guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+            return String(decoding: data, as: UTF8.self)
+        }
+        func aside() -> [Int] { [items(in: AppSecret.keychainIncomingService, of: opened), items(in: AppSecret.keychainPreviousService, of: opened)] }
+        func leftover(_ name: String) -> String { name + "." + UUID().uuidString.lowercased() }
+        func readable(_ name: String, _ text: String, between: ((Int) -> Void)? = nil) -> AppSecret.Outcome {
+            AppSecret.storeInKeychain(name: name, value: text, file: keychainFile, readableByThisProgram: true, betweenSteps: between)
+        }
+        let previousService = AppSecret.keychainPreviousService, incomingService = AppSecret.keychainIncomingService, service = AppSecret.keychainService
+
+        // Ended after step 1: a new item that never took the name. The old one is still under it.
+        plant(service, "ended-1", "old")
+        plant(incomingService, leftover("ended-1"), "never-named")
+        expect("ended after step 1: a mend deletes the new item that never took the name and leaves the old one", AppSecret.mendKeychain(name: "ended-1", file: keychainFile)
+            == AppSecret.Mended(putBack: false, deleted: 1, whole: true) && text(service, "ended-1") == "old" && aside() == [0, 0])
+        plant(incomingService, leftover("ended-1"), "never-named")
+        expect("ended after step 1: the next store does the same and then stores", readable("ended-1", "new").stored && text(service, "ended-1") == "new" && aside() == [0, 0])
+
+        // Ended after step 2: the old item is aside, the new one too, and nothing is under the name.
+        plant(previousService, leftover("ended-2"), "old")
+        plant(incomingService, leftover("ended-2"), "never-named")
+        expect("ended after step 2: nothing is under the name", text(service, "ended-2") == nil)
+        expect("ended after step 2: a mend puts the old item back under its name and deletes the new one", AppSecret.mendKeychain(name: "ended-2", file: keychainFile)
+            == AppSecret.Mended(putBack: true, deleted: 1, whole: true) && text(service, "ended-2") == "old" && aside() == [0, 0])
+        expect("a mend with nothing to mend does nothing", AppSecret.mendKeychain(name: "ended-2", file: keychainFile) == AppSecret.Mended() && text(service, "ended-2") == "old")
+        _ = security(["delete-generic-password", "-s", service, "-a", "ended-2", keychainFile])
+        plant(previousService, leftover("ended-2"), "old")
+        // The store is made to fail at its third step (its new item is taken away), so what is left shows the mend alone: the old item, back under its name.
+        let failedAfterMend = readable("ended-2", "new") { step in
+            if step == 2 { _ = security(["delete-generic-password", "-s", incomingService, keychainFile]) }
+        }
+        expect("ended after step 2: the next store puts the old item back first, so a store that then fails leaves it under its name",
+               !failedAfterMend.stored && failedAfterMend.line.contains("what was there before is as it was") && text(service, "ended-2") == "old" && aside() == [0, 0], failedAfterMend.line)
+        plant(previousService, leftover("ended-2-again"), "old")
+        expect("ended after step 2: the next store that succeeds replaces it", readable("ended-2-again", "new").stored && text(service, "ended-2-again") == "new" && aside() == [0, 0])
+        // Two were left aside (two ended stores): the one moved last is the one that was under the name last.
+        plant(previousService, leftover("ended-twice"), "older")
+        Thread.sleep(forTimeInterval: 1.1)
+        plant(previousService, leftover("ended-twice"), "newer")
+        expect("of two old items left aside, the one moved last gets the name and the other is deleted", AppSecret.mendKeychain(name: "ended-twice", file: keychainFile)
+            == AppSecret.Mended(putBack: true, deleted: 1, whole: true) && text(service, "ended-twice") == "newer" && aside() == [0, 0])
+
+        // Ended after step 3: the new item has the name, and the one it replaced was never deleted.
+        plant(service, "ended-3", "new")
+        plant(previousService, leftover("ended-3"), "old")
+        expect("ended after step 3: a mend deletes the replaced item and leaves the new one", AppSecret.mendKeychain(name: "ended-3", file: keychainFile)
+            == AppSecret.Mended(putBack: false, deleted: 1, whole: true) && text(service, "ended-3") == "new" && aside() == [0, 0])
+
+        // A name's leftovers are its own: `a.b.<uuid>` is never taken for `a`'s, and an account that is no leftover's is left alone.
+        plant(previousService, leftover("near.name"), "another-names")
+        plant(previousService, "near.not-a-uuid", "not-a-leftover")
+        plant(incomingService, leftover("nearby"), "another-names")
+        expect("a mend of one name leaves another name's leftovers and anything that is no leftover", AppSecret.mendKeychain(name: "near", file: keychainFile) == AppSecret.Mended()
+            && aside() == [1, 2] && text(service, "near") == nil)
+        expect("each is mended under its own name", AppSecret.mendKeychain(name: "near.name", file: keychainFile)?.putBack == true && text(service, "near.name") == "another-names"
+            && AppSecret.mendKeychain(name: "nearby", file: keychainFile)?.deleted == 1 && aside() == [0, 1])
+        _ = security(["delete-generic-password", "-s", previousService, "-a", "near.not-a-uuid", keychainFile])
+
+        // The third step fails and the old item can't go back: a writer that does not keep to the lock took the name in between. The line says where the old
+        // value is, and never that it is as it was.
+        expect("a first value under a contested name", readable("contested", "old-7f3a").stored)
+        let stranded = readable("contested", "new-9c2e") { step in if step == 2 { plant(service, "contested", "an-intruders") } }
+        let kept = security(["find-generic-password", "-s", previousService, keychainFile]).output
+        let keptAs = kept.components(separatedBy: "\"acct\"<blob>=\"").dropFirst().first.map { String($0.prefix { $0 != "\"" }) } ?? ""
+        expect("a store whose old item can't be put back is refused and says so", !stranded.stored && !stranded.line.contains("as it was") && stranded.line.contains("could not be put back"), stranded.line)
+        expect("its line names the leftover the old value is kept as, and the value is in no line", keptAs.hasPrefix("contested.") && stranded.line.contains("\"\(keptAs)\"")
+            && stranded.line.contains(previousService) && !stranded.line.contains("old-7f3a") && !stranded.line.contains("new-9c2e"), "\(keptAs): \(stranded.line)")
+        expect("the old value is where the line says, the name holds what took it, and the new value is nowhere", text(previousService, keptAs) == "old-7f3a"
+            && text(service, "contested") == "an-intruders" && aside() == [0, 1])
+        expect("the next store under the name deletes the leftover, as the line said, and stores", readable("contested", "newest").stored && text(service, "contested") == "newest" && aside() == [0, 0])
+        // The same failure with the name still free: the old item goes back, and only then does the line say so.
+        let putBack = readable("contested", "new") { step in if step == 2 { _ = security(["delete-generic-password", "-s", incomingService, keychainFile]) } }
+        expect("a store that fails at its third step with the name free puts the old item back and says it is as it was", !putBack.stored && putBack.line.contains("what was there before is as it was")
+            && text(service, "contested") == "newest" && aside() == [0, 0], putBack.line)
+
+        // One store of a name at a time: a second waits for the first, whichever thread or process it is in, and gives up after its wait.
+        let lockFile = AppSecret.keychainLockPath(name: "contested", file: keychainFile)
+        let held = open(lockFile, O_CREAT | O_RDWR, 0o600)
+        expect("the name's lock file can be held", held >= 0 && flock(held, LOCK_EX | LOCK_NB) == 0)
+        let waited = AppSecret.storeInKeychain(name: "contested", value: "while-held", file: keychainFile, readableByThisProgram: true, lockWait: 0.3)
+        expect("a store whose name is being stored by another gives up after its wait and touches nothing", !waited.stored && waited.line.contains("still running")
+            && text(service, "contested") == "newest" && aside() == [0, 0], waited.line)
+        expect("a mend waits for the lock the same way", AppSecret.mendKeychain(name: "contested", file: keychainFile, lockWait: 0.2) == nil)
+        expect("another name is not held up", readable("uncontested", "free").stored)
+        flock(held, LOCK_UN)
+        close(held)
+        expect("the login keychain's lock is in the user's own temporary folder, one file a name", AppSecret.keychainLockPath(name: "api-key").hasSuffix("/varnick-secret.api-key.lock")
+            && AppSecret.keychainLockPath(name: "api-key") != AppSecret.keychainLockPath(name: "api-key2"))
+
+        // Eight stores of one name at once. Each waits its turn: no two are ever between their first and last step together, every one is stored, and at the
+        // end the name holds one item, whole, one of the eight, with nothing left aside.
+        let counting = NSLock()
+        var inside = 0, most = 0, outcomes: [Bool] = []
+        let racers = DispatchGroup()
+        for racer in 0..<8 {
+            racers.enter()
+            Thread.detachNewThread {
+                let outcome = AppSecret.storeInKeychain(name: "raced", value: "value-\(racer)-" + String(repeating: "x", count: 500), file: keychainFile, readableByThisProgram: true,
+                                                        lockWait: 60) { step in
+                    counting.lock()
+                    if step == 1 { inside += 1; most = max(most, inside) }
+                    if step == 3 { inside -= 1 }
+                    counting.unlock()
+                    if step == 2 { usleep(20_000) }
+                }
+                counting.lock()
+                outcomes.append(outcome.stored)
+                counting.unlock()
+                racers.leave()
+            }
+        }
+        racers.wait()
+        let won = text(service, "raced") ?? ""
+        expect("eight stores of one name at once are all stored, one at a time", outcomes.count == 8 && outcomes.allSatisfy { $0 } && most == 1, "\(outcomes), \(most) at once")
+        expect("and leave one whole item under the name and nothing aside", (0..<8).contains { won == "value-\($0)-" + String(repeating: "x", count: 500) } && aside() == [0, 0])
     } else {
         expect("the throwaway keychain opens", false)
     }
