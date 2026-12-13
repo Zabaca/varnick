@@ -274,16 +274,41 @@ export function upstreamHeaders(headers: Iterable<[string, string]>, port: numbe
   return out;
 }
 
-/** The headers of a response: the connection's own are the proxy's. */
-export function downstreamHeaders(headers: Iterable<[string, string]>, port: number, origin: string): Headers {
+/**
+ * A content security policy that lets only the response's own origin frame it (`frame-ancestors 'self'`), with the Phone page's origin added: the phone's tab view
+ * frames a proxied pane from the page's own port, which is another origin, and it is the one framer Varnick has. Any other policy (`'none'`, a list with no `'self'`,
+ * no such directive) is the app's own and comes back unchanged. A source holds no comma or semicolon, so the policies and their directives split on those.
+ */
+export function withPageAsAncestor(policy: string, page: string): string {
+  return policy.split(",").map((one) => one.split(";").map((directive) => {
+    const words = directive.trim().split(/\s+/);
+    if (words[0]?.toLowerCase() !== "frame-ancestors") return directive;
+    const sources = words.slice(1).map((word) => word.toLowerCase());
+    return sources.includes("'self'") && !sources.includes(page.toLowerCase()) ? `${directive.trimEnd()} ${page}` : directive;
+  }).join(";")).join(",");
+}
+
+/**
+ * The headers of a response: the connection's own are the proxy's. `page` is the Phone page's origin: a policy that keeps the response to frames of its own origin
+ * gains it (`withPageAsAncestor`), and `X-Frame-Options` is then dropped, since it can name no origin and would keep the page out of the phone's tab view.
+ */
+export function downstreamHeaders(headers: Iterable<[string, string]>, port: number, origin: string, page?: string): Headers {
   const out = new Headers();
   const listed = [...headers];
   const named = connectionNames(listed);
+  let widened = false;
   for (const [name, value] of listed) {
     const lower = name.toLowerCase();
     if (hopByHop.has(lower) || named.has(lower)) continue;
+    if (lower === "content-security-policy" && page) {
+      const policy = withPageAsAncestor(value, page);
+      widened = widened || policy !== value;
+      out.set(name, policy);
+      continue;
+    }
     out.set(name, lower === "location" ? rewriteLocation(value, port, origin) : value);
   }
+  if (widened) out.delete("x-frame-options");
   return out;
 }
 

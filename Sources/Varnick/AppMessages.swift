@@ -4,7 +4,8 @@ import VarnickPeer
 
 // App messages (option 02 of `apps-cant-message-their-session`), the running Varnick's half: a custom app's server hands Varnick a text for the Claude session its
 // pane was split from, by the command `VARNICK_APP_MESSAGE` names, and Varnick queues it as `send` does. What the text is, the user's word, a request or a guest's
-// note, is Varnick's finding from the door it came in by (which process holds the other end of the connection the page's request used), never the app's. The rules
+// note, is Varnick's finding from the door it came in by (which process holds the other end of the connection the page's request used), never the app's; from the
+// user's door it is the user's word for Scratch from Varnick's catalog with no switch, and for any other app only once the user marked it (ADR 0059). The rules
 // and the page's words are `AppMessage` (Packages/VarnickPeer), checked by `make check-messages`; the rules are in docs/agents/where-it-breaks.md, Messages between
 // sessions.
 
@@ -106,7 +107,7 @@ enum AppMessageCommand {
 
 // MARK: The marks
 
-/// An app that has sent a message on this Mac: what Settings › Apps lists, with the switch Speaks for me.
+/// An app that has sent a message on this Mac. Settings › Apps lists it with the switch Speaks for me, unless it speaks for the user with no switch (`speaksByDefault`).
 struct AppMessenger: Codable, Equatable, Identifiable {
     /// Where the app lives, links resolved: the mark belongs to the folder, never the name, so a project's app also called Scratch is another app and unmarked.
     var folder: String
@@ -136,6 +137,11 @@ struct AppMessenger: Codable, Equatable, Identifiable {
         }
     }
 
+    /// Varnick's own installed copy of a catalog app that speaks for the user with no switch (Scratch; ADR 0059): never listed, and a mark of it means nothing.
+    var speaksByDefault: Bool {
+        AppMessage.speaksByDefault(installedCatalogCopy: kind == .catalog, folderName: (folder as NSString).lastPathComponent)
+    }
+
     init(app: CustomApp, at date: Date) {
         folder = Self.folder(of: app)
         name = app.name
@@ -149,9 +155,13 @@ struct AppMessenger: Codable, Equatable, Identifiable {
 }
 
 extension Settings {
-    /// An app sent, or tried to send, a message: it is listed from now on, so the user can mark it before the first one gets through.
-    func noteAppMessaged(_ app: CustomApp, at date: Date = Date()) {
-        let entry = AppMessenger(app: app, at: date)
+    /// An app sent, or tried to send, a message: it is listed from now on, so the user can mark it before the first one gets through. An app that speaks with no switch
+    /// is not listed, and what an earlier build or an app of the user's in that folder left is dropped: a row whose switch does nothing would mislead.
+    func noteAppMessaged(_ entry: AppMessenger) {
+        if entry.speaksByDefault {
+            if appsThatMessaged.contains(where: { $0.folder == entry.folder }) || appsSpeakingForMe.contains(entry.folder) { forgetMessenger(folder: entry.folder) }
+            return
+        }
         if let index = appsThatMessaged.firstIndex(where: { $0.folder == entry.folder }) {
             // Its name and where it lives are read again each time, so a rename shows at once.
             appsThatMessaged[index] = entry
@@ -171,6 +181,11 @@ extension Settings {
     func forgetMessenger(folder: String) {
         appsThatMessaged.removeAll { $0.folder == folder }
         appsSpeakingForMe.removeAll { $0 == folder }
+    }
+
+    /// Launch: drops the row and the mark a build before ADR 0059 stored for an app that now speaks with no switch (Scratch). Nothing is written when there is none.
+    func forgetAppsSpeakingByDefault() {
+        for entry in appsThatMessaged where entry.speaksByDefault { forgetMessenger(folder: entry.folder) }
     }
 }
 
@@ -358,11 +373,12 @@ final class AppMessageAccess {
         rates = rates.filter { open.contains($0.key) }
         let on = Settings.shared.messagesBetweenSessions
 
-        // The folder the running server was started from, against the folder the pane's app resolves to now: only when they are one is this the app that can be listed and
-        // marked. A restored pane can find another app of the same folder name than the one whose server it reconnected to.
-        let resolvedFolder = AppMessenger.folder(of: app)
+        // The folder the running server was started from, against the folder the pane's app resolves to now: only when they are one is this the app that speaks by default
+        // or can be listed and marked. A restored pane can find another app of the same folder name than the one whose server it reconnected to.
+        let messenger = AppMessenger(app: app, at: Date())
+        let resolvedFolder = messenger.folder
         // Listed from the first attempt on, whether or not the switch is on, so the user can mark an app that was refused for a reason they can fix.
-        if appSession.record.appFolder == resolvedFolder { Settings.shared.noteAppMessaged(app) }
+        if appSession.record.appFolder == resolvedFolder { Settings.shared.noteAppMessaged(messenger) }
 
         // The door, off the main actor, only when there is a text to place.
         var holder = AppMessage.Holder.noConnection
@@ -374,8 +390,9 @@ final class AppMessageAccess {
             // The app pane may have closed while the look ran.
             guard model.tabs.contains(where: { $0.sessions.contains { $0.id == appID } }) else { throw AppMessageFailure.noAppPane }
         }
-        let marked = AppMessage.isMarked(savedFolder: appSession.record.appFolder, resolvedFolder: resolvedFolder, markedFolders: Settings.shared.appsSpeakingForMe)
-        let kind = AppMessage.kind(marked: marked, guestFlag: request.guest == true, holder: holder)
+        let speaks = AppMessage.speaksForUser(savedFolder: appSession.record.appFolder, resolvedFolder: resolvedFolder, byDefault: messenger.speaksByDefault,
+                                              markedFolders: Settings.shared.appsSpeakingForMe)
+        let kind = AppMessage.kind(speaksForUser: speaks, guestFlag: request.guest == true, holder: holder)
 
         let splitFrom = appSession.record.splitFrom
         let receiverSession = splitFrom.flatMap { id in

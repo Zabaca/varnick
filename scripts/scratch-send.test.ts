@@ -6,7 +6,7 @@ import http from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cameThroughCloudflare, hasOwnHost, isCrossSite, sendMiddleware, sendPath } from "../apps/scratch/send";
+import { cameThroughCloudflare, frameHeaders, hasOwnHost, isCrossSite, isPagesOwn, ownFramesOnly, sendMiddleware, sendPath } from "../apps/scratch/send";
 
 const folder = mkdtempSync(join(tmpdir(), "scratch-send-"));
 const standIn = join(folder, "varnick-stand-in");
@@ -106,6 +106,31 @@ describe("the guards", () => {
     expect(isCrossSite("same-origin")).toBe(false);
     expect(isCrossSite(undefined)).toBe(false);
   });
+  test("a request is the page's own when a browser says same-origin, or, with no fetch-site at all, when its Origin is this server's", () => {
+    expect(isPagesOwn("same-origin", undefined, 5000)).toBe(true);
+    expect(isPagesOwn(undefined, "http://127.0.0.1:5000", 5000)).toBe(true);
+    expect(isPagesOwn(undefined, "http://localhost:5000", 5000)).toBe(true);
+    expect(isPagesOwn(undefined, undefined, 5000)).toBe(false);
+    expect(isPagesOwn(undefined, "http://localhost:5001", 5000)).toBe(false);
+    expect(isPagesOwn(undefined, "https://localhost:5000", 5000)).toBe(false);
+    expect(isPagesOwn(undefined, "https://evil.example", 5000)).toBe(false);
+    expect(isPagesOwn(undefined, "null", 5000)).toBe(false);
+    expect(isPagesOwn(undefined, ["http://localhost:5000", "http://localhost:5000"], 5000)).toBe(false);
+  });
+  test("a browser's fetch-site decides alone: an Origin of this server's doesn't make another site's request the page's", () => {
+    expect(isPagesOwn("same-site", "http://localhost:5000", 5000)).toBe(false);
+    expect(isPagesOwn("cross-site", "http://127.0.0.1:5000", 5000)).toBe(false);
+    expect(isPagesOwn("none", "http://localhost:5000", 5000)).toBe(false);
+    expect(isPagesOwn(["same-origin", "same-origin"], undefined, 5000)).toBe(false);
+  });
+  test("every answer keeps the page to frames of its own origin", () => {
+    expect(frameHeaders).toEqual({ "content-security-policy": "frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN" });
+    const set: Record<string, string> = {};
+    let went = false;
+    ownFramesOnly()({} as never, { setHeader: (name: string, value: string) => (set[name] = value) } as never, () => (went = true));
+    expect(set).toEqual(frameHeaders);
+    expect(went).toBe(true);
+  });
   test("what Cloudflare adds is told by a cf- header or its name in cdn-loop", () => {
     expect(cameThroughCloudflare({ "cf-connecting-ip": "203.0.113.9" })).toBe(true);
     expect(cameThroughCloudflare({ "cf-ray": "abc" })).toBe(true);
@@ -153,13 +178,36 @@ describe("the route", () => {
     expect(() => args()).toThrow();
   });
 
-  test("a request with no fetch-site header (a script) is passed on, and Varnick finds it is no screen of the user's", async () => {
+  test("a request with no fetch-site header and no Origin (a script that says nothing of itself) is passed on as a guest's", async () => {
     forgetWritten();
     const headers: Record<string, string> = { ...own() };
     delete headers["sec-fetch-site"];
     const reply = await ask("POST", sendPath, headers, JSON.stringify({ text: "x" }));
     expect(reply.status).toBe(200);
-    expect(args()).toContain("--app-message");
+    expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1 --guest`);
+  });
+
+  test("with no fetch-site header, an Origin that is this server's (a browser too old to send one; the proxy writes localhost) is the page's own, and any other is a guest's", async () => {
+    const bare: Record<string, string> = { ...own() };
+    delete bare["sec-fetch-site"];
+    for (const origin of [`http://127.0.0.1:${port}`, `http://localhost:${port}`]) {
+      forgetWritten();
+      const reply = await ask("POST", sendPath, { ...bare, origin }, JSON.stringify({ text: "yes" }));
+      expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1`);
+    }
+    for (const origin of ["https://evil.example", `http://localhost:${port + 1}`, "null"]) {
+      forgetWritten();
+      const reply = await ask("POST", sendPath, { ...bare, origin }, JSON.stringify({ text: "yes" }));
+      expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1 --guest`);
+    }
+  });
+
+  test("the page's own post, through the proxy's rewritten host too, is never passed on as a guest's", async () => {
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`]) {
+      forgetWritten();
+      const reply = await ask("POST", sendPath, { ...own(), host }, JSON.stringify({ text: "yes" }));
+      expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1`);
+    }
   });
 
   test("only a POST sends, and any other path is not the route's", async () => {

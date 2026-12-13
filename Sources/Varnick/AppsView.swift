@@ -173,7 +173,8 @@ private struct CatalogAppRow: View {
 }
 
 /// Apps that message sessions (option 02 of `apps-cant-message-their-session`): every app that has sent a message on this Mac, each with the one switch that makes what is
-/// typed in it the user's own words. Only this switch sets the mark: no manifest key, request or tool can.
+/// typed in it the user's own words. Only this switch sets the mark: no manifest key, request or tool can. Scratch from Varnick's catalog has no row: it speaks for the
+/// user with no switch (ADR 0059), which the section's text says, so the list holds only the other apps and is often empty.
 private struct MessengersSection: View {
     @ObservedObject private var settings = Settings.shared
 
@@ -181,12 +182,12 @@ private struct MessengersSection: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Apps that message sessions").font(.system(size: 13, weight: .medium))
-                Text("An app is listed once it has tried to send text to the session beside it, and that text goes to Anthropic with the session. Speaks for me makes what is typed in the app, on this Mac or from your phone and Macs, arrive as your own words, approvals included, so the session may act on it without asking; off, it arrives as a request, and anything through a share link is never yours. See Anthropic, through Messages between sessions in docs/privacy-and-security.md.")
+                Text("Scratch, Varnick's own app, speaks for you with no switch: what its page sends, on this Mac or from your phone and Macs, reaches the session beside it as your own words, approvals included, so the session may act on it without asking. Any other app is listed here once it has tried to send, and its text arrives as a request until you turn Speaks for me on for it. Anything through a share link is never yours, and all of it goes to Anthropic with the session. See Anthropic, through Messages between sessions in docs/privacy-and-security.md.")
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
             if settings.appsThatMessaged.isEmpty {
-                Text("No app has sent a message yet.")
+                Text("No other app has tried to send a message yet.")
                     .font(.system(size: 11.5)).foregroundStyle(.tertiary)
                     .padding(.horizontal, 14).padding(.bottom, 8)
             }

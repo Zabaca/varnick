@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Device, WhoisNode } from "./checks";
 import {
   aimOf, aimsOf, buildStatus, checkProxyFetch, checkProxyHost, decideProxyCaller, downstreamHeaders, notes, parseSelfAddresses, parseServePorts,
-  certificateFailure, operatorCommand, planPorts, proxiedAddress, rewriteLocation, upstreamHeaders, type PortFacts,
+  certificateFailure, operatorCommand, planPorts, proxiedAddress, rewriteLocation, upstreamHeaders, withPageAsAncestor, type PortFacts,
 } from "./proxy";
 
 const ID = "5f0f3a4e-2b6e-4c0a-9d58-0a2f6f8d1c11";
@@ -306,6 +306,47 @@ describe("what is rewritten", () => {
     expect(out.get("set-cookie")).toBe("a=b");
     expect(out.get("location")).toBe(`${ORIGIN}/x`);
     expect(out.has("transfer-encoding")).toBe(false);
+  });
+});
+
+describe("who may frame a proxied page", () => {
+  const PAGE = "https://mac-mini.example.ts.net:8444";
+
+  test("a policy that keeps a page to its own origin's frames gains the Phone page's origin, and nothing else changes", () => {
+    expect(withPageAsAncestor("frame-ancestors 'self'", PAGE)).toBe(`frame-ancestors 'self' ${PAGE}`);
+    expect(withPageAsAncestor("default-src 'self'; frame-ancestors 'self'; img-src *", PAGE)).toBe(`default-src 'self'; frame-ancestors 'self' ${PAGE}; img-src *`);
+    expect(withPageAsAncestor("Frame-Ancestors 'SELF'", PAGE)).toBe(`Frame-Ancestors 'SELF' ${PAGE}`);
+    expect(withPageAsAncestor("img-src *, frame-ancestors 'self'", PAGE)).toBe(`img-src *, frame-ancestors 'self' ${PAGE}`);
+  });
+
+  test("a policy that frames nowhere, names other framers only, already names the page or says nothing of frames is the app's own", () => {
+    for (const policy of ["frame-ancestors 'none'", "frame-ancestors https://other.example", `frame-ancestors 'self' ${PAGE}`, "default-src 'self'", ""]) {
+      expect(withPageAsAncestor(policy, PAGE)).toBe(policy);
+    }
+  });
+
+  test("a response's policy is widened for the Phone page and its X-Frame-Options dropped with it, whichever comes first", () => {
+    for (const headers of [
+      [["Content-Security-Policy", "frame-ancestors 'self'"], ["X-Frame-Options", "SAMEORIGIN"]],
+      [["X-Frame-Options", "SAMEORIGIN"], ["Content-Security-Policy", "frame-ancestors 'self'"]],
+    ] as [string, string][][]) {
+      const out = downstreamHeaders(headers, 5173, ORIGIN, PAGE);
+      expect(out.get("content-security-policy")).toBe(`frame-ancestors 'self' ${PAGE}`);
+      expect(out.has("x-frame-options")).toBe(false);
+    }
+  });
+
+  test("an X-Frame-Options with no such policy beside it, or with one that isn't widened, stays", () => {
+    expect(downstreamHeaders([["X-Frame-Options", "DENY"]], 5173, ORIGIN, PAGE).get("x-frame-options")).toBe("DENY");
+    const none = downstreamHeaders([["Content-Security-Policy", "frame-ancestors 'none'"], ["X-Frame-Options", "DENY"]], 5173, ORIGIN, PAGE);
+    expect(none.get("content-security-policy")).toBe("frame-ancestors 'none'");
+    expect(none.get("x-frame-options")).toBe("DENY");
+  });
+
+  test("with no Phone page origin given, nothing is touched", () => {
+    const out = downstreamHeaders([["Content-Security-Policy", "frame-ancestors 'self'"], ["X-Frame-Options", "SAMEORIGIN"]], 5173, ORIGIN);
+    expect(out.get("content-security-policy")).toBe("frame-ancestors 'self'");
+    expect(out.get("x-frame-options")).toBe("SAMEORIGIN");
   });
 });
 
