@@ -20,7 +20,7 @@ Slice 1 of option 01 of `tabs-tied-to-one-window`, accepted by the user on 2026-
 
 ## Consequences
 
-- **Every shortcut acts on the key window's tab,** and the monitors in `main.swift` act on the window an event came in. A path that tests `event.window === panel` is wrong for a window.
+- **Every shortcut acts on the key window's tab,** and the monitors in `AppDelegate+Launch.swift` act on the window an event came in. A path that tests `event.window === panel` is wrong for a window.
 - **A restart brings every window back, and starts the panes of the tabs they show,** attached again in zmx rather than started over.
 - **An older build ignores the saved windows,** and its first save drops them: going back puts every tab in the panel and loses the arrangement.
 - **Unproven by running when this was written:** the display UUIDs and the unplug, a Chromium page surviving the move between windows, and whether macOS's own window cycling shortcut reaches the app before the key monitor.
