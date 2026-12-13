@@ -1,0 +1,157 @@
+import Carbon
+import Combine
+import VarnickPeer
+import SwiftUI
+
+// Opening and resuming sessions and recent tabs, here or on a paired Mac.
+extension LauncherModel {
+    /// Resumes one conversation in a new one-pane tab, which holds it from then on (`noteHistories`). One on a paired Mac is resumed there
+    /// (`resumeOnPeer`). Only for a conversation that belongs to no tab: otherwise opening it opens its tab (`openTab`).
+    func resume(_ record: SessionRecord) {
+        claudeError = nil
+        if let host = record.host { return resumeOnPeer(conversation: record.conversationID, on: host, folder: record.directory,
+                                                       title: record.title, agent: record.agent) }
+        addTab(PaneNode(session: makeSession(record, resuming: true, query: "")), name: store.tabName(ofSession: record.conversationID))
+    }
+
+    /// Whether a closed tab is marked done, here (it is in Completed) or by its host.
+    func isDone(_ tab: TabRecord) -> Bool {
+        tab.completedAt != nil || completed.contains { $0.id == tab.id }
+    }
+
+    /// ↩ on a closed tab in Recent: it comes back whole, here or on its Mac (`reopen`), and leaves Recent and the ended cards. One still in
+    /// Completed is reopened from there (`openCompleted`), and a paired Mac's mark on it comes off.
+    func openRecent(_ tab: TabRecord) {
+        recent.removeAll { $0.id == tab.id }
+        if completed.contains(where: { $0.id == tab.id }) { return openCompleted(tab.id) }
+        ended.removeAll { $0.id == tab.id }
+        if let host = tab.host, tab.completedAt != nil {
+            noteActed(on: tab.id)
+            sendDone(tab.id, on: host, mark: false)
+        }
+        reopen(tab)
+        saveSessions()
+    }
+
+    /// ↩ on an ended session of a paired Mac, from Recent or from search. If a pane here has the
+    /// conversation, that pane is shown; if it is open on the Mac, it opens on the card
+    /// (`openPeerSession`); else the Mac's Varnick is asked to start `claude --resume` on it, in a
+    /// pane here that shows what it answers (the card of any session being started there), and the
+    /// user is in control. Always the user's own action: `ClaudeSession.resumesOnPeer` is what tells
+    /// the pane to ask for it, and nothing that runs by itself sets it.
+    func resumeOnPeer(conversation: String, on host: String, folder: String, title: String, agent: String?) {
+        for tab in tabs {
+            if let pane = tab.sessions.first(where: { $0.isClaude && $0.record.conversationID == conversation }) {
+                activate(tab)
+                return tab.focus(pane)
+            }
+        }
+        if let row = peerOpenRows.first(where: { Zmx.sameID($0.peer.id, host) && Self.conversation(of: $0.info) == conversation }) {
+            return openPeerSession(row)
+        }
+        // A fresh id for the pane and its zmx session there, which have nothing to do with the old one.
+        var record = SessionRecord(id: UUID(), prompt: "", title: title, directory: folder, startedAt: Date(), lastUsed: Date())
+        record.agent = agent
+        record.conversation = conversation
+        record.host = host
+        // A resume later passes it again, as a local one does; this Mac starts it, so this Mac's setting.
+        record.skipPermissions = Settings.shared.skipPermissions
+        // It is open again: out of the closed tabs the host listed, and a tab left with none is no longer closed.
+        peerRecent[host] = peerRecent[host]?.compactMap { entry in
+            var entry = entry
+            entry.sessions.removeAll { $0.conversation == conversation }
+            return entry.sessions.isEmpty ? nil : entry
+        }
+        let session = makeSession(record, resuming: true, query: "")
+        session.resumesOnPeer = true
+        addTab(PaneNode(session: session), awaitsHostTab: true).inControl = true
+    }
+
+    /// The conversation a session open on a peer is on: its own id until /clear or /resume moves it.
+    static func conversation(of info: PeerOpenSession) -> String? {
+        info.conversation ?? Zmx.paneID(info.session)?.uuidString.lowercased()
+    }
+
+    /// Conversations a pane on this Mac is on now.
+    var openHere: Set<String> {
+        Set(tabs.flatMap(\.sessions).filter(\.isClaude).map(\.record.conversationID))
+    }
+
+    /// Conversations a pane is on now, or a paired Mac has open, which a session row is marked open for.
+    var openConversations: Set<String> {
+        openHere.union(listedSessions().compactMap(Self.conversation(of:)))
+    }
+
+    /// ↩ on a match, a session or the row of its tab: the tab opens (`openTab`). A session no tab is known for is resumed in a new one-pane
+    /// tab, which holds it from then on. Says what it did, for a session's `find_open` to report.
+    @discardableResult
+    func openMatch(_ result: SearchResult) -> FoundOpening {
+        claudeError = nil
+        if result.isTab {
+            // The best match of the tab is the one to resume if the tab has gone.
+            guard let tab = result.tab else { return .nothing }
+            return openTab(tab, matching: bestMatch(of: result))
+        } else if let tab = result.tab {
+            return openTab(tab, matching: result)
+        } else {
+            return resumeSession(result)
+        }
+    }
+
+    /// The tab that holds a match: shown if it is open here, opened as a paired Mac's if it is open there, else reopened from Completed,
+    /// Recent or the ended cards. One with no record left resumes the matching session alone, in a new tab.
+    private func openTab(_ ref: TabRef, matching result: SearchResult?) -> FoundOpening {
+        if let tab = tabs.first(where: { $0.matches(ref) }) {
+            activate(tab)
+            if let result, let pane = tab.claudeSessions.first(where: { $0.record.conversationID.lowercased() == result.sessionID.lowercased() }) {
+                tab.focus(pane)
+            }
+            return .broughtUp
+        }
+        if let host = ref.host, let open = peerListTabs.first(where: { $0.peer.id == host && $0.id == ref.id }) {
+            openPeerTab(open)
+            return .openedOnCards
+        }
+        // An ended or Completed copy has the layout the tab closed with; a paired Mac's Recent entry has only what the host listed.
+        if completed.contains(where: { $0.matches(ref) }) {
+            openCompleted(ref.id)
+            return .reopened
+        }
+        if ended.contains(where: { $0.matches(ref) }) {
+            openEnded(ref.id)
+            return .reopened
+        }
+        if let closed = allRecent.first(where: { $0.matches(ref) }) {
+            openRecent(closed)
+            return .reopened
+        }
+        if let result { return resumeSession(result) }
+        return .nothing
+    }
+
+    /// A session no tab opens: switches to the pane that has it, else resumes it in a new tab from a record made from the search row (its
+    /// url is the folder). One on a paired Mac is resumed there.
+    private func resumeSession(_ result: SearchResult) -> FoundOpening {
+        let id = result.sessionID
+        for tab in tabs {
+            if let pane = tab.sessions.first(where: { $0.isClaude && $0.record.conversationID == id }) {
+                activate(tab)
+                tab.focus(pane)
+                return .broughtUp
+            }
+        }
+        if let host = result.host {
+            resumeOnPeer(conversation: id, on: host, folder: result.url, title: result.title,
+                         agent: store.agent(ofSession: id, host: host))
+            return .resumedOnPeer
+        }
+        var record = Self.newRecord(prompt: "", directory: result.url)
+        record.title = result.title
+        record.agent = store.agent(ofSession: id, directory: result.url)
+        record.conversation = id
+        // A run's conversation found in search keeps what a run has: its MCP server lists `notify` alone, and its permissions.
+        applyRunFields(to: &record)
+        resume(record)
+        return .resumed
+    }
+}

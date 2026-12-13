@@ -3,7 +3,7 @@ import Carbon
 
 // `keys` (Panel access, ADR 0031, option 02 of `sessions-cant-read-or-drive-varnick`): text and key combos pressed into Varnick's own key
 // path. Each is made as a key event for the panel's window and handed to `NSApp.sendEvent`, which runs it through the panel's key monitor
-// (`main.swift`), the view's handler and the first responder, as a key of the user's goes. No `CGEvent` is made and no permission is
+// (`AppDelegate+Launch.swift`), the view's handler and the first responder, as a key of the user's goes. No `CGEvent` is made and no permission is
 // involved; the event reaches no other app. What is checked, and why, is in where-it-breaks.md, Panel access.
 
 /// How many of a call's characters and keys.
