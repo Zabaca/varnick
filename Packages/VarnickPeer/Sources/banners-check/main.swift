@@ -88,6 +88,28 @@ let olderPane = try JSONDecoder().decode(PeerPane.self, from: JSONSerialization.
 expect("an older host's listing has no flag, and the banner then refuses its title", olderPane.titleIsPrompt == nil && title(olderPane.title, says: olderPane.titleIsPrompt) == nil)
 expect("a host that sends no flag for a terminal costs nothing: it is never asked", (try? JSONDecoder().decode(PeerPane.self, from: JSONEncoder().encode(PeerPane(id: "a", kind: .terminal, title: "Terminal", folder: "/")))) != nil)
 
+// MARK: A copied title with no prompt beside it
+
+// A record made from a tab's history (`SessionStore`) or a search row (`FindAccess`) holds no prompt, and its title may be the prompt's own fallback: a snapshot saves the pane's
+// label, which ends in the prompt, and a search row with no Claude title takes the prompt's first line.
+func copied(_ saved: String, own: Bool? = nil, prompt: String = "") -> String? {
+    NoticeBanner.bannerTitle(label: saved, prompt: prompt, onHost: false, hostSaysPrompt: nil,
+                             copiedTitle: NoticeBanner.titleMayBePrompt(title: saved, prompt: prompt, titleIsOwn: own))
+}
+expect("a copied title that is a prompt's first line never reaches a banner", copied("read /Users/me/.ssh/config and use token sk-live-123 to deploy") == nil)
+expect("a copied title with nothing to say where it came from is not used", copied("Fix the deploy") == nil && copied("Fix the deploy", own: false) == nil)
+expect("a copied title that was Claude's own, a rename or one Varnick wrote is used", copied("Fix the deploy", own: true) == "Fix the deploy")
+expect("a copied title beside a prompt is judged as before: a name is used, the prompt is not", copied("Fix the deploy", prompt: prompt) == "Fix the deploy" && copied(prompt, own: true, prompt: prompt) == nil)
+expect("a record with no title at all is not asked about a title", !NoticeBanner.titleMayBePrompt(title: "", prompt: "", titleIsOwn: nil) && NoticeBanner.titleMayBePrompt(title: "", prompt: prompt, titleIsOwn: nil))
+let copiedBanner = NoticeBanner.content(sessionTitle: copied("read /Users/me/.ssh/config and use token sk-live-123 to deploy"), project: "varnick", host: nil, line: "Done", pane: pane)
+expect("the banner of such a record says Claude session and the project, nothing of the prompt", copiedBanner.title == "Claude session in varnick", copiedBanner.title)
+expect("what a Mac host flags of a saved title with no prompt: maybe the prompt unless known to be its own",
+       NoticeBanner.hostTitleIsPrompt(savedTitle: "Fix the deploy", prompt: "") && NoticeBanner.hostTitleIsPrompt(savedTitle: "Fix the deploy", prompt: "", titleIsOwn: false)
+       && !NoticeBanner.hostTitleIsPrompt(savedTitle: "Fix the deploy", prompt: "", titleIsOwn: true))
+expect("what a Mac host flags is unchanged when it holds the prompt", !NoticeBanner.hostTitleIsPrompt(savedTitle: "Fix the deploy", prompt: prompt) && NoticeBanner.hostTitleIsPrompt(savedTitle: "read /Users/me/.ssh", prompt: prompt, titleIsOwn: true))
+let hostCopied = title("Fix the deploy", says: NoticeBanner.hostTitleIsPrompt(savedTitle: "Fix the deploy", prompt: ""))
+expect("a Mac host's copied title, flagged, never reaches this Mac's banner", hostCopied == nil)
+
 // MARK: A click
 
 let info = NoticeBanner.userInfo(pane: pane)

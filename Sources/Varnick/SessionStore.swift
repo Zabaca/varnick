@@ -59,6 +59,11 @@ struct SessionRecord: Codable, Identifiable, Equatable {
     /// older host) counts as the prompt where a title could reach a lock screen (`NoticeBanner.bannerTitle`).
     var hostTitleIsPrompt: Bool?
 
+    /// Whether `title` is one that is never the prompt: Claude Code's own title, a /rename name or one Varnick wrote, as `ClaudeSession.snapshot` knew it when it saved the record.
+    /// Optional: nil (a record made from a tab's history or a search row, or saved by an older build) means unknown, which with no prompt to compare counts as maybe the prompt
+    /// where a title could reach a lock screen (`NoticeBanner.titleMayBePrompt`).
+    var titleIsOwn: Bool?
+
     /// The peer that asked this Mac to start the session, written when the host creates it. It survives
     /// zmx losing the session (a reboot), so a session the host starts again is labelled with its
     /// real origin; the zmx label (`varnick-origin`) is what `end` reads. Nil: this Mac started it.
@@ -535,6 +540,7 @@ struct SessionStore {
                     guard var id = UUID(uuidString: past.conversation), let lead = tab.leading else { continue }
                     while !used.insert(id).inserted { id = id.next }
                     let when = oldest.addingTimeInterval(-TimeInterval(offset + 1))
+                    // No prompt and a title copied from the history, which may be a prompt fallback: `titleIsOwn` stays nil (`NoticeBanner.titleMayBePrompt`).
                     var record = SessionRecord(id: id, prompt: "", title: past.title ?? "", directory: past.folder ?? lead.directory,
                                                startedAt: when, lastUsed: when)
                     record.conversation = past.conversation
