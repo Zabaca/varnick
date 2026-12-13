@@ -387,6 +387,8 @@ final class LauncherModel: ObservableObject {
     static let promptHeight: CGFloat = 64
     /// The one line under a bare search field on a first launch (`showsFirstRunHint`).
     static let firstRunHintHeight: CGFloat = 34
+    /// The welcome card under a bare search field (`showsWelcome`, `WelcomeCard`): fixed, as its view's frame is.
+    static let welcomeHeight: CGFloat = 268
     static let claudeHeaderHeight: CGFloat = 36
     static let claudeTerminalHeight: CGFloat = 540
     static let settingsHeight: CGFloat = 600
@@ -481,6 +483,7 @@ final class LauncherModel: ObservableObject {
             if !results.isEmpty { return Self.searchHeight + 1 + Self.resultsHeight + 1 + Self.footerHeight }
             return Self.searchHeight + 1 + Self.emptyHeight   // "No results", or the hint under a bare `?`
         case .sessions:
+            if showsWelcome { return Self.searchHeight + 1 + Self.welcomeHeight }
             guard showsSessionList else { return Self.searchHeight + (showsFirstRunHint ? 1 + Self.firstRunHintHeight : 0) }
             let headers = (shownTabs.isEmpty ? 0 : 1) + Set(peerListTabs.map(\.peer.id)).count + (shownRecent.isEmpty ? 0 : 1)
             return Self.searchHeight + 1 + CGFloat(headers) * Self.sessionHeaderHeight
@@ -715,6 +718,74 @@ final class LauncherModel: ObservableObject {
 
     /// The line itself, with the hotkey as it is set now.
     var firstRunHint: String { FirstRun.hint(hotkey: Settings.shared.combo(.toggleLauncher)?.label) }
+
+    // MARK: Welcome card
+
+    /// The welcome card is up until Got it dismisses it for good: stored not dismissed at a first run only (`Settings.storeWelcomeAtLaunch`, `FirstRun.welcomeAtLaunch`), and brought back
+    /// by the status menu's Welcome to Varnick. A step's button puts it away for this launch only (`closeWelcomeForNow`); only a dismissal is saved.
+    @Published private(set) var welcomeOpen = Settings.shared.welcomeDismissed == false
+    /// Why the last step on the card didn't go ahead.
+    @Published private(set) var welcomeNote: String?
+
+    /// The card shows under a bare search field, in place of the list and the hint (and the list takes no key meanwhile: `move`, `openSelected`); typing a query shows what it
+    /// searches and clearing it brings the card back.
+    var showsWelcome: Bool { mode == .sessions && welcomeOpen }
+
+    func showWelcome() {
+        welcomeNote = nil
+        welcomeOpen = true
+    }
+
+    /// One click, for good: the card is gone from every later launch until the menu brings it back.
+    func dismissWelcome() {
+        welcomeNote = nil
+        welcomeOpen = false
+        Settings.shared.welcomeDismissed = true
+    }
+
+    /// A step's button does the thing and puts the card away until the next launch: it is dismissed for good only by Got it.
+    private func closeWelcomeForNow() {
+        welcomeNote = nil
+        welcomeOpen = false
+    }
+
+    func runWelcomeStep(_ step: FirstRun.WelcomeStep) {
+        let over = overlaySurface
+        closeWelcomeForNow()
+        switch step {
+        case .claude:
+            startClaude()
+        case .board:
+            toggleBoard(from: overlayAnchor)
+        case .split:
+            withTabUnder(over) { [weak self] in self?.askSplit(.sideBySide) } failed: { [weak self] in
+                // Nothing came up to split: the launcher comes back with the card and says so.
+                guard let self, !self.cardIsUp else { return }
+                self.welcomeNote = FirstRun.welcomeSplitFailed
+                self.welcomeOpen = true
+                self.openSearchOverlay(over: self.overlayAnchor)
+            }
+        case .scratch:
+            // Scratch is turned on by its switch in Settings › Apps and not from here: its page says what the first opening fetches (Vite from the npm registry), that an app runs with the
+            // user's rights and that Scratch's pages count as the user's own words, which a click on this card must not stand in for.
+            UserDefaults.standard.set(SettingsSection.apps.rawValue, forKey: "settingsSection")
+            toggleSettings(from: over ?? overlayAnchor)
+        }
+    }
+
+    /// Runs `then` once a tab is on screen in the window that has the keyboard: the one under the launcher when it shows a tab (the launcher closes over it), else a new Claude pane. A
+    /// window made for it takes the keyboard a moment later, so this asks again for up to two seconds, and runs `failed` if none came.
+    private func withTabUnder(_ surface: TabSurface?, then: @escaping () -> Void, failed: @escaping () -> Void) {
+        if surface?.shown == nil { startClaude() } else { closeSearchOverlay(keying: surface) }
+        Task { @MainActor [weak self] in
+            for _ in 0..<20 {
+                guard let self else { return }
+                if self.showsTerminal, self.activeTab != nil { return then() }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            failed()
+        }
+    }
     var shownRecent: ArraySlice<TabRecord> { allRecent.prefix(Self.recentShown) }
 
     /// Rebuilds `allRecent` from this Mac's Recent and the paired Macs': newest first, one entry per tab under the host's id. A tab open
@@ -1204,7 +1275,7 @@ final class LauncherModel: ObservableObject {
         case .spaces:
             commandSelection = max(0, min(spaceRows.count - 1, commandSelection + delta))
         case .sessions:
-            if showsSessionList { sessionSelection = max(0, min(sessionListCount - 1, sessionSelection + delta)) }
+            if showsSessionList, !showsWelcome { sessionSelection = max(0, min(sessionListCount - 1, sessionSelection + delta)) }
         case .search:
             guard !results.isEmpty else { return }
             selection = max(0, min(results.count - 1, selection + delta))
@@ -1212,6 +1283,8 @@ final class LauncherModel: ObservableObject {
     }
 
     func openSelected() {
+        // The list is hidden under the welcome card, and ↩ is not for a row nobody can see.
+        if showsWelcome { return }
         if showsSessionList {
             let peerTabs = peerListTabs, shown = shownTabs
             if shown.indices.contains(sessionSelection) {

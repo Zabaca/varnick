@@ -167,6 +167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // First, before anything can run the run loop: the gate's count of runs must start here, since zebkit traps if it starts inside one.
         RunLoopGate.install()
         Self.onTerminate()
+        // Before `storeSkipPermissionsIfAbsent`, whose key is one of the two things that tell an earlier install (`FirstRun.welcomeAtLaunch`).
+        Settings.storeWelcomeAtLaunch()
         Settings.storeSkipPermissionsIfAbsent()
         Settings.storeTextGenerationIfAbsent()
         Settings.storeKeepSessionsOn()
@@ -342,6 +344,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         voiceItem = menu.addItem(withTitle: "Start Voice mode", action: #selector(toggleVoiceMode), keyEquivalent: "")
         menu.addItem(withTitle: "Show Transcript", action: #selector(showTranscript), keyEquivalent: "")
         menu.addItem(.separator())
+        // Varnick has no menu bar of its own (an accessory app), so the help is here: the welcome card, brought back.
+        menu.addItem(withTitle: "Welcome to Varnick", action: #selector(showWelcomeFromMenu), keyEquivalent: "")
         updatesItem = menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdatesFromMenu), keyEquivalent: "")
         restartItem = menu.addItem(withTitle: "Restart Varnick", action: #selector(restartFromMenu), keyEquivalent: "")
         menu.delegate = self
@@ -751,6 +755,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc func showFromMenu() { show() }
+
+    /// The welcome card again, over the launcher (`LauncherModel.showWelcome`); the launcher is brought up as Show Varnick does.
+    @objc func showWelcomeFromMenu() {
+        model.showWelcome()
+        show()
+        // With a window open Show Varnick brings the window forward and not the launcher: the card is the launcher's, so it goes over the window that has the keyboard.
+        if !model.overlayLauncher, !model.cardIsUp { model.openSearchOverlay(over: model.overlayAnchor) }
+    }
 
     @objc func toggleListening() { Listener.shared.toggle() }
 

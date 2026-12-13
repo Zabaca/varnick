@@ -334,6 +334,13 @@ final class Settings: ObservableObject {
         get { defaults.bool(forKey: Self.hotkeyUsedKey) }
         set { defaults.set(newValue, forKey: Self.hotkeyUsedKey) }
     }
+    /// Whether the welcome card was dismissed for good (`LauncherModel.showsWelcome`): absent until the first launch decides (`storeWelcomeAtLaunch`). Not published: it only
+    /// decides whether the card is up when the launcher next opens.
+    static let welcomeDismissedKey = "welcomeDismissed"
+    var welcomeDismissed: Bool? {
+        get { defaults.object(forKey: Self.welcomeDismissedKey) as? Bool }
+        set { defaults.set(newValue, forKey: Self.welcomeDismissedKey) }
+    }
     /// Experimental: "Answer with Varnick's own steps (Jev)", off by default and absent reads off. Off, the voice session answers Hey Varnick; on, the
     /// older pipeline does and the voice session is off. It replaced `voiceSessionOn`, never read now: ADR 0042's amendment says why.
     @Published var ownStepsOn: Bool { didSet { defaults.set(ownStepsOn, forKey: Self.ownStepsOnKey) } }
@@ -522,6 +529,15 @@ final class Settings: ObservableObject {
         let defaults = UserDefaults.standard
         guard defaults.object(forKey: skipPermissionsKey) == nil else { return }
         defaults.set(FileManager.default.fileExists(atPath: SessionStore.fileURL.path), forKey: skipPermissionsKey)
+    }
+
+    /// Decides the welcome card at launch (`FirstRun.welcomeAtLaunch`) and stores what it says. An earlier install is told by the sessions file or the `skipPermissions` default
+    /// (`storeSkipPermissionsIfAbsent`, which every earlier launch ran), both read here before that function stores its own: runs first in `applicationDidFinishLaunching`.
+    static func storeWelcomeAtLaunch() {
+        let defaults = UserDefaults.standard
+        let prior = defaults.object(forKey: skipPermissionsKey) != nil || FileManager.default.fileExists(atPath: SessionStore.fileURL.path)
+        let launch = FirstRun.welcomeAtLaunch(dismissed: defaults.object(forKey: welcomeDismissedKey) as? Bool, hasPriorState: prior)
+        if let store = launch.store { defaults.set(store, forKey: welcomeDismissedKey) }
     }
 
     /// Stores `local` once for an install that never chose Text generation but already answers with Gemma (Hey Varnick on, or Gemma

@@ -28,6 +28,58 @@ public enum FirstRun {
         return "The Varnick icon in the menu bar opens Varnick."
     }
 
+    // MARK: The welcome card
+
+    /// What a launch decides about the welcome card (`LauncherModel.showsWelcome`), from the one fact it stores, `dismissed` (nil until decided): whether the person has
+    /// dismissed the card for good. Nothing stored and nothing of an earlier install on this Mac (`hasPriorState`: a saved-sessions file, or the `skipPermissions` default every
+    /// earlier launch stored) is a first run: the card is up, stored as not dismissed. An existing install upgrading is stored as dismissed and never sees it, whatever its
+    /// version: no version number is read. What is already stored stands, and the card stays up until it is dismissed. Nothing leaves the Mac.
+    public struct WelcomeLaunch: Equatable {
+        /// The card is up at this launch.
+        public let up: Bool
+        /// What to store as `dismissed`, nil to leave it as it is.
+        public let store: Bool?
+    }
+
+    public static func welcomeAtLaunch(dismissed: Bool?, hasPriorState: Bool) -> WelcomeLaunch {
+        if let dismissed { return WelcomeLaunch(up: !dismissed, store: nil) }
+        return hasPriorState ? WelcomeLaunch(up: false, store: true) : WelcomeLaunch(up: true, store: false)
+    }
+
+    /// The card's words: a title, two short lines, and the things to try first. Each step is a button that does it (`LauncherModel.runWelcomeStep`).
+    public static let welcomeTitle = "Welcome to Varnick"
+    public static let welcomeLines = [
+        "Your Claude Code sessions, one keystroke away.",
+        "Sessions, terminals and web pages sit side by side, and every session you have had is one search away.",
+    ]
+    public static let welcomeDismiss = "Got it"
+    /// Where the card comes back from, for the line under the steps.
+    public static let welcomeAgain = "Show the welcome again from the menu bar icon."
+    /// Said on the card when Split it found no pane to split.
+    public static let welcomeSplitFailed = "No pane opened to split. Open a Claude pane first."
+
+    public enum WelcomeStep: String, CaseIterable, Equatable {
+        case claude, split, board, scratch
+
+        public var title: String {
+            switch self {
+            case .claude: "Open a Claude pane"
+            case .split: "Split it"
+            case .board: "See the board"
+            case .scratch: "Try Scratch"
+            }
+        }
+
+        public var note: String {
+            switch self {
+            case .claude: "A Claude Code session, ready to talk to."
+            case .split: "Put a terminal, a page or an app beside it."
+            case .board: "Every session, by what Claude is doing."
+            case .scratch: "Turn it on in Settings, then split with it."
+            }
+        }
+    }
+
     // MARK: Open at login
 
     /// What Open at login says beside its switch (`SMAppService.mainApp.status`, as words), or nil for nothing. A copy that was never registered can read
