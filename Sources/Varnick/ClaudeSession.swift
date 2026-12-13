@@ -1407,10 +1407,11 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         left.titleRecord = record.currentTitleRecord
         left.title = left.titleRecord?.name ?? left.transcriptTitle ?? writtenTitle ?? ""
         record.titleRecord = nil
-        // The title written, and the title of Claude's seen, were the conversation's it left. The names of the one it is on are read from
-        // its own transcript, which is another path (`PaneFiles.Known.titles`).
+        // The title written, and the title of Claude's seen, were the conversation's it left, and so may the names last read have been
+        // kept for: the next look searches the transcript again.
         writtenTitle = nil
         claudeTitled = false
+        files.forgetTitles()
         record.conversation = conversation
         // The conversation that follows was not opened by that session (the running process keeps its paragraph; the next start passes none).
         record.opener = nil

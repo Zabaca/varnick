@@ -265,6 +265,27 @@ expect("another transcript named by the session file is searched, though its dat
        found.conversation == "two" && found.titles?.customTitle == "Other", "\(String(describing: found.titles))")
 expect("and the turn is read again from it", found.turn != nil)
 
+// MARK: A session file replaced under a look
+
+// /resume, with the hook's write landing after a look has read the conversation and before it reads the names: that look has the new
+// transcript's names and the old conversation.
+let three = pane.transcript("three")
+write(named("Resumed"), three, at: later())
+_ = pane.look(.conversation)
+replace(session("three", transcript: three), pane.sessionFile, at: later())
+found = pane.look([.turn, .titles])
+expect("a look that read the conversation before the session file was replaced has the new transcript's names and no new conversation",
+       found.conversation == nil && found.titles?.customTitle == "Resumed")
+found = pane.look()
+expect("the next look reports the conversation, and does not search the transcript again by itself", found.conversation == "three" && found.titles == nil)
+// What the pane does when its conversation changes.
+pane.known.forgetTitles()
+found = pane.look()
+expect("once the pane forgets the names, the next look searches the transcript again, unchanged as it is", found.titles?.customTitle == "Resumed")
+expect("and once only", nothing(pane.look()))
+write(session("two", transcript: two), pane.sessionFile, at: later())
+_ = pane.look()
+
 // MARK: The message
 
 write(message("Build is green"), pane.messageFile, at: later())

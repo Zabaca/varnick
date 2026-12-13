@@ -42,6 +42,11 @@ public enum PaneFiles {
         var titles: Transcript?
 
         public init() {}
+
+        /// Has the next look search the transcript's tail for its names again, whatever its stamp. For the pane when it moves to another
+        /// conversation: a look whose session file was replaced between its reads has the new transcript's names before the pane knows of
+        /// the move, and the pane keeps them under the conversation it is leaving.
+        public mutating func forgetTitles() { titles = nil }
     }
 
     /// A transcript as a look left it. Another path is another conversation's, whatever its stamp.
