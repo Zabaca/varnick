@@ -40,12 +40,49 @@ public enum NoticeBanner {
     static let titleLimit = 80
     static let bodyLimit = 140
 
-    /// Only the session's title (its Mac when it is not this one) and the notice's own line: no transcript text, no message body.
-    public static func content(sessionTitle: String, host: String?, line: String, pane: UUID) -> Content {
-        var title = oneLine(sessionTitle, limit: titleLimit)
-        if title.isEmpty { title = untitled }
+    /// Only the session's name (its Mac when it is not this one) and the notice's own line: no transcript text, no message body. A session with no name of its own is called
+    /// "Claude session", with its project's name when it has one: its label then falls back to the first prompt, which a lock screen must never show (`isPromptText`).
+    public static func content(sessionTitle: String?, project: String? = nil, host: String?, line: String, pane: UUID) -> Content {
+        var title = sessionTitle.map { oneLine($0, limit: titleLimit) } ?? ""
+        if title.isEmpty {
+            title = untitled
+            if let project = project.map({ oneLine($0, limit: 40) }), !project.isEmpty { title += " in \(project)" }
+        }
         if let host = host.map({ oneLine($0, limit: 40) }), !host.isEmpty { title += " on \(host)" }
         return Content(title: title, body: oneLine(line, limit: bodyLimit), thread: pane.uuidString.lowercased())
+    }
+
+    /// Whether a pane's label is the session's prompt or a cut of it (the label's last fallback, and an older build's saved title made from it): such a label is never a
+    /// banner's title. Errs toward true: a real name that begins the prompt is left out too.
+    public static func isPromptText(_ label: String, prompt: String) -> Bool {
+        let l = oneLine(label, limit: .max)
+        let p = oneLine(prompt, limit: .max)
+        guard !l.isEmpty, !p.isEmpty else { return false }
+        var cut = l
+        while cut.hasSuffix("…") || cut.hasSuffix(".") { cut.removeLast() }
+        return p.hasPrefix(cut) || l.hasPrefix(p)
+    }
+
+    /// The title a banner may use for a pane. A pane this Mac shows for a session on another machine takes its title from the host's listing and holds no prompt of its own to
+    /// compare it with, so only the host's word (`PeerPane.titleIsPrompt`) clears it: absent, as an older host sends it, counts as the prompt.
+    public static func bannerTitle(label: String, prompt: String, onHost: Bool, hostSaysPrompt: Bool?) -> String? {
+        if isPromptText(label, prompt: prompt) { return nil }
+        if onHost, prompt.isEmpty, hostSaysPrompt != false { return nil }
+        if onHost, hostSaysPrompt == true { return nil }
+        return label
+    }
+
+    /// What a Mac host says of a Claude pane's title: it is the first prompt when the saved title is empty (the prompt is listed instead) or is a cut of the prompt.
+    public static func hostTitleIsPrompt(savedTitle: String, prompt: String) -> Bool {
+        savedTitle.isEmpty ? !prompt.isEmpty : isPromptText(savedTitle, prompt: prompt)
+    }
+
+    /// The project's name for a banner: the folder's own name, none for the home folder, the root or no folder.
+    public static func projectName(directory: String, home: String) -> String? {
+        let trimmed = directory.hasSuffix("/") && directory.count > 1 ? String(directory.dropLast()) : directory
+        guard !trimmed.isEmpty, trimmed != "/", trimmed != home else { return nil }
+        let name = (trimmed as NSString).lastPathComponent
+        return name.isEmpty ? nil : name
     }
 
     /// Newlines and runs of blanks become one space; a line past `limit` characters is cut with an ellipsis.
@@ -56,6 +93,21 @@ public enum NoticeBanner {
     }
 
     // MARK: A click
+
+    public enum Click: Equatable, Sendable {
+        /// Varnick is still starting (`AppDelegate.model` is not made): the click waits for the end of the launch.
+        case queue
+        case openPane(UUID)
+        /// The banner carried no pane, or the pane or run is gone: Varnick is shown as it is.
+        case showVarnick
+    }
+
+    /// What a click on a banner does. A click that launched Varnick can arrive before its model exists.
+    public static func click(pane: UUID?, modelReady: Bool, paneKnown: Bool) -> Click {
+        guard modelReady else { return .queue }
+        guard let pane, paneKnown else { return .showVarnick }
+        return .openPane(pane)
+    }
 
     private static let paneKey = "pane"
 

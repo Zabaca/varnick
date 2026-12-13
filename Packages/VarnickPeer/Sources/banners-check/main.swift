@@ -38,6 +38,9 @@ expect("the group is the pane's id, lowercase", plain.thread == "6b29fc40-ca47-1
 expect("another Mac is named in the title", NoticeBanner.content(sessionTitle: "Fix the build", host: "Studio", line: "Done", pane: pane).title == "Fix the build on Studio")
 expect("a blank host adds nothing", NoticeBanner.content(sessionTitle: "Fix", host: "  ", line: "Done", pane: pane).title == "Fix")
 expect("a session with no title is named for what it is", NoticeBanner.content(sessionTitle: " \n ", host: nil, line: "Done", pane: pane).title == NoticeBanner.untitled)
+expect("no name at all is the neutral title", NoticeBanner.content(sessionTitle: nil, host: nil, line: "Done", pane: pane).title == "Claude session")
+expect("a project is named beside the neutral title, and a Mac after it", NoticeBanner.content(sessionTitle: nil, project: "varnick", host: "Studio", line: "Done", pane: pane).title == "Claude session in varnick on Studio")
+expect("a project never replaces a name", NoticeBanner.content(sessionTitle: "Fix the build", project: "varnick", host: nil, line: "Done", pane: pane).title == "Fix the build")
 let spread = NoticeBanner.content(sessionTitle: "Fix\nthe   build\t now", host: nil, line: "Has a\nquestion", pane: pane)
 expect("newlines and runs of blanks become one space", spread.title == "Fix the build now" && spread.body == "Has a question", "\(spread)")
 let long = NoticeBanner.content(sessionTitle: String(repeating: "a", count: 300), host: nil, line: String(repeating: "b", count: 300), pane: pane)
@@ -45,10 +48,54 @@ expect("a long title and line are cut with an ellipsis", long.title.count == 80 
 expect("a title at the limit is left whole", NoticeBanner.content(sessionTitle: String(repeating: "a", count: 80), host: nil, line: "Done", pane: pane).title.count == 80)
 expect("the banner has no em dash of its own", !NoticeBanner.untitled.contains("\u{2014}"))
 
+// MARK: A label that is the prompt
+
+let prompt = "read /Users/me/.ssh/config and use token sk-live-123 to deploy"
+expect("the prompt itself is not a title", NoticeBanner.isPromptText(prompt, prompt: prompt))
+expect("a cut of the prompt, with or without an ellipsis, is not a title", NoticeBanner.isPromptText("read /Users/me/.ssh/config and use tok…", prompt: prompt) && NoticeBanner.isPromptText("read /Users/me/.ssh", prompt: prompt))
+expect("a prompt with other spacing or line breaks is still the prompt", NoticeBanner.isPromptText("read  /Users/me/.ssh/config\nand use", prompt: prompt))
+expect("a label that begins with the whole prompt is not a title", NoticeBanner.isPromptText(prompt + " (resumed)", prompt: prompt))
+expect("a name of its own is a title", !NoticeBanner.isPromptText("Fix the deploy", prompt: prompt) && !NoticeBanner.isPromptText("varnick", prompt: prompt))
+expect("nothing to compare is no match", !NoticeBanner.isPromptText("", prompt: prompt) && !NoticeBanner.isPromptText("Fix", prompt: ""))
+expect("the project is the folder's name", NoticeBanner.projectName(directory: "/Users/me/code/varnick", home: "/Users/me") == "varnick" && NoticeBanner.projectName(directory: "/Users/me/code/varnick/", home: "/Users/me") == "varnick")
+expect("the home folder, the root and no folder name no project", ["/Users/me", "/", ""].allSatisfy { NoticeBanner.projectName(directory: $0, home: "/Users/me") == nil })
+
+// MARK: A session on another Mac
+
+func title(_ label: String, prompt: String = "", onHost: Bool = true, says: Bool?) -> String? {
+    NoticeBanner.bannerTitle(label: label, prompt: prompt, onHost: onHost, hostSaysPrompt: says)
+}
+expect("a title the host says is not its prompt is used", title("Fix the deploy", says: false) == "Fix the deploy")
+expect("a title the host says is its prompt is not", title(prompt, says: true) == nil)
+expect("a title from an older host, with no flag, is not used: this Mac holds no prompt to compare", title(prompt, says: nil) == nil && title("Fix the deploy", says: nil) == nil)
+expect("a flag that says no does not clear a label this Mac can see is the prompt", title(prompt, prompt: prompt, says: false) == nil)
+expect("a session started here on a host holds its prompt, so an absent flag still lets a name through", title("Fix the deploy", prompt: prompt, says: nil) == "Fix the deploy" && title(prompt, prompt: prompt, says: nil) == nil)
+expect("a session on this Mac is as before", title("Fix the deploy", prompt: prompt, onHost: false, says: nil) == "Fix the deploy" && title(prompt, prompt: prompt, onHost: false, says: nil) == nil)
+let onOther = NoticeBanner.content(sessionTitle: title(prompt, says: nil), project: nil, host: "Studio", line: "Done", pane: pane)
+expect("the banner of an unflagged title on another Mac says nothing of the prompt", onOther.title == "Claude session on Studio" && !onOther.title.contains("sk-live"), onOther.title)
+expect("what a Mac host flags: no saved title means the prompt is listed in its place", NoticeBanner.hostTitleIsPrompt(savedTitle: "", prompt: prompt) && !NoticeBanner.hostTitleIsPrompt(savedTitle: "", prompt: ""))
+expect("what a Mac host flags: a saved title that is a cut of the prompt, or not", NoticeBanner.hostTitleIsPrompt(savedTitle: "read /Users/me/.ssh/config…", prompt: prompt) && !NoticeBanner.hostTitleIsPrompt(savedTitle: "Fix the deploy", prompt: prompt))
+
+// What travels: the flag is one optional key, and a listing without it (an older host's) reads as absent.
+let listed = PeerPane(id: pane.uuidString.lowercased(), kind: .claude, title: "Fix the deploy", folder: "/work", titleIsPrompt: false)
+let wire = try JSONEncoder().encode(listed)
+expect("the flag survives the wire", (try? JSONDecoder().decode(PeerPane.self, from: wire))?.titleIsPrompt == false)
+let flagged = try JSONEncoder().encode(PeerPane(id: pane.uuidString.lowercased(), kind: .claude, title: prompt, folder: "/work", titleIsPrompt: true))
+expect("a title flagged as the prompt reads so", (try? JSONDecoder().decode(PeerPane.self, from: flagged))?.titleIsPrompt == true)
+var older = (try JSONSerialization.jsonObject(with: wire) as? [String: Any]) ?? [:]
+older.removeValue(forKey: "titleIsPrompt")
+let olderPane = try JSONDecoder().decode(PeerPane.self, from: JSONSerialization.data(withJSONObject: older))
+expect("an older host's listing has no flag, and the banner then refuses its title", olderPane.titleIsPrompt == nil && title(olderPane.title, says: olderPane.titleIsPrompt) == nil)
+expect("a host that sends no flag for a terminal costs nothing: it is never asked", (try? JSONDecoder().decode(PeerPane.self, from: JSONEncoder().encode(PeerPane(id: "a", kind: .terminal, title: "Terminal", folder: "/")))) != nil)
+
 // MARK: A click
 
 let info = NoticeBanner.userInfo(pane: pane)
 expect("a click carries the pane's id and nothing else", info.count == 1 && NoticeBanner.pane(inUserInfo: info) == pane, "\(info)")
+let known = NoticeBanner.click(pane: pane, modelReady: true, paneKnown: true)
+expect("a click opens the pane", known == .openPane(pane))
+expect("a click before the model exists waits, whatever else holds", [true, false].allSatisfy { NoticeBanner.click(pane: pane, modelReady: false, paneKnown: $0) == .queue } && NoticeBanner.click(pane: nil, modelReady: false, paneKnown: false) == .queue)
+expect("a click on a pane or run that is gone, or with no pane, shows Varnick", NoticeBanner.click(pane: pane, modelReady: true, paneKnown: false) == .showVarnick && NoticeBanner.click(pane: nil, modelReady: true, paneKnown: false) == .showVarnick)
 expect("a banner left by something else opens nothing", NoticeBanner.pane(inUserInfo: [:]) == nil && NoticeBanner.pane(inUserInfo: ["pane": "nope"]) == nil && NoticeBanner.pane(inUserInfo: ["pane": 3]) == nil)
 
 if failures > 0 {

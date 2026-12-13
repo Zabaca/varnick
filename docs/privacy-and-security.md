@@ -57,13 +57,13 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
   (a session reading a Chromium page can use those logins, as [Pages in Chromium](#pages-in-chromium) says). Varnick's log holds counts only, never a cookie's name, value or
   site. Cookies without an expiry last until Varnick quits in Chromium, as in any browser. Your Chrome's logins are not read.
 - **Banners, only in the installed Varnick.app, with Settings › Notifications › Show banners on (the default).** A notice (a session that is done, needs you,
-  stopped on an error, or sent you a message) is also posted as a macOS banner under Varnick's name. It holds the session's title (and its Mac's name when it runs on another
-  one) and the notice's own line, such as "Needs permission", "Done" or a message's title; never a message's body, a prompt, a reply or any other text from the conversation. Nothing is sent
+  stopped on an error, or sent you a message) is also posted as a macOS banner under Varnick's name. It holds the session's name (and its Mac's name when it runs on another
+  one; a session with no name of its own is called "Claude session", with its project's folder name, never its first prompt) and the notice's own line, such as "Needs permission", "Done" or a message's title; never a message's body, a prompt, a reply or any other text from the conversation. Nothing is sent
   anywhere: macOS shows it. **macOS keeps it,** in Notification Center until it is cleared, on the lock screen if System Settings › Notifications allows that for Varnick, in a screen share
-  or recording of the display, and in iPhone Mirroring or on a device that mirrors this Mac's notifications, if you use those. Varnick asks macOS for the permission once, when the first
+  or recording of the display. Varnick asks macOS for the permission once, when the first
   banner would be posted (never at launch), and never again after a refusal; **Focus modes and System Settings decide whether a banner shows.** A banner is withdrawn when its notice goes,
   and Varnick withdraws what the last run left when it starts. Clicking one brings Varnick forward on that session. A copy run from a checkout never posts or asks. Turning the switch off takes
-  down the banners that stand; the title in a banner is the one the board shows, so a title you would not want seen is a reason to turn it off.
+  down the banners that stand; the name in a banner is the one the board shows, so a name you would not want seen is a reason to turn it off.
 - **Pictures of the screen.** When it reads a window from a picture, the picture is never written to disk,
   logged or sent.
 

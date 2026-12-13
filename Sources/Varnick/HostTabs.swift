@@ -16,6 +16,7 @@ extension LauncherModel {
         guard let id = UUID(uuidString: pane.id), let kind = pane.kind else { return nil }
         var record = SessionRecord(id: id, prompt: "", title: pane.title, directory: pane.folder, startedAt: Date(), lastUsed: Date())
         record.host = peer
+        record.hostTitleIsPrompt = pane.titleIsPrompt
         switch kind {
         case .claude:
             record.agent = pane.agent

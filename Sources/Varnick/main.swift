@@ -8,6 +8,8 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     var model: LauncherModel!
+    /// A banner's click that came before the model existed (`openBannerPane`): the pane it named, or nil; handled at the end of the launch.
+    private var pendingBannerPane: UUID??
     /// Hey Varnick: answers spoken requests heard by Listening.
     var spoken: SpokenRequests?
     var hotKey: HotKey?
@@ -411,6 +413,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // The tab windows saved at the last quit, each on its display or waiting on the main one. Before the panel shows, so the keyboard ends in the panel.
         model.openRestoredWindows()
         show()
+        // A banner's click that launched Varnick, held until the model and the restored tabs exist.
+        if let waiting = pendingBannerPane {
+            pendingBannerPane = nil
+            openBannerPane(waiting)
+        }
     }
 
     /// No menu bar shows (accessory app), but key equivalents still go through the main
@@ -870,12 +877,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// A click on a macOS banner (`NoticeBanners`): the notice's own choice, with Varnick brought forward first as a click from another app needs. A pane or run that is gone since
     /// (or a banner an earlier run left) shows Varnick as it is.
     func openBannerPane(_ id: UUID?) {
-        NSApp.activate(ignoringOtherApps: true)
-        guard let id, model.claudePane(id) != nil || model.endedRun(id) != nil else {
+        // A click that launched Varnick is delivered before the model is made (`makeModel`, in the launch): it waits for the end of the launch.
+        switch NoticeBanner.click(pane: id, modelReady: model != nil, paneKnown: id.map { model?.claudePane($0) != nil || model?.endedRun($0) != nil } ?? false) {
+        case .queue: pendingBannerPane = .some(id)
+        case .openPane(let pane):
+            NSApp.activate(ignoringOtherApps: true)
+            openNotice(id: pane)
+        case .showVarnick:
+            NSApp.activate(ignoringOtherApps: true)
             if !VarnickShown.isUp { show() }
-            return
         }
-        openNotice(id: id)
     }
 
     private func openNotice(id: UUID) {
