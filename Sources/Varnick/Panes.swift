@@ -745,23 +745,20 @@ struct TerminalLeaf: View {
                         .frame(width: 230)
                         .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                         .padding(6)
-                } else if let failure = session.restartFailure ?? session.splitRefusal ?? session.pageNote {
-                    // A fixed pair, light text on a dark box with its own edge: the box is dark in both appearances, so text that followed the
-                    // appearance was near-black on it in light (seen 2026-12-02), and the pane under it may be a black terminal or a white page.
-                    // On a pane with a bar it sits under the bar, whose buttons it covered, and a click anywhere on it puts it away.
-                    Text(failure)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color(white: 0.93))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 8).padding(.vertical, 7)
-                        .frame(width: 230, alignment: .leading)
-                        .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(white: 1, opacity: 0.22), lineWidth: 1))
-                        .contentShape(Rectangle())
-                        .onTapGesture { session.dismissNote() }
-                        .help("Click to dismiss")
-                        .padding(6)
-                        .padding(.top, session.isWeb || session.isFile ? Self.barRow : 0)
+                } else if session.restartFailure != nil || session.splitRefusal != nil || !session.downloads.isEmpty {
+                    // On a pane with a bar the notes sit under the bar, whose buttons they covered; a page's downloads each have a note of their own.
+                    VStack(spacing: 6) {
+                        if let failure = session.restartFailure ?? session.splitRefusal {
+                            PaneNote(text: failure, dismiss: session.dismissNote)
+                        }
+                        ForEach(session.downloads) { download in
+                            PaneNote(text: download.line, dismiss: { session.dismissDownload(download.id) }) {
+                                DownloadNoteDetail(download: download)
+                            }
+                        }
+                    }
+                    .padding(6)
+                    .padding(.top, session.isWeb || session.isFile ? Self.barRow : 0)
                 } else if hovering && !session.isWeb && !session.isFile && !session.staysOnHost {
                     HStack(spacing: 2) {
                         if session.canRestart { RestartButton(action: session.onRestart) }
@@ -796,6 +793,64 @@ struct TerminalLeaf: View {
                 .padding(.leading, 8)
                 .padding(.trailing, 3)
                 .padding(.vertical, 5)
+        }
+    }
+}
+
+/// A note over a pane: why a split or a restart was refused, or a page's download. A fixed pair, light text on a dark box with its own edge: the
+/// box is dark in both appearances, so text that followed the appearance was near-black on it in light (seen 2026-12-02), and the pane under it may
+/// be a black terminal or a white page. A click anywhere on it, off its buttons, puts it away.
+struct PaneNote<Detail: View>: View {
+    let text: String
+    let dismiss: () -> Void
+    @ViewBuilder var detail: () -> Detail
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color(white: 0.93))
+                .fixedSize(horizontal: false, vertical: true)
+            detail()
+        }
+        .padding(.horizontal, 8).padding(.vertical, 7)
+        .frame(width: 230, alignment: .leading)
+        .background(Color(nsColor: NSColor(white: 0.14, alpha: 1)), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(white: 1, opacity: 0.22), lineWidth: 1))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: dismiss)
+        .help("Click to dismiss")
+    }
+}
+
+extension PaneNote where Detail == EmptyView {
+    init(text: String, dismiss: @escaping () -> Void) {
+        self.init(text: text, dismiss: dismiss) { EmptyView() }
+    }
+}
+
+/// Under a download's line: how far it has come, Cancel while it runs, and Show in Finder once it is saved.
+struct DownloadNoteDetail: View {
+    let download: PageDownload
+
+    var body: some View {
+        if let fraction = download.fraction {
+            ProgressView(value: fraction)
+                .progressViewStyle(.linear)
+                .controlSize(.small)
+        }
+        if download.cancel != nil || download.file != nil {
+            HStack(spacing: 5) {
+                Spacer(minLength: 0)
+                if let cancel = download.cancel {
+                    Button(action: cancel) { Text("Cancel").font(.system(size: 11.5)) }
+                }
+                if let file = download.file {
+                    Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: { Text("Show in Finder").font(.system(size: 11.5)) }
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
         }
     }
 }
