@@ -516,15 +516,28 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// tick goes on without it. What a look found is dropped when the watch has stopped or the pane has read its files itself meanwhile
     /// (`lookNow`): the next look finds it again.
     private func lookAtFiles() async {
-        guard isClaude, !isOnPeer, !lookingAtFiles else { return }
         var parts: PaneFiles.Parts = .turn
         if started { parts.insert(.conversation) }
         if started, !finished { parts.insert(.titles) }
+        _ = await lookAway(parts, watching: true)
+    }
+
+    /// The board's look at the turn of a pane with no watch of its own (`readsOwnTurn` false), off the main thread like the watch's: the board
+    /// used to read each such pane there and then (`checkTurn`) on every refresh. True when the look found something the pane took, so the board
+    /// draws its cards again; the pane's own tick reads the rest.
+    func checkTurnAway() async -> Bool {
+        await lookAway(.turn, watching: false)
+    }
+
+    /// One look off the main thread, not asked again while one is out. `watching`: the look is the watch's, dropped when the watch has stopped.
+    private func lookAway(_ parts: PaneFiles.Parts, watching: Bool) async -> Bool {
+        guard isClaude, !isOnPeer, !lookingAtFiles else { return false }
         lookingAtFiles = true
         let found = await PaneFiles.found(at: record.id, knowing: files, parts: parts)
         lookingAtFiles = false
-        guard exitWatch != nil, found.from == files else { return }
+        guard !watching || exitWatch != nil, found.from == files else { return false }
         take(found)
+        return found.known != found.from
     }
 
     /// A look here and now, for a caller that reads what it finds next.

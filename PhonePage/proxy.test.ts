@@ -300,6 +300,12 @@ describe("what is rewritten", () => {
     expect([...back.keys()]).toEqual(["x-keep"]);
   });
 
+  test("a header that comes twice is kept twice: both policies bind, and each cookie is set", () => {
+    const out = downstreamHeaders([["Content-Security-Policy", "default-src 'self'"], ["Content-Security-Policy", "script-src 'none'"], ["Set-Cookie", "a=b"], ["Set-Cookie", "c=d"]], 5173, ORIGIN);
+    expect(out.get("content-security-policy")).toBe("default-src 'self', script-src 'none'");
+    expect(out.getSetCookie()).toEqual(["a=b", "c=d"]);
+  });
+
   test("a response keeps its headers but loses the connection's own, and its Location is rewritten", () => {
     const out = downstreamHeaders([["Content-Type", "text/html"], ["Transfer-Encoding", "chunked"], ["Location", "http://localhost:5173/x"], ["Set-Cookie", "a=b"]], 5173, ORIGIN);
     expect(out.get("content-type")).toBe("text/html");
@@ -334,6 +340,11 @@ describe("who may frame a proxied page", () => {
       expect(out.get("content-security-policy")).toBe(`frame-ancestors 'self' ${PAGE}`);
       expect(out.has("x-frame-options")).toBe(false);
     }
+  });
+
+  test("two policies are both kept, and only the one that frames its own origin gains the page", () => {
+    const out = downstreamHeaders([["Content-Security-Policy", "frame-ancestors 'self'"], ["Content-Security-Policy", "script-src 'none'"], ["Content-Security-Policy", "frame-ancestors 'none'"]], 5173, ORIGIN, PAGE);
+    expect(out.get("content-security-policy")).toBe(`frame-ancestors 'self' ${PAGE}, script-src 'none', frame-ancestors 'none'`);
   });
 
   test("an X-Frame-Options with no such policy beside it, or with one that isn't widened, stays", () => {

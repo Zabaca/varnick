@@ -86,8 +86,10 @@ public enum PaneFiles {
         return found
     }
 
-    /// One pane at a time, on a queue of its own and not the tasks' shared threads: a disk that doesn't answer holds this queue alone.
-    private static let queue = DispatchQueue(label: "com.zabaca.varnick.pane-files", qos: .userInitiated)
+    /// Concurrent, and not the tasks' shared threads: a disk that doesn't answer holds the one thread of the look that is waiting on it, so
+    /// the panes on other disks go on. A pane asks for one look at a time (`ClaudeSession.lookingAtFiles`), so a stuck disk holds one thread
+    /// a pane that reads it, and no more. (A shared serial queue let one look that never returned freeze every pane's status dots.)
+    private static let queue = DispatchQueue(label: "com.zabaca.varnick.pane-files", qos: .userInitiated, attributes: .concurrent)
 
     /// `look`, off the caller's thread. It stays on the caller's actor up to the queue and back (`isolation`), so a pane's look never waits
     /// for one of the tasks' threads either.

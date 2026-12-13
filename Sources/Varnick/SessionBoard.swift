@@ -495,6 +495,25 @@ final class SessionBoard: ObservableObject {
     /// One card per tab with a Claude pane here, then each paired Mac's tabs that no tab here shows, then the ended tabs, then the
     /// Completed ones. A tab of a Mac no longer paired is hidden.
     func refresh() {
+        lookAtPanes()
+        rebuildCards()
+    }
+
+    /// Each pane with no watch of its own (a restored pane not opened yet; `ClaudeSession.readsOwnTurn`) is looked at off the main thread, and the cards are drawn again
+    /// once the look has found something. A pane with a watch is as fresh as its last tick (every half second), so the board asks it nothing.
+    private func lookAtPanes() {
+        guard let model else { return }
+        for tab in model.shownTabs {
+            for pane in tab.claudeSessions where pane.isClaude && !pane.isOnPeer && !pane.readsOwnTurn {
+                Task { [weak self, weak pane] in
+                    guard let pane, await pane.checkTurnAway(), let self, self.appeared else { return }
+                    self.rebuildCards()
+                }
+            }
+        }
+    }
+
+    private func rebuildCards() {
         guard let model else { return }
         // What was shown before the cards and the Spaces are read again, for the card that takes the selection's place.
         let previous = visibleCards
@@ -563,7 +582,6 @@ final class SessionBoard: ObservableObject {
     }
 
     private func line(for pane: ClaudeSession) -> Card.Line {
-        pane.checkTurn()
         let standing: Card.Standing
         if !pane.started, !pane.isOnPeer, model?.hasZmxSession(pane) == false {
             standing = .resumes   // whatever its file says: a session killed mid-turn leaves working behind

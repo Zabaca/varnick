@@ -291,6 +291,7 @@ export function withPageAsAncestor(policy: string, page: string): string {
 /**
  * The headers of a response: the connection's own are the proxy's. `page` is the Phone page's origin: a policy that keeps the response to frames of its own origin
  * gains it (`withPageAsAncestor`), and `X-Frame-Options` is then dropped, since it can name no origin and would keep the page out of the phone's tab view.
+ * A header that comes twice is kept twice (appended, never set over the first): two content security policies both bind the page, and each Set-Cookie is a cookie.
  */
 export function downstreamHeaders(headers: Iterable<[string, string]>, port: number, origin: string, page?: string): Headers {
   const out = new Headers();
@@ -303,10 +304,10 @@ export function downstreamHeaders(headers: Iterable<[string, string]>, port: num
     if (lower === "content-security-policy" && page) {
       const policy = withPageAsAncestor(value, page);
       widened = widened || policy !== value;
-      out.set(name, policy);
+      out.append(name, policy);
       continue;
     }
-    out.set(name, lower === "location" ? rewriteLocation(value, port, origin) : value);
+    out.append(name, lower === "location" ? rewriteLocation(value, port, origin) : value);
   }
   if (widened) out.delete("x-frame-options");
   return out;
