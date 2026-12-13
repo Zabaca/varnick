@@ -360,5 +360,55 @@ write(String(repeating: filler, count: 70) + named("Whole") + String(repeating: 
 expect("an entry whole in the tail is", TranscriptReader.customTitle(path: tail.path) == "Whole")
 expect("no file is no name", TranscriptReader.customTitle(path: pane.transcript("none").path) == nil)
 
+// MARK: The context use
+
+/// Entries shaped as Claude Code writes them (made-up ids, text and numbers); a reply is written one entry a content block, each with the message's usage.
+func reply(model: String = "claude-opus-4-5-20251101", input: Int = 6, created: Int = 0, read: Int = 0, sidechain: Bool = false, at when: Date) -> String {
+    #"{"parentUuid":"p","isSidechain":\#(sidechain),"type":"assistant","message":{"model":"\#(model)","id":"msg_x","type":"message","role":"assistant","content":[{"type":"text","text":"Done."}],"stop_reason":"end_turn","usage":{"input_tokens":\#(input),"cache_creation_input_tokens":\#(created),"cache_read_input_tokens":\#(read),"output_tokens":120,"service_tier":"standard"}},"uuid":"u","timestamp":"\#(stamps.string(from: when))"}"# + "\n"
+}
+let boundary = #"{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"compact_boundary","content":"Conversation compacted","compactMetadata":{"trigger":"auto","preTokens":150000},"uuid":"b"}"# + "\n"
+let summary = #"{"type":"user","isSidechain":false,"isCompactSummary":true,"message":{"role":"user","content":"This session is being continued."},"uuid":"s"}"# + "\n"
+func context(_ text: String) -> ContextUse? {
+    let file = pane.transcript("context")
+    write(text, file, at: later())
+    return TranscriptReader.tailFacts(path: file.path)?.context
+}
+
+var use = context(reply(input: 6, created: 780, read: 45_000, at: later()))
+expect("input, cache-creation and cache-read tokens are the context", use?.tokens == 45_786 && use?.model == "claude-opus-4-5-20251101", "\(String(describing: use))")
+expect("a known family is a percentage of its standard window", use?.window == 200_000 && use?.amount == "23%" && use?.text == "Opus 4.5 · 23%", "\(String(describing: use?.text))")
+use = context(reply(created: 100, at: later()) + reply(model: "claude-sonnet-4-5", read: 90_000, at: later()))
+expect("the last reply is the one that counts, and its model", use?.tokens == 90_006 && use?.modelName == "Sonnet 4.5")
+use = context(reply(read: 90_000, at: later()) + reply(read: 5_000, sidechain: true, at: later()))
+expect("a subagent's entry is not the session's", use?.tokens == 90_006)
+use = context(reply(read: 90_000, at: later()) + reply(model: "<synthetic>", input: 0, at: later()))
+expect("a synthetic entry and one with no tokens are passed over", use?.tokens == 90_006)
+use = context(reply(read: 250_000, at: later()))
+expect("more than the standard window is the long one", use?.window == 1_000_000 && use?.amount == "25%")
+use = context(reply(model: "claude-future-9-1", read: 150_000, at: later()))
+expect("a model with no known window shows its tokens and no percentage", use?.window == nil && use?.fraction == nil && use?.amount == "150k" && use?.text == "Future 9.1 · 150k",
+       "\(String(describing: use?.text))")
+use = context(reply(read: 150_000, at: later()) + boundary + summary)
+expect("a compaction after the last reply leaves the model and no count", use?.tokens == nil && use?.model == "claude-opus-4-5-20251101" && use?.amount == "compacted")
+use = context(reply(read: 150_000, at: later()) + boundary + summary + reply(read: 15_000, at: later()))
+expect("the first reply after it counts again", use?.tokens == 15_006)
+use = context(boundary + summary)
+expect("a compaction with no reply before it in the tail has no model either", use == ContextUse(model: "", tokens: nil) && use?.text == "compacted")
+use = context(named("Only a name") + #"{"type":"user","message":{"role":"user","content":"hi"}}"# + "\n")
+expect("a transcript with no reply has no context use", use == nil)
+let longEntry = String(repeating: assistant(String(repeating: "x", count: 1000), at: later()), count: 70)
+use = context(reply(read: 90_000, at: later()) + longEntry)
+expect("a reply further back than the tail is not found", use == nil)
+expect("a tail with a line that is being written is passed over", context(reply(read: 90_000, at: later()) + #"{"type":"assistant","message":{"usage":"#)?.tokens == 90_006)
+expect("model names", ["claude-opus-4-5-20251101", "claude-3-5-sonnet-20241022", "claude-sonnet-5-5", "claude-fable-5-2", "claude-opus-4-5[1m]", ""].map(ContextWindow.name(of:))
+       == ["Opus 4.5", "Sonnet 3.5", "Sonnet 5.5", "Fable 5.2", "Opus 4.5", ""])
+expect("token text", [850, 1_000, 186_400, 999_600, 1_250_000].map(ContextWindow.tokenText) == ["850", "1k", "186k", "1.0M", "1.2M"], "\([850, 1_000, 186_400, 999_600, 1_250_000].map(ContextWindow.tokenText))")
+expect("a [1m] model is the long window from the first token", ContextWindow.size(model: "claude-opus-4-5[1m]", tokens: 10) == 1_000_000)
+expect("80% warms the bar", ContextUse(model: "claude-opus-4-5", tokens: 160_000).isNearFull && !ContextUse(model: "claude-opus-4-5", tokens: 159_999).isNearFull)
+write(reply(read: 60_000, at: later()), one, at: later())
+found = pane.look()
+expect("a look finds the context use with the names", found.context?.tokens == 60_006 && found.titles != nil)
+expect("and not again unchanged", pane.look().context == nil)
+
 if failures > 0 { exit(1) }
 print("check-panes: \(cases) cases passed")

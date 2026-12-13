@@ -21,7 +21,7 @@ public enum PaneFiles {
         public static let conversation = Parts(rawValue: 1)
         /// The message, then the turn: a Done in this look is folded into a message the same look holds.
         public static let turn = Parts(rawValue: 2)
-        /// The /rename name and whether Claude has titled the conversation, from the transcript's last 64 KB.
+        /// The /rename name, whether Claude has titled the conversation, and the context use, from the transcript's last 64 KB.
         public static let titles = Parts(rawValue: 4)
     }
 
@@ -71,6 +71,8 @@ public enum PaneFiles {
         public var turn: PaneTurn?
         /// What the transcript's tail holds of its names, when the transcript has changed and could be read.
         public var titles: (customTitle: String?, hasClaudeTitle: Bool)?
+        /// What the same read found of the context use (`TranscriptReader.context`); nil when the tail held none, which leaves the pane's as it was.
+        public var context: ContextUse?
     }
 
     public static func look(at id: UUID, knowing known: Known, parts: Parts) -> Found {
@@ -145,6 +147,8 @@ public enum PaneFiles {
         let transcript = Transcript(path: path, stamp: stamp)
         guard transcript != found.known.titles else { return }
         found.known.titles = transcript
-        found.titles = TranscriptReader.tailTitles(path: path)
+        guard let facts = TranscriptReader.tailFacts(path: path) else { return }
+        found.titles = (facts.customTitle, facts.hasClaudeTitle)
+        found.context = facts.context
     }
 }

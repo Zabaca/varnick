@@ -41,6 +41,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private(set) var writtenTitle: String?
     /// The transcript's last 64 KB has held a title of Claude's since the pane took this conversation, so the terminal title is that and is shown, not `writtenTitle`.
     private var claudeTitled = false
+    /// How much of the context window the conversation's last reply used and the model that gave it, from the transcript's tail (`PaneFiles`, ADR 0010's
+    /// reading of the transcript); nil until a look finds one, and again after /clear or /resume. A session on a peer has none: its host sends none.
+    private(set) var context: ContextUse?
     /// The pane was closed in control and its host released the session instead of ending it: it runs on,
     /// so it isn't an ended session for Recent. Called with the pane's record, after the pane is gone.
     var onReleased: (SessionRecord) -> Void = { _ in }
@@ -551,6 +554,11 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         if let titles = untaken?.titles {
             untaken?.titles = nil
             take(titles: titles)
+        }
+        if let context = untaken?.context {
+            untaken?.context = nil
+            // The board reads it with each tick, so nothing is announced.
+            self.context = context
         }
     }
 
@@ -1414,6 +1422,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         // kept for: the next look searches the transcript again.
         writtenTitle = nil
         claudeTitled = false
+        context = nil
         files.forgetTitles()
         record.conversation = conversation
         // The conversation that follows was not opened by that session (the running process keeps its paragraph; the next start passes none).

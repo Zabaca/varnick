@@ -318,12 +318,38 @@ extension TranscriptReader {
         return nil
     }
 
-    /// What one read of the last 64 KB of the transcript finds of its names: the /rename name (`customTitle`) and whether a title of Claude's (an
-    /// `ai-title` entry) is there, which a pane shows ahead of a title Varnick wrote (`SessionTitleRules`). Nil when the file can't be read.
-    /// Claude Code's undocumented format: a renamed entry type finds nothing, with no error.
-    public static func tailTitles(path: String) -> (customTitle: String?, hasClaudeTitle: Bool)? {
+    /// What one read of the last 64 KB of the transcript finds, for a pane's watch: its names, the /rename name (`customTitle`) and whether a title of
+    /// Claude's (an `ai-title` entry) is there, which a pane shows ahead of a title Varnick wrote (`SessionTitleRules`), and its context use
+    /// (`context`). Nil when the file can't be read. Claude Code's undocumented format: a renamed entry type finds nothing, with no error.
+    public static func tailFacts(path: String) -> (customTitle: String?, hasClaudeTitle: Bool, context: ContextUse?)? {
         guard let (tail, startsMidLine) = readTail(path) else { return nil }
-        return (customTitle(tail: tail, startsMidLine: startsMidLine), hasClaudeTitle(tail: tail, startsMidLine: startsMidLine))
+        return (customTitle(tail: tail, startsMidLine: startsMidLine), hasClaudeTitle(tail: tail, startsMidLine: startsMidLine),
+                context(tail: tail, startsMidLine: startsMidLine))
+    }
+
+    /// The `usage` of the last assistant entry in the tail that has one, as the context the session holds: input plus cache-creation plus
+    /// cache-read tokens, with that entry's model. The entries that don't count are a subagent's (`isSidechain`), the `<synthetic>` ones Claude
+    /// Code writes for an error, and any with no tokens. A `compact_boundary` entry after it means the count is stale: the tokens are nil until
+    /// the next reply. Nil when the tail holds neither (an entry longer than 64 KB pushed them out): the pane keeps what it had.
+    static func context(tail: Data, startsMidLine: Bool) -> ContextUse? {
+        var compacted = false
+        for line in lines(of: tail, startsMidLine: startsMidLine).reversed() {
+            // Only a line that says so is parsed: most of a transcript is tool output.
+            let boundary = line.withUnsafeBytes { has($0, "\"compact_boundary\"") }
+            let usage = line.withUnsafeBytes { has($0, "\"type\":\"assistant\"") && has($0, "\"usage\":") }
+            guard boundary || usage, let entry = line.withUnsafeBytes({ object($0) }) else { continue }
+            if entry["type"] as? String == "system", entry["subtype"] as? String == "compact_boundary" {
+                compacted = true
+                continue
+            }
+            guard entry["type"] as? String == "assistant", entry["isSidechain"] as? Bool != true,
+                  let message = entry["message"] as? [String: Any], let model = message["model"] as? String, model != "<synthetic>",
+                  let used = message["usage"] as? [String: Any] else { continue }
+            let tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].reduce(0) { $0 + ((used[$1] as? NSNumber)?.intValue ?? 0) }
+            guard tokens > 0 else { continue }
+            return ContextUse(model: model, tokens: compacted ? nil : tokens)
+        }
+        return compacted ? ContextUse(model: "", tokens: nil) : nil
     }
 
     static func hasClaudeTitle(tail: Data, startsMidLine: Bool) -> Bool {
