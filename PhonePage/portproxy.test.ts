@@ -14,6 +14,7 @@ import { answers, PortProxy, type CertificateResult, type ProxyWorld } from "./p
 // HTTP_PROXY and HTTPS_PROXY set or not, because constructing a `PortProxy` exempts localhost (proxyenv.test.ts runs it with them set).
 
 const NAME = "test.example.ts.net";
+const PAGE_ORIGIN = `https://${NAME}:8444`;
 const DEVICE: Device = { id: "5f0f3a4e-2b6e-4c0a-9d58-0a2f6f8d1c11", node: "nPHONE", name: "Phone" };
 const PHONE: WhoisNode = { stableID: "nPHONE", label: "phone-1", dnsName: "phone-1.example.ts.net", tagged: false, sharee: false, userID: "1" };
 const SAME_ORIGIN = { "sec-fetch-site": "same-origin", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty" };
@@ -43,6 +44,7 @@ async function rig(change: {
         const wanted = (request.headers.get("sec-websocket-protocol") ?? "").split(",")[0].trim();
         return server.upgrade(request, wanted ? { headers: { "sec-websocket-protocol": wanted } } : undefined) ? undefined : new Response("no", { status: 400 });
       }
+      if (url.pathname === "/own-frames") return new Response("page", { headers: { "content-security-policy": "frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN" } });
       if (url.pathname === "/redirect") return new Response(null, { status: 302, headers: { location: `http://localhost:${backend.port}/landing?x=1` } });
       if (url.pathname === "/forever") return new Response(new ReadableStream({ start(c) { const tick = setInterval(() => { try { c.enqueue(new TextEncoder().encode("tick\n")); } catch { clearInterval(tick); } }, 30); } }), { headers: { "content-type": "text/event-stream" } });
       if (url.pathname === "/stream") return new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("a")); setTimeout(() => { c.enqueue(new TextEncoder().encode("b")); c.close(); }, 50); } }));
@@ -69,13 +71,13 @@ async function rig(change: {
     ...(change.stamp ? { tabsStamp: change.stamp } : {}),
   };
   const statusPath = join(folder, "status.json");
-  const proxy = new PortProxy(world, { dnsName: NAME, userID: "1", reserved: [], statusPath, tls: change.tls ?? false, upstreams: ["127.0.0.1"], relayGraceMs: change.relayGraceMs });
+  const proxy = new PortProxy(world, { dnsName: NAME, userID: "1", reserved: [], pageOrigin: PAGE_ORIGIN, statusPath, tls: change.tls ?? false, upstreams: ["127.0.0.1"], relayGraceMs: change.relayGraceMs });
   cleanups.push(() => proxy.stop());
   const host = `${NAME}:${port}`;
   return { dir: folder, port, proxy, tabs, backend, logs, world, host, status: () => JSON.parse(readFileSync(statusPath, "utf8")), url: (path) => `http://[::1]:${port}${path}` };
 }
 
-interface Answer { status: number; location: string | undefined; text: string; json: () => Record<string, string> }
+interface Answer { status: number; location: string | undefined; headers: Record<string, string | string[] | undefined>; text: string; json: () => Record<string, string> }
 
 /** One request to the proxy as a browser on the tailnet would make it. node:http, since fetch follows HTTP_PROXY, which a shell may set. */
 const ask = (r: Rig, path: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) =>
@@ -85,7 +87,7 @@ const ask = (r: Rig, path: string, init: { method?: string; body?: string; heade
       response.on("data", (chunk) => chunks.push(chunk));
       response.on("end", () => {
         const text = Buffer.concat(chunks).toString("utf8");
-        resolve({ status: response.statusCode!, location: response.headers.location, text, json: () => JSON.parse(text) });
+        resolve({ status: response.statusCode!, location: response.headers.location, headers: response.headers, text, json: () => JSON.parse(text) });
       });
     });
     sent.on("error", reject);
@@ -187,6 +189,14 @@ describe.skipIf(!ipv6)("who and what is refused", () => {
     expect((await ask(r, "/", { headers: { "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty" } })).status).toBe(403);
     expect((await ask(r, "/", { headers: { "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" } })).status).toBe(200);
     expect((await ask(r, "/", { headers: { "sec-fetch-site": "same-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "iframe" } })).status).toBe(200);
+  });
+
+  test("a page that keeps to frames of its own origin comes back framable by the Phone page too, which the phone's tab view needs", async () => {
+    const r = await rig();
+    await r.proxy.look();
+    const answer = await ask(r, "/own-frames");
+    expect(answer.headers["content-security-policy"]).toBe(`frame-ancestors 'self' ${PAGE_ORIGIN}`);
+    expect(answer.headers["x-frame-options"]).toBeUndefined();
   });
 
   test("a refusal is logged by its port and code, never its path", async () => {

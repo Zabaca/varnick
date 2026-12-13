@@ -211,6 +211,14 @@ describe("pages written before the kit", () => {
   test("Send's path is still its own", async () => {
     expect((await get("/__varnick/send")).status).toBe(405);
   });
+
+  test("a page, the kit's files and Send's answers all keep to frames of their own origin (a press on a page is the user's word)", async () => {
+    for (const path of ["/", "/__varnick/kit/v1/kit.js", "/__varnick/send", "/no-such-file.js"]) {
+      const answer = await get(path);
+      expect([path, answer.headers.get("content-security-policy")]).toEqual([path, "frame-ancestors 'self'"]);
+      expect([path, answer.headers.get("x-frame-options")]).toEqual([path, "SAMEORIGIN"]);
+    }
+  });
 });
 
 describe("a frozen page", () => {

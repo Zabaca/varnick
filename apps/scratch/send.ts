@@ -1,10 +1,10 @@
 // Scratch's Send: the one route Scratch has of its own. A page posts the text a user typed to `/__varnick/send`, and it goes to the Claude session this Scratch was
 // split from, by the command Varnick names in `VARNICK_APP_MESSAGE`. Varnick decides what the text is (the user's word, a request or a guest's note) from the door it
 // came in by, never from anything here; this file only refuses what must not reach the command at all, and tells Varnick the connection and the two things it can know
-// about a sender that is not the user at this page: that the request came through Cloudflare, which a share link's tunnel does and its sender can't undo, and that no
-// browser said the request is this page's own. Scratch from Varnick's catalog speaks for the user with no switch (ADR 0059), so the second matters: a text is the user's
-// word only when it came in at the user's door (Varnick's finding) and a browser wrote `Sec-Fetch-Site: same-origin` on it, which a page's script can neither set nor
-// remove. The guards below apply to any route of any app that sends (the `custom-apps` skill says so).
+// about a request that is not this page's own: that it came through Cloudflare, which a share link's tunnel does and its sender can't undo, and that it doesn't say it
+// is this page's (`isPagesOwn`). Scratch from Varnick's catalog speaks for the user with no switch (ADR 0059), so a press on a Scratch page is an approval: the page is
+// also kept out of other sites' frames (`ownFramesOnly`). None of this tells a browser from a program that writes a browser's headers: that is the door's part on this
+// Mac, and nobody's on the user's other devices (ADR 0059, "What this gives up"). The guards apply to any route of any app that sends (the `custom-apps` skill says so).
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
 
@@ -28,11 +28,28 @@ export function isCrossSite(fetchSite: string | string[] | undefined): boolean {
 }
 
 /**
- * Whether a browser says the request is this page's own. A program that is no browser sends no such header: through the port proxy from one of the user's devices it
- * would come in at the user's door, so without the header the text is passed on as a guest's.
+ * Whether the request says it is this page's own: a browser's `Sec-Fetch-Site: same-origin`, which a page's script can neither write nor remove, or, from a browser
+ * that sends no such header (Safari before 16.4, on the phone), an `Origin` that is this server's own, which the port proxy writes in place of the proxied address.
+ * A request that says neither is passed on as a guest's. `origin` is ignored when the browser sent its fetch-site.
  */
-export function saysSameOrigin(fetchSite: string | string[] | undefined): boolean {
-  return fetchSite === "same-origin";
+export function isPagesOwn(fetchSite: string | string[] | undefined, origin: string | string[] | undefined, port: number): boolean {
+  if (fetchSite !== undefined) return fetchSite === "same-origin";
+  return origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
+}
+
+/**
+ * What every answer of Scratch's server says about frames: only a page of this very origin may frame it. A press on a Scratch page counts as the user's word, so a
+ * site open in another pane must not be able to show the page inside its own and draw over it. The phone's tab view frames the page from the Phone page's origin;
+ * the port proxy adds that one origin to the policy and drops the older header, which can name none (`withPageAsAncestor` in PhonePage/proxy.ts).
+ */
+export const frameHeaders: Record<string, string> = { "content-security-policy": "frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN" };
+
+/** The middleware that puts `frameHeaders` on every answer: added first, ahead of every other plugin's and of Vite's own. */
+export function ownFramesOnly() {
+  return (_req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => {
+    for (const [name, value] of Object.entries(frameHeaders)) res.setHeader(name, value);
+    next();
+  };
 }
 
 /** Whether the request carries what Cloudflare adds to everything it forwards (a share link's tunnel): any `cf-` header, or Cloudflare in `cdn-loop`. */
@@ -106,7 +123,7 @@ export function sendMiddleware(options: { port: number; command: string | undefi
     // The connection, as this server sees it: the client's port and the address it came from (the family matters: ::1 and 127.0.0.1 are not one connection).
     const { remotePort, remoteAddress } = req.socket;
     if (remotePort && remoteAddress) args.push("--port", String(remotePort), "--address", remoteAddress);
-    if (cameThroughCloudflare(req.headers) || !saysSameOrigin(req.headers["sec-fetch-site"])) args.push("--guest");
+    if (cameThroughCloudflare(req.headers) || !isPagesOwn(req.headers["sec-fetch-site"], req.headers.origin, options.port)) args.push("--guest");
     const { code, output } = await run(options.command, args, text);
     // Exit 0: sent. 1: refused, in Varnick's words. 2: Varnick isn't answering.
     answer(res, code === 2 ? 502 : 200, { sent: code === 0, text: output || "Varnick didn't say what happened. Nothing may have been sent." });

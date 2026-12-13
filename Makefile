@@ -272,7 +272,7 @@ stop-watches:
 	@scripts/stop-watches.sh $(ZMX)
 
 # Scratch's Send route (apps/scratch/send.ts, option 02 of `apps-cant-message-their-session`) over real HTTP, with a stand-in for Varnick's command: the host and
-# cross-site guards, the connection's port, a guest's note for a request through Cloudflare or one no browser says is the page's own (ADR 0059), and the command's three exit statuses (scripts/scratch-send.test.ts).
+# cross-site guards, the connection's port, a guest's note for a request through Cloudflare or one that doesn't say it is the page's own, and the frame headers (ADR 0059), and the command's three exit statuses (scripts/scratch-send.test.ts).
 # No Varnick, no Vite and no network; it runs on the Bun `make build` fetches.
 check-scratch:
 	@.build/release/bun test scripts/scratch-send.test.ts

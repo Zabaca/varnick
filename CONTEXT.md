@@ -113,7 +113,7 @@ Text a **Custom app**'s server hands Varnick, with the one command its environme
 _Avoid_: Message (that is the notice), session message, API call
 
 **Guest's note**:
-An **App message** that did not come in at the user's **Door**: a share link's tunnel, a browser outside Varnick, a script, or an app's own unprompted send; and one the app itself passed on as a guest's, as Scratch does for a request through Cloudflare or one no browser says is the page's own. The receiver reads it and may tell the user about it; it is never the user's word and never a request, whatever it claims. Guests are not told apart from each other (`shared-page-cant-tell-guests-apart`).
+An **App message** that did not come in at the user's **Door**: a share link's tunnel, a browser outside Varnick, a script, or an app's own unprompted send; and one the app itself passed on as a guest's, as Scratch does for a request through Cloudflare or one that doesn't say it is the page's own. The receiver reads it and may tell the user about it; it is never the user's word and never a request, whatever it claims. Guests are not told apart from each other (`shared-page-cant-tell-guests-apart`).
 _Avoid_: Visitor, stranger, request
 
 **Door**:

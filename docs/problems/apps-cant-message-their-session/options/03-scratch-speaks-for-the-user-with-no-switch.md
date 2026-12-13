@@ -1,7 +1,7 @@
 ---
 problem: apps-cant-message-their-session
 title: Scratch speaks for the user with no switch, and every other app keeps Speaks for me
-summary: A text sent from a Scratch page on one of the user's own screens (the pane on the session's Mac, the user's phone or a paired Mac) arrives as the user's own words with nothing to turn on. Scratch has no row and no stored value in Settings › Apps any more. Every other custom app, a project's or the user's own, stays a request until the user turns Speaks for me on for it, and anything that did not come from the user's own screens stays a guest's note. Scratch's route also passes a text on as a guest's when no browser says the request is the page's own.
+summary: A text sent from a Scratch page on one of the user's own screens (the pane on the session's Mac, the user's phone or a paired Mac) arrives as the user's own words with nothing to turn on. Scratch has no row and no stored value in Settings › Apps any more. Every other custom app, a project's or the user's own, stays a request until the user turns Speaks for me on for it, and anything that did not come from the user's own screens stays a guest's note. Scratch's route also passes a text on as a guest's when the request doesn't say it is the page's own, and a Scratch page can be framed only by its own origin and the Phone page.
 status: in-progress
 ---
 
@@ -15,7 +15,9 @@ Asked for by the user on 2026-12-13: the switch for Scratch goes, and the defaul
 
 **Every other app is unchanged.** A request until the user turns Speaks for me on for it in Settings › Apps, then the user's word. A project's app or one of the user's own that is also named Scratch is such an app.
 
-**Scratch's route says when no browser vouches for the request.** A browser marks a page's own request as same-origin, and a page's script can neither write nor remove that mark. A request without it comes from a program that is no browser, and the route passes its text on as a guest's. On the session's Mac such a program was already a guest by the door; this closes the same case from one of the user's own devices, through the proxy. Nothing changes for a page's author: the kit's ReplyForm and the documented post are as they were.
+**Scratch's route says when a request isn't the page's own.** A browser marks a page's own request as same-origin (an older one names the page's origin instead), and a page's script can change neither. A request that says neither is passed on as a guest's. This stops another site's page in a browser; a program on one of the user's own devices can write the marks itself, and is trusted as the device is. Nothing changes for a page's author: the kit's ReplyForm and the documented post are as they were.
+
+**A Scratch page can't be framed by another site.** A press on the page is now an approval, so only the page's own origin and the Phone page, whose tab view frames it for the phone, may show it in a frame.
 
 **Settings › Apps.** The section's text says Scratch speaks with no switch and what that means; the list holds only the other apps, and says so when it is empty. What an earlier version stored for Scratch is dropped at launch.
 
@@ -23,7 +25,8 @@ Asked for by the user on 2026-12-13: the switch for Scratch goes, and the defaul
 
 ## Trade-offs
 
-- The opt-in is gone for Scratch: whatever a Scratch page does on the user's own screen can speak as the user, in every project, with nothing marked. The user accepted that for a marked Scratch on 2026-11-24, with its reasons; it now holds for every Scratch.
+- The opt-in is gone for Scratch: whatever runs in a Scratch page on the user's own screen (a script the session wrote, a package the project brings, outside content shown as HTML) can speak as the user without a press, in every project, with nothing marked. The user accepted that for a marked Scratch on 2026-11-24, with its reasons; it now holds for every Scratch.
+- Any program on a listed device or a paired Mac can speak as the user through the proxy, as it could for a marked app.
 - There is no way to turn it off for Scratch alone. Messages between sessions is the switch over all of it.
 - A secret carried by the page was considered again and not built: the earlier decision's reasons stand (anything running as the user can already write the session's queue), and the door with the browser's own mark already turns away everything a secret would.
 
@@ -43,8 +46,8 @@ Asked for by the user on 2026-12-13: the switch for Scratch goes, and the defaul
 ## Testing Decisions
 
 - The message check: Scratch from the pane and from the proxy is the user's word; Scratch from any other door, or with the route's guest flag, is a guest's note; another app is a request unmarked and the user's word marked; a project's app named Scratch is another app; a restored pane over another folder's server does not speak; a stored mark for Scratch changes nothing; and the words a session is given.
-- The route's check: a post with the browser's same-origin mark is passed on plainly, by either local host name; one without it, or through Cloudflare, is passed on as a guest's.
-- By hand after a release, in a Scratch pane opened after it: a reply from the pane and from a paired Mac says it was sent as the user's words and the session takes it so; one through a share link says it was sent as a guest's note; Settings › Apps lists no Scratch.
+- The route's check: a post with the browser's same-origin mark, or from an older browser with the page's own origin, is passed on plainly; one that says neither, or came through Cloudflare, is passed on as a guest's. Every answer of Scratch's server keeps to frames of its own origin, and the proxy lets the Phone page in.
+- By hand after a release, in a Scratch pane opened after it: a reply from the pane and from a paired Mac says it was sent as the user's words and the session takes it so; one through a share link says it was sent as a guest's note; the phone's tab view still shows the page; Settings › Apps lists no Scratch.
 
 ## Out of Scope
 

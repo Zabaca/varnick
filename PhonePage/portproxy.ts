@@ -43,6 +43,8 @@ export interface ProxyOptions {
   userID: string;
   /** Ports never opened: the page's own. */
   reserved: number[];
+  /** The Phone page's own origin, whose tab view frames a proxied pane: added to a response that lets only its own origin frame it (`downstreamHeaders`). None in a check. */
+  pageOrigin?: string;
   /** The owner-only folder where the status file is written. */
   statusPath: string;
   /** TLS, always, except in a check that has no certificate to give. */
@@ -474,7 +476,7 @@ export class PortProxy {
           } as RequestInit);
           const body = request.method === "HEAD" || upstream.status === 204 || upstream.status === 304 ? null : upstream.body;
           handedOver = body !== null;
-          return new Response(body && ending(body, done), { status: upstream.status, statusText: upstream.statusText, headers: downstreamHeaders(upstream.headers, port, origin) });
+          return new Response(body && ending(body, done), { status: upstream.status, statusText: upstream.statusText, headers: downstreamHeaders(upstream.headers, port, origin, this.options.pageOrigin) });
         } catch {
           if (request.signal.aborted) return new Response(null, { status: 499 });
         }
