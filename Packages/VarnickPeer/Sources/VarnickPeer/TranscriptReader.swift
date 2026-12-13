@@ -318,12 +318,58 @@ extension TranscriptReader {
         return nil
     }
 
-    /// What one read of the last 64 KB of the transcript finds of its names: the /rename name (`customTitle`) and whether a title of Claude's (an
-    /// `ai-title` entry) is there, which a pane shows ahead of a title Varnick wrote (`SessionTitleRules`). Nil when the file can't be read.
-    /// Claude Code's undocumented format: a renamed entry type finds nothing, with no error.
-    public static func tailTitles(path: String) -> (customTitle: String?, hasClaudeTitle: Bool)? {
+    /// What one read of the last 64 KB of the transcript finds, for a pane's watch: its names, the /rename name (`customTitle`) and whether a title of
+    /// Claude's (an `ai-title` entry) is there, which a pane shows ahead of a title Varnick wrote (`SessionTitleRules`), and its context use
+    /// (`context`, which reads further back when the tail holds no reply). Nil when the file can't be read. Claude Code's undocumented format: a
+    /// renamed entry type finds nothing, with no error. Off the main thread only (`PaneFiles.found`): the longer reads are megabytes.
+    public static func tailFacts(path: String) -> (customTitle: String?, hasClaudeTitle: Bool, context: ContextUse?)? {
         guard let (tail, startsMidLine) = readTail(path) else { return nil }
-        return (customTitle(tail: tail, startsMidLine: startsMidLine), hasClaudeTitle(tail: tail, startsMidLine: startsMidLine))
+        return (customTitle(tail: tail, startsMidLine: startsMidLine), hasClaudeTitle(tail: tail, startsMidLine: startsMidLine),
+                context(path: path, firstTail: tail, startsMidLine: startsMidLine))
+    }
+
+    /// How far back a search for the last reply or compaction goes: Claude Code writes 100 KB to 3 MB of attachments and the summary right after a
+    /// compaction marker (measured on 161 real ones), so the marker leaves the 64 KB tail before a look sees it.
+    static let contextSearchSizes = [256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 8 * 1024 * 1024]
+
+    /// `context(tail:)` of the 64 KB tail, then of longer ones while it finds neither a reply nor a compaction, up to the last of
+    /// `contextSearchSizes`. A transcript that has neither that far back leaves the pane's context as it was.
+    static func context(path: String, firstTail: Data, startsMidLine: Bool) -> ContextUse? {
+        if let found = context(tail: firstTail, startsMidLine: startsMidLine) { return found }
+        guard startsMidLine else { return nil }
+        for size in contextSearchSizes {
+            guard let (tail, mid) = readTail(path, size: size) else { return nil }
+            if let found = context(tail: tail, startsMidLine: mid) { return found }
+            if !mid { return nil }
+        }
+        return nil
+    }
+
+    /// The `usage` of the last assistant entry in the tail that has one, as the context the session holds: input plus cache-creation plus
+    /// cache-read tokens, with that entry's model. The entries that don't count are a subagent's (`isSidechain`), the `<synthetic>` ones Claude
+    /// Code writes for an error, and any with no tokens. A `compact_boundary` entry after it means the count is stale: the tokens are nil until
+    /// the next reply. The tokens before the last compaction in the tail (`compactMetadata.preTokens`) are `compactedAt`. Nil when the tail holds
+    /// neither a reply nor a compaction.
+    static func context(tail: Data, startsMidLine: Bool) -> ContextUse? {
+        var use: ContextUse?
+        for line in lines(of: tail, startsMidLine: startsMidLine).reversed() {
+            // Only a line that says so is parsed: most of a transcript is tool output.
+            let boundary = line.withUnsafeBytes { has($0, "\"compact_boundary\"") }
+            let usage = use == nil && line.withUnsafeBytes { has($0, "\"type\":\"assistant\"") && has($0, "\"usage\":") }
+            guard boundary || usage, let entry = line.withUnsafeBytes({ object($0) }) else { continue }
+            if entry["type"] as? String == "system", entry["subtype"] as? String == "compact_boundary" {
+                // The last one: a reply after it is the context now, none leaves the count stale.
+                let before = ((entry["compactMetadata"] as? [String: Any])?["preTokens"] as? NSNumber)?.intValue
+                return ContextUse(model: use?.model ?? "", tokens: use?.tokens, compactedAt: before.flatMap { $0 > 0 ? $0 : nil })
+            }
+            guard use == nil, entry["type"] as? String == "assistant", entry["isSidechain"] as? Bool != true,
+                  let message = entry["message"] as? [String: Any], let model = message["model"] as? String, model != "<synthetic>",
+                  let used = message["usage"] as? [String: Any] else { continue }
+            let tokens = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].reduce(0) { $0 + ((used[$1] as? NSNumber)?.intValue ?? 0) }
+            guard tokens > 0 else { continue }
+            use = ContextUse(model: model, tokens: tokens)
+        }
+        return use
     }
 
     static func hasClaudeTitle(tail: Data, startsMidLine: Bool) -> Bool {
@@ -348,14 +394,14 @@ extension TranscriptReader {
         return lines
     }
 
-    /// The last 64 KB of the file, and whether it starts in the middle of a line.
-    private static func readTail(_ path: String) -> (Data, startsMidLine: Bool)? {
+    /// The last `bytes` (64 KB) of the file, and whether it starts in the middle of a line.
+    private static func readTail(_ path: String, size bytes: Int = tailSize) -> (Data, startsMidLine: Bool)? {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd() else { return nil }
-        let start = size > UInt64(tailSize) ? size - UInt64(tailSize) : 0
+        let start = size > UInt64(bytes) ? size - UInt64(bytes) : 0
         guard (try? handle.seek(toOffset: start)) != nil,
-              let tail = try? handle.read(upToCount: tailSize) else { return nil }
+              let tail = try? handle.read(upToCount: bytes) else { return nil }
         return (tail, start > 0)
     }
 

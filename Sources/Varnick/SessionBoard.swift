@@ -115,6 +115,8 @@ final class SessionBoard: ObservableObject {
             var note: String?
             /// The session comes from a paired Mac or the headless host.
             var foreign = false
+            /// The context window's use and the model, from the transcript; nil for a session on another machine (the pairing carries neither) and for a pane not yet read.
+            var context: ContextUse?
 
             /// What the turn file says; nil when it isn't known.
             var turn: Turn? {
@@ -571,7 +573,7 @@ final class SessionBoard: ObservableObject {
             standing = .unknown(lastUsed: pane.record.lastUsed)
         }
         return Card.Line(id: pane.id, title: pane.label, standing: standing, background: pane.turn?.background ?? BackgroundWork(),
-                         note: pane.awayNote, foreign: pane.isOnPeer)
+                         note: pane.awayNote, foreign: pane.isOnPeer, context: pane.isOnPeer ? nil : pane.context)
     }
 
     /// A paired Mac's open tab that no tab here shows. A session's turn is the Mac's reply, begun that many seconds before the reply
@@ -941,6 +943,27 @@ private struct BoardColumn: View {
     }
 }
 
+/// The card's one small line of the context window: the model, and for a 200k model a short bar and "62%", else the tokens ("312k").
+private struct ContextLine: View {
+    let context: ContextUse
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(context.modelName).lineLimit(1)
+            if let fraction = context.fraction {
+                Capsule().fill(Color.primary.opacity(0.12)).frame(width: 34, height: 3)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(context.isNearFull ? Color.orange : Color.secondary).frame(width: 34 * fraction, height: 3)
+                    }
+            }
+            Text(context.amount).foregroundStyle(context.isNearFull ? Color.orange : Color.secondary).lineLimit(1).layoutPriority(1)
+        }
+        .font(.system(size: 10.5))
+        .foregroundStyle(.tertiary)
+        .help(context.detail)
+    }
+}
+
 /// The Standard card: title, the session list's pills, then the folder when no pill says it, the turn
 /// with how long it has lasted, and the mark when Claude waits on the user mid-turn.
 private struct BoardCardView: View {
@@ -979,6 +1002,9 @@ private struct BoardCardView: View {
                 }
             }
             .font(.system(size: 11.5))
+            if card.closed == nil, let context = card.lead.context {
+                ContextLine(context: context)
+            }
             if card.lines.count > 1 {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(card.lines) { line in

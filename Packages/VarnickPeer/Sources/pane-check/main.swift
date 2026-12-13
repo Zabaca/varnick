@@ -360,5 +360,82 @@ write(String(repeating: filler, count: 70) + named("Whole") + String(repeating: 
 expect("an entry whole in the tail is", TranscriptReader.customTitle(path: tail.path) == "Whole")
 expect("no file is no name", TranscriptReader.customTitle(path: pane.transcript("none").path) == nil)
 
+// MARK: The context use
+
+/// Entries shaped as Claude Code writes them (made-up ids, text and numbers); a reply is written one entry a content block, each with the message's usage.
+func reply(model: String = "claude-opus-4-5-20251101", input: Int = 6, created: Int = 0, read: Int = 0, sidechain: Bool = false, at when: Date) -> String {
+    #"{"parentUuid":"p","isSidechain":\#(sidechain),"type":"assistant","message":{"model":"\#(model)","id":"msg_x","type":"message","role":"assistant","content":[{"type":"text","text":"Done."}],"stop_reason":"end_turn","usage":{"input_tokens":\#(input),"cache_creation_input_tokens":\#(created),"cache_read_input_tokens":\#(read),"output_tokens":120,"service_tier":"standard"}},"uuid":"u","timestamp":"\#(stamps.string(from: when))"}"# + "\n"
+}
+let boundary = #"{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"compact_boundary","content":"Conversation compacted","compactMetadata":{"trigger":"auto","preTokens":150000,"durationMs":60000},"uuid":"b"}"# + "\n"
+let summary = #"{"type":"user","isSidechain":false,"isCompactSummary":true,"message":{"role":"user","content":"This session is being continued."},"uuid":"s"}"# + "\n"
+/// What Claude Code writes within moments of a compaction marker: files and context re-attached, 100 KB to 3 MB of them (measured on real ones), a line each of 50 KB.
+func attachments(kilobytes: Int) -> String {
+    let one = #"{"type":"attachment","isSidechain":false,"attachment":{"type":"file","content":"\#(String(repeating: "x", count: 50 * 1024))"}}"# + "\n"
+    return String(repeating: one, count: kilobytes / 50)
+}
+func context(_ text: String) -> ContextUse? {
+    let file = pane.transcript("context")
+    write(text, file, at: later())
+    return TranscriptReader.tailFacts(path: file.path)?.context
+}
+let opus = "claude-opus-4-5-20251101"
+
+var use = context(reply(input: 6, created: 780, read: 45_000, at: later()))
+expect("input, cache-creation and cache-read tokens are the context", use?.tokens == 45_786 && use?.model == opus, "\(String(describing: use))")
+expect("a 200k model is a percentage of its window", use?.limit == 200_000 && use?.amount == "23%" && use?.text == "Opus 4.5 · 23%", "\(String(describing: use?.text))")
+use = context(reply(created: 100, at: later()) + reply(model: "claude-sonnet-4-5", read: 90_000, at: later()))
+expect("the last reply is the one that counts, and its model", use?.tokens == 90_006 && use?.modelName == "Sonnet 4.5")
+use = context(reply(read: 90_000, at: later()) + reply(read: 5_000, sidechain: true, at: later()))
+expect("a subagent's entry is not the session's", use?.tokens == 90_006)
+use = context(reply(read: 90_000, at: later()) + reply(model: "<synthetic>", input: 0, at: later()))
+expect("a synthetic entry and one with no tokens are passed over", use?.tokens == 90_006)
+use = context(reply(read: 250_000, at: later()))
+expect("more than a 200k model's window is the long one, shown as tokens", use?.limit == nil && use?.fraction == nil && use?.amount == "250k")
+use = context(reply(model: "claude-future-9-1", read: 150_000, at: later()))
+expect("a model with no known window shows its tokens and no percentage", use?.limit == nil && use?.amount == "150k" && use?.text == "Future 9.1 · 150k", "\(String(describing: use?.text))")
+use = context(named("Only a name") + #"{"type":"user","message":{"role":"user","content":"hi"}}"# + "\n")
+expect("a transcript with no reply has no context use", use == nil)
+expect("a tail with a line that is being written is passed over", context(reply(read: 90_000, at: later()) + #"{"type":"assistant","message":{"usage":"#)?.tokens == 90_006)
+
+// A compaction: the marker, then attachments and the summary within moments, so the marker is out of the last 64 KB when a look comes.
+use = context(reply(read: 150_000, at: later()) + boundary + summary)
+expect("a compaction in the tail after the last reply: no count, the tokens it held", use?.tokens == nil && use?.amount == "compacted" && use?.compactedAt == 150_000, "\(String(describing: use))")
+for kilobytes in [100, 3 * 1024] {
+    use = context(reply(read: 150_000, at: later()) + boundary + attachments(kilobytes: kilobytes) + summary)
+    expect("a compaction followed by \(kilobytes) KB of attachments is found past the tail", use?.tokens == nil && use?.compactedAt == 150_000 && use?.amount == "compacted", "\(String(describing: use))")
+}
+use = context(reply(read: 150_000, at: later()) + boundary + attachments(kilobytes: 3 * 1024) + summary + reply(read: 15_000, at: later()))
+expect("a reply after it, the compaction out of the tail: the count, and no compaction found", use?.tokens == 15_006 && use?.compactedAt == nil)
+expect("the pane keeps the compaction and the model it had", use?.after(ContextUse(model: "", tokens: nil, compactedAt: 150_000)).compactedAt == 150_000
+       && ContextUse(model: "", tokens: nil, compactedAt: 150_000).after(ContextUse(model: opus, tokens: 150_000)).model == opus)
+use = context(reply(read: 150_000, at: later()) + boundary + summary + reply(read: 15_000, at: later()))
+expect("a reply after it in the tail counts again, with the compaction", use?.tokens == 15_006 && use?.compactedAt == 150_000)
+use = context(boundary + summary)
+expect("a compaction with no reply has no model", use == ContextUse(model: "", tokens: nil, compactedAt: 150_000) && use?.text == "compacted")
+use = context(reply(read: 90_000, at: later()) + attachments(kilobytes: 300))
+expect("a reply further back than the tail is found", use?.tokens == 90_006)
+use = context(reply(read: 90_000, at: later()) + attachments(kilobytes: 9 * 1024))
+expect("one further back than the search goes is not", use == nil)
+
+// What is shown.
+expect("a 5.x model shows its tokens, not a share of 1M", ContextUse(model: "claude-opus-5-5", tokens: 312_000).text == "Opus 5.5 · 312k" && ContextUse(model: "claude-opus-5-5", tokens: 312_000).fraction == nil)
+expect("and never warms", !ContextUse(model: "claude-opus-5-5", tokens: 990_000).isNearFull && !ContextUse(model: "claude-sonnet-5-5[1m]", tokens: 990_000).isNearFull)
+expect("an id with a date and a suffix is the same model", ContextUse(model: "claude-sonnet-5-5-20261101[1m]", tokens: 500_000).text == "Sonnet 5.5 · 500k")
+expect("Haiku 4.5 is 200k and a share of it", ContextUse(model: "claude-haiku-4-5-20251001", tokens: 100_000).text == "Haiku 4.5 · 50%")
+expect("an id that only starts like a known one is not one", ContextWindow.limit(model: "claude-opus-6-0", tokens: 10) == nil)
+expect("a 200k model warms at 80%", ContextUse(model: "claude-opus-4-5", tokens: 160_000).isNearFull && !ContextUse(model: "claude-opus-4-5", tokens: 159_999).isNearFull)
+expect("a [1m] 4.5 is not a share of 200k", ContextWindow.limit(model: "claude-opus-4-5[1m]", tokens: 10) == nil)
+expect("Bedrock and Vertex ids are the model", ContextUse(model: "us.anthropic.claude-haiku-4-5-20251001-v1:0", tokens: 100_000).text == "Haiku 4.5 · 50%"
+       && ContextUse(model: "anthropic.claude-sonnet-5-5-v1:0", tokens: 400_000).text == "Sonnet 5.5 · 400k"
+       && ContextUse(model: "claude-haiku-4-5@20251001", tokens: 100_000).text == "Haiku 4.5 · 50%")
+expect("the tooltip says where it last compacted", ContextUse(model: opus, tokens: 60_000, compactedAt: 380_000).detail == "60k tokens in context, last compacted at 380k")
+expect("model names", ["claude-opus-4-5-20251101", "claude-3-5-sonnet-20241022", "claude-sonnet-5-5", "claude-fable-5-2", "claude-opus-4-5[1m]", ""].map(ContextWindow.name(of:))
+       == ["Opus 4.5", "Sonnet 3.5", "Sonnet 5.5", "Fable 5.2", "Opus 4.5", ""])
+expect("token text", [850, 1_000, 186_400, 999_600, 1_250_000].map(ContextWindow.tokenText) == ["850", "1k", "186k", "1.0M", "1.2M"])
+write(reply(read: 60_000, at: later()), one, at: later())
+found = pane.look()
+expect("a look finds the context use with the names", found.context?.tokens == 60_006 && found.titles != nil)
+expect("and not again unchanged", pane.look().context == nil)
+
 if failures > 0 { exit(1) }
 print("check-panes: \(cases) cases passed")
