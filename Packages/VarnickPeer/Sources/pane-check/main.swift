@@ -337,6 +337,28 @@ expect("a look that finds nothing leaves what the pane knows as it was", quiet.m
 _ = pane.look(.turn)
 expect("so a look out while the pane found nothing itself still stands", quiet?.from == pane.known)
 
+// MARK: A look that never returns
+
+// A transcript that is a FIFO with no writer stands in for a disk that doesn't answer: opening it for reading waits, as a read of a dead network folder does.
+let stuck = Pane(), well = Pane()
+let fifo = pane.transcript("fifo")
+expect("a FIFO is made", mkfifo(fifo.path, 0o600) == 0)
+write(session("stuck", transcript: fifo), stuck.sessionFile, at: later())
+write(session("well", transcript: one), well.sessionFile, at: later())
+let stuckDone = DispatchSemaphore(value: 0)
+Task.detached {
+    _ = await PaneFiles.found(at: stuck.id, knowing: stuck.known, parts: [.conversation, .turn, .titles])
+    stuckDone.signal()
+}
+Thread.sleep(forTimeInterval: 0.3)
+let beside = away(well, [.conversation, .turn, .titles])
+expect("a look that never returns holds no other pane's", beside?.conversation == "well")
+expect("and is still out", stuckDone.wait(timeout: .now() + 0.2) == .timedOut)
+// A writer lets it go.
+let release = open(fifo.path, O_WRONLY)
+if release >= 0 { close(release) }
+expect("it ends when the disk answers", stuckDone.wait(timeout: .now() + 10) == .success)
+
 // MARK: The tail's lines
 
 let tail = pane.transcript("tail")
