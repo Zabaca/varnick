@@ -1752,10 +1752,24 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         return prompt.isEmpty ? "New session" : prompt
     }
 
+    /// Where a Claude pane's `label` comes from, for what may reach a lock screen: a name of its own (a /rename name, a title of Varnick's or the terminal's, which Claude Code
+    /// sets), the title saved on its record (which a restored pane shows until Claude sets one, and which may be a copy of a prompt fallback), or the prompt and "New session".
+    private enum LabelOrigin { case own, savedTitle, fallback }
+
+    private var labelOrigin: LabelOrigin {
+        if record.currentTitleRecord?.name != nil { return .own }
+        if !claudeTitled, let written = writtenTitle, !written.isEmpty { return .own }
+        if !title.drop(while: { !$0.isLetter && !$0.isNumber }).isEmpty { return .own }
+        return record.title.isEmpty ? .fallback : .savedTitle
+    }
+
     /// The pane's name for a macOS banner, which a lock screen may show: its label, but never the first prompt or a cut of it (the label's last fallback, and what an older build saved as a
     /// title), which can hold a path or a secret. Nil then, and `NoticeBanner.content` names the session neutrally.
     var bannerName: String? {
-        NoticeBanner.bannerTitle(label: label, prompt: prompt, onHost: record.host != nil, hostSaysPrompt: record.hostTitleIsPrompt)
+        // On another Mac the host's word covers a saved title; here a saved title with no prompt beside it is a copy that may be a prompt fallback (`NoticeBanner.titleMayBePrompt`).
+        let copied = record.host == nil && isClaude && labelOrigin == .savedTitle
+            && NoticeBanner.titleMayBePrompt(title: record.title, prompt: prompt, titleIsOwn: record.titleIsOwn)
+        return NoticeBanner.bannerTitle(label: label, prompt: prompt, onHost: record.host != nil, hostSaysPrompt: record.hostTitleIsPrompt, copiedTitle: copied)
     }
 
     /// A run nobody had opened is shown or taken over: its tab is an ordinary one from now on (`LauncherModel.runOpened`).
@@ -1780,6 +1794,14 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// Record with the current label, for saving.
     var snapshot: SessionRecord {
         var r = record
+        // Whether the title saved is one that is never the prompt (`SessionRecord.titleIsOwn`): a saved title keeps what it was.
+        if isClaude, record.host == nil {
+            switch labelOrigin {
+            case .own: r.titleIsOwn = true
+            case .fallback: r.titleIsOwn = false
+            case .savedTitle: break
+            }
+        }
         r.title = label
         r.lastUsed = Date()
         return r

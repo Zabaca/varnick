@@ -204,6 +204,7 @@ extension PanelAccess {
             throw PanelRefusal.bad("open in \(id(for: pane.id, caller: caller)): use show")
         }
         guard FileManager.default.fileExists(atPath: row.url) else { throw PanelRefusal.bad("That session's folder is gone, so it can't be resumed") }
+        // No prompt and the search row's title, which is the prompt's first line when Claude gave none: `titleIsOwn` stays nil (`NoticeBanner.titleMayBePrompt`).
         var record = SessionRecord(id: UUID(), prompt: "", title: row.title, directory: row.url, startedAt: Date(), lastUsed: Date())
         record.openedBy = session.id
         // In a tab another machine controls every pane takes the tab's origin, so the controller's End still ends a tab made for it.

@@ -417,6 +417,29 @@ expect("a reply further back than the tail is found", use?.tokens == 90_006)
 use = context(reply(read: 90_000, at: later()) + attachments(kilobytes: 9 * 1024))
 expect("one further back than the search goes is not", use == nil)
 
+// The search further back reads each byte once: a step reads only what the steps before it did not, so a transcript with no reply reads its 8 MB and not the sum of every window.
+func reads(_ text: String) -> (use: ContextUse?, sizes: [Int]) {
+    let file = pane.transcript("context")
+    write(text, file, at: later())
+    var sizes: [Int] = []
+    let use = TranscriptReader.tailFacts(path: file.path, onRead: { sizes.append($0) })?.context
+    return (use, sizes)
+}
+let mebibyte = 1024 * 1024
+var read = reads(reply(read: 90_000, at: later()) + attachments(kilobytes: 9 * 1024))
+expect("a transcript with no reply in 8 MB reads the 64 KB tail and then each window's earlier bytes", read.use == nil && read.sizes.count == 5 && read.sizes.first == 64 * 1024, "\(read.sizes)")
+expect("and no more than 8 MB in all", read.sizes.reduce(0, +) == 8 * mebibyte, "\(read.sizes.reduce(0, +))")
+expect("each step reads the bytes the window adds", read.sizes == [64 * 1024, 192 * 1024, 768 * 1024, 3 * mebibyte, 4 * mebibyte], "\(read.sizes)")
+read = reads(reply(read: 90_000, at: later()) + attachments(kilobytes: 300))
+expect("a reply 300 KB back is found in the second step, which read only the 192 KB before the tail", read.use?.tokens == 90_006 && read.sizes.count >= 2 && read.sizes.reduce(0, +) <= 256 * 1024 + 64 * 1024, "\(read.sizes) \(String(describing: read.use))")
+read = reads(reply(read: 90_000, at: later()) + attachments(kilobytes: 3 * 1024))
+let fileSize = (try? FileManager.default.attributesOfItem(atPath: pane.transcript("context").path)[.size] as? Int) ?? -1
+expect("a reply 3 MB back is found in the fourth step, having read the whole file once and no more", read.use?.tokens == 90_006 && read.sizes.count == 4 && read.sizes.reduce(0, +) == fileSize && fileSize < 4 * mebibyte, "\(read.sizes) \(String(describing: read.use))")
+read = reads(reply(read: 90_000, at: later()))
+expect("a reply in the tail reads the tail alone", read.use?.tokens == 90_006 && read.sizes.count == 1)
+read = reads(reply(read: 150_000, at: later()) + boundary + attachments(kilobytes: 3 * 1024) + summary)
+expect("a line cut by a step's edge is read whole: the compaction 3 MB back is found", read.use?.compactedAt == 150_000 && read.use?.tokens == nil, "\(read.sizes) \(String(describing: read.use))")
+
 // What is shown.
 expect("a 5.x model shows its tokens, not a share of 1M", ContextUse(model: "claude-opus-5-5", tokens: 312_000).text == "Opus 5.5 · 312k" && ContextUse(model: "claude-opus-5-5", tokens: 312_000).fraction == nil)
 expect("and never warms", !ContextUse(model: "claude-opus-5-5", tokens: 990_000).isNearFull && !ContextUse(model: "claude-sonnet-5-5[1m]", tokens: 990_000).isNearFull)

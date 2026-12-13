@@ -64,17 +64,30 @@ public enum NoticeBanner {
     }
 
     /// The title a banner may use for a pane. A pane this Mac shows for a session on another machine takes its title from the host's listing and holds no prompt of its own to
-    /// compare it with, so only the host's word (`PeerPane.titleIsPrompt`) clears it: absent, as an older host sends it, counts as the prompt.
-    public static func bannerTitle(label: String, prompt: String, onHost: Bool, hostSaysPrompt: Bool?) -> String? {
+    /// compare it with, so only the host's word (`PeerPane.titleIsPrompt`) clears it: absent, as an older host sends it, counts as the prompt. `copiedTitle` is a title copied
+    /// into a record that holds no prompt (a conversation restored from a tab's history or a search row): with nothing to compare it with, it may itself have been a prompt fallback
+    /// (`titleMayBePrompt`), so it never reaches a banner.
+    public static func bannerTitle(label: String, prompt: String, onHost: Bool, hostSaysPrompt: Bool?, copiedTitle: Bool = false) -> String? {
         if isPromptText(label, prompt: prompt) { return nil }
+        if copiedTitle, prompt.isEmpty { return nil }
         if onHost, prompt.isEmpty, hostSaysPrompt != false { return nil }
         if onHost, hostSaysPrompt == true { return nil }
         return label
     }
 
-    /// What a Mac host says of a Claude pane's title: it is the first prompt when the saved title is empty (the prompt is listed instead) or is a cut of the prompt.
-    public static func hostTitleIsPrompt(savedTitle: String, prompt: String) -> Bool {
-        savedTitle.isEmpty ? !prompt.isEmpty : isPromptText(savedTitle, prompt: prompt)
+    /// Whether a title saved on a record may be the session's prompt or a cut of it. A title is a prompt fallback in two places: a pane's label falls back to its prompt (and a
+    /// snapshot saves the label), and a search row with no Claude title takes the prompt's first line. A record made from either holds no prompt to compare, so with an empty prompt
+    /// a title may be one unless it is known to be Claude Code's own title, a user's rename or one Varnick wrote (`titleIsOwn`, set when the pane saved it).
+    public static func titleMayBePrompt(title: String, prompt: String, titleIsOwn: Bool?) -> Bool {
+        if title.isEmpty { return !prompt.isEmpty }
+        if isPromptText(title, prompt: prompt) { return true }
+        return prompt.isEmpty && titleIsOwn != true
+    }
+
+    /// What a Mac host says of a Claude pane's title: it is the first prompt (or may be) when the saved title is empty (the prompt is listed instead), is a cut of the prompt, or is a
+    /// copy with no prompt to compare and no word that it was Claude Code's own or a rename (`titleMayBePrompt`).
+    public static func hostTitleIsPrompt(savedTitle: String, prompt: String, titleIsOwn: Bool? = nil) -> Bool {
+        titleMayBePrompt(title: savedTitle, prompt: prompt, titleIsOwn: titleIsOwn)
     }
 
     /// The project's name for a banner: the folder's own name, none for the home folder, the root or no folder.

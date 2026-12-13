@@ -322,25 +322,39 @@ extension TranscriptReader {
     /// Claude's (an `ai-title` entry) is there, which a pane shows ahead of a title Varnick wrote (`SessionTitleRules`), and its context use
     /// (`context`, which reads further back when the tail holds no reply). Nil when the file can't be read. Claude Code's undocumented format: a
     /// renamed entry type finds nothing, with no error. Off the main thread only (`PaneFiles.found`): the longer reads are megabytes.
-    public static func tailFacts(path: String) -> (customTitle: String?, hasClaudeTitle: Bool, context: ContextUse?)? {
-        guard let (tail, startsMidLine) = readTail(path) else { return nil }
-        return (customTitle(tail: tail, startsMidLine: startsMidLine), hasClaudeTitle(tail: tail, startsMidLine: startsMidLine),
-                context(path: path, firstTail: tail, startsMidLine: startsMidLine))
+    /// `onRead` is told the size of each read the file takes, the tail's first: what a check counts to show the search reads each byte once.
+    public static func tailFacts(path: String, onRead: ((Int) -> Void)? = nil) -> (customTitle: String?, hasClaudeTitle: Bool, context: ContextUse?)? {
+        guard let (tail, start) = readTailAt(path) else { return nil }
+        onRead?(tail.count)
+        return (customTitle(tail: tail, startsMidLine: start > 0), hasClaudeTitle(tail: tail, startsMidLine: start > 0),
+                context(path: path, firstTail: tail, firstStart: start, onRead: onRead))
     }
 
     /// How far back a search for the last reply or compaction goes: Claude Code writes 100 KB to 3 MB of attachments and the summary right after a
     /// compaction marker (measured on 161 real ones), so the marker leaves the 64 KB tail before a look sees it.
     static let contextSearchSizes = [256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 8 * 1024 * 1024]
 
-    /// `context(tail:)` of the 64 KB tail, then of longer ones while it finds neither a reply nor a compaction, up to the last of
-    /// `contextSearchSizes`. A transcript that has neither that far back leaves the pane's context as it was.
-    static func context(path: String, firstTail: Data, startsMidLine: Bool) -> ContextUse? {
-        if let found = context(tail: firstTail, startsMidLine: startsMidLine) { return found }
-        guard startsMidLine else { return nil }
+    /// `context(tail:)` of the 64 KB tail, then of the bytes before it while it finds neither a reply nor a compaction, up to the last of
+    /// `contextSearchSizes` back from the tail's end. A transcript that has neither that far back leaves the pane's context as it was.
+    /// Each step reads only what the steps before did not: they found nothing, so what they saw changes nothing. The line a step cuts in two is read whole by joining the
+    /// piece the step before left (`carry`: the first line of what it read, which it did not look at). `firstStart` is where in the file the tail began.
+    static func context(path: String, firstTail: Data, firstStart: UInt64, onRead: ((Int) -> Void)? = nil) -> ContextUse? {
+        if let found = context(tail: firstTail, startsMidLine: firstStart > 0) { return found }
+        guard firstStart > 0, let handle = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? handle.close() }
+        let end = firstStart + UInt64(firstTail.count)
+        var from = firstStart
+        var carry = firstTail.prefix { $0 != 0x0A }
         for size in contextSearchSizes {
-            guard let (tail, mid) = readTail(path, size: size) else { return nil }
-            if let found = context(tail: tail, startsMidLine: mid) { return found }
-            if !mid { return nil }
+            let start = end > UInt64(size) ? end - UInt64(size) : 0
+            guard start < from else { continue }
+            guard (try? handle.seek(toOffset: start)) != nil, let earlier = try? handle.read(upToCount: Int(from - start)) else { return nil }
+            onRead?(earlier.count)
+            let chunk = earlier + carry
+            if let found = context(tail: chunk, startsMidLine: start > 0) { return found }
+            if start == 0 { return nil }
+            carry = chunk.prefix { $0 != 0x0A }
+            from = start
         }
         return nil
     }
@@ -396,13 +410,18 @@ extension TranscriptReader {
 
     /// The last `bytes` (64 KB) of the file, and whether it starts in the middle of a line.
     private static func readTail(_ path: String, size bytes: Int = tailSize) -> (Data, startsMidLine: Bool)? {
+        readTailAt(path, size: bytes).map { ($0.0, $0.start > 0) }
+    }
+
+    /// The same, with where in the file the bytes began, which the search further back goes on from (`context(path:firstTail:firstStart:)`).
+    private static func readTailAt(_ path: String, size bytes: Int = tailSize) -> (Data, start: UInt64)? {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd() else { return nil }
         let start = size > UInt64(bytes) ? size - UInt64(bytes) : 0
         guard (try? handle.seek(toOffset: start)) != nil,
               let tail = try? handle.read(upToCount: bytes) else { return nil }
-        return (tail, start > 0)
+        return (tail, start)
     }
 
     /// The text of the last assistant message in the last 64 KB of the transcript that is dated no earlier than `since`: the answer of a voice
