@@ -156,21 +156,26 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// Why a split of this pane, or a paste of an image on its host, was refused, shown over the pane for a few seconds. Also the line of a Claude pane
     /// opened beside this one that ended in its first seconds (`LauncherModel.sayQuickExit`).
     @Published private(set) var splitRefusal: String?
-    /// What became of a download of this pane's Chromium page, shown over the pane for a few seconds.
-    @Published private(set) var pageNote: String?
+    /// The downloads of this pane's Chromium page (and of a window it opened), each a note over the pane: under way, with its progress and Cancel,
+    /// then saved, with Show in Finder, or not saved and why. An ended one stays until it is clicked away.
+    @Published private(set) var downloads: [PageDownload] = []
 
-    func showPageNote(_ message: String) {
-        pageNote = message
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
-            if self?.pageNote == message { self?.pageNote = nil }
+    func showDownload(_ download: PageDownload) {
+        if let index = downloads.firstIndex(where: { $0.id == download.id }) {
+            downloads[index] = download
+        } else if download.stage != .receiving {
+            // Progress doesn't bring back a note clicked away; the download's end does.
+            downloads.append(download)
         }
     }
 
-    /// A click on the note over the pane puts it away, whichever of the three it was.
+    func dismissDownload(_ id: String) {
+        downloads.removeAll { $0.id == id }
+    }
+
+    /// A click on the note over the pane puts it away, whichever of the two it was.
     func dismissNote() {
         splitRefusal = nil
-        pageNote = nil
         restartFailure = nil
     }
 
@@ -1773,7 +1778,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         if isApp, record.host == nil { page.unavailableHint = "This app's server is still running: its address is in the address bar (⌘L), and opens in another browser." }
         page.onTitle = { [weak self] title in self?.webChanged(title: title) }
         page.onURL = { [weak self] text in self?.webChanged(url: URL(string: text)) }
-        page.onNote = { [weak self] note in self?.showPageNote(note) }
+        page.onDownload = { [weak self] download in self?.showDownload(download) }
         page.onLoaded = { [weak self] in self?.chromiumEvent(.loaded) }
         page.onLoadFailed = { [weak self] address in self?.chromiumEvent(.loadFailed(address)) }
         page.onNavigation = { [weak self] json in
@@ -1795,9 +1800,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         makeChromiumPage(adopting: popup)
         popup.onClosedItself = { [weak self] in self?.end() }
         // A download of the popup outlives its pane, so the opener's pane says what became of it too.
-        popup.onNote = { [weak self, weak opener] note in
-            self?.showPageNote(note)
-            opener?.showPageNote(note)
+        popup.onDownload = { [weak self, weak opener] download in
+            self?.showDownload(download)
+            opener?.showDownload(download)
         }
         started = true
         startedAt = Date()

@@ -561,6 +561,20 @@ struct Zebkit {
     }
 }
 
+/// A download of a Chromium page as its pane's note says it (`ClaudeSession.downloads`), by the engine's id: under way, then saved or not.
+struct PageDownload: Identifiable {
+    enum Stage { case started, receiving, ended }
+    let id: String
+    let stage: Stage
+    let line: String
+    /// How much has come, from 0 to 1, while under way and the size is known.
+    var fraction: Double?
+    /// The saved file, which Show in Finder reveals.
+    var file: URL?
+    /// Stops it, while it is under way and its page is there to stop it.
+    var cancel: (() -> Void)?
+}
+
 /// A page pane's content: zebkit's page, attached as a subview of this view so it moves, hides and leaves with it, made
 /// the first time this view is in a window with a size. What the page asks of its pane is answered here, never by the engine's windows (ADR 0048).
 @MainActor
@@ -603,6 +617,8 @@ final class ChromiumPage: NSView {
     private var waitingForEngine = false
     /// Downloads this page answered that haven't ended, by the engine's id: the empty file reserved for each in Downloads.
     private var saving: [String: URL] = [:]
+    /// When each download's progress was last told, so a note changes at most twice a second (the engine reports every bytes received).
+    private var progressTold: [String: Date] = [:]
     private var showingMenu = false
     /// What the pane shows in place of the page, when it has none it can make: for `pane_read` too.
     var problem: String? { note.isHidden ? nil : note.stringValue }
@@ -627,8 +643,8 @@ final class ChromiumPage: NSView {
     var onPageWindow: (ChromiumPage) -> Void = { $0.close() }
     /// Set on a page made for such a window: when the site closes it (`window.close()`), its pane goes with it.
     var onClosedItself: (() -> Void)?
-    /// What became of a download, for the pane to say.
-    var onNote: (String) -> Void = { _ in }
+    /// A download started, came on, or ended, for the pane to say.
+    var onDownload: (PageDownload) -> Void = { _ in }
     /// What the pane needs of the load events for its card (`LoadFailure.Watch`): a document of an http or https address committed or finished, a load
     /// failed or stopped (with its address), and a main-frame navigation stage (its JSON).
     var onLoaded: () -> Void = {}
@@ -753,9 +769,14 @@ final class ChromiumPage: NSView {
         closed = true
         guard let kit, let view else { return }
         holdView(nil)
-        for id in saving.keys { _ = id.withCString { kit.cancelDownload(view, $0) } }
+        for (id, file) in saving {
+            _ = id.withCString { kit.cancelDownload(view, $0) }
+            // Its own pane is going; an opener's pane that shows it too is told.
+            onDownload(PageDownload(id: id, stage: .ended, line: "Didn't save \(file.lastPathComponent): its pane closed."))
+        }
         saving.values.forEach(Self.discard)
         saving = [:]
+        progressTold = [:]
         kit.onLoad(view, nil, nil)
         kit.onTitle(view, nil, nil)
         kit.onClose(view, nil, nil)
@@ -933,8 +954,9 @@ final class ChromiumPage: NSView {
             guard let data else { return }
             ChromiumPage.now(data) { page in
                 page.holdView(nil)
-                ChromiumPage.watchForWrites(Array(page.saving.values), origin: page.wanted)
+                ChromiumPage.watchForWrites(page.saving, origin: page.wanted, told: page.onDownload)
                 page.saving = [:]
+                page.progressTold = [:]
             }
             ChromiumPage.later(data) { page in
                 if let leave = page.onClosedItself { leave() } else { page.show("The page closed itself. Reload to open it again.") }
@@ -1001,24 +1023,27 @@ final class ChromiumPage: NSView {
     private func answerDownload(_ request: OpaquePointer, _ json: String) {
         guard let asked = Self.object(json), let id = asked["downloadId"] as? String else { return }
         let name = asked["suggestedName"] as? String ?? ""
+        let total = (asked["totalBytes"] as? NSNumber)?.int64Value
         let deadline = (asked["deadlineUnixMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
         nonisolated(unsafe) let token = request
         DispatchQueue.global().async {
             let made = Result { try Self.reserveDownload(named: name) }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self.reserved(made, for: token, id: id, name: name, deadline: deadline) }
+                MainActor.assumeIsolated { self.reserved(made, for: token, id: id, name: name, total: total, deadline: deadline) }
             }
         }
     }
 
     /// Saves the download at the file made for it, or cancels it with the reason said in the pane. The header doesn't say the request outlives
     /// the engine's deadline, so past it (less a margin) there is no answer, and a page that has gone took its downloads with it.
-    private func reserved(_ made: Result<URL, Error>, for request: OpaquePointer, id: String, name: String, deadline: Date?) {
+    private func reserved(_ made: Result<URL, Error>, for request: OpaquePointer, id: String, name: String, total: Int64?, deadline: Date?) {
         let what = name.isEmpty ? "the download" : name
         guard let kit, view != nil, !closed, deadline.map({ Date() < $0.addingTimeInterval(-2) }) ?? true else {
             if let file = try? made.get() { Self.discard(file) }
             // Closed by the user, nobody is left to tell; a page that closed itself, or a wait that ran out, is said where the page's notes go.
-            if !closed { onNote(view == nil ? "Didn't save \(what): the page closed." : "Didn't save \(what): it timed out waiting for the Downloads folder.") }
+            if !closed {
+                onDownload(PageDownload(id: id, stage: .ended, line: view == nil ? "Didn't save \(what): the page closed." : "Didn't save \(what): it timed out waiting for the Downloads folder."))
+            }
             return
         }
         do {
@@ -1030,19 +1055,52 @@ final class ChromiumPage: NSView {
                 throw ChromiumFailure(kit.take(error, or: "the engine had given up on it"))
             }
             saving[id] = file
+            let size = total.map { ", " + Self.bytes($0) } ?? ""
+            onDownload(PageDownload(id: id, stage: .started, line: "Downloading \(file.lastPathComponent)\(size)", fraction: total.map { _ in 0 }, cancel: canceller(id)))
         } catch {
             _ = kit.downloadRespond(request, Zebkit.downloadCancel, nil, nil)
-            onNote("Couldn't save \(what): " + ((error as? ChromiumFailure)?.reason ?? error.localizedDescription))
+            onDownload(PageDownload(id: id, stage: .ended, line: "Couldn't save \(what): " + ((error as? ChromiumFailure)?.reason ?? error.localizedDescription)))
         }
     }
 
-    /// Marked as downloaded at once, inside the pump, so a pane closed in the same turn can't lose it; the note is queued.
+    /// What a note's Cancel does: the engine reports the download cancelled, which ends the note.
+    private func canceller(_ id: String) -> () -> Void {
+        { [weak self] in
+            guard let self, !self.closed, let kit = self.kit, let view = self.view else { return }
+            _ = id.withCString { kit.cancelDownload(view, $0) }
+        }
+    }
+
+    /// An end is marked as downloaded at once, inside the pump, so a pane closed in the same turn can't lose it. Notes are queued. The engine's first
+    /// report is its answer (state "save"), with no progress in it.
     private func downloadProgressed(_ json: String) {
-        guard let report = Self.object(json), report["done"] as? Bool == true, let id = report["downloadId"] as? String,
-              let file = saving.removeValue(forKey: id) else { return }
+        guard let report = Self.object(json), let id = report["downloadId"] as? String, let file = saving[id] else { return }
+        guard report["done"] as? Bool == true else {
+            guard report["state"] as? String == "in-progress" else { return }
+            let now = Date()
+            if let told = progressTold[id], now.timeIntervalSince(told) < 0.5 { return }
+            progressTold[id] = now
+            let received = (report["receivedBytes"] as? NSNumber)?.int64Value ?? 0
+            // The engine's total is 0 when the server didn't give one.
+            let total = (report["totalBytes"] as? NSNumber)?.int64Value ?? 0
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard self.saving[id] != nil else { return }
+                    let fraction = total > 0 ? min(1, Double(received) / Double(total)) : nil
+                    let so = fraction.map { "\(Self.bytes(received)) of \(Self.bytes(total)) (\(Int($0 * 100))%)" } ?? "\(Self.bytes(received)) so far"
+                    self.onDownload(PageDownload(id: id, stage: .receiving, line: "Downloading \(file.lastPathComponent), \(so)", fraction: fraction, cancel: self.canceller(id)))
+                }
+            }
+            return
+        }
+        saving[id] = nil
+        progressTold[id] = nil
         var said: String
-        if report["state"] as? String == "complete" {
+        var saved: URL?
+        switch report["state"] as? String {
+        case "complete":
             Self.reservedFiles.remove(file)
+            saved = file
             do {
                 try Self.quarantine(file, from: report["url"] as? String, origin: wanted)
                 said = "Saved \(file.lastPathComponent) in Downloads."
@@ -1050,12 +1108,30 @@ final class ChromiumPage: NSView {
                 NSLog("Varnick: couldn't mark a download as downloaded: \(error.localizedDescription)")
                 said = "Saved \(file.lastPathComponent) in Downloads, but macOS wouldn't mark it as downloaded."
             }
-        } else {
+        case "cancelled":
+            Self.discard(file)
+            said = "Cancelled the download of \(file.lastPathComponent)."
+        default:
             Self.discard(file)
             let reason = (report["reason"] as? String).map { $0.replacingOccurrences(of: "_", with: " ").lowercased() }
             said = "The download of \(file.lastPathComponent) didn't finish" + (reason.map { $0 == "none" ? "." : " (\($0))." } ?? ".")
         }
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.onNote(said) } }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if let saved { Self.bounceDownloads(saved) }
+                self.onDownload(PageDownload(id: id, stage: .ended, line: said, file: saved))
+            }
+        }
+    }
+
+    nonisolated private static func bytes(_ count: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
+    }
+
+    /// Bounces the Dock's Downloads stack, as Safari does when a download finishes: the Dock listens for this name, with the file's path
+    /// (its binary names it on macOS 26.5; the bounce itself wasn't seen there, 2026-12-13).
+    private static func bounceDownloads(_ file: URL) {
+        DistributedNotificationCenter.default().post(name: Notification.Name("com.apple.DownloadFileFinished"), object: file.path)
     }
 
     /// A free name in Downloads for what the page suggested, with no folder in it, made empty so no other download takes it: the engine replaces it.
@@ -1104,23 +1180,38 @@ final class ChromiumPage: NSView {
     }
 
     /// Downloads whose page closed itself get no more reports: each file is marked once the engine has written it (it is empty until then),
-    /// checked every 2 s for 10 minutes, and removed if still empty then.
-    private static func watchForWrites(_ files: [URL], origin: String?) {
+    /// checked every 2 s for 10 minutes, and removed if still empty then. Their notes, where a pane is left to show them, follow the file.
+    private static func watchForWrites(_ files: [String: URL], origin: String?, told: @escaping (PageDownload) -> Void) {
         guard !files.isEmpty else { return }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                for (id, file) in files {
+                    told(PageDownload(id: id, stage: .started, line: "Downloading \(file.lastPathComponent). Its page closed, so there is no progress to show."))
+                }
+            }
+        }
         var left = files, checks = 0
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { timer in
             MainActor.assumeIsolated {
                 checks += 1
-                left.removeAll { file in
-                    guard let size = size(of: file) else { return true }
-                    guard size > 0 else { return false }
+                left = left.filter { id, file in
+                    guard let size = size(of: file) else {
+                        told(PageDownload(id: id, stage: .ended, line: "\(file.lastPathComponent) is no longer in Downloads."))
+                        return false
+                    }
+                    guard size > 0 else { return true }
                     reservedFiles.remove(file)
                     try? quarantine(file, from: nil, origin: origin)
-                    return true
+                    bounceDownloads(file)
+                    told(PageDownload(id: id, stage: .ended, line: "Saved \(file.lastPathComponent) in Downloads.", file: file))
+                    return false
                 }
                 guard left.isEmpty || checks >= 300 else { return }
                 timer.invalidate()
-                left.forEach(discard)
+                for (id, file) in left {
+                    discard(file)
+                    told(PageDownload(id: id, stage: .ended, line: "The download of \(file.lastPathComponent) didn't finish in 10 minutes."))
+                }
             }
         }
     }
