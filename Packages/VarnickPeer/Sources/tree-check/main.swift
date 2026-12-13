@@ -293,17 +293,24 @@ let endingFiles = ["shell", "job", "stubborn", "stubborn-job", "plain", "hidden-
 let stayingFiles = ["nohup", "nested", "nested-job", "reset-shell", "reset"] + (node == nil ? [] : ["node-shell", "node"])
 /// Three commands that left the tree as they started, as one a Claude session put in the background inside one call does. The first ends once its
 /// pane has ended and the second, started with nohup, stays. The third is one of the system's own programs: a Mac hides its environment, so it is
-/// not found there and stays; Linux shows it, and it ends.
+/// not found there and stays; Linux shows it, and it ends. A Mac with System Integrity Protection off (a CI runner) shows it too, so this machine is
+/// asked: a `/bin/sleep` started with a variable, read back as `Leftovers` reads one.
 let leftFiles = ["detached"]
 let keptLeftFiles = ["detached-nohup"]
 let systemLeftFile = "detached-system"
-var systemEnvironmentReads: Bool {
+let systemEnvironmentReads: Bool = {
     #if canImport(Darwin)
-    false
+    let probe = Process()
+    probe.executableURL = URL(fileURLWithPath: "/bin/sleep")
+    probe.arguments = ["30"]
+    probe.environment = ["VARNICK_TREE_PROBE": "1"]
+    guard (try? probe.run()) != nil else { return false }
+    defer { probe.terminate(); probe.waitUntilExit() }
+    return ProcessList.environment(of: probe.processIdentifier).contains("VARNICK_TREE_PROBE=1")
     #else
     true
     #endif
-}
+}()
 let treeFiles = endingFiles + stayingFiles + leftFiles + keptLeftFiles + [systemLeftFile]
 /// Waits until each process the script started through `nohup` or a helper of the check's has become its command: until then its command
 /// line is still the one that started it, which says nohup.
