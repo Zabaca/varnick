@@ -558,7 +558,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         if let context = untaken?.context {
             untaken?.context = nil
             // The board reads it with each tick, so nothing is announced.
-            self.context = context
+            self.context = context.after(self.context)
         }
     }
 

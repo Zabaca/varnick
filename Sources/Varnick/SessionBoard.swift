@@ -943,7 +943,7 @@ private struct BoardColumn: View {
     }
 }
 
-/// The card's one small line of the context window: the model, a short bar when the window is known, and "62%" or the tokens.
+/// The card's one small line of the context window: the model, and for a 200k model a short bar and "62%", else the tokens ("312k").
 private struct ContextLine: View {
     let context: ContextUse
 
@@ -956,11 +956,11 @@ private struct ContextLine: View {
                         Capsule().fill(context.isNearFull ? Color.orange : Color.secondary).frame(width: 34 * fraction, height: 3)
                     }
             }
-            Text(context.amount).foregroundStyle(context.isNearFull ? Color.orange : Color.secondary).lineLimit(1)
+            Text(context.amount).foregroundStyle(context.isNearFull ? Color.orange : Color.secondary).lineLimit(1).layoutPriority(1)
         }
         .font(.system(size: 10.5))
         .foregroundStyle(.tertiary)
-        .help(context.tokens.map { "\(ContextWindow.tokenText($0)) tokens in context" } ?? "Compacted: counted again after the next reply")
+        .help(context.detail)
     }
 }
 
