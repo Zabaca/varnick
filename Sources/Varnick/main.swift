@@ -62,19 +62,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     static var databasePath: String { DatabaseLocation.path(supportFolder: SupportFolder.url) }
 
-    func makeModel() {
+    /// At the app's start (`atLaunch`) a database SQLite calls damaged is moved aside, kept under a name with the time, and a new one started
+    /// (`DamagedDatabase`), which the user is told once the launch is done; it would otherwise stop every launch. Any other failure still stops,
+    /// and the command-line modes, which may run beside the app, never move it. Saved tabs the model couldn't read are told the same way.
+    func makeModel(atLaunch: Bool = false) {
         DatabaseLocation.makeFolder(supportFolder: SupportFolder.url)
         let path = Self.databasePath
-        let store: FavoritesStore
-        do {
+        func open() throws -> FavoritesStore {
             try HistorySync.prepare(at: path)
-            store = try FavoritesStore(path: path)
+            return try FavoritesStore(path: path)
+        }
+        let store: FavoritesStore
+        var kept: String?
+        do {
+            store = try open()
         } catch {
-            fatalError("\(error.localizedDescription). Check VARNICK_DB.")
+            guard atLaunch, DamagedDatabase.isDamaged(at: path) else { fatalError("\(error.localizedDescription). Check VARNICK_DB.") }
+            do {
+                kept = try DamagedDatabase.moveAside(path)
+                NSLog("Varnick: the database at \(path) is damaged (\(error.localizedDescription)): kept as \(kept ?? ""), starting a new one")
+                store = try open()
+            } catch {
+                fatalError("\(error.localizedDescription). Check VARNICK_DB.")
+            }
         }
 
         model = LauncherModel(store: store, embedder: embedder, localReranker: localReranker, textGenerator: textGenerator,
                               embeddingServer: embeddingServer, textGenerationServer: textGenerationServer, claudeCode: claudeCode)
+        guard atLaunch else { return }
+        // Said once the launch is done, since nothing else on screen says a kept copy exists.
+        var notices: [(title: String, text: String)] = []
+        if let kept {
+            notices.append(("Varnick's search database was damaged",
+                            "Varnick kept it as \((kept as NSString).lastPathComponent) in \(((kept as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath) and started a new one. "
+                            + "Search fills again from Chrome's history and your Claude Code transcripts; pages Chrome no longer keeps are only in the kept file."))
+        }
+        if let lost = model.savedTabsNotice { notices.append(lost) }
+        if !notices.isEmpty { DispatchQueue.main.async { Self.say(notices) } }
+    }
+
+    /// The launch's notices (`makeModel`), one alert each.
+    private static func say(_ notices: [(title: String, text: String)]) {
+        NSApp.activate(ignoringOtherApps: true)
+        for notice in notices {
+            let alert = NSAlert()
+            alert.messageText = notice.title
+            alert.informativeText = notice.text
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+        }
     }
 
     /// Chrome history into the search database, now and every minute.
@@ -133,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Settings.storeTextGenerationIfAbsent()
         Settings.storeKeepSessionsOn()
         PaneFolder.migrateOldScratchFolder()
-        makeModel()
+        makeModel(atLaunch: true)
         spoken = SpokenRequests(model: model)
         // Claude Code's login shell is read once per launch, off the main thread, so a first request doesn't wait for it. With Hey
         // Varnick on, its local check runs too: nothing is sent, and the first request finds it done.

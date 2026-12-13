@@ -567,20 +567,96 @@ struct SessionStore {
     /// An empty state when there is no file; nil when there is one that doesn't decode, which
     /// callers treat as an empty state too but must not read as "no panes are open".
     func load() -> State? {
+        var report = LoadReport()
+        return load(report: &report)
+    }
+
+    /// What a load left out and where it kept the file as it was (`load(report:)`), for the launch's notice (`LoadReport.notice`).
+    struct LoadReport {
+        /// The entries left out because they didn't decode (`State.init(from:)`); all of them when the whole file didn't.
+        var skipped: [SkippedEntry] = []
+        /// The whole file didn't decode.
+        var unreadable = false
+        /// The copy of the file as it was, when one was wanted; nil when it couldn't be written.
+        var kept: URL?
+        var keptWanted = false
+
+        static let openKeys: Set<String> = ["tabs", "hostTabs", "open"]
+        static let closedKeys: Set<String> = ["recent", "recentTabs", "completed", "ended", "remembered", "completedTabs", "endedTabs", "rememberedTabs"]
+
+        /// An open tab is lost: its panes' sessions may still run, and nothing can say which.
+        var lostOpenTabs: Bool { unreadable || skipped.contains { Self.openKeys.contains($0.key) } }
+
+        /// What the user is told at the launch that lost tabs, or nil when none were: the next launch reads the rewritten file cleanly and its sweep
+        /// ends the lost tabs' sessions, so the kept copy is the only way back to them.
+        var notice: (title: String, text: String)? {
+            let open = skipped.filter { Self.openKeys.contains($0.key) }.count
+            let closed = skipped.filter { Self.closedKeys.contains($0.key) }.count
+            guard unreadable || open + closed > 0 else { return nil }
+            func count(_ n: Int, _ kind: String) -> String { "\(n) \(kind) tab\(n == 1 ? "" : "s")" }
+            var text = unreadable
+                ? "Varnick couldn't read its saved tabs, so it opened none of them."
+                : "Varnick couldn't read " + [open > 0 ? count(open, "open") : nil, closed > 0 ? count(closed, "closed") : nil].compactMap { $0 }.joined(separator: " and ")
+                    + " in its saved tabs and left them out."
+            if lostOpenTabs { text += " Sessions they held may still be running; the next launch ends them." }
+            if let kept {
+                text += " The file as it was is kept as \(kept.lastPathComponent) in \((kept.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath)."
+            } else if keptWanted {
+                text += " Varnick couldn't keep a copy of the file as it was."
+            }
+            return (unreadable ? "Varnick couldn't read its saved tabs" : "Varnick left out some saved tabs", text)
+        }
+    }
+
+    /// `load`, saying in `report` what was left out and where the file as it was is kept.
+    func load(report: inout LoadReport) -> State? {
         guard let data = try? Data(contentsOf: url) else { return State() }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+        let collected = SkippedEntries()
+        decoder.userInfo[SkippedEntries.key] = collected
         guard let state = try? decoder.decode(State.self, from: data) else {
             // The first save after this writes an empty state over the file: a copy is kept beside it, named for the time, so the tabs in it can be read back by hand or by a build that
             // decodes it, and a later failure never lands on an earlier copy. An empty file holds nothing to keep.
+            report.unreadable = true
             if !data.isEmpty {
-                let stamp = Date().formatted(.verbatim("\(year: .defaultDigits)\(month: .twoDigits)\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)", timeZone: .current, calendar: .current))
-                let kept = url.deletingLastPathComponent().appendingPathComponent("sessions.unreadable-\(stamp).json")
-                try? data.write(to: kept, options: .atomic)
+                report.keptWanted = true
+                report.kept = Self.keep(data, as: "unreadable").url
             }
             return nil
         }
+        report.skipped = collected.entries
+        // The next save drops what was left out, so the file as it was is kept too, once a launch, and the entries are named in the log (no value of theirs).
+        if !report.skipped.isEmpty {
+            report.keptWanted = true
+            let kept = Self.keep(data, as: "partial")
+            report.kept = kept.url
+            if kept.first {
+                NSLog("Varnick: \(report.skipped.count) saved entries in sessions.json didn't decode and were left out (\(kept.url.map { "kept as \($0.lastPathComponent)" } ?? "no copy kept")): \(report.skipped.map(\.description).joined(separator: "; "))")
+            }
+        }
         return state
+    }
+
+    /// The copy kept this launch of each file's bytes, so a load that finds the same file again (the history sync reads it every minute) keeps no second copy.
+    private static var keptFiles: [Data: URL] = [:]
+    private static let keptLock = NSLock()
+
+    /// Writes `data` beside the state as `sessions.<kind>-<time>.json`, or finds the copy of the same bytes kept already this launch: `url` is the
+    /// copy (nil when it couldn't be written, which is logged), `first` whether this call made it. A failed write is tried again by the next load.
+    private static func keep(_ data: Data, as kind: String) -> (url: URL?, first: Bool) {
+        keptLock.withLock {
+            if let kept = keptFiles[data] { return (kept, false) }
+            let kept = fileURL.deletingLastPathComponent().appendingPathComponent("sessions.\(kind)-\(DamagedDatabase.stamp(Date())).json")
+            do {
+                try data.write(to: kept, options: .atomic)
+            } catch {
+                NSLog("Varnick: couldn't keep a copy of sessions.json as \(kept.lastPathComponent): \(error.localizedDescription)")
+                return (nil, true)
+            }
+            keptFiles[data] = kept
+            return (kept, true)
+        }
     }
 
     func save(_ state: State) {
@@ -589,5 +665,37 @@ struct SessionStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(state) else { return }
         try? data.write(to: url, options: .atomic)
+    }
+}
+
+/// Collects the entries `State.init(from:)` left out, handed to the decoder in its `userInfo` (`SessionStore.load(report:)`).
+final class SkippedEntries {
+    static let key = CodingUserInfoKey(rawValue: "varnick.skippedEntries")!
+    var entries: [SkippedEntry] = []
+}
+
+extension SessionStore.State {
+    /// Every list is read entry by entry (`decodeEach`), so a tab or record that doesn't decode is left out and the rest load; a field that isn't
+    /// a list reads as none when it doesn't decode, and is named too. Only a file that is no JSON object fails. Saving stays the synthesized encoding.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        var skipped: [SkippedEntry] = []
+        windows = container.decodeEach(SessionStore.SavedWindow.self, forKey: .windows, skipped: &skipped)
+        // `SpaceList` already leaves out a Space that doesn't decode.
+        spaces = container.decodeOne(SpaceList.self, forKey: .spaces, skipped: &skipped)
+        currentSpace = container.decodeOne(UUID.self, forKey: .currentSpace, skipped: &skipped)
+        tabs = container.decodeEach(SessionStore.SavedTab.self, forKey: .tabs, skipped: &skipped)
+        hostTabs = container.decodeEach(SessionStore.SavedTab.self, forKey: .hostTabs, skipped: &skipped)
+        tabOrder = container.decodeEach(UUID.self, forKey: .tabOrder, skipped: &skipped)
+        open = container.decodeEach(SessionRecord.self, forKey: .open, skipped: &skipped)
+        recent = container.decodeEach(SessionRecord.self, forKey: .recent, skipped: &skipped) ?? []
+        recentTabs = container.decodeEach(TabRecord.self, forKey: .recentTabs, skipped: &skipped)
+        completed = container.decodeEach(SessionRecord.self, forKey: .completed, skipped: &skipped)
+        ended = container.decodeEach(SessionRecord.self, forKey: .ended, skipped: &skipped)
+        remembered = container.decodeEach(SessionRecord.self, forKey: .remembered, skipped: &skipped)
+        completedTabs = container.decodeEach(TabRecord.self, forKey: .completedTabs, skipped: &skipped)
+        endedTabs = container.decodeEach(TabRecord.self, forKey: .endedTabs, skipped: &skipped)
+        rememberedTabs = container.decodeEach(TabRecord.self, forKey: .rememberedTabs, skipped: &skipped)
+        (decoder.userInfo[SkippedEntries.key] as? SkippedEntries)?.entries += skipped
     }
 }
