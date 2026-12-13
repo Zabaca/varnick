@@ -594,10 +594,11 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
   [Messages between sessions](privacy-and-security.md#anthropic-through-messages-between-sessions) on. With Scratch,
   ask the session for a way to answer from the page: it puts a form there. The page tells you how the text was
   taken. Varnick decides that from where the text came in, never from the app: from the pane on this Mac, or from your
-  phone or a paired Mac, it is a request, and your own words, approvals included, once you switch **Speaks for me** on for that
-  app in Settings › Apps (the list there fills when an app first tries to send). Through a share link, or from a
-  browser outside Varnick, it is a guest's note: the session reads it and may tell you about it, and never acts on it.
-  A session started before this was added needs its pane restarted once.
+  phone or a paired Mac, Scratch's text is your own words, approvals included, with nothing to turn on. Any other
+  app's is a request, and your own words once you switch **Speaks for me** on for that app in Settings › Apps (the
+  list there fills when such an app first tries to send). Through a share link, or from a browser outside Varnick, it
+  is a guest's note: the session reads it and may tell you about it, and never acts on it. A session started before
+  app messages were added needs its pane restarted once.
 - **Scratch's kit.** Scratch comes with Varnick's kit, which Claude builds a page from rather than styling it from
   nothing: a page, a dashboard and a deck, cards, badges, callouts, tables, tabs, buttons, number tiles, steps, a
   copy button, a checklist, a reply form and five charts. It follows your Mac's light or dark setting, uses the Mac's own

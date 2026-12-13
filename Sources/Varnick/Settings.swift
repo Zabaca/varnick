@@ -306,7 +306,8 @@ final class Settings: ObservableObject {
     /// at once; it is the one step by which something outside the user's own screens starts a run (ADR 0040's "Run now stays the user's").
     @Published var watchesStartAutomations: Bool { didSet { defaults.set(watchesStartAutomations, forKey: Self.watchesStartAutomationsKey) } }
     /// The apps that have sent a message to the session they were opened beside (option 02 of `apps-cant-message-their-session`), for Settings › Apps: the app's folder with
-    /// links resolved, its name, where it lives and when it last sent. An entry stays until the user removes it from the list. This Mac's alone, never synced.
+    /// links resolved, its name, where it lives and when it last sent. An entry stays until the user removes it from the list. This Mac's alone, never synced. Scratch from
+    /// Varnick's catalog is never in it: it speaks with no switch (ADR 0059), and what an earlier build stored for it is dropped at launch (`forgetAppsSpeakingByDefault`).
     @Published var appsThatMessaged: [AppMessenger] { didSet { defaults.set(try? JSONEncoder().encode(appsThatMessaged), forKey: Self.appsThatMessagedKey) } }
     /// The folders marked "Speaks for me" in Settings › Apps: a marked app's messages from the user's own screens are the user's own words. Only that switch writes it.
     @Published var appsSpeakingForMe: [String] { didSet { defaults.set(appsSpeakingForMe, forKey: Self.appsSpeakingForMeKey) } }

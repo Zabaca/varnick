@@ -12,9 +12,10 @@ public enum AppMessage {
 
     /// What the receiver is told the text is, as `as` in the message's attributes.
     public enum Kind: String, Codable, Equatable, Sendable {
-        /// From the user's own screen, by an app the user marked "Speaks for me": the user's own words, approvals included.
+        /// From the user's own screen, by an app that speaks for the user (Scratch from Varnick's catalog with no switch, any other the user marked "Speaks for me"): the
+        /// user's own words, approvals included.
         case user
-        /// From the user's own screen, by an app not marked: a request, as another session's message is.
+        /// From the user's own screen, by an app that doesn't speak for the user: a request, as another session's message is.
         case request
         /// From anywhere else: information only, never the user's word and never a request.
         case guest
@@ -46,11 +47,11 @@ public enum AppMessage {
         }
     }
 
-    /// The kind of a text from the app's mark, its own say-so and the door. The app can lower a message (its guest flag), never raise it: no input
-    /// but the mark, which only the user sets, turns a request into the user's word, and no door but the user's makes anything but a guest's note.
-    public static func kind(marked: Bool, guestFlag: Bool, holder: Holder) -> Kind {
+    /// The kind of a text from whether its app speaks for the user (`speaksForUser`), the app's own say-so and the door. The app can lower a message (its guest flag),
+    /// never raise it: nothing an app sends turns a request into the user's word, and no door but the user's makes anything but a guest's note.
+    public static func kind(speaksForUser: Bool, guestFlag: Bool, holder: Holder) -> Kind {
         if guestFlag || !isUsersDoor(holder) { return .guest }
-        return marked ? .user : .request
+        return speaksForUser ? .user : .request
     }
 
     /// What kind of process holds a connection, from facts about it: an engine helper (`EngineHelpers.isHelper`) or the Phone page server's process or one of
@@ -61,10 +62,21 @@ public enum AppMessage {
         return .other
     }
 
-    /// Marked only when the folder saved when the app's server started is marked and is still the folder the pane's app resolves to now.
-    public static func isMarked(savedFolder: String?, resolvedFolder: String, markedFolders: [String]) -> Bool {
+    /// The catalog apps that speak for the user with no switch, by folder name (ADR 0059): Scratch alone. Its pages are the session's own and its Send route is Varnick's
+    /// code, shipped with the release. A name is added here only with the user: every other app, a later catalog app included, keeps the switch.
+    public static let speakingByDefault: Set<String> = ["scratch"]
+
+    /// Whether an app speaks for the user with no switch: Varnick's own installed copy of a catalog app named in `speakingByDefault`. An app of a project or of the
+    /// user's own with that folder name is another app: it runs code Varnick did not write, and keeps the switch.
+    public static func speaksByDefault(installedCatalogCopy: Bool, folderName: String) -> Bool {
+        installedCatalogCopy && speakingByDefault.contains(folderName)
+    }
+
+    /// Whether a text from the user's door is the user's word: only when the folder saved when the app's server started is still the folder the pane's app resolves to
+    /// now, and that app speaks by default or the user marked its folder. A stored mark changes nothing for an app that speaks by default.
+    public static func speaksForUser(savedFolder: String?, resolvedFolder: String, byDefault: Bool, markedFolders: [String]) -> Bool {
         guard let savedFolder, savedFolder == resolvedFolder else { return false }
-        return markedFolders.contains(savedFolder)
+        return byDefault || markedFolders.contains(savedFolder)
     }
 
     /// The loopback address a text came in from, as the app's server saw it, which is the near end of the page's connection.
