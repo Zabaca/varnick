@@ -55,6 +55,10 @@ struct SessionRecord: Codable, Identifiable, Equatable {
     /// that Mac's zmx. Optional so older saved records still load (nil is this Mac).
     var host: String?
 
+    /// What the host said of the title it listed for this pane (`PeerPane.titleIsPrompt`): true when it is the session's first prompt. Optional: nil (a record from before, or from an
+    /// older host) counts as the prompt where a title could reach a lock screen (`NoticeBanner.bannerTitle`).
+    var hostTitleIsPrompt: Bool?
+
     /// The peer that asked this Mac to start the session, written when the host creates it. It survives
     /// zmx losing the session (a reboot), so a session the host starts again is labelled with its
     /// real origin; the zmx label (`varnick-origin`) is what `end` reads. Nil: this Mac started it.

@@ -63,6 +63,20 @@ public enum NoticeBanner {
         return p.hasPrefix(cut) || l.hasPrefix(p)
     }
 
+    /// The title a banner may use for a pane. A pane this Mac shows for a session on another machine takes its title from the host's listing and holds no prompt of its own to
+    /// compare it with, so only the host's word (`PeerPane.titleIsPrompt`) clears it: absent, as an older host sends it, counts as the prompt.
+    public static func bannerTitle(label: String, prompt: String, onHost: Bool, hostSaysPrompt: Bool?) -> String? {
+        if isPromptText(label, prompt: prompt) { return nil }
+        if onHost, prompt.isEmpty, hostSaysPrompt != false { return nil }
+        if onHost, hostSaysPrompt == true { return nil }
+        return label
+    }
+
+    /// What a Mac host says of a Claude pane's title: it is the first prompt when the saved title is empty (the prompt is listed instead) or is a cut of the prompt.
+    public static func hostTitleIsPrompt(savedTitle: String, prompt: String) -> Bool {
+        savedTitle.isEmpty ? !prompt.isEmpty : isPromptText(savedTitle, prompt: prompt)
+    }
+
     /// The project's name for a banner: the folder's own name, none for the home folder, the root or no folder.
     public static func projectName(directory: String, home: String) -> String? {
         let trimmed = directory.hasSuffix("/") && directory.count > 1 ? String(directory.dropLast()) : directory

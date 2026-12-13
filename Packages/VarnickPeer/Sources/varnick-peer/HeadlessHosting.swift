@@ -559,13 +559,14 @@ extension HeadlessPeerHost {
         }
         let conversation = record.conversationID(reported: PaneFolder.reportedConversation(for: uuid))
         // A run's pane is named after its automation, so a Mac's notice and the phone's notification say "Morning summary".
-        let title = (record.automation != nil ? record.tabName : nil) ?? TranscriptReader.title(directory: folder, conversation: conversation)
-            ?? Self.firstLine(of: record.prompt) ?? "New session"
+        let named = (record.automation != nil ? record.tabName : nil) ?? TranscriptReader.title(directory: folder, conversation: conversation)
+        let fromPrompt = named == nil ? Self.firstLine(of: record.prompt) : nil
+        let title = named ?? fromPrompt ?? "New session"
         let found = PeerTurn.read(for: uuid)
         return PeerPane(id: record.id, kind: .claude, title: title, folder: folder, running: running, clients: status?.clients,
                         control: status?.control, agent: record.agent, conversation: conversation == record.id ? nil : conversation,
                         turn: found?.turn, turnAge: found?.age, failure: found?.failure, esc: found?.interrupted == true ? true : nil,
-                        message: PeerMessage.read(for: uuid))
+                        message: PeerMessage.read(for: uuid), titleIsPrompt: fromPrompt != nil)
     }
 
     /// A headless host has no file panes.

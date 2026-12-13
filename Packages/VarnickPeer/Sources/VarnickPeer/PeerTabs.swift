@@ -236,6 +236,9 @@ public struct PeerPane: Codable, Equatable, Sendable {
     }
     /// Claude: the pane's standing message, as in `PeerSessionStatus` (protocol 28).
     public var message: PeerMessage?
+    /// Claude: whether `title` is the session's first prompt, or a cut of it, which the host falls back to when it has no other. Absent (an older host) counts as yes, so a Mac never
+    /// puts such a title in a macOS banner (`NoticeBanner.bannerTitle`).
+    public var titleIsPrompt: Bool?
     /// Claude and terminal: why the pane doesn't run, when the host knows. No current build sets it; a Mac on an earlier build says Keep sessions running is off.
     public var note: String?
     /// Web: the address it shows. App: the app's address on the host. File: its path. App: the app's name and its port.
@@ -250,12 +253,12 @@ public struct PeerPane: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, kindWord = "kind", title, folder, running, clients, control, controlName, agent, conversation, turnWord = "turn", turnAge,
-             failureWord = "failure", esc, message, note, url, app, port, file, proxy, proxyNote
+             failureWord = "failure", esc, message, titleIsPrompt, note, url, app, port, file, proxy, proxyNote
     }
 
     public init(id: String, kind: PeerPaneKind, title: String, folder: String, running: Bool? = nil, clients: Int? = nil, control: String? = nil,
                 controlName: String? = nil, agent: String? = nil, conversation: String? = nil, turn: Turn? = nil, turnAge: Int? = nil,
-                failure: TurnFailure? = nil, esc: Bool? = nil, message: PeerMessage? = nil, note: String? = nil, url: String? = nil, app: String? = nil,
+                failure: TurnFailure? = nil, esc: Bool? = nil, message: PeerMessage? = nil, titleIsPrompt: Bool? = nil, note: String? = nil, url: String? = nil, app: String? = nil,
                 port: Int? = nil, file: String? = nil, proxy: String? = nil, proxyNote: String? = nil) {
         self.id = id
         self.kindWord = kind.rawValue
@@ -272,6 +275,7 @@ public struct PeerPane: Codable, Equatable, Sendable {
         self.failureWord = failure?.wire
         self.esc = esc
         self.message = message
+        self.titleIsPrompt = titleIsPrompt
         self.note = note
         self.url = url
         self.app = app

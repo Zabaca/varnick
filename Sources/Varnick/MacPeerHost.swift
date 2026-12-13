@@ -303,7 +303,8 @@ enum PeerOpenTabs {
                         running: status?.running == true, clients: status?.clients, control: status?.control, agent: record.agent,
                         conversation: record.conversation, turn: found?.turn, turnAge: found?.age, failure: found?.failure,
                         esc: found?.interrupted == true ? true : nil,
-                        message: PeerMessage.read(for: record.id))
+                        message: PeerMessage.read(for: record.id),
+                        titleIsPrompt: NoticeBanner.hostTitleIsPrompt(savedTitle: record.title, prompt: record.prompt))
     }
 }
 
