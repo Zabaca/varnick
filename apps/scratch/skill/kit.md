@@ -3,7 +3,7 @@
 The pieces a Scratch page is built from. Names and props are shadcn's where shadcn has the piece; only what differs, and the pieces shadcn lacks, are written out. Light and dark follow the Mac; fonts are the Mac's own; nothing is fetched.
 
 **React page:** `import { Card, CardHeader, CardTitle } from "varnick-kit/v1"`. That one import brings the stylesheet and the script.
-**Plain HTML page:** `<link rel="stylesheet" href="/__varnick/kit/v1/kit.css">` and `<script src="/__varnick/kit/v1/kit.js" defer></script>`, then the class names: a piece is `k-` plus its name in lower case, a part adds its name (`k-card`, `k-card-header`), a variant adds its name (`k-badge k-badge-success`, `k-btn k-btn-outline k-btn-sm`, `k-alert k-alert-warning`). Every plain class is written out beside its piece below. Behaviour (tabs, copy, media, checklist, reply form, deck keys) works from the script with no setup.
+**Plain HTML page:** `<link rel="stylesheet" href="/__varnick/kit/v1/kit.css">` and `<script src="/__varnick/kit/v1/kit.js" defer></script>`, then the class names: a piece is `k-` plus its name in lower case, a part adds its name (`k-card`, `k-card-header`), a variant adds its name (`k-badge k-badge-success`, `k-btn k-btn-outline k-btn-sm`, `k-alert k-alert-warning`). Every plain class is written out beside its piece below. Behaviour (tabs, copy, media, checklist, reply form, secret field, deck keys) works from the script with no setup.
 
 ## Shells
 
@@ -38,6 +38,7 @@ The pieces a Scratch page is built from. Names and props are shadcn's where shad
   - **CopyButton** (`text`, `label`): a code line with a button that copies it. Plain: `<div class="k-copy"><code>…</code><button class="k-btn k-btn-outline k-btn-sm" data-kit-copy="the text">` with `<span data-kit-label>Copy</span>` inside.
   - **Checklist** (`name`, `items`): ticks the page remembers, by `name`. Plain: `<ul class="k-checklist" data-kit-check="name">` of `<li><label><input type="checkbox"><span>…</span></label></li>`.
   - **ReplyForm** (`placeholder`, `button`): the form that sends the user's words to the session through Send; it shows the line Send answers with. Use it only when the user asked for a way to answer from the page. Plain: `<form class="k-reply" data-kit-reply>` with a `<textarea class="k-field">`, a button and a `<span class="k-reply-status" role="status">`.
+  - **SecretField** (`dest`, `onStored`): a field for a secret that goes to a destination, never to the session (a key or a token, kept on this Mac). It is a frame Varnick draws, with the destination's name and description in Varnick's words, so nothing in it is the page's to set or read. `dest` is `keychain:<name>` (the Mac's Keychain, no setup) or the id of a destination in the user's list or the project's; SKILL.md ("Ask for a secret") says how to choose, and that a secret is asked for only through this piece. `onStored` hears that one was stored, never the value. Plain: `<iframe class="k-secret" data-kit-secret="keychain:<name>" title="Secret field"></iframe>`; the script gives the frame its address and carries what it seals, so a plain page needs `kit.js`.
   - **Icon** (`name`: check, x, arrow, copy, info, alert, clock, download): a small glyph. Plain: an `<svg class="k-icon" viewBox="0 0 16 16">` with the glyph's path inside (the React Icon draws them).
 
 ## Charts

@@ -219,6 +219,25 @@ describe("pages written before the kit", () => {
       expect([path, answer.headers.get("x-frame-options")]).toEqual([path, "SAMEORIGIN"]);
     }
   });
+
+  test("the secret field's frame is the real server's: of no origin, given only to a frame's own load, with no field from a server Varnick gave no command, and no service worker for any page (ADR 0060)", async () => {
+    const asFrame = { "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin" };
+    const frame = await fetch(`${base}/__varnick/secret?dest=keychain:example`, { headers: asFrame });
+    expect(frame.status).toBe(200);
+    const policy = frame.headers.get("content-security-policy") ?? "";
+    expect(policy).toContain("sandbox allow-scripts");
+    expect(policy).not.toContain("allow-same-origin");
+    expect(policy).toContain("frame-ancestors 'self'");
+    expect(frame.headers.get("cache-control")).toBe("no-store");
+    // This server was started with no VARNICK_APP_SECRET, as one an older Varnick started is.
+    const body = await frame.text();
+    expect(body).toContain("started before Varnick could take a secret");
+    expect(body).not.toContain('type="password"');
+    expect((await get("/__varnick/secret?dest=keychain:example")).status).toBe(403);
+    const post = await fetch(`${base}/__varnick/secret`, { method: "POST", headers: { "content-type": "application/json", "sec-fetch-site": "cross-site" }, body: "{}" });
+    expect(post.status).toBe(403);
+    expect((await fetch(`${base}/sw.js`, { headers: { "service-worker": "script" } })).status).toBe(403);
+  });
 });
 
 describe("a frozen page", () => {
@@ -341,7 +360,7 @@ describe("the layers above Varnick's, made after the server started", () => {
     expect(at(".k-timeline")).toBeLessThan(at("--accent: orange"));
     expect(css).toContain("/* project kit: tokens.css */");
     expect(css).not.toContain(home);
-    expect(css).not.toContain("secret");
+    expect(css).not.toContain("content: 'secret'"); // the linked file's line: the kit's own stylesheet has a piece named for a secret (SecretField)
   });
 
   test("a layer's file is reached by its layer's path only for what a page needs, and nothing outside the folder", async () => {

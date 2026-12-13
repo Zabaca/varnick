@@ -691,6 +691,107 @@ def app_message_check():
 
 app_message_check()
 
+# The app-secret command (ADR 0060): `Varnick --app-secret --dest <name> [--describe] [--port n --address a] [--guest]`, run the same way against a scratch home folder with a
+# stand-in for the running Varnick. The value is on standard input and must be in no line the command sends to Varnick and no line it prints; it reaches only the
+# destination the stand-in names, which here is always a script in the scratch folder and NEVER the Keychain (a Keychain go would write the login keychain of whoever
+# runs this). The rules and the command's every branch are `make check-secrets`'s; this checks that the built binary runs that command and not the app.
+def app_secret_check():
+    home = tempfile.mkdtemp(prefix="cs-", dir="/tmp")
+    try:
+        support = os.path.join(home, "Library", "Application Support", "Varnick")
+        os.makedirs(support)
+        sock_path = os.path.join(support, "peer.sock")
+        env = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home, VARNICK_PANE_ID="22222222-3333-4444-8555-666666666666")
+        value = "tok en-$(not run)-\"q\""
+        kept = os.path.join(home, "kept")
+        keeper = os.path.join(home, "keep.sh")
+        with open(keeper, "w") as f:
+            f.write("#!/bin/sh\nprintf '%s' \"$*\" > kept.args\ncat > kept\necho \"kept as the check's key\"\n")
+        os.chmod(keeper, 0o755)
+
+        def run(arguments, text, environment=None, timeout=40):
+            out = subprocess.run([binary, "--app-secret"] + arguments, input=text.encode(), capture_output=True, timeout=timeout, env=environment or env)
+            return out.returncode, out.stdout.decode().strip()
+
+        code, said = run(["--dest", "deploy"], value)
+        if code != 2 or json.loads(said) != {"stored": False, "line": "Varnick isn't running. Nothing was stored."}:
+            fail("the app-secret command with no Varnick exited %s and said %r, not 2 and that Varnick isn't running" % (code, said))
+        code, said = run(["--describe", "--dest", "deploy"], "")
+        if code != 2 or json.loads(said).get("ok") is not False or "isn't running" not in json.loads(said).get("text", ""):
+            fail("the app-secret describe with no Varnick exited %s and said %r, not 2 and that Varnick isn't running" % (code, said))
+        bare = {k: v for k, v in env.items() if k != "VARNICK_PANE_ID"}
+        code, said = run(["--dest", "deploy"], value, bare)
+        if code != 1 or "VARNICK_PANE_ID" not in said:
+            fail("the app-secret command with no pane id exited %s and said %r, not 1 and that VARNICK_PANE_ID isn't set" % (code, said))
+
+        seen = []
+        raw = []
+        answers = {}
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(sock_path)
+        server.listen(8)
+
+        def serve():
+            while True:
+                try:
+                    connection, _ = server.accept()
+                except OSError:
+                    return
+                with connection:
+                    data = b""
+                    while not data.endswith(b"\n"):
+                        chunk = connection.recv(65536)
+                        if not chunk:
+                            break
+                        data += chunk
+                    line = data.decode().strip()
+                    if line == '{"probe":1}':
+                        connection.sendall(b'{"text":"","isError":false}\n')
+                        continue
+                    raw.append(line)
+                    seen.append(json.loads(line))
+                    connection.sendall((json.dumps(answers[seen[-1]["step"]]) + "\n").encode())
+
+        threading.Thread(target=serve, daemon=True).start()
+
+        ready = {"ok": True, "state": "ready", "text": "", "name": "Deploy key", "description": "Kept by the check.", "layer": "project", "project": "site"}
+        answers["describe"] = dict(ready, command="never shown", directory=home, ticket="never shown")
+        code, said = run(["--describe", "--dest", "deploy", "--port", "51234", "--address", "::1"], "")
+        if code != 0 or json.loads(said) != ready:
+            fail("the app-secret describe exited %s and printed %r, not 0 and the destination's name, description and layer alone" % (code, said))
+        if seen[-1] != {"appSecret": 1, "pane": env["VARNICK_PANE_ID"], "step": "describe", "dest": "deploy", "port": 51234, "address": "::1"}:
+            fail("the app-secret describe sent %s, not the version, the pane, the step, the name, the port and the address" % seen[-1])
+
+        answers["begin"] = dict(ready, ticket="ticket-1", command="./keep.sh", directory=home)
+        answers["end"] = {"ok": True, "state": "stored", "text": ""}
+        del seen[:], raw[:]
+        code, said = run(["--dest", "deploy", "--port", "51234", "--address", "127.0.0.1"], value)
+        if code != 0 or json.loads(said) != {"stored": True, "line": "kept as the check's key"}:
+            fail("the app-secret command for a stored value exited %s and printed %r, not 0 and the destination's line" % (code, said))
+        if [r.get("step") for r in seen] != ["begin", "end"] or seen[-1].get("ticket") != "ticket-1" or seen[-1].get("stored") is not True:
+            fail("the app-secret command sent %s, not a begin and then an end with the ticket and stored" % seen)
+        if open(kept).read() != value + "\n" or open(kept + ".args").read() != "":
+            fail("the destination was given %r with the arguments %r, not the value on its standard input alone" % (open(kept).read(), open(kept + ".args").read()))
+        if any(part in line for line in raw + [said] for part in (value, "tok en", json.dumps(value)[1:-1])):
+            fail("the value is in a line the app-secret command sent to Varnick or printed")
+
+        answers["begin"] = {"ok": False, "state": "needsAllowance", "text": "This destination comes with the project, so it takes nothing until you allow it."}
+        os.remove(kept)
+        code, said = run(["--dest", "deploy"], value)
+        if code != 1 or json.loads(said) != {"stored": False, "line": answers["begin"]["text"]} or os.path.exists(kept):
+            fail("the app-secret command for a refusal exited %s and printed %r, not 1 and Varnick's line with nothing handed on" % (code, said))
+
+        # Two lines are no value: nothing is asked of Varnick and nothing is handed on.
+        del seen[:]
+        code, said = run(["--dest", "deploy"], "one\ntwo")
+        if code != 1 or seen or os.path.exists(kept):
+            fail("the app-secret command for a value of two lines exited %s after asking %s, not 1 with nothing asked" % (code, seen))
+        server.close()
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+app_secret_check()
+
 # The headless relay (option 07 of sessions-cant-reach-each-other-reliably): the same binary copied into a scratch install folder, so its `state/` folder, where the
 # panes' folders and the outbox are, is the scratch one and not a host's. `--mcp --notify` lists notify alone and with `--send` lists notify then send, whose host
 # wording is the answering tool's; send is Unknown tool without `--send`; a send to an id the session was never given is refused before anything is written; and

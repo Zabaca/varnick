@@ -20,6 +20,7 @@
   { "name": "CopyButton", "names": ["CopyButton"], "kind": "Pieces", "line": "a code line with a button that copies it" },
   { "name": "Checklist", "names": ["Checklist"], "kind": "Pieces", "line": "ticks the page remembers" },
   { "name": "ReplyForm", "names": ["ReplyForm"], "kind": "Pieces", "line": "the form that sends the user's words to the session" },
+  { "name": "SecretField", "names": ["SecretField"], "kind": "Pieces", "line": "a field for a secret that goes to a destination, never to the session" },
   { "name": "BarChart", "names": ["BarChart"], "kind": "Charts", "line": "one series, values on the bars" },
   { "name": "LineChart", "names": ["LineChart"], "kind": "Charts", "line": "lines over a faint area, last value written" },
   { "name": "Sparkline", "names": ["Sparkline"], "kind": "Charts", "line": "a small line for a tile" },

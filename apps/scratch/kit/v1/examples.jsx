@@ -4,7 +4,7 @@
 import React from "react";
 import {
   Alert, AlertDescription, AlertTitle, Badge, BarChart, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Checklist, CopyButton, Dashboard,
-  DashboardHeader, DeviceFrame, Grid, Icon, Legend, LineChart, Media, Meter, Page, Progress, ReplyForm, Row, Separator, Slide, Sparkline, Stack, StackedBar, Stat, Step, Steps,
+  DashboardHeader, DeviceFrame, Grid, Icon, Legend, LineChart, Media, Meter, Page, Progress, ReplyForm, Row, SecretField, Separator, Slide, Sparkline, Stack, StackedBar, Stat, Step, Steps,
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tabs, TabsContent, TabsList, TabsTrigger, seriesColor,
 } from "./index.jsx";
 
@@ -127,6 +127,13 @@ export const ReplyFormExample = () => (
   <div onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); }}>
     <ReplyForm placeholder="Your words to the session" />
     <p className="k-small k-muted" style={{ marginTop: 6 }}>Drawn here, it sends nothing.</p>
+  </div>
+);
+// The gallery's own: this one is the real field, so it says where a value typed here would go.
+export const SecretFieldExample = () => (
+  <div>
+    <SecretField dest="keychain:gallery-example" />
+    <p className="k-small k-muted" style={{ marginTop: 6 }}>Drawn here, it is live: a value stored in it goes to the Keychain as gallery-example.</p>
   </div>
 );
 

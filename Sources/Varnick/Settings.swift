@@ -313,6 +313,14 @@ final class Settings: ObservableObject {
     @Published var appsSpeakingForMe: [String] { didSet { defaults.set(appsSpeakingForMe, forKey: Self.appsSpeakingForMeKey) } }
     static let appsThatMessagedKey = "appsThatMessaged"
     static let appsSpeakingForMeKey = "appsSpeakingForMe"
+    /// The projects' secret destinations a page has asked for on this Mac (ADR 0060), for Settings › Apps: each as it was written when asked for. An entry stays until the
+    /// user removes it. This Mac's alone, never synced.
+    @Published var secretDestinationsAsked: [SecretDestinationAsk] { didSet { defaults.set(try? JSONEncoder().encode(secretDestinationsAsked), forKey: Self.secretDestinationsAskedKey) } }
+    /// The projects' secret destinations the user allowed in Settings › Apps, each by its project, id and every word of its entry: a secret field hands a value to a
+    /// project's command only when it is here as it is written now. Only that switch writes it.
+    @Published var secretDestinationsAllowed: [AppSecret.Allowance] { didSet { defaults.set(try? JSONEncoder().encode(secretDestinationsAllowed), forKey: Self.secretDestinationsAllowedKey) } }
+    static let secretDestinationsAskedKey = "secretDestinationsAsked"
+    static let secretDestinationsAllowedKey = "secretDestinationsAllowed"
     /// This launch found the retired Automations switch stored off. Read once by `startAutomations`; never stored.
     let automationsWereOff: Bool
     /// Runs the Phone page's server in zmx (ADR 0011, `PhonePageServer`); off by default. Varnick applies it at launch and
@@ -539,6 +547,11 @@ final class Settings: ObservableObject {
         appsThatMessaged = messengers
         // A mark is only ever set on a listed app, so one with no entry (a list that couldn't be read) is a mark the user can't see or take back: it is not kept.
         appsSpeakingForMe = (defaults.stringArray(forKey: Self.appsSpeakingForMeKey) ?? []).filter { folder in messengers.contains { $0.folder == folder } }
+        let asked = defaults.data(forKey: Self.secretDestinationsAskedKey).flatMap { try? JSONDecoder().decode([SecretDestinationAsk].self, from: $0) } ?? []
+        secretDestinationsAsked = asked
+        // An allowance is only ever set on a listed destination, as it is listed: one with no such entry is one the user can't see or take back, and is not kept.
+        secretDestinationsAllowed = (defaults.data(forKey: Self.secretDestinationsAllowedKey).flatMap { try? JSONDecoder().decode([AppSecret.Allowance].self, from: $0) } ?? [])
+            .filter { allowance in asked.contains { $0.allowance == allowance } }
         servePhonePage = defaults.bool(forKey: Self.servePhonePageKey)
         // The retired Outline switch (`outlineOn`, read by builds up to 2026-12-08, when the Outline went): left in the defaults unread, so an older build still finds it.
         // The retired Pages in Chromium switch (read by builds up to 2026-11-13, when WebKit's page path went): dropped, never carried over. With no fallback there is

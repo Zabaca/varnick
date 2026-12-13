@@ -111,7 +111,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved check-panes bench-panes check-tree-zmx leftovers
+.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-secrets check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved check-panes bench-panes check-tree-zmx leftovers
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -260,6 +260,14 @@ check-open:
 check-messages:
 	@swift run --package-path Packages/VarnickPeer message-check
 
+# The rules of a page's secret field (`AppSecret`, Packages/VarnickPeer; ADR 0060): which names are destinations, the user's list over the project's, what an
+# allowance holds and when it stops matching, the decision in its order (the door, the destination, the allowance, the rate), the value's own rules, the session's
+# line, the command between an app's server and Varnick against a stand-in for Varnick (the value is in no request and no printed line), a listed command run in a
+# scratch folder with the value on its standard input alone, and the Keychain destination against a throwaway keychain file made and deleted here: the item has no
+# trusted reader, and a read with no question allowed returns nothing. No Varnick, no network, and never the login keychain. Built the same way as check-slots.
+check-secrets:
+	@swift run --package-path Packages/VarnickPeer secret-check
+
 # The pure parts of watches (`Watch`, `WatchRequest`, `WatchLines`, `WatchFilter`, `WatchPoll`, `WatchFold`, `WatchHeld`, `WatchRoute`, `WatchAutomation`, `WatchBackoff`,
 # `WatchFolder`, `PollStateFile`, `WatchStream` and the watches file, Packages/VarnickPeer; slice f of the-inbox-reads-millions-of-rows-an-hour-while-nothing-happens, ADR 0054):
 # the arguments of watch_start, the lines of a stream's file, the filter, a poll's baseline and seen lines, folding, the cap, the held events, the route's decision, the rule
@@ -273,9 +281,13 @@ stop-watches:
 
 # Scratch's Send route (apps/scratch/send.ts, option 02 of `apps-cant-message-their-session`) over real HTTP, with a stand-in for Varnick's command: the host and
 # cross-site guards, the connection's port, a guest's note for a request through Cloudflare or one that doesn't say it is the page's own, and the frame headers (ADR 0059), and the command's three exit statuses (scripts/scratch-send.test.ts).
+# The secret field's route (apps/scratch/secret.ts, ADR 0060) the same way (scripts/scratch-secret.test.ts): the frame's document is given only to a frame's load of the
+# page's own origin, with Varnick's words for the destination and a policy that gives it no origin; a store reaches the stand-in on standard input alone and is in no
+# address, answer or logged line; cross-site, tunnelled, replayed and forged posts store nothing; and what the skill teaches. scripts/scratch-secret-frame.test.ts
+# tries the frame in a headless Chromium, where the page's own script fails to read it, relabel it or fetch it (skipped, saying so, with no Chromium).
 # No Varnick, no Vite and no network; it runs on the Bun `make build` fetches.
 check-scratch:
-	@.build/release/bun test scripts/scratch-send.test.ts
+	@.build/release/bun test scripts/scratch-send.test.ts scripts/scratch-secret.test.ts scripts/scratch-secret-frame.test.ts
 
 # Varnick's kit (apps/scratch/kit; option 01 of `scratch-pages-start-from-nothing`) is add-only by version: what each version exports is recorded in kit/exports.json and the
 # check fails when anything is gone or renamed, when the record or the catalog (skill/kit.md) lacks something, or when a colour can't be read in a theme (scripts/check-kit.ts);
@@ -379,7 +391,7 @@ bench-panes:
 
 # Every check above that needs no `make build`, no zmx and no network: the package's pure seams, in one target. CI runs it on a macOS runner
 # (.github/workflows/ci.yml), which builds the package first so each `swift run` only links. A new check of that kind is added here too.
-PEER_CHECKS := check-slots check-runs check-voice check-open check-messages check-watches check-load check-cookies check-engine check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-tree check-saved check-panes
+PEER_CHECKS := check-slots check-runs check-voice check-open check-messages check-secrets check-watches check-load check-cookies check-engine check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-tree check-saved check-panes
 check-peer: $(PEER_CHECKS)
 
 # The same through zmx itself: a pane's zmx session per way of ending one (`Zmx.killNow`, `endConfirmed`, `endConfirmed(all:)`, `kill`), its program the same tree, in a throwaway

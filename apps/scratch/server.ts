@@ -11,6 +11,7 @@ import { appendFileSync, existsSync, mkdirSync, realpathSync, writeFileSync } fr
 import { basename, isAbsolute, join } from "node:path";
 import { createLogger, createServer, type Plugin } from "vite";
 import { kitPlugin, layersFor, scratchRootOf } from "./kit.ts";
+import { noServiceWorkers, secretMiddleware } from "./secret";
 import { ownFramesOnly, sendMiddleware } from "./send";
 
 const port = Number(process.env.PORT);
@@ -128,13 +129,23 @@ const sendRoute = (): Plugin => ({
   },
 });
 
-// Frames: every answer says only this page's own origin may frame it (send.ts). First of the plugins, so the kit's routes and Send's answers carry it too.
+// The secret field: a frame this server draws, and the store it carries to Varnick's command, never to the session (secret.ts; ADR 0060). Ahead of Vite's own middleware, as Send is.
+const secretRoute = (): Plugin => ({
+  name: "scratch-secret",
+  configureServer(server) {
+    server.middlewares.use(secretMiddleware({ port, command: process.env.VARNICK_APP_SECRET }));
+  },
+});
+
+// Frames: every answer says only this page's own origin may frame it (send.ts), and no page gets a service worker, which could stand between the secret field and this
+// server (secret.ts). First of the plugins, so the kit's routes and Send's answers carry it too.
 const ownFrames = (): Plugin => ({
   name: "scratch-own-frames",
   // The kit's plugin is "pre" too, and the list's order decides among those.
   enforce: "pre",
   configureServer(server) {
     server.middlewares.use(ownFramesOnly());
+    server.middlewares.use(noServiceWorkers());
   },
 });
 
@@ -152,7 +163,7 @@ const server = await createServer({
   // The optimizer above already hands both the one copy (tried, scripts/scratch-kit.test.ts, a project with a React of its own included); this makes a kit file's React and
   // react-dom resolve from the root even where it hasn't seen the import.
   resolve: { dedupe: ["react", "react-dom"] },
-  plugins: [ownFrames(), kitPlugin({ kitDir: join(appDir, "kit"), layers: kitLayers, packagesDir: join(scratchRoot, "node_modules") }), react(), sendRoute(), placeholderUntilPage()],
+  plugins: [ownFrames(), kitPlugin({ kitDir: join(appDir, "kit"), layers: kitLayers, packagesDir: join(scratchRoot, "node_modules") }), react(), sendRoute(), secretRoute(), placeholderUntilPage()],
   server: {
     host: "127.0.0.1",
     port,

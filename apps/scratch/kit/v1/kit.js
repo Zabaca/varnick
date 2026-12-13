@@ -151,6 +151,44 @@
     }
   });
 
+  // SecretField: the frame Scratch's server draws for a secret (secret.ts), where the user types a key or a token that goes to a destination and never to the session. The page
+  // can't see into the frame. What it does for it: gives a plain page's frame its address, sizes it, loads it again when it asks, and carries the sealed envelope the frame hands
+  // it to Scratch's own route and the sealed answer back. It can open neither. The path names no host or port, so it works from the phone and another Mac too.
+  const secretAddress = (frame) => {
+    const theme = doc.documentElement.getAttribute("data-theme");
+    return "/__varnick/secret?dest=" + encodeURIComponent(frame.getAttribute("data-kit-secret") || "") + (theme === "light" || theme === "dark" ? "&theme=" + theme : "");
+  };
+  function readySecretFields() {
+    if (frozen) return;
+    for (const frame of doc.querySelectorAll("iframe[data-kit-secret]:not([data-kit-ready])")) {
+      frame.setAttribute("data-kit-ready", "");
+      if (!frame.getAttribute("src")) frame.setAttribute("src", secretAddress(frame));
+    }
+  }
+  addEventListener("message", async (e) => {
+    const m = e.data;
+    if (frozen || !m || m.varnickSecret !== 1) return;
+    const frame = [...doc.querySelectorAll("iframe[data-kit-secret]")].find((f) => f.contentWindow === e.source);
+    if (!frame) return;
+    if (m.kind === "size" && Number.isFinite(m.height)) frame.style.height = Math.min(480, Math.max(96, Math.round(m.height))) + "px";
+    else if (m.kind === "reload") frame.setAttribute("src", secretAddress(frame));
+    else if (m.kind === "sealed") {
+      let reply;
+      try {
+        reply = await fetch("/__varnick/secret", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ kid: m.kid, dest: m.dest, iv: m.iv, data: m.data }),
+        }).then((r) => r.json());
+      } catch {
+        reply = { stored: false, note: "unreachable" };
+      }
+      // The frame is of no origin, so the answer can name none; its sealed part is all the frame believes.
+      e.source.postMessage({ varnickSecret: 1, kind: "answer", iv: reply.iv, data: reply.data, note: reply.note }, "*");
+      frame.dispatchEvent(new CustomEvent("varnick-secret", { bubbles: true, detail: { dest: frame.getAttribute("data-kit-secret"), stored: reply.stored === true } }));
+    }
+  });
+
   // Deck: the counter, found each time since a React page renders the deck after this script has run.
   function deckCounter() {
     const slides = [...doc.querySelectorAll(".k-deck .k-slide")];
@@ -950,7 +988,7 @@
   })();
 
   const ready = () => {
-    const changed = () => { restoreChecklists(); deckCounter(); markup.changed(); };
+    const changed = () => { restoreChecklists(); readySecretFields(); deckCounter(); markup.changed(); };
     changed();
     new MutationObserver(changed).observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-kit-markup"] });
   };

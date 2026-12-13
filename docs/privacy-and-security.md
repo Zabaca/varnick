@@ -495,6 +495,28 @@ session it was opened beside, as you or not, depending on the door and on whethe
 catalog does with no switch; any other app once you marked it **Speaks for me** in Settings › Apps; see Anthropic,
 through Messages between sessions, above); nothing else of Varnick is open to it.
 
+### Secret fields in Scratch
+
+A Scratch page can show a field that takes a secret from you (an API key, a token) and gives it to this Mac without
+giving it to the session (ADR 0060). What you type there is not sent to Anthropic, is not in the session's
+transcript, and is in no log and no address.
+
+- **The session names where it goes; it can't define where that is.** A destination is the login keychain
+  (`keychain:<name>`, an item under the service `varnick-secret`), an entry of your own list
+  (`~/.varnick/secret-destinations.json`), or an entry a project brings in its `.varnick/` folder, which takes nothing
+  until you turn **Allow** on for it in Settings › Apps › Secret destinations, where its command is shown. A change
+  to that entry asks again.
+- **The field is drawn by Varnick's Scratch, not by the page.** It is a frame the page's script can't read or
+  relabel, and the name and description on it are Varnick's or your list's. The session is told the destination's
+  name and stored or refused, with nothing of the value.
+- **Only your own screens store:** the pane, your phone or a paired Mac. A share link's visitor is refused.
+- **macOS asks you before a keychain item made this way is read back,** by Varnick or by anything else. If you
+  answer Always Allow to a read, the program you allowed reads that item without asking from then on.
+- **It does not stop a session that sets out to take the value.** A session runs as you: one that drives the pane
+  can read the field as you type, one with a shell can add a destination of its own to your list or read what a
+  destination stored, code it plants where Scratch's server loads it sees the value, and a page can draw a field
+  that only looks like this one. The session's instructions forbid each of these; nothing enforces that.
+
 ### Pages in Chromium
 
 Browser panes, custom apps and Scratch, the pages of another Mac's tab, the pages a session opens with `pane_open` and the pages `find_open` opens beside a session are all drawn by Chromium (zebkit's engine, in a copy that sits beside Varnick's binary, or inside the app). Since 2026-11-13 there is no other engine for a page and no switch: where Chromium can't run (it isn't in this Varnick, it failed to start, or you turned it off with the `chromiumOff` default, which is how to stop it starting at a launch it crashes), the pane says so and shows no page. WebKit draws only a file pane's rendered Markdown, which runs no script of its own. Chromium keeps its own profile, in Varnick's support folder (`chromium-profile`), apart from WebKit's store and from any browser of yours, shared by every page in it; WebKit's cookies, from the days its store was the Browser pane's, are copied into it once, at the engine's first starts (the first item under What stays on your Mac says how).

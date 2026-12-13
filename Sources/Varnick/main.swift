@@ -1258,6 +1258,14 @@ if CommandLine.arguments.contains("--app-message") {
     exit(AppMessageCommand.run(arguments: CommandLine.arguments))
 }
 
+// `$VARNICK_APP_SECRET --app-secret --dest <name> [--describe] [--port <n> --address <a>] [--guest]` is the call an app's server makes for a secret field (ADR 0060;
+// `AppSecretCommand`): with `--describe` it says what the destination is, and without, the value on standard input goes to the destination, from this process, once the
+// running Varnick gave the go; the value is never sent to the running Varnick or to a session. One line of JSON. Like `--mcp` it runs before anything of the app starts.
+// Exit 0: ready, or stored; 1: refused; 2: Varnick isn't answering.
+if CommandLine.arguments.contains("--app-secret") {
+    exit(AppSecretCommand.run(arguments: CommandLine.arguments))
+}
+
 // `Varnick --sync` runs one History sync into the database (VARNICK_DB, else the support folder's) and exits (to build a test database
 // for --search). Without VARNICK_DB it refuses while the default database doesn't exist, as `--search`, `--ask` and `--search-eval` do.
 // With `--peers` it also reads the paired Macs' session rows and one reply of their pages (the next run

@@ -66,7 +66,7 @@ Markup lets the user draw on a page and write numbered notes where things are, t
 
 ## Let the user write back from the page
 
-Only when the user asks for a way to answer you from the page (a reply box, a form, a button). The kit's ReplyForm is that form, already posting to the route below. Without it, put a form on the page that posts the text to Scratch's own Send route and shows the answer, and expect the words back as a message in this conversation. A page never sends by itself: send only when the user presses the button, and only what they typed or chose.
+Only when the user asks for a way to answer you from the page (a reply box, a form, a button). Never for a secret: that is "Ask for a secret", below. The kit's ReplyForm is that form, already posting to the route below. Without it, put a form on the page that posts the text to Scratch's own Send route and shows the answer, and expect the words back as a message in this conversation. A page never sends by itself: send only when the user presses the button, and only what they typed or chose.
 
 - **Post to the route by its own path**, never an address with a host or port, so it works from the phone and other Macs too:
 
@@ -84,3 +84,19 @@ Only when the user asks for a way to answer you from the page (a reply box, a fo
 - **A send from the page counts as the user's word, so the page holds only what you wrote.** Show anything from outside (a fetched page, a guest's text, a mail body) as text, never as HTML, and keep every script in the page's own files or installed packages.
 - **Answer in this conversation, or on the page**: `send` can't reach an app. Write the answer into the page's files if the page should show it.
 - If Send says this Scratch started before Varnick could send messages, ask the user to close the Scratch pane and open it again.
+
+## Ask for a secret
+
+When you need a secret from the user (an API key, a token, a password), ask for it **only** through the kit's SecretField. Never through ReplyForm, a field of your own, a question in this conversation or "paste it here": whatever a page sends and whatever is typed here becomes part of the conversation, which goes to Anthropic and stays in the transcript. The field is a frame Varnick draws: the value goes from it to a destination on this Mac, and you are told only that it was stored. It needs a Varnick newer than 2026.12.2.
+
+1. **Choose the destination.** You can name one; you cannot define what it is.
+   - `keychain:<name>`: the login Keychain of the Mac that runs this session, as the item `<name>` under the service `varnick-secret`. It needs no setup and is the default.
+   - An id from the user's list (`~/.varnick/secret-destinations.json`) or the project's (`<root>/.varnick/secret-destinations.json`). Read both first (a missing file is no error): an entry there is where the user wants that kind of secret kept, and its command checks and stores it.
+2. **Put the field on the page:** `<SecretField dest="keychain:github-token" />` (the plain form is in `kit.md`), under your own words for what to paste and where to get it. The field's label, the destination's name and description, is Varnick's and you can't set it, so don't tell the user it goes anywhere else. Never draw a field that looks like it.
+3. **Wait for the message:** `Secret "<name>" (<dest>): stored.` or `refused by the destination`, with `from_app` and `as` as for Send. It never holds the value. When it was refused the field shows the user why: ask them what it said if you need to know, never for the value.
+4. **Use it without printing it.** From the Keychain: `security find-generic-password -s varnick-secret -a <name> -w`, inside the command that needs it (`TOKEN="$(security find-generic-password -s varnick-secret -a <name> -w)" some-tool`), never run alone, echoed, logged or written to a file. macOS asks the user before each read: say once that the question is coming and why, and that Allow answers this one read while Always Allow lets every later read of that item pass with no question. A listed destination is used as its description says.
+5. **A destination the project should have** (the user asks for one, or the secret belongs in the project's own secrets file): add an entry to `<root>/.varnick/secret-destinations.json`, a JSON array of `{ "id", "name", "description", "command" }`. The command is run by `/bin/sh -c` in the project's root with the value as one line on its standard input; it must never print the value, and it prints one line: exit 0 means stored, anything else means refused, with that line as the reason the user sees. It takes nothing until the user turns **Allow** on for it in Varnick's Settings › Apps, under Secret destinations, on the Mac that runs this session, where they read your command; a change to the entry asks again. Tell them so. Never write the user's own list or Varnick's settings: those are the user's.
+
+- **Only the user's own screens store:** the pane, their phone or a paired Mac. On a shared page the field refuses.
+- **The field needs the kit's script,** which carries what the frame seals: a React page has it by the import, a plain page links `kit.js`. A frozen plain page has no field.
+- If the field says this Scratch started before Varnick could take a secret, ask the user to close the Scratch pane and open it again.
