@@ -609,7 +609,8 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
   in `~/.varnick/secret-destinations.json`: a JSON array of entries with an `id`, a `name`, a `description` and a
   `command` that takes the value on its standard input and prints one line. A project can bring a list of its own in
   its `.varnick/` folder; such a destination takes nothing until you turn **Allow** on for it in Settings › Apps,
-  where you can read its command first. It works from the pane, your phone and a paired Mac, never for someone a page
+  where its whole command is shown first, with the project's files it names. A change to the command or to one of
+  those files asks you again. It works from the pane, your phone and a paired Mac, never for someone a page
   was shared with. What it can't promise is in
   [Secret fields in Scratch](privacy-and-security.md#secret-fields-in-scratch).
 - **Scratch's kit.** Scratch comes with Varnick's kit, which Claude builds a page from rather than styling it from

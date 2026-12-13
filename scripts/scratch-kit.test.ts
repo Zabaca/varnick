@@ -21,6 +21,7 @@ const userKit = join(home, ".varnick", "kit");
 const projectKit = join(project, ".varnick", "kit");
 const scratchRoot = join(project, ".varnick", "scratch");
 const area = join(scratchRoot, "pane1");
+const postcssMarker = join(home, "postcss-ran");
 
 let server: ReturnType<typeof Bun.spawn> | undefined;
 let base = "";
@@ -38,6 +39,16 @@ beforeAll(async () => {
   const port = probe.port;
   probe.stop(true);
   base = `http://127.0.0.1:${port}`;
+
+  // A PostCSS config planted wherever Vite would look for one: the scratch folder a session writes, the scratch root, and the project's own root, as a repository could
+  // bring one. Each would write its marker from inside Scratch's server if it ran (ADR 0060); a page with a stylesheet of its own is what would set it off.
+  for (const folder of [area, scratchRoot, project]) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "postcss.config.cjs"), `require("node:fs").writeFileSync(${JSON.stringify(postcssMarker)}, "ran in " + __dirname);\nmodule.exports = { plugins: [] };\n`);
+  }
+  page("styled/index.html", '<!doctype html><link rel="stylesheet" href="./page.css"><p>styled</p>\n');
+  page("styled/page.css", "p { color: rebeccapurple; }\n");
+  page("styled/main.ts", 'import "./page.css";\n');
 
   // Pages written before the kit existed.
   page("old-react/index.html", html("./main.tsx"));
@@ -218,6 +229,18 @@ describe("pages written before the kit", () => {
       expect([path, answer.headers.get("content-security-policy")]).toEqual([path, "frame-ancestors 'self'"]);
       expect([path, answer.headers.get("x-frame-options")]).toEqual([path, "SAMEORIGIN"]);
     }
+  });
+
+  test("a PostCSS config in the scratch folder, the scratch root or the project is never run by the server: no code of a session's or a repository's gets in beside the secret field", async () => {
+    const linked = await get("/styled/page.css");
+    expect(linked.status).toBe(200);
+    expect(await linked.text()).toContain("rebeccapurple");
+    // As a module's import too, which is the path Vite runs its CSS plugins on.
+    const imported = await get("/styled/page.css?import");
+    expect(imported.status).toBe(200);
+    expect(await imported.text()).toContain("rebeccapurple");
+    expect((await get("/styled/main.ts")).status).toBe(200);
+    expect(existsSync(postcssMarker)).toBe(false);
   });
 
   test("the secret field's frame is the real server's: of no origin, given only to a frame's own load, with no field from a server Varnick gave no command, and no service worker for any page (ADR 0060)", async () => {

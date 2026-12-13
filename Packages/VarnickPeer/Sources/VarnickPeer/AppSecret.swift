@@ -1,4 +1,10 @@
 import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+#if os(macOS)
+import Security
+#endif
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
@@ -26,8 +32,12 @@ public enum AppSecret {
     public static let perMinute = 5
     /// How long a destination's command may run before it is ended.
     public static let commandTimeout: TimeInterval = 60
-    /// How long the Keychain may take (a locked keychain asks the user to unlock it, on the Mac's own screen).
-    public static let keychainTimeout: TimeInterval = 20
+    /// Where a Keychain item waits while it takes the place of one of the same name, and where the one it replaces waits to be deleted: never where a session
+    /// is told to read. An item left in either (the command ended between two steps) is closed like any other and can be deleted in Keychain Access.
+    public static let keychainIncomingService = "varnick-secret.incoming"
+    public static let keychainPreviousService = "varnick-secret.previous"
+    /// The longest command a list may hold: Settings shows every character of it before the user allows it, with nothing cut.
+    public static let longestCommand = 600
     /// How long after the go a store's outcome may still be told to the session.
     public static let ticketLife: TimeInterval = commandTimeout + 60
 
@@ -61,9 +71,10 @@ public enum AppSecret {
         }
     }
 
-    /// A list file's entries. An entry that is not whole (no id that is a name, no name, no command, a field of more than one line or over its length) is left out,
-    /// and so is a second entry with an id the list already has; a file that is missing, unreadable or not an array lists nothing. Never an error: a broken list
-    /// only means its destinations are unknown.
+    /// A list file's entries. An entry that is not whole (no id that is a name, no name, no command, a field of more than one line or over its length, a name or
+    /// description with a character that is not drawn or that reorders what is drawn, a command that Settings could not show whole) is left out, and so is a
+    /// second entry with an id the list already has; a file that is missing, unreadable or not an array lists nothing. Never an error: a broken list only means
+    /// its destinations are unknown.
     public static func listed(from data: Data?) -> [Listed] {
         guard let data, let entries = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return [] }
         var seen = Set<String>()
@@ -71,7 +82,7 @@ public enum AppSecret {
         for case let entry as [String: Any] in entries {
             guard let id = entry["id"] as? String, isName(id), !seen.contains(id),
                   let name = (entry["name"] as? String)?.trimmingCharacters(in: .whitespaces), isOneLine(name, atMost: 80), !name.isEmpty,
-                  let command = entry["command"] as? String, isOneLine(command, atMost: 2000), !command.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+                  let command = entry["command"] as? String, isShownWhole(command) else { continue }
             let description = ((entry["description"] as? String) ?? "").trimmingCharacters(in: .whitespaces)
             guard isOneLine(description, atMost: 300) else { continue }
             seen.insert(id)
@@ -80,8 +91,24 @@ public enum AppSecret {
         return out
     }
 
-    private static func isOneLine(_ text: String, atMost length: Int) -> Bool {
-        text.count <= length && !text.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7f || $0.value == 0x2028 || $0.value == 0x2029 }
+    /// One line of text a person reads as it is: no control character, no character that draws nothing or changes the order of what is drawn (the
+    /// bidirectional marks and overrides, zero-width characters, tags), no line or paragraph separator, and no space but the plain one.
+    static func isOneLine(_ text: String, atMost length: Int) -> Bool {
+        text.count <= length && !text.unicodeScalars.contains { scalar in
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: true
+            case .spaceSeparator: scalar != " "
+            default: false
+            }
+        }
+    }
+
+    /// Whether Settings shows a command whole, so that what the user reads before allowing it is what runs: printable ASCII only (nothing that draws as
+    /// nothing, as another character or in another order), `longestCommand` characters at most, not blank, and no run of four or more spaces, which could
+    /// push the rest of a line out of sight.
+    public static func isShownWhole(_ command: String) -> Bool {
+        let bytes = Array(command.utf8)
+        return bytes.count <= longestCommand && bytes.allSatisfy { (0x20...0x7e).contains($0) } && bytes.contains { $0 != 0x20 } && !command.contains("    ")
     }
 
     /// Where a destination comes from, which the field says.
@@ -130,28 +157,74 @@ public enum AppSecret {
         return nil
     }
 
-    /// What the user allows when they allow a project's destination: the project, the id, and every word of the entry. A change to any of them is another
-    /// allowance, so an edited command, or an entry renamed after it was allowed, asks again.
+    /// A file of the project that a destination's command names, as it was when the user was asked: its path from the project's root and the SHA-256 of its
+    /// content. `hash` is empty for a file that could not be read.
+    public struct FileMark: Codable, Equatable, Hashable, Sendable {
+        public var path: String
+        public var hash: String
+
+        public init(path: String, hash: String) {
+            self.path = path
+            self.hash = hash
+        }
+    }
+
+    /// What the user allows when they allow a project's destination: the project, the id, every word of the entry, and the content of each file of the
+    /// project its command names. A change to any of them is another allowance, so an edited command, an entry renamed after it was allowed, or a script
+    /// that a pull changed asks again. What those files run in turn is not covered: the allowance is for the command and the files it names.
     public struct Allowance: Codable, Equatable, Hashable, Sendable {
         public var project: String
         public var id: String
         public var name: String
         public var description: String
         public var command: String
+        public var files: [FileMark]
 
-        public init(project: String, id: String, name: String, description: String, command: String) {
+        public init(project: String, id: String, name: String, description: String, command: String, files: [FileMark] = []) {
             self.project = project
             self.id = id
             self.name = name
             self.description = description
             self.command = command
+            self.files = files
         }
     }
 
-    /// The allowance a destination needs, or nil when it needs none (the Keychain, the user's own list).
+    /// The allowance a destination needs, or nil when it needs none (the Keychain, the user's own list). It reads the files the command names.
     public static func allowance(for destination: Destination) -> Allowance? {
         guard destination.layer == .project, let project = destination.directory, let command = destination.command else { return nil }
-        return Allowance(project: project, id: destination.id, name: destination.name, description: destination.description, command: command)
+        return Allowance(project: project, id: destination.id, name: destination.name, description: destination.description, command: command,
+                         files: fileMarks(command: command, projectRoot: project))
+    }
+
+    /// The files of the project a command names, each with the hash of its content, in the order of their paths. A word of the command (cut at spaces, quotes
+    /// and the shell's own marks) counts when, read from the project's root, it is a file that is really inside the project, links followed. A command that
+    /// reaches a file another way (a variable, a `cd`, a glob) names none here; Settings shows which files are covered.
+    public static func fileMarks(command: String, projectRoot: String) -> [FileMark] {
+        let root = URL(fileURLWithPath: projectRoot, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+        let inside = root.path.hasSuffix("/") ? root.path : root.path + "/"
+        let cuts = Set(" \t\"'`;|&()<>=$,{}")
+        var marks: [String: FileMark] = [:]
+        for word in command.split(whereSeparator: { cuts.contains($0) }).prefix(200) {
+            let text = String(word)
+            guard !text.hasPrefix("-"), !text.hasPrefix("~") else { continue }
+            let file = (text.hasPrefix("/") ? URL(fileURLWithPath: text) : root.appendingPathComponent(text)).resolvingSymlinksInPath().standardizedFileURL
+            guard file.path.hasPrefix(inside) else { continue }
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: file.path, isDirectory: &isFolder), !isFolder.boolValue else { continue }
+            let path = String(file.path.dropFirst(inside.count))
+            marks[path] = FileMark(path: path, hash: (try? Data(contentsOf: file, options: .mappedIfSafe)).flatMap(sha256) ?? "")
+        }
+        return marks.values.sorted { $0.path < $1.path }
+    }
+
+    /// The SHA-256 of some bytes as lowercase hexadecimal; nil where this platform has none to ask (a Linux host, which runs no destination).
+    static func sha256(_ data: Data) -> String? {
+        #if canImport(CryptoKit)
+        return SHA256.hash(data: data).map { byte in (byte < 16 ? "0" : "") + String(byte, radix: 16) }.joined()
+        #else
+        return nil
+        #endif
     }
 
     // MARK: The decision
@@ -288,25 +361,89 @@ public enum AppSecret {
         return Outcome(stored: result.status == 0, line: line(status: result.status, output: result.output, errors: result.errors, value: value))
     }
 
-    /// Stores the value as a generic password in the login keychain (or `keychain`, a file, for a check), service `keychainService`, account `name`, replacing
-    /// one already there. The item trusts no application (`-T ""`), so macOS asks the user before any program reads it back, `security` and Varnick included:
-    /// by default the program that makes an item may read it with no question, which here would be every session's `security find-generic-password`. The value
-    /// reaches `security` on its standard input, as hexadecimal, never as an argument.
-    public static func storeInKeychain(name: String, value: String, keychain: String? = nil, timeout: TimeInterval = keychainTimeout) -> Outcome {
+    /// Stores the value as a generic password in the login keychain, service `keychainService`, account `name`, taking the place of one already there. The
+    /// item trusts no application, so macOS asks the user before any program reads it back, `security` and Varnick included: by default the program that makes
+    /// an item may read it with no question, which here would be every session's `security find-generic-password`.
+    ///
+    /// It is made in this process (`SecItemAdd`), so the value is handed over whole, as bytes, and is in no argument and no other program's input; the status
+    /// says whether the keychain took all of it. Nothing already there is touched until the new item exists: the new one is made aside
+    /// (`keychainIncomingService`), the old one is moved aside (`keychainPreviousService`), the new one is given its name, and only then is the old one
+    /// deleted. A step that fails puts back what it moved, so a store that is refused leaves the item that was there as it was. A locked keychain is refused
+    /// and never asked to unlock: nothing here waits for a person.
+    public static func storeInKeychain(name: String, value: String) -> Outcome {
+        keychainStore(name: name, value: value, keychainFile: nil, readableByThisProgram: false)
+    }
+
+    /// The same store into a keychain file, for `make check-secrets` alone, which works in a throwaway file it makes and deletes. `readableByThisProgram`
+    /// makes an item this very program may read back with no question, so the check can compare what was stored with what was given; it exists only here,
+    /// where a file is named, and never for the login keychain.
+    public static func storeInKeychain(name: String, value: String, file: String, readableByThisProgram: Bool = false) -> Outcome {
+        keychainStore(name: name, value: value, keychainFile: file, readableByThisProgram: readableByThisProgram)
+    }
+
+    private static func keychainStore(name: String, value: String, keychainFile: String?, readableByThisProgram: Bool) -> Outcome {
         #if os(macOS)
+        let untouched = "Nothing was stored, and what was there before is as it was."
         guard isName(name) else { return Outcome(stored: false, line: "That is not a Keychain name. Nothing was stored.") }
-        if let keychain, keychain.contains(where: { $0 == "\"" || $0 == "\\" || $0.isNewline }) { return Outcome(stored: false, line: "That keychain's path can't be used. Nothing was stored.") }
-        let security = "/usr/bin/security"
-        let place = keychain.map { [$0] } ?? []
-        // The one already there goes first: replacing its data in place would need the item's own leave, which nothing has. Status 44 is "none there".
-        _ = launch(security, ["delete-generic-password", "-s", keychainService, "-a", name] + place, input: "", directory: nil, environment: nil, timeout: timeout)
-        let hex = value.utf8.map { byte in String(byte, radix: 16).count == 1 ? "0" + String(byte, radix: 16) : String(byte, radix: 16) }.joined()
-        let add = "add-generic-password -s \(keychainService) -a \(name) -l \"Varnick secret: \(name)\" -j \"Stored by Varnick from a secret field.\" -T \"\" -X \(hex)"
-            + (keychain.map { " \"\($0)\"" } ?? "") + "\n"
-        let result = launch(security, ["-i"], input: add, directory: nil, environment: nil, timeout: timeout)
-        guard let result, !result.timedOut, result.status == 0 else {
-            return Outcome(stored: false, line: "The keychain did not take it (it may be locked: unlock it on the Mac and try again). Nothing was stored.")
+        // The command checks the value before it asks for the go; here again, since this is the last thing between a value and the keychain.
+        if case .failure(let why) = AppSecret.value(from: Data(value.utf8)) { return Outcome(stored: false, line: why.message) }
+
+        // No question is ever put to the user from here: an add, a move and a delete need none in an unlocked keychain, and a locked one is refused.
+        var asked: DarwinBoolean = true
+        SecKeychainGetUserInteractionAllowed(&asked)
+        SecKeychainSetUserInteractionAllowed(false)
+        defer { SecKeychainSetUserInteractionAllowed(asked.boolValue) }
+
+        var found: SecKeychain?
+        let opened = keychainFile.map { SecKeychainOpen($0, &found) } ?? SecKeychainCopyDefault(&found)
+        var state: SecKeychainStatus = 0
+        guard opened == errSecSuccess, let keychain = found, SecKeychainGetStatus(keychain, &state) == errSecSuccess else {
+            return Outcome(stored: false, line: "The keychain could not be opened. \(untouched)")
         }
+        guard state & kSecUnlockStateStatus != 0, state & kSecWritePermStatus != 0 else {
+            return Outcome(stored: false, line: "Your keychain is locked: unlock it on the Mac and try again. \(untouched)")
+        }
+
+        // An empty list of trusted applications: nobody reads the item without the user's answer. A nil list would trust this program.
+        var trusted: [SecTrustedApplication] = []
+        if readableByThisProgram, keychainFile != nil {
+            var this: SecTrustedApplication?
+            guard SecTrustedApplicationCreateFromPath(nil, &this) == errSecSuccess, let this else { return Outcome(stored: false, line: "The keychain did not take it. \(untouched)") }
+            trusted = [this]
+        }
+        var made: SecAccess?
+        guard SecAccessCreate("Varnick secret: \(name)" as CFString, trusted as CFArray, &made) == errSecSuccess, let access = made else {
+            return Outcome(stored: false, line: "The keychain did not take it. \(untouched)")
+        }
+        func item(_ service: String, _ account: String) -> [CFString: Any] {
+            [kSecClass: kSecClassGenericPassword, kSecMatchSearchList: [keychain] as CFArray, kSecAttrService: service, kSecAttrAccount: account]
+        }
+        func move(_ from: [CFString: Any], service: String, account: String) -> OSStatus {
+            SecItemUpdate(from as CFDictionary, [kSecAttrService: service, kSecAttrAccount: account] as CFDictionary)
+        }
+        let aside = name + "." + UUID().uuidString.lowercased()
+        let incoming = item(keychainIncomingService, aside), previous = item(keychainPreviousService, aside), place = item(keychainService, name)
+
+        // 1. The new item, whole, aside. Nothing that was there has been touched yet.
+        let added = SecItemAdd([kSecClass: kSecClassGenericPassword, kSecUseKeychain: keychain, kSecAttrService: keychainIncomingService, kSecAttrAccount: aside,
+                                kSecAttrLabel: "Varnick secret: \(name)", kSecAttrComment: "Stored by Varnick from a secret field.",
+                                kSecValueData: Data(value.utf8), kSecAttrAccess: access] as CFDictionary, nil)
+        guard added == errSecSuccess else { return Outcome(stored: false, line: "The keychain did not take it (status \(added)). \(untouched)") }
+        // 2. The one already there steps aside, if there is one.
+        let moved = move(place, service: keychainPreviousService, account: aside)
+        guard moved == errSecSuccess || moved == errSecItemNotFound else {
+            SecItemDelete(incoming as CFDictionary)
+            return Outcome(stored: false, line: "The keychain did not let the one already there be replaced (status \(moved)). \(untouched)")
+        }
+        // 3. The new one takes the name.
+        let named = move(incoming, service: keychainService, account: name)
+        guard named == errSecSuccess else {
+            if moved == errSecSuccess { _ = move(previous, service: keychainService, account: name) }
+            SecItemDelete(incoming as CFDictionary)
+            return Outcome(stored: false, line: "The keychain did not take it (status \(named)). \(untouched)")
+        }
+        // 4. Only now does the old one go.
+        if moved == errSecSuccess { SecItemDelete(previous as CFDictionary) }
         return Outcome(stored: true, line: "Stored in your login keychain as \"\(name)\". macOS asks you before anything reads it back.")
         #else
         return Outcome(stored: false, line: "The Keychain is a Mac's. Nothing was stored.")

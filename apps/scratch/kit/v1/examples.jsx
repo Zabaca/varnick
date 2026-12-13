@@ -129,13 +129,8 @@ export const ReplyFormExample = () => (
     <p className="k-small k-muted" style={{ marginTop: 6 }}>Drawn here, it sends nothing.</p>
   </div>
 );
-// The gallery's own: this one is the real field, so it says where a value typed here would go.
-export const SecretFieldExample = () => (
-  <div>
-    <SecretField dest="keychain:gallery-example" />
-    <p className="k-small k-muted" style={{ marginTop: 6 }}>Drawn here, it is live: a value stored in it goes to the Keychain as gallery-example.</p>
-  </div>
-);
+// The gallery's own: the real frame, drawn for the name `example:`, which has no destination. It refuses whatever is typed and says it is an example.
+export const SecretFieldExample = () => <SecretField dest="example:gallery" />;
 
 /* Charts */
 export const BarChartExample = () => <BarChart title="Installs by month" data={months.map((label, i) => ({ label, value: values[i] * 40 }))} height={200} />;

@@ -504,18 +504,25 @@ transcript, and is in no log and no address.
 - **The session names where it goes; it can't define where that is.** A destination is the login keychain
   (`keychain:<name>`, an item under the service `varnick-secret`), an entry of your own list
   (`~/.varnick/secret-destinations.json`), or an entry a project brings in its `.varnick/` folder, which takes nothing
-  until you turn **Allow** on for it in Settings › Apps › Secret destinations, where its command is shown. A change
-  to that entry asks again.
-- **The field is drawn by Varnick's Scratch, not by the page.** It is a frame the page's script can't read or
-  relabel, and the name and description on it are Varnick's or your list's. The session is told the destination's
-  name and stored or refused, with nothing of the value.
+  until you turn **Allow** on for it in Settings › Apps › Secret destinations, where its command is shown whole,
+  with the project's files it names. A change to that entry, or to one of those files, asks again; what those
+  files run in turn is not checked.
+- **The field is drawn by Varnick's Scratch, not by the page.** It is a frame whose inside the page's script can't
+  read or change, and the name and description in it are Varnick's or your list's. A page can still put words or a
+  field of its own over or beside the frame: that changes what you read, not where a value typed into the real
+  field can go, and a value typed into a field the page drew goes wherever the page sends it. The session is told
+  the destination's name and stored or refused, with nothing of the value.
 - **Only your own screens store:** the pane, your phone or a paired Mac. A share link's visitor is refused.
 - **macOS asks you before a keychain item made this way is read back,** by Varnick or by anything else. If you
   answer Always Allow to a read, the program you allowed reads that item without asking from then on.
 - **It does not stop a session that sets out to take the value.** A session runs as you: one that drives the pane
   can read the field as you type, one with a shell can add a destination of its own to your list or read what a
-  destination stored, code it plants where Scratch's server loads it sees the value, and a page can draw a field
-  that only looks like this one. The session's instructions forbid each of these; nothing enforces that.
+  destination stored, and a page can draw a field that only looks like this one. The session's instructions forbid
+  each of these; nothing enforces that.
+- **Code that runs inside Scratch's server sees the value, and a project can bring such code.** Scratch reads no
+  PostCSS, Babel or Vite config from a project, but a Sass, Less or Stylus package in a project's `node_modules`
+  runs inside Scratch's server when a page has a stylesheet of that kind, whether a session put it there or a
+  repository you cloned did. Scratch trusts every project you open it in (see Messages between sessions, above).
 
 ### Pages in Chromium
 

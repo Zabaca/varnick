@@ -260,11 +260,13 @@ check-open:
 check-messages:
 	@swift run --package-path Packages/VarnickPeer message-check
 
-# The rules of a page's secret field (`AppSecret`, Packages/VarnickPeer; ADR 0060): which names are destinations, the user's list over the project's, what an
-# allowance holds and when it stops matching, the decision in its order (the door, the destination, the allowance, the rate), the value's own rules, the session's
+# The rules of a page's secret field (`AppSecret`, Packages/VarnickPeer; ADR 0060): which names are destinations, the user's list over the project's, what a list
+# leaves out (a command Settings could not show whole, a character that hides or reorders), what an allowance holds (the entry and the content of the files its
+# command names) and when it stops matching, the decision in its order (the door, the destination, the allowance, the rate), the value's own rules, the session's
 # line, the command between an app's server and Varnick against a stand-in for Varnick (the value is in no request and no printed line), a listed command run in a
 # scratch folder with the value on its standard input alone, and the Keychain destination against a throwaway keychain file made and deleted here: the item has no
-# trusted reader, and a read with no question allowed returns nothing. No Varnick, no network, and never the login keychain. Built the same way as check-slots.
+# trusted reader, a read with no question allowed returns nothing, a value of any length up to the longest is stored whole, and a refused store (too long, a
+# locked keychain) leaves the item that was there as it was. No Varnick, no network, and never the login keychain. Built the same way as check-slots.
 check-secrets:
 	@swift run --package-path Packages/VarnickPeer secret-check
 

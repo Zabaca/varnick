@@ -167,7 +167,10 @@ final class AppSecretAccess {
         }
         let destination = AppSecret.destination(named: dest, user: list(in: home), project: projectRoot.map(list(in:)) ?? [], home: home, projectRoot: projectRoot,
                                                 machine: PeerIdentity.name)
-        let allowance = destination.flatMap(AppSecret.allowance(for:))
+        // The allowance reads the files the command names, to hold their content: off the main actor, and before the rate is looked at, so nothing waits
+        // between `canStore` and the count.
+        let allowance = await Task.detached(priority: .userInitiated) { destination.flatMap(AppSecret.allowance(for:)) }.value
+        guard model.tabs.contains(where: { $0.sessions.contains { $0.id == appID } }) else { throw AppSecretFailure.noAppPane }
         // Listed from the first ask on, so the user can allow it.
         if let allowance { Settings.shared.noteSecretDestinationAsked(allowance) }
         let allowed = allowance.map { Settings.shared.secretDestinationsAllowed.contains($0) } ?? true

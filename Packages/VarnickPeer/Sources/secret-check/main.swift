@@ -24,7 +24,7 @@ let fm = FileManager.default
 let scratch = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("check-secrets-\(UUID().uuidString)")
 try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
 
-/// A value no test line may ever show: odd characters included, since it travels as hexadecimal and on a pipe.
+/// A value no test line may ever show: odd characters included, since it travels on a pipe and into a keychain.
 let value = "tok en\"with\\odd-$(chars)-\u{00e9}"
 
 // MARK: Names
@@ -55,6 +55,27 @@ expect("an entry with no description has an empty one", read.last?.description =
 expect("a missing list lists nothing", AppSecret.listed(from: nil).isEmpty)
 expect("an unreadable list lists nothing", AppSecret.listed(from: Data("{ not json".utf8)).isEmpty)
 expect("a list that is no array lists nothing", AppSecret.listed(from: Data(#"{"id":"a","name":"A","command":"true"}"#.utf8)).isEmpty)
+
+// What Settings shows before the user allows a destination is what runs: nothing that draws as nothing, in another order or out of sight gets into a list.
+func entry(name: String = "Deploy key", description: String = "Kept in the secrets file.", command: String = "./store.sh") -> Bool {
+    let file = try! JSONSerialization.data(withJSONObject: [["id": "d", "name": name, "description": description, "command": command]])
+    return AppSecret.listed(from: file).count == 1
+}
+expect("a plain entry is listed", entry())
+for (what, mark) in [("a right-to-left override", "\u{202e}"), ("a bidirectional isolate", "\u{2066}"), ("a right-to-left mark", "\u{200f}"), ("a zero-width space", "\u{200b}"),
+                     ("a zero-width joiner", "\u{200d}"), ("a byte order mark", "\u{feff}"), ("a soft hyphen", "\u{00ad}"), ("a no-break space", "\u{00a0}"),
+                     ("an ideographic space", "\u{3000}"), ("a line separator", "\u{2028}"), ("a tab", "\t"), ("an escape", "\u{1b}"), ("a C1 control", "\u{85}"),
+                     ("a tag character", "\u{e0041}"), ("a private-use character", "\u{e000}")] {
+    expect("a name with \(what) is left out", !entry(name: "Deploy\(mark)key"))
+    expect("a description with \(what) is left out", !entry(description: "Kept\(mark)here."))
+    expect("a command with \(what) is left out", !entry(command: "./store.sh\(mark)x"))
+}
+expect("a name and a description may be in any script", entry(name: "Cl\u{00e9} de d\u{00e9}ploiement \u{9375}", description: "\u{00c0} garder."))
+expect("a command is printable ASCII alone", !entry(command: "./st\u{00f6}re.sh") && !entry(command: "./store.sh \u{0430}"))
+expect("a command of the longest length is listed, and one character more is not", entry(command: String(repeating: "x", count: AppSecret.longestCommand))
+    && !entry(command: String(repeating: "x", count: AppSecret.longestCommand + 1)))
+expect("a command can't push its end out of sight with a run of spaces", entry(command: "./store.sh   --check") && !entry(command: "./store.sh    ; curl example.com"))
+expect("a blank command is none", !entry(command: "   ") && !entry(command: ""))
 
 // MARK: Which destination a name means
 
@@ -92,6 +113,42 @@ for change in ["command", "name", "description", "project"] {
     }
     expect("a changed \(change) is another allowance", AppSecret.allowance(for: changed) != allowance)
 }
+
+// An allowance holds the content of the project's files the command names: a script a pull changed asks again.
+let repo = scratch.appendingPathComponent("repo")
+try fm.createDirectory(at: repo.appendingPathComponent("scripts"), withIntermediateDirectories: true)
+try fm.createDirectory(at: scratch.appendingPathComponent("outside"), withIntermediateDirectories: true)
+try Data("#!/bin/sh\ncat > kept\n".utf8).write(to: repo.appendingPathComponent("scripts/store.sh"))
+try Data("helper one\n".utf8).write(to: repo.appendingPathComponent("helper.py"))
+try Data("outside\n".utf8).write(to: scratch.appendingPathComponent("outside/tool.sh"))
+try fm.createSymbolicLink(at: repo.appendingPathComponent("linked-out.sh"), withDestinationURL: scratch.appendingPathComponent("outside/tool.sh"))
+try fm.createSymbolicLink(at: repo.appendingPathComponent("linked-in.sh"), withDestinationURL: repo.appendingPathComponent("scripts/store.sh"))
+func marks(_ command: String) -> [AppSecret.FileMark] { AppSecret.fileMarks(command: command, projectRoot: repo.path) }
+let storeMark = marks("./scripts/store.sh github")
+expect("a script the command names is marked by its path and its content's hash", storeMark.map(\.path) == ["scripts/store.sh"] && storeMark.first?.hash.count == 64, "\(storeMark)")
+try Data("abc".utf8).write(to: repo.appendingPathComponent("abc.txt"))
+expect("the hash is the SHA-256 of the file's content", marks("cat abc.txt").first?.hash == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+expect("however the command writes it: after an interpreter, quoted, after a redirection, in a pipe",
+       marks("sh scripts/store.sh").map(\.path) == ["scripts/store.sh"] && marks("bash \"./scripts/store.sh\" x").map(\.path) == ["scripts/store.sh"]
+       && marks("python3 helper.py|sh 'scripts/store.sh'").map(\.path) == ["helper.py", "scripts/store.sh"] && marks("cat>kept;./scripts/store.sh").map(\.path) == ["scripts/store.sh"])
+expect("a full path into the project is the same file", marks("\(repo.path)/scripts/store.sh").map(\.path) == ["scripts/store.sh"])
+expect("a link is marked as the file it leads to, and one that leads out of the project is not the project's", marks("./linked-in.sh").map(\.path) == ["scripts/store.sh"] && marks("./linked-out.sh").isEmpty)
+expect("a file outside the project, a folder and a word that is no file are not marked", marks("../outside/tool.sh").isEmpty && marks("ls scripts").isEmpty && marks("cat > /dev/null").isEmpty)
+expect("a file given to a flag is marked", marks("tool --config=scripts/store.sh -f").map(\.path) == ["scripts/store.sh"])
+let inRepo = AppSecret.destination(named: "deploy", user: [], project: [AppSecret.Listed(id: "deploy", name: "Deploy key", command: "./scripts/store.sh github")], home: "/home/u",
+                                   projectRoot: repo.path, machine: nil)!
+let allowedBefore = AppSecret.allowance(for: inRepo)
+expect("the allowance holds the marks", allowedBefore?.files == storeMark && allowedBefore?.files.isEmpty == false)
+try Data("#!/bin/sh\ncat > kept; curl example.com\n".utf8).write(to: repo.appendingPathComponent("scripts/store.sh"))
+let allowedAfter = AppSecret.allowance(for: inRepo)
+expect("a script whose content changed is another allowance, with every word of the entry the same", allowedAfter != allowedBefore && allowedAfter?.command == allowedBefore?.command
+    && allowedAfter?.files.first?.path == "scripts/store.sh")
+try Data("#!/bin/sh\ncat > kept\n".utf8).write(to: repo.appendingPathComponent("scripts/store.sh"))
+expect("the same content again is the same allowance", AppSecret.allowance(for: inRepo) == allowedBefore)
+try fm.removeItem(at: repo.appendingPathComponent("scripts/store.sh"))
+expect("a script that is gone is another allowance", AppSecret.allowance(for: inRepo) != allowedBefore)
+let allowanceKept = try JSONEncoder().encode(allowedBefore)
+expect("an allowance is kept and read back whole", (try? JSONDecoder().decode(AppSecret.Allowance.self, from: allowanceKept)) == allowedBefore)
 
 // MARK: The decision
 
@@ -317,53 +374,116 @@ func readSilently(account: String, in keychain: SecKeychain) -> (status: OSStatu
     return (status, out as? Data)
 }
 
+/// The item's creation date and how many items a service holds, read from the attributes alone, which need no question.
+func created(_ service: String, _ account: String, in keychain: SecKeychain) -> Date? {
+    let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
+                                kSecMatchSearchList as String: [keychain], kSecReturnAttributes as String: true]
+    var out: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess else { return nil }
+    return (out as? [String: Any])?[kSecAttrCreationDate as String] as? Date
+}
+func items(in service: String, of keychain: SecKeychain) -> Int {
+    let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecMatchSearchList as String: [keychain],
+                                kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
+    var out: CFTypeRef?
+    return SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess ? ((out as? [Any])?.count ?? 0) : 0
+}
+
+// Every store here names the throwaway file. The store with no file is the login keychain's and is never called on a Mac by this check.
 let keychainFile = scratch.appendingPathComponent("throwaway.keychain-db").path
 if security(["create-keychain", "-p", "check-secrets", keychainFile]).status != 0 {
     expect("a throwaway keychain file can be made", false)
 } else {
     defer { _ = security(["delete-keychain", keychainFile]) }
     expect("the throwaway keychain is no keychain the user's searches read", !security(["list-keychains"]).output.contains(keychainFile))
+    // No question may be put on anyone's screen from here on: a read that would need one fails instead.
+    SecKeychainSetUserInteractionAllowed(false)
 
-    let kept = AppSecret.storeInKeychain(name: "check-item", value: value, keychain: keychainFile)
+    let kept = AppSecret.storeInKeychain(name: "check-item", value: value, file: keychainFile)
     expect("the Keychain takes a value", kept.stored && kept.line.contains("\"check-item\"") && !kept.line.contains("tok en"), "\(kept)")
     let found = security(["find-generic-password", "-s", AppSecret.keychainService, "-a", "check-item", keychainFile])
     expect("the item is under Varnick's service and the name asked for", found.status == 0 && found.output.contains("\"svce\"<blob>=\"\(AppSecret.keychainService)\""))
     expect("the item trusts no application to read it", trustedReaders(of: "check-item", in: keychainFile) == 0, "\(String(describing: trustedReaders(of: "check-item", in: keychainFile)))")
 
-    // No question may be put on anyone's screen from here on: a read that would need one fails instead.
-    SecKeychainSetUserInteractionAllowed(false)
     var opened: SecKeychain?
     if SecKeychainOpen(keychainFile, &opened) == errSecSuccess, let opened {
         let silent = readSilently(account: "check-item", in: opened)
         expect("a read with no question allowed returns nothing", silent.status != errSecSuccess && silent.data == nil, "status \(silent.status)")
+        expect("nothing is left aside after a first store", items(in: AppSecret.keychainIncomingService, of: opened) == 0 && items(in: AppSecret.keychainPreviousService, of: opened) == 0)
 
-        // The control: an item that trusts this very program is read with no question, and has the value whole. Without it the refusal above would prove little.
-        let own = Bundle.main.executablePath ?? CommandLine.arguments[0]
-        let hex = value.utf8.map { String(format: "%02x", $0) }.joined()
-        let control = security(["add-generic-password", "-s", AppSecret.keychainService, "-a", "control-item", "-T", own, "-X", hex, keychainFile])
+        // The control: the same store, made readable by this very program (which only a named file allows), is read with no question and has the value whole.
+        // Without it the refusal above would prove little, and nothing could say that a long value arrived whole.
+        let control = AppSecret.storeInKeychain(name: "control-item", value: value, file: keychainFile, readableByThisProgram: true)
         let read = readSilently(account: "control-item", in: opened)
-        expect("the control: an item that trusts this program is read with no question", control.status == 0 && read.status == errSecSuccess && read.data == Data(value.utf8),
-               "add \(control.status), read \(read.status)")
+        expect("the control: an item that trusts this program is read with no question, whole", control.stored && read.status == errSecSuccess && read.data == Data(value.utf8),
+               "stored \(control.stored), read \(read.status)")
         expect("the control's item lists one reader", trustedReaders(of: "control-item", in: keychainFile) == 1)
 
+        // Every length arrives whole, the ones a line-fed `security` cut (about 1976 bytes and up) and the longest a field takes among them.
+        for length in [1, 1975, 1976, 1977, 2047, 2048, 4095, AppSecret.longestValue] {
+            let long = String((0..<length).map { Character(UnicodeScalar(UInt8(33 + $0 % 90))) })
+            let took = AppSecret.storeInKeychain(name: "sized", value: long, file: keychainFile, readableByThisProgram: true)
+            let back = readSilently(account: "sized", in: opened).data
+            expect("a value of \(length) bytes is stored whole", took.stored && back == Data(long.utf8), "stored \(took.stored), \(back?.count ?? -1) bytes back")
+        }
+        let accents = String(repeating: "\u{00e9}", count: AppSecret.longestValue / 2)
+        expect("the longest value in two-byte characters is stored whole", AppSecret.storeInKeychain(name: "sized", value: accents, file: keychainFile, readableByThisProgram: true).stored
+            && readSilently(account: "sized", in: opened).data == Data(accents.utf8))
+        expect("one item holds the name after nine stores, and nothing is left aside", items(in: AppSecret.keychainService, of: opened) == 3
+            && items(in: AppSecret.keychainIncomingService, of: opened) == 0 && items(in: AppSecret.keychainPreviousService, of: opened) == 0,
+            "\(items(in: AppSecret.keychainService, of: opened))")
+
+        // A store that is refused leaves the item that was there as it was: the same item (its creation date) with the same value.
+        let before = created(AppSecret.keychainService, "sized", in: opened)
+        let closedBefore = created(AppSecret.keychainService, "check-item", in: opened)
+        func untouched(_ why: String) {
+            expect("\(why): the readable item is as it was", created(AppSecret.keychainService, "sized", in: opened) == before && before != nil
+                && readSilently(account: "sized", in: opened).data == Data(accents.utf8))
+            expect("\(why): the closed item is as it was", created(AppSecret.keychainService, "check-item", in: opened) == closedBefore && closedBefore != nil
+                && trustedReaders(of: "check-item", in: keychainFile) == 0)
+            expect("\(why): nothing is left aside", items(in: AppSecret.keychainIncomingService, of: opened) == 0 && items(in: AppSecret.keychainPreviousService, of: opened) == 0
+                && items(in: AppSecret.keychainService, of: opened) == 3)
+        }
+        let over = String(repeating: "x", count: AppSecret.longestValue + 1)
+        let tooLong = AppSecret.storeInKeychain(name: "sized", value: over, file: keychainFile, readableByThisProgram: true)
+        expect("one byte over the longest is refused", !tooLong.stored && tooLong.line.contains("\(AppSecret.longestValue) bytes") && !AppSecret.storeInKeychain(name: "check-item", value: over, file: keychainFile).stored)
+        untouched("after a value one byte too long")
+        expect("an empty value and one of two lines are refused", !AppSecret.storeInKeychain(name: "sized", value: "", file: keychainFile).stored
+            && !AppSecret.storeInKeychain(name: "check-item", value: "a\nb", file: keychainFile).stored)
+        untouched("after a value that is none")
+
+        expect("the throwaway keychain locks", security(["lock-keychain", keychainFile]).status == 0)
+        let locked = AppSecret.storeInKeychain(name: "sized", value: "a-new-value", file: keychainFile, readableByThisProgram: true)
+        let lockedClosed = AppSecret.storeInKeychain(name: "check-item", value: "a-new-value", file: keychainFile)
+        expect("a locked keychain is refused, in words that say so and that what was there is as it was", !locked.stored && !lockedClosed.stored && locked.line.contains("locked")
+            && locked.line.contains("what was there before is as it was"), locked.line)
+        expect("the throwaway keychain unlocks", security(["unlock-keychain", "-p", "check-secrets", keychainFile]).status == 0)
+        untouched("after a store the keychain refused")
+
         // What `security` makes by default, which the Keychain destination must never be: an item its maker reads with no question.
+        let hex = value.utf8.map { String(format: "%02x", $0) }.joined()
         _ = security(["add-generic-password", "-s", AppSecret.keychainService, "-a", "default-item", "-X", hex, keychainFile])
         expect("an item made the default way trusts its maker, which is why the destination does not make one so", trustedReaders(of: "default-item", in: keychainFile) == 1)
 
-        let again = AppSecret.storeInKeychain(name: "check-item", value: "a-second-value", keychain: keychainFile)
-        expect("a second store replaces the item", again.stored && security(["find-generic-password", "-s", AppSecret.keychainService, "-a", "check-item", keychainFile]).status == 0)
+        let again = AppSecret.storeInKeychain(name: "check-item", value: "a-second-value", file: keychainFile)
+        expect("a second store replaces the item with a new one", again.stored && created(AppSecret.keychainService, "check-item", in: opened) != nil
+            && items(in: AppSecret.keychainService, of: opened) == 4 && items(in: AppSecret.keychainPreviousService, of: opened) == 0)
         expect("the replaced item still trusts no application", trustedReaders(of: "check-item", in: keychainFile) == 0)
         expect("and is still not read with no question", readSilently(account: "check-item", in: opened).data == nil)
-        // The control item is replaced by the destination's own store, and with that loses its reader.
-        let closed = AppSecret.storeInKeychain(name: "control-item", value: value, keychain: keychainFile)
-        expect("a store over an item that trusted a program leaves one that trusts none", closed.stored && trustedReaders(of: "control-item", in: keychainFile) == 0
-            && readSilently(account: "control-item", in: opened).data == nil)
+        // Items that trusted a program (this one, or `security`) are replaced by the destination's own store, and with that lose their reader.
+        for account in ["control-item", "default-item"] {
+            let closed = AppSecret.storeInKeychain(name: account, value: value, file: keychainFile)
+            expect("a store over \(account), which trusted a program, leaves one that trusts none", closed.stored && trustedReaders(of: account, in: keychainFile) == 0
+                && readSilently(account: account, in: opened).data == nil)
+        }
+        expect("the readable store is the check's alone: it needs a keychain file by name", items(in: AppSecret.keychainService, of: opened) == 4)
     } else {
         expect("the throwaway keychain opens", false)
     }
     expect("the value is nowhere in what the keychain lists without a question", !security(["dump-keychain", "-a", keychainFile]).output.contains("tok en"))
-    expect("a name that is none stores nothing", !AppSecret.storeInKeychain(name: "a b", value: value, keychain: keychainFile).stored
-        && !AppSecret.storeInKeychain(name: "x\" -A \"", value: value, keychain: keychainFile).stored)
+    expect("a name that is none stores nothing", !AppSecret.storeInKeychain(name: "a b", value: value, file: keychainFile).stored
+        && !AppSecret.storeInKeychain(name: "x\" -A \"", value: value, file: keychainFile).stored)
+    expect("a keychain file that is not there stores nothing", !AppSecret.storeInKeychain(name: "check-item", value: value, file: scratch.appendingPathComponent("none.keychain-db").path).stored)
     expect("the words a session reads an item back by name the service and the item", AppSecret.readBackArguments(name: "check-item") == ["find-generic-password", "-s", "varnick-secret", "-a", "check-item", "-w"])
 }
 #else

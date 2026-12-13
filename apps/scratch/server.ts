@@ -163,6 +163,10 @@ const server = await createServer({
   // The optimizer above already hands both the one copy (tried, scripts/scratch-kit.test.ts, a project with a React of its own included); this makes a kit file's React and
   // react-dom resolve from the root even where it hasn't seen the import.
   resolve: { dedupe: ["react", "react-dom"] },
+  // No PostCSS config is looked for. Vite would search the scratch folder and every folder above it (the project's root, a monorepo's) and run what it found inside this
+  // server, which draws the secret field and opens its envelope (secret.ts): a file a session wrote or a repository brought would then see what the user types there. An
+  // empty inline config ends the search; the kit and the pages need no PostCSS (ADR 0060).
+  css: { postcss: {} },
   plugins: [ownFrames(), kitPlugin({ kitDir: join(appDir, "kit"), layers: kitLayers, packagesDir: join(scratchRoot, "node_modules") }), react(), sendRoute(), secretRoute(), placeholderUntilPage()],
   server: {
     host: "127.0.0.1",

@@ -218,11 +218,18 @@ private struct MessengersSection: View {
 private struct SecretDestinationsSection: View {
     @ObservedObject private var settings = Settings.shared
 
+    /// Which of the project's files the allowance holds as they are now: the ones the command names.
+    static func covered(_ files: [AppSecret.FileMark]) -> String {
+        if files.isEmpty { return "The command names no file of the project: Allow covers the words above and nothing else it may run." }
+        let names = files.map { $0.hash.isEmpty ? "\($0.path) (unreadable)" : $0.path }.joined(separator: ", ")
+        return "Allow covers the command and \(files.count == 1 ? "this file" : "these files") of the project as \(files.count == 1 ? "it is" : "they are") now: \(names). A change to \(files.count == 1 ? "it" : "one") asks again."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Secret destinations").font(.system(size: 13, weight: .medium))
-                Text("A Scratch page can ask you for a secret (a key, a token) in a field Varnick draws. What you type goes to the destination the field names and never to the session: your Keychain, an entry of your own list (~/.varnick/\(AppSecret.fileName)), or one a project brings in its .varnick folder. A project's is listed here once a page asks for it and takes nothing until you turn Allow on, which lets its command, below, run with the secret; read it first. A change to the entry asks again. The session is told only the destination's name and whether it was stored.")
+                Text("A Scratch page can ask you for a secret (a key, a token) in a field Varnick draws. What you type goes to the destination the field names and never to the session: your Keychain, an entry of your own list (~/.varnick/\(AppSecret.fileName)), or one a project brings in its .varnick folder. A project's is listed here once a page asks for it and takes nothing until you turn Allow on, which lets its command, below, run with the secret; read it first, and the files it names. A change to the entry, or to one of those files, asks again. What those files run in turn is not checked. The session is told only the destination's name and whether it was stored.")
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
@@ -237,8 +244,15 @@ private struct SecretDestinationsSection: View {
                         Text(entry.allowance.name).font(.system(size: 13, weight: .medium))
                         Text("\(entry.allowance.id), from the project \(entry.projectName).\(entry.allowance.description.isEmpty ? "" : " " + entry.allowance.description)")
                             .font(.system(size: 11.5)).foregroundStyle(.secondary)
-                        Text(entry.allowance.command).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                            .textSelection(.enabled).lineLimit(6)
+                        // Every character of the command, wrapped and never cut: what is read here is what runs (a list holds only commands this shows whole,
+                        // `AppSecret.isShownWhole`).
+                        Text(entry.allowance.command).font(.system(size: 11, design: .monospaced))
+                            .textSelection(.enabled).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 6).padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.06)))
+                        Text(Self.covered(entry.allowance.files))
+                            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 16)
                     Toggle("Allow", isOn: Binding(get: { settings.secretDestinationsAllowed.contains(entry.allowance) },

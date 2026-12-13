@@ -56,7 +56,7 @@ const describeAs = (answer: unknown, exit: number) => {
 };
 
 // The page a session might have written: it keeps every message its script is handed, and what the kit tells it of a store.
-const page = `<!doctype html><html><head><meta charset="utf-8"><title>t</title>
+const pageFor = (dest: string) => `<!doctype html><html><head><meta charset="utf-8"><title>t</title>
 <script>
   window.seen = [];
   addEventListener("message", (e) => seen.push(JSON.stringify(e.data)));
@@ -65,7 +65,7 @@ const page = `<!doctype html><html><head><meta charset="utf-8"><title>t</title>
 </script>
 <script src="/__varnick/kit/v1/kit.js"></script></head>
 <body><h1>A page the session wrote</h1>
-<iframe class="k-secret" data-kit-secret="keychain:github-token" title="Secret field"></iframe>
+<iframe class="k-secret" data-kit-secret="${dest}" title="Secret field"></iframe>
 </body></html>`;
 
 // What the page's own script tries against the frame. Each answer is what a page can find out.
@@ -180,7 +180,8 @@ beforeAll(async () => {
     const path = (req.url ?? "/").split("?")[0];
     if (req.method === "POST") posted.push(path);
     const last = () => {
-      if (path === "/") return void res.setHeader("content-type", "text/html").end(page);
+      if (path === "/") return void res.setHeader("content-type", "text/html").end(pageFor("keychain:github-token"));
+      if (path === "/gallery") return void res.setHeader("content-type", "text/html").end(pageFor("example:gallery"));
       if (path === "/__varnick/kit/v1/kit.js") return void res.setHeader("content-type", "text/javascript").end(readFileSync(join(kit, "kit.js")));
       if (path === "/sw.js") return void res.setHeader("content-type", "text/javascript").end("self.addEventListener('fetch', () => {});");
       if (path === "/__varnick/send") {
@@ -257,6 +258,24 @@ describe.skipIf(!browser)("the secret field in a real browser", () => {
     // The page carried it to the secret route and nowhere else: nothing went to Send, which is the session's.
     expect(posted).toEqual(["/__varnick/secret"]);
     expect(sends).toBe(0);
+  }, 60_000);
+
+  test("the gallery's example takes what is typed nowhere: no envelope reaches the page, nothing is posted, and the frame says it is an example", async () => {
+    rmSync(`${written}.stdin`, { force: true });
+    const postsBefore = posted.length;
+    const tab = await open(cdp, `http://127.0.0.1:${port}/gallery`);
+    expect(await tab.until(() => tab.inFrame(`document.getElementById("store") && document.getElementById("name").textContent`), "the example")).toBe("An example");
+    await tab.inFrame(`(document.getElementById("value").value = ${JSON.stringify(secret)}, document.getElementById("store").click(), true)`);
+    expect(await tab.until(() => tab.inFrame(`document.getElementById("status").className === "status bad" && document.getElementById("status").textContent`), "the example's line")).toBe(
+      "This is an example. Nothing was stored.",
+    );
+    expect(await tab.inFrame(`document.getElementById("value").value`)).toBe("");
+    const messages = (JSON.parse((await tab.inPage(`JSON.stringify(seen)`)) as string) as string[]).map((m) => JSON.parse(m));
+    expect(messages.length).toBeGreaterThan(0);
+    expect(messages.every((m) => m.kind === "size")).toBe(true);
+    expect(JSON.parse((await tab.inPage(`JSON.stringify(heard)`)) as string)).toEqual([]);
+    expect(posted.length).toBe(postsBefore);
+    expect(existsSync(`${written}.stdin`)).toBe(false);
   }, 60_000);
 
   test("a frame with no field asks the page to load it again, and then has one", async () => {

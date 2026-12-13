@@ -18,6 +18,11 @@ export const secretPath = "/__varnick/secret";
 /** A destination's name as a page may write it: a listed id, or `keychain:` and a name. Varnick checks it again (`AppSecret.isName`). */
 export const destPattern = /^(?:keychain:)?[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
+/** A name that draws the field as an example, which the kit's gallery shows: `example:` and a name. It is this server's alone and never Varnick's: no command is run for
+ * it, no key is made, and whatever is typed into it stays in the frame, which says it is an example. A page can only make a field do less by it. */
+export const examplePattern = /^example:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const exampleShown: Shown = { ok: true, state: "example", text: "", name: "An example", description: "The secret field as a page would show it. This one is an example: it has no destination and stores nothing.", layer: "example" };
+
 /** The longest request body read: a sealed value of the longest length Varnick takes (4096 bytes), as base64 in JSON, with room. */
 const bodyLimit = 32 * 1024;
 /** How long a drawn field can still store: a field left open over a night still works in the morning, and one left for days does not. */
@@ -26,9 +31,11 @@ export const fieldLife = 12 * 60 * 60 * 1000;
 export const mostFields = 64;
 
 /** What Varnick says a destination is (`--describe`): `ok` when a value may go to it from this screen, else `state` and `text` say why not. */
-export type Shown = { ok: boolean; state: string; text: string; name?: string; description?: string; layer?: "keychain" | "user" | "project"; project?: string };
+export type Shown = { ok: boolean; state: string; text: string; name?: string; description?: string; layer?: "keychain" | "user" | "project" | "example"; project?: string };
 
 type Field = { key: Buffer; dest: string; made: number; used: Set<string> };
+/** What the frame's script is given: the field's key and destination, or, for an example, neither a key nor anything to send. */
+type FrameField = { kid: string; key: string; dest: string; example?: true };
 type Direction = "to-server" | "to-frame";
 
 const bound = (direction: Direction, dest: string) => Buffer.from(`varnick-secret:${direction}:${dest}`);
@@ -89,7 +96,7 @@ export const framePolicy = (nonce: string) =>
   `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts`;
 
 const where = (shown: Shown) =>
-  shown.layer === "keychain" ? "Keychain" : shown.layer === "user" ? "From your own list" : shown.layer === "project" ? `From the project ${shown.project ?? ""}`.trim() : "";
+  shown.layer === "keychain" ? "Keychain" : shown.layer === "user" ? "From your own list" : shown.layer === "project" ? `From the project ${shown.project ?? ""}`.trim() : shown.layer === "example" ? "Example" : "";
 
 const frameStyle = `
 :root { color-scheme: light dark; --text: light-dark(#1c1c1e, #f2f2f7); --muted: light-dark(#6b6b70, #a1a1a8); --line: light-dark(#d4d4d8, #3a3a3f); --panel: light-dark(#ffffff, #1c1c1e); --ok: light-dark(#1a7f37, #4ade80); --bad: light-dark(#b42318, #f97066); }
@@ -113,7 +120,7 @@ button:disabled, input:disabled { opacity: .55; }
 
 // The frame's script. It talks to the page that holds it only through messages: the height it needs, a sealed envelope to carry, a request to be loaded again. An answer is
 // taken only from the page above, and only its sealed part is believed.
-const frameScript = (field: { kid: string; key: string; dest: string } | null) => `
+const frameScript = (field: FrameField | null) => `
 (() => {
   const F = ${scriptJson(field)};
   const $ = (id) => document.getElementById(id);
@@ -131,6 +138,13 @@ const frameScript = (field: { kid: string; key: string; dest: string } | null) =
     busy: "Another store is still running. Nothing was stored; try again in a moment.",
     refused: "Scratch refused the request. Nothing was stored.",
   };
+  if (F.example) {
+    // The gallery's field: what is typed goes nowhere, not even to the page that holds the frame.
+    const refuse = () => { input.value = ""; say("This is an example. Nothing was stored.", "bad"); };
+    button.addEventListener("click", refuse);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") refuse(); });
+    return;
+  }
   if (!globalThis.crypto || !crypto.subtle) { input.disabled = button.disabled = true; return say("This browser can't seal a secret here. Open the page in Varnick.", "bad"); }
   const text = new TextEncoder(), untext = new TextDecoder();
   const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
@@ -179,7 +193,7 @@ const frameScript = (field: { kid: string; key: string; dest: string } | null) =
 `;
 
 /** The frame's document: the destination as Varnick described it and, when a value may go to it, the field. Every word from outside is escaped. */
-export function frameDocument(options: { nonce: string; shown: Shown; field: { kid: string; key: string; dest: string } | null; theme?: string }): string {
+export function frameDocument(options: { nonce: string; shown: Shown; field: FrameField | null; theme?: string }): string {
   const { nonce, shown, field } = options;
   const theme = options.theme === "light" || options.theme === "dark" ? ` data-theme="${options.theme}"` : "";
   const from = where(shown);
@@ -198,7 +212,7 @@ export function frameDocument(options: { nonce: string; shown: Shown; field: { k
 ${shown.name ? `<h1 id="name">${escapeHtml(shown.name)}</h1>` : ""}
 ${shown.description ? `<p class="description" id="description">${escapeHtml(shown.description)}</p>` : ""}
 ${field ? `<div class="row" id="row"><input id="value" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-labelledby="name" placeholder="Paste or type the secret"><button id="store" type="button">Store</button></div>` : ""}
-<p class="status${field ? "" : " bad"}" id="status" role="status">${escapeHtml(field ? "It goes to this destination only. The session is told that it was stored, never the value." : shown.text)}</p>
+<p class="status${field ? "" : " bad"}" id="status" role="status">${escapeHtml(field?.example ? "In a real field, what you type goes to the destination named above and never to the session." : field ? "It goes to this destination only. The session is told that it was stored, never the value." : shown.text)}</p>
 <div><button id="again" type="button"${field ? " hidden" : ""}>Load again</button></div>
 </main>
 <script nonce="${nonce}">${frameScript(field)}</script>
@@ -237,7 +251,7 @@ export function secretMiddleware(options: { port: number; command: string | unde
     res.setHeader("cache-control", "no-store");
     res.end(text);
   };
-  const page = (res: ServerResponse, status: number, shown: Shown, field: { kid: string; key: string; dest: string } | null, theme?: string) => {
+  const page = (res: ServerResponse, status: number, shown: Shown, field: FrameField | null, theme?: string) => {
     const nonce = randomBytes(16).toString("hex");
     res.statusCode = status;
     res.setHeader("content-type", "text/html; charset=utf-8");
@@ -270,6 +284,8 @@ export function secretMiddleware(options: { port: number; command: string | unde
     const theme = url.searchParams.get("theme") ?? undefined;
     if (cameThroughCloudflare(req.headers)) return page(res, 403, note("A secret can't be handed over on a shared page: only from the owner's own screens."), null, theme);
     const dest = url.searchParams.get("dest") ?? "";
+    // An example is drawn with no key and no word to Varnick: there is nothing it could store.
+    if (examplePattern.test(dest)) return page(res, 200, exampleShown, { kid: "", key: "", dest, example: true }, theme);
     if (!destPattern.test(dest)) return page(res, 400, note("This page asked for a destination by a name that is none. Nothing can be stored."), null, theme);
     if (!options.command) return page(res, 200, note(startedBefore), null, theme);
     const { code, output } = await run(options.command, ["--app-secret", "--describe", "--dest", dest, ...connection(req)], "");

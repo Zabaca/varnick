@@ -9,7 +9,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withPageAsAncestor } from "../PhonePage/proxy";
-import { destPattern, fieldLife, framePolicy, isOwnFrameLoad, mostFields, noServiceWorkers, seal, secretMiddleware, secretPath, unseal } from "../apps/scratch/secret";
+import { destPattern, examplePattern, fieldLife, framePolicy, isOwnFrameLoad, mostFields, noServiceWorkers, seal, secretMiddleware, secretPath, unseal } from "../apps/scratch/secret";
 
 const folder = mkdtempSync(join(tmpdir(), "scratch-secret-"));
 const standIn = join(folder, "varnick-stand-in");
@@ -264,6 +264,32 @@ describe("the frame's document", () => {
       expect(ran(".describe-args")).toBe(false);
     }
     for (const dest of ["a", "github-read", "keychain:API_KEY.v2", "x".repeat(64)]) expect(destPattern.test(dest)).toBe(true);
+  });
+
+  test("an example is drawn with no key and no word to Varnick, and a post in its name stores nothing: the gallery's field can't put anything anywhere", async () => {
+    const reply = await ask("GET", `${secretPath}?dest=example:gallery`, frameLoad());
+    expect(reply.status).toBe(200);
+    expect(reply.body).toContain('<h1 id="name">An example</h1>');
+    expect(reply.body).toContain("it has no destination and stores nothing");
+    expect(reply.body).toContain("Varnick's secret field · Example");
+    expect(reply.body).toContain('type="password"');
+    expect(JSON.parse(/const F = (.*);\n/.exec(reply.body)![1])).toEqual({ kid: "", key: "", dest: "example:gallery", example: true });
+    expect(/sandbox allow-scripts$/.test(/content-security-policy: (.*)/.exec(reply.head)?.[1] ?? "")).toBe(true);
+    expect(ran(".describe-args")).toBe(false);
+    // Still only for a frame's own load, and a name after the prefix must be one.
+    expect((await ask("GET", `${secretPath}?dest=example:gallery`, { host: `127.0.0.1:${port}` })).status).toBe(403);
+    for (const dest of ["example:", "example:a b", "example:../x"]) expect((await ask("GET", `${secretPath}?dest=${encodeURIComponent(dest)}`, frameLoad())).status).toBe(400);
+    // Whatever a page posts in an example's name finds no field.
+    const real = (await loadFrame()).field!;
+    for (const body of [{ kid: "", dest: "example:gallery", iv: "AAAA", data: "AAAA" }, { kid: real.kid, dest: "example:gallery", ...seal(real.key, "to-server", "example:gallery", secret) }]) {
+      const post = await ask("POST", secretPath, pagePost(), JSON.stringify(body));
+      expect(JSON.parse(post.body)).toEqual({ stored: false, note: "expired" });
+    }
+    expect(ran(".stdin")).toBe(false);
+    // The two kinds of name never overlap, so an example's name can't be taken for a destination's.
+    expect(destPattern.test("example:gallery")).toBe(false);
+    expect(examplePattern.test("keychain:gallery")).toBe(false);
+    expect(examplePattern.test("gallery")).toBe(false);
   });
 
   test("what Varnick refuses has no field: a guest's door, an unknown name, a project's destination not yet allowed", async () => {
