@@ -39,20 +39,29 @@ public struct ContextUse: Equatable, Sendable {
     public var isNearFull: Bool { (fraction ?? 0) >= 0.8 }
 }
 
-/// What the transcript does not say is the window, so it is a table of the model families whose standard one is known, and a session is
-/// taken to be on the longer one only when it has used more than the standard.
+/// The window is not in the transcript (no entry of it carries a window or a limit, checked 2026-12-13) and Varnick starts no status line to
+/// ask Claude Code for it, so it comes from a table of model ids, Anthropic's model table (cached 2026-11-03). The table is the maximum: Claude
+/// Code may run a 1M model at a smaller effective window when the account or its settings say so, and a percentage then reads low. Should a
+/// transcript or the session's settings ever carry the effective window, read it ahead of the table (`size`).
 public enum ContextWindow {
     static let standard = 200_000
     static let long = 1_000_000
-    /// Id prefixes with a standard window of `standard` tokens. A model not named here (a new family, or one a proxy renamed) has no known
-    /// window: its tokens show with no percentage until a line is added.
-    static let known = ["claude-opus-4", "claude-sonnet-4", "claude-haiku-4", "claude-3"]
+    /// Id prefixes and their windows, so a date stamp or a `[1m]` after the id still matches; the longest prefix that matches wins. A model not named
+    /// here (a new family, or one a proxy renamed) has no known window: its tokens show with no percentage until a line is added.
+    static let known: [(prefix: String, window: Int)] = [
+        ("claude-fable-5", long), ("claude-mythos-5", long),
+        ("claude-opus-5", long), ("claude-opus-4-8", long), ("claude-opus-4-7", long), ("claude-opus-4-6", long),
+        ("claude-sonnet-5", long), ("claude-sonnet-4-6", long),
+        ("claude-haiku-5", long), ("claude-haiku-4-5", standard),
+        // Older families, whose standard window is 200k: more tokens than that proves the long one.
+        ("claude-opus-4", standard), ("claude-sonnet-4", standard), ("claude-haiku-4", standard), ("claude-3", standard),
+    ]
 
     public static func size(model: String, tokens: Int) -> Int? {
         let id = model.lowercased()
         if id.contains("[1m]") { return long }
-        guard known.contains(where: id.hasPrefix) else { return nil }
-        return tokens > standard ? long : standard
+        guard let base = known.filter({ id.hasPrefix($0.prefix) }).max(by: { $0.prefix.count < $1.prefix.count })?.window else { return nil }
+        return tokens > base ? long : base
     }
 
     /// "claude-opus-4-5-20251101" is "Opus 4.5"; "claude-3-5-sonnet-20241022" is "Sonnet 3.5". Words are capitalised, the numbers join as a
