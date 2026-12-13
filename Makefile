@@ -355,7 +355,7 @@ check-first-run:
 	@swift run --package-path Packages/VarnickPeer first-run-check
 
 # The app log's rotation (`LogRotation`, Packages/VarnickPeer) in a scratch folder, with no Varnick: the older files' names, when the log moves and how its older files
-# move up, and that only a log this process writes its standard error to is turned over, the next lines going to a fresh file. Built the same way as check-slots.
+# move up, and that only a log this process writes its standard error to is turned over, the next lines going to a fresh file; and when a repeated failure is logged (`FailureRuns`). Built the same way as check-slots.
 check-log:
 	@swift run --package-path Packages/VarnickPeer log-check
 

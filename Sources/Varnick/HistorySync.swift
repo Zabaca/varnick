@@ -1542,26 +1542,23 @@ enum HistorySync {
         }
     }
 
-    /// The failed reads of each paired Mac, by Mac and request: the message and how many syncs it has held for.
-    @MainActor private static var peerReadFailures: [String: (message: String, count: Int)] = [:]
+    /// The failed reads of each paired Mac, by Mac and request (`FailureRuns`).
+    @MainActor private static var peerReadFailures = FailureRuns()
 
-    /// Logs a failed read when its message is new for that Mac and request, and the first good read after failures with their count: a Mac
-    /// that is asleep or away fails every minute, which wrote the same two lines a minute into the log for days.
+    /// Logs a failed read when a run of them begins for that Mac and request, and the first good read after with their count: a Mac that is
+    /// asleep or away fails every minute, which wrote the same two lines a minute into the log for days.
     @MainActor
     private static func notePeerRead(failure: String?, of peer: String, _ op: PeerOp, _ what: String) {
         let key = peer + " " + op.rawValue
         guard let failure else {
-            if let held = peerReadFailures.removeValue(forKey: key) {
-                NSLog("Varnick: read \(what) again, after \(held.count) failed \(held.count == 1 ? "try" : "tries") (\(held.message))")
+            if let run = peerReadFailures.succeeded(key) {
+                NSLog("Varnick: read " + FailureRuns.endLine(what, count: run.count, message: run.message))
             }
             return
         }
-        if let held = peerReadFailures[key], held.message == failure {
-            peerReadFailures[key]?.count += 1
-            return
+        if peerReadFailures.failed(key, failure) {
+            NSLog("Varnick: couldn't read \(what): \(failure) (not logged again until a read succeeds)")
         }
-        peerReadFailures[key] = (failure, 1)
-        NSLog("Varnick: couldn't read \(what): \(failure) (not logged again until that changes)")
     }
 
     private static func peerStamps(_ archive: Database) -> [String: Int64] {

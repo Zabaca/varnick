@@ -248,6 +248,10 @@ try FileManager.default.removeItem(at: MessageQueue.appMarkFile(for: beatPane))
 MessageQueue.refreshMark(for: beatPane)
 expect("a mark that is gone is written again at the beat", MessageQueue.receivesAppMessages(beatPane)
        && (try? String(contentsOf: MessageQueue.appMarkFile(for: beatPane), encoding: .utf8)) == "\(getpid())\n")
+MessageQueue.writeMark(for: beatPane, pid: 2_000_000_000)
+MessageQueue.refreshMark(for: beatPane)
+expect("a mark naming another process is written again with this one's", MessageQueue.receives(beatPane)
+       && beatFiles.allSatisfy { (try? String(contentsOf: $0, encoding: .utf8)) == "\(getpid())\n" })
 MessageQueue.clear(for: beatPane)
 
 // What the receiver sees: the text with four attributes, only for an app's message.

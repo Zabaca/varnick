@@ -2,7 +2,8 @@ import Foundation
 import VarnickPeer
 
 // `make check-log`: the app log's rotation (`LogRotation`, Packages/VarnickPeer) in a scratch folder, with no Varnick: the older files' names, when the log moves
-// and how its older files move up, and that only a log this process writes its standard error to is turned over, the next lines going to a fresh file.
+// and how its older files move up, and that only a log this process writes its standard error to is turned over, the next lines going to a fresh file; and
+// when a repeated failure is logged (`FailureRuns`).
 // Neither Varnick nor this package has a test target; this is how `check-update` works. One `error:` line a failed case, exit 1 if there was any.
 
 var failures = 0
@@ -80,6 +81,23 @@ FileHandle.standardError.write(Data("error\n".utf8))
 dup2(savedError, STDERR_FILENO)
 dup2(savedOutput, STDOUT_FILENO)
 expect("standard output follows to the fresh log when it was the log too", bothMoved && text(log) == "output\nerror\n", "\(String(describing: text(log)))")
+
+// MARK: Runs of failures
+
+var runs = FailureRuns()
+expect("a first failure begins a run and is logged", runs.failed("mac pages", "Can't reach it"))
+expect("the same failure again is not", !runs.failed("mac pages", "Can't reach it"))
+expect("another message in the same run is not either", !runs.failed("mac pages", "Didn't answer in time"))
+expect("another key has its own run", runs.failed("mac sessions", "Can't reach it"))
+let ended = runs.succeeded("mac pages")
+expect("a success ends the run with its count and last failure", ended?.count == 3 && ended?.message == "Didn't answer in time", "\(String(describing: ended))")
+expect("a success with no run says nothing", runs.succeeded("mac pages") == nil)
+expect("after a success the next failure begins a run again", runs.failed("mac pages", "Can't reach it"))
+runs.keep { $0 != "mac sessions" }
+expect("a key no longer asked loses its run", runs.succeeded("mac sessions") == nil && runs.succeeded("mac pages") != nil)
+expect("the end line names the count and the last failure",
+       FailureRuns.endLine("a Mac's pages", count: 3, message: "Can't reach it") == "a Mac's pages again, after 3 failed tries (Can't reach it)"
+       && FailureRuns.endLine("x", count: 1, message: "m") == "x again, after 1 failed try (m)")
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-log: \(failures) of \(cases) cases failed\n".utf8))
