@@ -140,6 +140,7 @@ final class SessionNotifier: ObservableObject {
         unsettled[id] = nil
         guard notices.contains(where: { $0.id == id }) else { return }
         notices.removeAll { $0.id == id }
+        NoticeBanners.shared.withdraw([id])
         reportPanes()
     }
 
@@ -209,6 +210,24 @@ final class SessionNotifier: ObservableObject {
         notices.insert(Notice(id: id, kind: kind), at: 0)
         reportPanes()
         if !quiet { play(kind) }
+        banner(kind, for: id, quiet: quiet)
+    }
+
+    /// A macOS banner for the notice just posted, in the installed app (`NoticeBanners`): the session's title and the notice's own line, nothing from the conversation. Only a pane's
+    /// notice (or a run's) gets one; a paired Mac's ask, a deletion, a watch and a recording keep to the menu.
+    private func banner(_ kind: NoticeKind, for id: UUID, quiet: Bool) {
+        guard NoticeBanners.available, let model else { return }
+        let title: String, host: String?, shown: Bool
+        if let pane = model.claudePane(id) {
+            (title, host, shown) = (pane.label, pane.hostName, model.isOnScreen(pane))
+        } else if let run = model.endedRun(id) {
+            (title, host, shown) = (run.automation.name, nil, false)
+        } else {
+            return
+        }
+        NoticeBanners.shared.post(NoticeBanner.content(sessionTitle: title, host: host, line: kind.text, pane: id), pane: id, paneShown: shown, quiet: quiet) { [weak self] in
+            self?.notices.contains { $0.id == id } == true
+        }
     }
 
     // MARK: A paired Mac's ask
@@ -327,7 +346,10 @@ final class SessionNotifier: ObservableObject {
             guard let pane = model.claudePane(notice.id) else { return model.endedRun(notice.id) != nil && switches.allows(notice.kind) }
             return switches.quietingDone(pane.record.quietsDone).allows(notice.kind) && pane.away == nil && !model.isOnScreen(pane)
         }
-        if kept != notices { notices = kept }
+        if kept != notices {
+            NoticeBanners.shared.withdraw(notices.filter { old in !kept.contains { $0.id == old.id } }.map(\.id))
+            notices = kept
+        }
     }
 }
 

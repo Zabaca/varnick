@@ -864,6 +864,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Shows Varnick on the notice's pane, over the board or Settings if either is open.
     @objc func openNotice(_ item: NSMenuItem) {
         guard let id = item.representedObject as? UUID else { return }
+        openNotice(id: id)
+    }
+
+    /// A click on a macOS banner (`NoticeBanners`): the notice's own choice, with Varnick brought forward first as a click from another app needs. A pane or run that is gone since
+    /// (or a banner an earlier run left) shows Varnick as it is.
+    func openBannerPane(_ id: UUID?) {
+        NSApp.activate(ignoringOtherApps: true)
+        guard let id, model.claudePane(id) != nil || model.endedRun(id) != nil else {
+            if !VarnickShown.isUp { show() }
+            return
+        }
+        openNotice(id: id)
+    }
+
+    private func openNotice(id: UUID) {
         // A paired Mac's ask to join messages between Macs (option 02 of `sessions-cant-reach-each-other-reliably`) opens Settings › Claude, where its checklist is. The
         // ask stays in Settings, with Dismiss, until this Mac is ready.
         if model.notifier.macAsks.contains(id) {
@@ -1530,6 +1545,12 @@ MainActor.assumeIsolated {
     CursorTrace.start()
     let delegate = AppDelegate()
     app.delegate = delegate
+    // Banners for notices come from the installed app alone (`NoticeBanners`). The delegate is set here, before the app finishes launching, so a click that launched it is
+    // received; nothing here asks macOS for a permission.
+    if ResourceFolder.current.inBundle {
+        NoticeBanners.shared.onClick = { [weak delegate] pane in delegate?.openBannerPane(pane) }
+        NoticeBanners.shared.start()
+    }
     // The app's own copy of the custom-apps skill, linked for Claude Code as `make skill-link` does for a checkout. The tasks skill, which an earlier
     // build linked the same way, is gone: its link into an app's copy is removed, so Claude Code isn't left a skill that points nowhere.
     if ResourceFolder.current.inBundle {
