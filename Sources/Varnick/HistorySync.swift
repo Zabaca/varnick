@@ -1506,12 +1506,12 @@ enum HistorySync {
                 group.addTask { (peer.id, .pages, await PeerManager.shared.send(pagesRequest, to: peer.id, timeout: peerPullTimeout)) }
             }
             for await (id, op, result) in group {
+                let what = "\(manager.name(of: id))'s \(op == .pages ? "pages" : "sessions")"
                 guard case .success(let reply) = result else {
-                    if case .failure(let refusal) = result {
-                        NSLog("Varnick: couldn't read \(manager.name(of: id))'s \(op == .pages ? "pages" : "sessions"): \(refusal.message)")
-                    }
+                    if case .failure(let refusal) = result { notePeerRead(failure: refusal.message, of: id, op, what) }
                     continue
                 }
+                notePeerRead(failure: nil, of: id, op, what)
                 if op == .pages {
                     if let cursor = reply.cursor {
                         pageAnswers.append(PagesPull(peer: id, name: manager.name(of: id), full: cursors[id] == nil, pages: reply.pages ?? [],
@@ -1540,6 +1540,28 @@ enum HistorySync {
         } catch {
             NSLog("Varnick: keeping the paired Macs' sessions failed: \(error.localizedDescription)")
         }
+    }
+
+    /// The failed reads of each paired Mac, by Mac and request: the message and how many syncs it has held for.
+    @MainActor private static var peerReadFailures: [String: (message: String, count: Int)] = [:]
+
+    /// Logs a failed read when its message is new for that Mac and request, and the first good read after failures with their count: a Mac
+    /// that is asleep or away fails every minute, which wrote the same two lines a minute into the log for days.
+    @MainActor
+    private static func notePeerRead(failure: String?, of peer: String, _ op: PeerOp, _ what: String) {
+        let key = peer + " " + op.rawValue
+        guard let failure else {
+            if let held = peerReadFailures.removeValue(forKey: key) {
+                NSLog("Varnick: read \(what) again, after \(held.count) failed \(held.count == 1 ? "try" : "tries") (\(held.message))")
+            }
+            return
+        }
+        if let held = peerReadFailures[key], held.message == failure {
+            peerReadFailures[key]?.count += 1
+            return
+        }
+        peerReadFailures[key] = (failure, 1)
+        NSLog("Varnick: couldn't read \(what): \(failure) (not logged again until that changes)")
     }
 
     private static func peerStamps(_ archive: Database) -> [String: Int64] {
@@ -1660,9 +1682,12 @@ enum HistorySync {
         let bytes = answer.pages.reduce(0) { $0 + $1.url.utf8.count + $1.title.utf8.count + $1.profiles.utf8.count + 80 }
             + answer.terms.reduce(0) { $0 + $1.url.utf8.count + $1.term.utf8.count + 50 }
             + answer.descriptions.reduce(0) { $0 + $1.url.utf8.count + $1.description.utf8.count + 40 }
-        NSLog("Varnick: \(answer.name)'s pages, \(answer.full ? "full read" : "from the cursor"): \(answer.pages.count) pages, "
-              + "\(answer.terms.count) search terms, \(answer.descriptions.count) descriptions, about \(bytes) bytes"
-              + (answer.more ? ", more to come" : ""))
+        // A reply with nothing in it comes every minute from each Mac with nothing new, so it isn't logged.
+        if bytes > 0 || answer.more {
+            NSLog("Varnick: \(answer.name)'s pages, \(answer.full ? "full read" : "from the cursor"): \(answer.pages.count) pages, "
+                  + "\(answer.terms.count) search terms, \(answer.descriptions.count) descriptions, about \(bytes) bytes"
+                  + (answer.more ? ", more to come" : ""))
+        }
         var cursor: PeerPagesCursor? = answer.cursor
         if !answer.more {
             func held(_ table: String) throws -> Int64 {
