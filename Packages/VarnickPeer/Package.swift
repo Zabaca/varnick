@@ -31,6 +31,7 @@ let package = Package(
         .executable(name: "saved-check", targets: ["saved-check"]),
         .executable(name: "log-check", targets: ["log-check"]),
         .executable(name: "pane-check", targets: ["pane-check"]),
+        .executable(name: "report-check", targets: ["report-check"]),
         .executable(name: "update-tool", targets: ["update-tool"]),
     ],
     targets: [
@@ -57,6 +58,7 @@ let package = Package(
         .executableTarget(name: "saved-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "log-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "pane-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "report-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "update-tool", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

@@ -1,0 +1,26 @@
+name: Feature request
+description: Something Varnick should do, or do differently.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Say what you are trying to do before how Varnick should do it. Please leave out anything private (project names, file paths, what a session said).
+  - type: input
+    id: varnick_version
+    attributes:
+      label: Varnick version
+      description: Optional. "Report a Problem…" in the menu bar menu opens the bug form with it filled in; the version is under Settings › Peers.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do
+      description: The thing that is hard or missing today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like Varnick to do
+      description: Optional. What you picture, and anything you tried instead.

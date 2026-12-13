@@ -45,6 +45,8 @@ open it? Choose **Open**. Each release also carries `Varnick.zip`, the same app 
    `~/Library/Application Support/Varnick`. One Varnick runs per account: a second one says where the
    first runs from and quits.
 
+**Reporting a problem.** **Report a Problem…** in the menu bar icon's menu opens a new GitHub issue for Varnick in your browser with the Varnick version, macOS version and Mac model filled in; you write the rest and submit it on GitHub. If Varnick crashed, the next launch asks once whether to open an issue with a summary of macOS's crash report, shows you all of it first, and opens nothing unless you press Open Issue. Settings › **Offer to report a crash** turns that question off. Varnick sends nothing itself; [Reporting a problem or a crash](privacy-and-security.md#reporting-a-problem-or-a-crash) says what the summary holds and leaves out.
+
 **Updating.** The app updates itself. Once a day it asks GitHub whether a newer build is out; at the second launch it asks
 whether it may. Choose **Check for Updates…** in the menu bar menu to ask now, and **Settings › Updates** to turn the daily
 check off. When the daily check finds a newer build, Varnick does not put a window in front of your work, in another app or in Varnick: the menu bar icon gets a small blue dot and the

@@ -1,0 +1,6 @@
+# Issues here are public. A security problem goes through GitHub's private report instead (SECURITY.md).
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/Zabaca/varnick/security/advisories/new
+    about: Please don't open a public issue for a vulnerability. This sends it to the maintainers only.
