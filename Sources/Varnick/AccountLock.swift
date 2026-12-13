@@ -16,7 +16,7 @@ enum AccountLock {
     nonisolated(unsafe) private static var heldDescriptor: Int32 = -1
 
     /// Takes the lock, polling for up to `wait` seconds: a restart overlaps the old copy's exit, and the restart script waits 10 s.
-    /// Creates the folder (0700) if it's missing, so it runs after the migration (which moves Launchy's folder into that place).
+    /// Creates the folder (0700) if it's missing.
     static func acquire(in folder: URL, pid: Int32, executable: String, wait: TimeInterval = 15, poll: TimeInterval = 0.1) -> Outcome {
         do { try DatabaseLocation.makePrivateFolder(folder) } catch {
             return .failed("can't make \(folder.path): \(error.localizedDescription)")

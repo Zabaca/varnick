@@ -34,7 +34,7 @@ The wire protocol moved from 18 to 19 with the rename, so a machine on either si
 - **Dated passages in these ADRs:** measurements, acceptance dates, dated amendments and corrections, the considered options' reasoning, and the heading of a dated change. Their present-tense neighbours (titles, the decision as it stands, consequences that describe today, identifiers and paths) are renamed.
 - **Transcript files already written,** whose answer lines say `[launchy]`. Nothing reads the source back.
 - **The checkout's folder,** until it is renamed as its own step once every machine runs Varnick. Paths into it keep the old folder name until then.
-- **Short-lived references,** removed by the cleanup once every machine runs Varnick: the first-launch migration, the refusal on a Mac not yet moved, and the guards that keep a Mac still on Launchy from crossing by itself. A few strings wait for a measurement or a re-embedding and are marked in the code where they sit.
+- **Short-lived references,** removed by the cleanup once every machine runs Varnick: the first-launch migration, the refusal on a Mac not yet moved, and the guards that keep a Mac still on Launchy from crossing by itself. Removed on 2026-12-13: every published build was already Varnick (the first is v2026.10.10), so only the user's own machines ever crossed. A few strings wait for a measurement or a re-embedding and are marked in the code where they sit.
 
 ## Considered Options
 

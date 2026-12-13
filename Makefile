@@ -89,17 +89,6 @@ BUN_CODESIGN = $(if $(filter -,$(SIGN_ID)),codesign -f -s -,codesign -f -s "$(SI
 # names it, which would kill a session that should survive.
 VARNICK_PROCESS := ^($(shell pwd -P)/)?\.build/release/Varnick$$
 
-# Short-lived, removed at the rename's Cleanup (docs/problems/name-taken-by-another-launcher/options/01-rename-on-one-branch-and-let-varnick-move-its-own-data.md): a Mac still on
-# Launchy crosses by hand, from a terminal outside the app. Its binary is matched by this checkout's absolute path only (the LaunchAgent's
-# form): a Launchy started by `make run` has the relative form `.build/release/Launchy`, which would match from any checkout, so a Varnick
-# worktree's stop or restart would end the Mac's Launchy. The old LaunchAgent is booted out and its plist removed by install and
-# uninstall, and `cutover-check` keeps them, and `make run`, to the checkout Launchy ran from.
-LAUNCHY_PROCESS := ^$(shell pwd -P)/\.build/release/Launchy$$
-# Ends every guard's `error:` line: the cutover is the user's, and an agent that reads one must not act on it.
-CUTOVER_NOTE := The cutover is the user's step, done from Terminal.app (docs/problems/name-taken-by-another-launcher/options/01-rename-on-one-branch-and-let-varnick-move-its-own-data.md, \"Cutover: each Mac\"). An agent must stop here and report this to the user.
-OLD_LABEL := com.zabaca.launchy
-OLD_PLIST := $(HOME)/Library/LaunchAgents/$(OLD_LABEL).plist
-
 # The skill linked into the user's own (custom-apps): a link to this checkout's folder, made only where the path is free. SKILL_RETIRED are skills
 # this checkout no longer has (tasks, removed 2026-11-12): a link to the path `skill-link` once wrote for one is removed, since it would point nowhere.
 SKILL_NAMES := custom-apps
@@ -122,7 +111,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved check-tree-zmx leftovers
+.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved check-tree-zmx leftovers
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -134,12 +123,7 @@ GOOD_COPY := .build/release/Varnick.good
 # A build that fails leaves the last good binary where it was, so a restart never starts a relinked, unsigned one: when the
 # build stamp is no older than the binary (a good build), a clone of the binary is put back if any step fails. A build that was
 # interrupted (^C, a kill) left its clone behind: the next build puts it back first, before it takes a new one.
-#
-# Short-lived, removed at the rename's Cleanup (docs/problems/name-taken-by-another-launcher/options/01-rename-on-one-branch-and-let-varnick-move-its-own-data.md): it fails first when this checkout still holds Launchy's binary or its good copy,
-# which stops Upgrade, Upgrade all and `make run` on a Mac that hasn't been cut over. A worktree's build folder starts empty.
 build:
-	@if [ -e .build/release/Launchy ] || [ -e .build/release/Launchy.good ]; then \
-	  echo "error: this checkout still has Launchy's binary in .build/release, so this Mac hasn't been cut over to Varnick. $(CUTOVER_NOTE)" >&2; exit 1; fi
 	@if [ -f $(GOOD_COPY) ]; then mv -f $(GOOD_COPY) .build/release/Varnick; echo "restored the build an interrupted one left"; fi; if [ -f .build/release/Varnick ] && [ -f $(BUILD_STAMP) ] && [ ! .build/release/Varnick -nt $(BUILD_STAMP) ]; then cp -c .build/release/Varnick $(GOOD_COPY); fi
 	@[ ! Info.plist -nt .build/release/Varnick ] || rm -f .build/release/Varnick
 	@$(MAKE) --no-print-directory build-steps || { \
@@ -550,47 +534,26 @@ sparkle-codesign:
 	@codesign -f -s "$(SIGN_ID)" -o runtime --timestamp $(SPARKLE_FRAMEWORK_DIR)
 	@codesign --verify --strict --deep $(SPARKLE_FRAMEWORK_DIR)
 
-# Short-lived, removed at the rename's Cleanup (docs/problems/name-taken-by-another-launcher/options/01-rename-on-one-branch-and-let-varnick-move-its-own-data.md):
-# run, install and uninstall touch the Mac's running Launchy and its LaunchAgent, so while our Launchy's support folder exists (an unrelated
-# launcher is also called Launchy: scripts/old-launchy-folder.sh tests the folder's contents) and Varnick's doesn't they work only in the
-# checkout Launchy ran from, which holds db/launchy.sqlite. A worktree's build passes the build guard.
-cutover-check:
-	@support="$(HOME)/Library/Application Support"; \
-	if scripts/old-launchy-folder.sh "$$support/Launchy" && [ ! -e "$$support/Varnick" ] && [ ! -f db/launchy.sqlite ]; then \
-	  echo "error: this Mac still runs Launchy and this isn't the checkout it ran from (no db/launchy.sqlite). Nothing was changed. $(CUTOVER_NOTE)" >&2; exit 1; fi
-
-# The opposite case: in the checkout Launchy ran from, `make clean` removes the binary that holds the build guard, and `make install` would
-# then install Varnick's LaunchAgent for the next login without the cutover. Both refuse there until the user passes CUTOVER=1 from Terminal.app.
-cutover-confirm:
-	@support="$(HOME)/Library/Application Support"; \
-	if scripts/old-launchy-folder.sh "$$support/Launchy" && [ ! -e "$$support/Varnick" ] && [ -f db/launchy.sqlite ] && [ "$(CUTOVER)" != 1 ]; then \
-	  echo "error: this Mac still runs Launchy from this checkout, and this would lift its build guard or install Varnick before the cutover. Nothing was changed. $(CUTOVER_NOTE)" >&2; exit 1; fi
-
 # The restart runs in its own session so it outlives a Varnick session that ran `make run`.
-run: cutover-check build
+run: build
 	nohup perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' scripts/restart.sh >/dev/null 2>&1 &
 
 stop:
 	-@pkill -a -f '$(VARNICK_PROCESS)' || true
-	-@pkill -a -f '$(LAUNCHY_PROCESS)' || true
 
 # Start at login via a LaunchAgent that runs this repo's release build (so `make build`
 # updates what the next login starts). Also starts it now, and links the custom-apps skill into
 # the user's skills so agents in any project find them (linked, not copied: one source). A link is
 # made only when the path is free or already ours; anything else there is left alone.
-install: cutover-check cutover-confirm build stop
+install: build stop
 	mkdir -p $(dir $(PLIST)) $(dir $(LOG))
 	scripts/varnick-plist.sh $(LABEL) $(CURDIR) $(LOG) > $(PLIST)
 	plutil -lint $(PLIST)
-	-@launchctl bootout $(DOMAIN)/$(OLD_LABEL) 2>/dev/null || true
-	rm -f $(OLD_PLIST)
 	-@launchctl bootout $(DOMAIN)/$(LABEL) 2>/dev/null || true
 	launchctl bootstrap $(DOMAIN) $(PLIST)
 	@$(MAKE) --no-print-directory skill-link
 
-uninstall: cutover-check
-	-@launchctl bootout $(DOMAIN)/$(OLD_LABEL) 2>/dev/null || true
-	rm -f $(OLD_PLIST)
+uninstall:
 	-@launchctl bootout $(DOMAIN)/$(LABEL) 2>/dev/null || true
 	rm -f $(PLIST)
 	@$(MAKE) --no-print-directory skill-unlink
@@ -626,7 +589,7 @@ skill-unlink:
 	done
 
 # Leaves db/: it holds history Chrome may have already dropped.
-clean: cutover-confirm
+clean:
 	rm -rf .build
 
 # `make app` (the maintainer's, on the Mac that holds the signing identity and the notary credentials): Varnick.app, signed inside

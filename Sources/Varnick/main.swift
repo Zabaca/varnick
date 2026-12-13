@@ -168,7 +168,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Settings.storeSkipPermissionsIfAbsent()
         Settings.storeTextGenerationIfAbsent()
         Settings.storeKeepSessionsOn()
-        PaneFolder.migrateOldScratchFolder()
         makeModel(atLaunch: true)
         spoken = SpokenRequests(model: model)
         // Claude Code's login shell is read once per launch, off the main thread, so a first request doesn't wait for it. With Hey
@@ -1225,7 +1224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 // `Varnick --peer <base64 request>` is what a peer Mac runs over SSH (`PeerRelay` in VarnickPeer, with
 // this Mac's side in `MacPeerHost`): it prints one reply and exits, except `attach`, which becomes zmx's
 // client, and `watch`, which writes frames until its channel or the session ends. It runs before anything
-// of the app starts, and before the migration below (the relay writes no saved state, see `PeerRelay`).
+// of the app starts (the relay writes no saved state, see `PeerRelay`).
 if let i = CommandLine.arguments.firstIndex(of: "--peer"), i + 1 < CommandLine.arguments.count {
     exit(PeerRelay.run(CommandLine.arguments[i + 1], host: MacPeerHost()))
 }
@@ -1256,13 +1255,6 @@ if CommandLine.arguments.contains("--channel") {
 // 1: refused; 2: Varnick isn't answering.
 if CommandLine.arguments.contains("--app-message") {
     exit(AppMessageCommand.run(arguments: CommandLine.arguments))
-}
-
-// Short-lived, removed at the rename's Cleanup (docs/problems/name-taken-by-another-launcher/options/01-rename-on-one-branch-and-let-varnick-move-its-own-data.md): every command-line mode (`MacNotMoved`) refuses on a Mac still running Launchy.
-// The app's start, which has no `--` argument, doesn't: it migrates instead, at the end of this file.
-if !MacNotMoved.isAppStart(CommandLine.arguments), let refusal = MacNotMoved.refusal() {
-    FileHandle.standardError.write(Data((refusal + "\n").utf8))
-    exit(1)
 }
 
 // `Varnick --sync` runs one History sync into the database (VARNICK_DB, else the support folder's) and exits (to build a test database
@@ -1490,10 +1482,10 @@ if let i = CommandLine.arguments.firstIndex(of: "--search-eval") {
     }
 }
 
-// The app's start, in this order (where-it-breaks, One Varnick per account): the log, the move offer, the migration, the lock.
+// The app's start, in this order (where-it-breaks, One Varnick per account): the log, the move offer, the bundle id check, the lock.
 // Every mode above has exited. In Varnick.app, standard output and error go to the log first, so every line below lands there; only
 // here, since the relay, the MCP server and the command-line modes above write their reply to standard output. The log lives in
-// `~/Library/Logs`, outside the support folder the migration makes.
+// `~/Library/Logs`, outside the support folder.
 let appLog = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Varnick.log")
 if ResourceFolder.current.inBundle {
     InstalledApp.redirectOutput(to: appLog)
@@ -1505,17 +1497,13 @@ if ResourceFolder.current.inBundle {
     }
 }
 
-// Nothing on this path has read `Settings.shared`, the support folder or the database yet (a mode above only reads the arguments
-// before it runs, and the app's own objects are made below). So `FirstLaunchMigration` moves Launchy's data here,
-// before the delegate exists and so before `Settings.storeSkipPermissionsIfAbsent` and `PeerLink.refresh`. Short-lived, removed at the rename's Cleanup
-// (docs/problems/name-taken-by-another-launcher/options/01-rename-on-one-branch-and-let-varnick-move-its-own-data.md).
-if let failure = AppStartMigration.run() {
-    stopStart(failure)
+// Without the embedded Info.plist the settings domain is the executable's name, not Varnick's: a build by plain `swift build` would
+// start with none of the Mac's settings and a new peer id, beside the same support folder. Nothing above has read `Settings.shared`.
+if Bundle.main.bundleIdentifier == nil {
+    stopStart("error: this binary has no bundle id (the embedded Info.plist), so its settings domain is unknown. Build it with make build.")
 }
 
-// One Varnick per account. After the migration above, which makes the support folder by moving Launchy's: taken earlier, this
-// would create `…/Varnick` first and make that step skip. Once the rename's Cleanup removes the migration, this becomes the
-// first step. The relay, the MCP server and the command-line modes have exited by here, so they never take it.
+// One Varnick per account. The relay, the MCP server and the command-line modes have exited by here, so they never take it.
 if let refusal = AccountLock.refusal(AccountLock.acquire(
     in: SupportFolder.url, pid: getpid(),
     executable: Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0])) {

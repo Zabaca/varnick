@@ -42,7 +42,7 @@ Six phases, in this order.
 3. **GitHub** (the user's step). Every clone of the Deno project, and anything that pushes to it, is repointed first. Then Zabaca/varnick becomes Zabaca/varnick-deno and is archived, and Zabaca/launchy becomes Zabaca/varnick, still private.
 4. **Cutover, one sitting** (the user's step, with the user at each machine). The Ryzen goes first, then each Mac. A machine left on Launchy can't reach one on Varnick, and the reverse.
 5. **Going public** (the user's step). repo-not-ready-to-open-source option 01's last steps run against the renamed repository: visibility, private vulnerability reporting, and the check from outside, after its public-repo check has run again over the renamed tree.
-6. **Cleanup.** Once every machine runs Varnick, the migration, the guards and their where-it-breaks entries are removed.
+6. **Cleanup.** Once every machine runs Varnick, the migration, the guards and their where-it-breaks entries are removed. Done on 2026-12-13.
 
 Two pieces follow, each on its own: the checkout's folder is renamed after cleanup (Further Notes), and varnick.com's page moves into the repository after the merge and goes live after a downloadable build (Implementation Decisions › varnick.com).
 
