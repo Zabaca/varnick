@@ -1246,6 +1246,13 @@ enum HistorySync {
         }
         try db.transaction {
             try db.exec("CREATE TEMP TABLE IF NOT EXISTS current_keys (key TEXT PRIMARY KEY); DELETE FROM current_keys")
+            // Only rows that changed are written: a refresh runs whenever one session's prompt or one page changes, and rewriting all
+            // ~10k rows with their vectors put ~30 MB into the WAL each minute (macOS's disk-writes report, 2026-12-08).
+            var searchText: [String: (id: Int64, text: [String])] = [:]
+            for row in try db.rows("SELECT favorite_key, id, title, description, tags FROM favorites") {
+                guard let key = row[0] as? String, let id = row[1] as? Int64 else { continue }
+                searchText[key] = (id, row[2...4].map { $0 as? String ?? "" })
+            }
             func write(key favoriteKey: String, source: String, url: String, title: String, description: String, tags: String,
                        shown: String?, embedding: Data?, visits: Int64, last: String?, host: String? = nil) throws {
                 try db.run("""
@@ -1255,11 +1262,18 @@ enum HistorySync {
                       description = excluded.description, tags = excluded.tags, created_at = excluded.created_at,
                       embedding = excluded.embedding, visit_count = excluded.visit_count, last_visit = excluded.last_visit,
                       host = excluded.host
+                    WHERE source IS NOT excluded.source OR url IS NOT excluded.url OR title IS NOT excluded.title
+                      OR description IS NOT excluded.description OR tags IS NOT excluded.tags OR created_at IS NOT excluded.created_at
+                      OR embedding IS NOT excluded.embedding OR visit_count IS NOT excluded.visit_count
+                      OR last_visit IS NOT excluded.last_visit OR host IS NOT excluded.host
                     """, [favoriteKey, source, url, title, description, tags, shown, embedding, visits, last, host])
-                let id = try db.rows("SELECT id FROM favorites WHERE favorite_key = ?", [favoriteKey])[0][0] as! Int64
-                try db.run("DELETE FROM favorites_fts WHERE rowid = ?", [id])
-                try db.run("INSERT INTO favorites_fts(rowid, title, description, tags) VALUES (?,?,?,?)",
-                           [id, title, description, tags])
+                let held = searchText.removeValue(forKey: favoriteKey)
+                if held?.text != [title, description, tags] {
+                    let id = try held?.id ?? db.rows("SELECT id FROM favorites WHERE favorite_key = ?", [favoriteKey])[0][0] as! Int64
+                    try db.run("DELETE FROM favorites_fts WHERE rowid = ?", [id])
+                    try db.run("INSERT INTO favorites_fts(rowid, title, description, tags) VALUES (?,?,?,?)",
+                               [id, title, description, tags])
+                }
                 try db.run("INSERT OR IGNORE INTO current_keys (key) VALUES (?)", [favoriteKey])
             }
             for (key, g) in groups {

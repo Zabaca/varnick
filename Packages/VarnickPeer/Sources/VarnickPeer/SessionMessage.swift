@@ -222,6 +222,15 @@ public enum MessageQueue {
         try? Data("\(pid)\n".utf8).write(to: watchMarkFile(for: pane), options: .atomic)
     }
 
+    /// Dates the marks again at each beat by their modification date alone, rewriting only a mark that is gone: three atomic rewrites a beat
+    /// in every pane's server were most of the disk writes macOS reported against Varnick (2026-12-08). A reader goes by the date (`isLive`).
+    public static func refreshMark(for pane: UUID, pid: Int32 = getpid()) {
+        for file in [markFile(for: pane), appMarkFile(for: pane), watchMarkFile(for: pane)] where utimes(file.path, nil) != 0 {
+            try? FileManager.default.createDirectory(at: PaneFolder.url(for: pane), withIntermediateDirectories: true)
+            try? Data("\(pid)\n".utf8).write(to: file, options: .atomic)
+        }
+    }
+
     public static func removeMark(for pane: UUID) {
         try? FileManager.default.removeItem(at: markFile(for: pane))
         try? FileManager.default.removeItem(at: appMarkFile(for: pane))

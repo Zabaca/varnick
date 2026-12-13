@@ -45,8 +45,8 @@ public enum ChannelServer {
     nonisolated(unsafe) private static var initialized = false
     private static let state = NSLock()
 
-    /// Runs until standard input ends; the exit status is 0. The server's mark is written at once and dated again every `MessageQueue.beat`, and removed
-    /// at the end.
+    /// Runs until standard input ends; the exit status is 0. The server's mark is written at once and dated again every `MessageQueue.beat`
+    /// (`MessageQueue.refreshMark`), and removed at the end.
     public static func run(pane: UUID) -> Int32 {
         MessageQueue.writeMark(for: pane)
         let pusher = Thread {
@@ -54,7 +54,7 @@ public enum ChannelServer {
             while !Thread.current.isCancelled {
                 Thread.sleep(forTimeInterval: poll)
                 if Date().timeIntervalSince(lastBeat) >= MessageQueue.beat {
-                    MessageQueue.writeMark(for: pane)
+                    MessageQueue.refreshMark(for: pane)
                     lastBeat = Date()
                 }
                 push(pane)
