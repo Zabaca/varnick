@@ -4,7 +4,7 @@
 import React from "react";
 import {
   Alert, AlertDescription, AlertTitle, Badge, BarChart, Button, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, Checklist, CopyButton, Dashboard,
-  DashboardHeader, DeviceFrame, Grid, Icon, Legend, LineChart, Media, Meter, Page, Progress, ReplyForm, Row, Separator, Slide, Sparkline, Stack, StackedBar, Stat, Step, Steps,
+  DashboardHeader, DeviceFrame, Grid, Icon, Legend, LineChart, Media, Meter, Page, Progress, ReplyForm, Row, SecretField, Separator, Slide, Sparkline, Stack, StackedBar, Stat, Step, Steps,
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tabs, TabsContent, TabsList, TabsTrigger, seriesColor,
 } from "./index.jsx";
 
@@ -129,6 +129,8 @@ export const ReplyFormExample = () => (
     <p className="k-small k-muted" style={{ marginTop: 6 }}>Drawn here, it sends nothing.</p>
   </div>
 );
+// The gallery's own: the real frame, drawn for the name `example:`, which has no destination. It refuses whatever is typed and says it is an example.
+export const SecretFieldExample = () => <SecretField dest="example:gallery" />;
 
 /* Charts */
 export const BarChartExample = () => <BarChart title="Installs by month" data={months.map((label, i) => ({ label, value: values[i] * 40 }))} height={200} />;

@@ -21,6 +21,7 @@ const userKit = join(home, ".varnick", "kit");
 const projectKit = join(project, ".varnick", "kit");
 const scratchRoot = join(project, ".varnick", "scratch");
 const area = join(scratchRoot, "pane1");
+const postcssMarker = join(home, "postcss-ran");
 
 let server: ReturnType<typeof Bun.spawn> | undefined;
 let base = "";
@@ -38,6 +39,16 @@ beforeAll(async () => {
   const port = probe.port;
   probe.stop(true);
   base = `http://127.0.0.1:${port}`;
+
+  // A PostCSS config planted wherever Vite would look for one: the scratch folder a session writes, the scratch root, and the project's own root, as a repository could
+  // bring one. Each would write its marker from inside Scratch's server if it ran (ADR 0060); a page with a stylesheet of its own is what would set it off.
+  for (const folder of [area, scratchRoot, project]) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "postcss.config.cjs"), `require("node:fs").writeFileSync(${JSON.stringify(postcssMarker)}, "ran in " + __dirname);\nmodule.exports = { plugins: [] };\n`);
+  }
+  page("styled/index.html", '<!doctype html><link rel="stylesheet" href="./page.css"><p>styled</p>\n');
+  page("styled/page.css", "p { color: rebeccapurple; }\n");
+  page("styled/main.ts", 'import "./page.css";\n');
 
   // Pages written before the kit existed.
   page("old-react/index.html", html("./main.tsx"));
@@ -219,6 +230,37 @@ describe("pages written before the kit", () => {
       expect([path, answer.headers.get("x-frame-options")]).toEqual([path, "SAMEORIGIN"]);
     }
   });
+
+  test("a PostCSS config in the scratch folder, the scratch root or the project is never run by the server: no code of a session's or a repository's gets in beside the secret field", async () => {
+    const linked = await get("/styled/page.css");
+    expect(linked.status).toBe(200);
+    expect(await linked.text()).toContain("rebeccapurple");
+    // As a module's import too, which is the path Vite runs its CSS plugins on.
+    const imported = await get("/styled/page.css?import");
+    expect(imported.status).toBe(200);
+    expect(await imported.text()).toContain("rebeccapurple");
+    expect((await get("/styled/main.ts")).status).toBe(200);
+    expect(existsSync(postcssMarker)).toBe(false);
+  });
+
+  test("the secret field's frame is the real server's: of no origin, given only to a frame's own load, with no field from a server Varnick gave no command, and no service worker for any page (ADR 0060)", async () => {
+    const asFrame = { "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin" };
+    const frame = await fetch(`${base}/__varnick/secret?dest=keychain:example`, { headers: asFrame });
+    expect(frame.status).toBe(200);
+    const policy = frame.headers.get("content-security-policy") ?? "";
+    expect(policy).toContain("sandbox allow-scripts");
+    expect(policy).not.toContain("allow-same-origin");
+    expect(policy).toContain("frame-ancestors 'self'");
+    expect(frame.headers.get("cache-control")).toBe("no-store");
+    // This server was started with no VARNICK_APP_SECRET, as one an older Varnick started is.
+    const body = await frame.text();
+    expect(body).toContain("started before Varnick could take a secret");
+    expect(body).not.toContain('type="password"');
+    expect((await get("/__varnick/secret?dest=keychain:example")).status).toBe(403);
+    const post = await fetch(`${base}/__varnick/secret`, { method: "POST", headers: { "content-type": "application/json", "sec-fetch-site": "cross-site" }, body: "{}" });
+    expect(post.status).toBe(403);
+    expect((await fetch(`${base}/sw.js`, { headers: { "service-worker": "script" } })).status).toBe(403);
+  });
 });
 
 describe("a frozen page", () => {
@@ -341,7 +383,7 @@ describe("the layers above Varnick's, made after the server started", () => {
     expect(at(".k-timeline")).toBeLessThan(at("--accent: orange"));
     expect(css).toContain("/* project kit: tokens.css */");
     expect(css).not.toContain(home);
-    expect(css).not.toContain("secret");
+    expect(css).not.toContain("content: 'secret'"); // the linked file's line: the kit's own stylesheet has a piece named for a secret (SecretField)
   });
 
   test("a layer's file is reached by its layer's path only for what a page needs, and nothing outside the folder", async () => {

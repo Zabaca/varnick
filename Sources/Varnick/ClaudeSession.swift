@@ -625,6 +625,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             // The one call an app has (option 02 of `apps-cant-message-their-session`): the link, run with `--app-message`. An app server that outlives a restart keeps this, and the link
             // always names the build that is running.
             "VARNICK_APP_MESSAGE=\(PeerLink.mcpCommand)",
+            // The call for a secret field (ADR 0060): the same link, run with `--app-secret`. Named apart, so a server started by a Varnick without it has none and never
+            // hands that Varnick a value on standard input.
+            "VARNICK_APP_SECRET=\(PeerLink.mcpCommand)",
         ]
         if let from = record.splitFrom { env.append("VARNICK_SPLIT_FROM=\(from.uuidString.lowercased())") }
         // A project's app is never Varnick's copy, whatever a marker in it says.

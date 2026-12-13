@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import VarnickPeer
 
 extension AppCatalog.Places {
     /// This Mac's: the release's catalog (the resource folder, so a checkout build and the app read one path), the user's apps and skills.
@@ -71,6 +72,7 @@ struct AppsSettingsView: View {
                               isOn: Binding(get: { row.state == .on }, set: { change(row, to: $0) }))
             }
             MessengersSection()
+            SecretDestinationsSection()
             HStack(spacing: 12) {
                 Text("To make an app of your own, ask Claude in a session to make a custom app.")
                     .font(.system(size: 11.5)).foregroundStyle(.tertiary)
@@ -204,6 +206,60 @@ private struct MessengersSection: View {
                         .toggleStyle(.switch).controlSize(.small)
                     Button("Remove") { settings.forgetMessenger(folder: entry.folder) }
                         .help("Takes this app off the list, and its mark with it. It is listed again the next time it sends.")
+                }
+                .padding(.horizontal, 14).padding(.vertical, 6)
+            }
+        }
+    }
+}
+
+/// Secret destinations of projects (ADR 0060): every destination a project's own list brought that a page has asked for on this Mac, each with the one switch that lets a
+/// secret field hand a value to its command. Only this switch sets the allowance: no file, request or tool can. The Keychain and the user's own list need none and are not listed.
+private struct SecretDestinationsSection: View {
+    @ObservedObject private var settings = Settings.shared
+
+    /// Which of the project's files the allowance holds as they are now: the ones the command names.
+    static func covered(_ files: [AppSecret.FileMark]) -> String {
+        if files.isEmpty { return "The command names no file of the project: Allow covers the words above and nothing else it may run." }
+        let names = files.map { $0.hash.isEmpty ? "\($0.path) (unreadable)" : $0.path }.joined(separator: ", ")
+        return "Allow covers the command and \(files.count == 1 ? "this file" : "these files") of the project as \(files.count == 1 ? "it is" : "they are") now: \(names). A change to \(files.count == 1 ? "it" : "one") asks again."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Secret destinations").font(.system(size: 13, weight: .medium))
+                Text("A Scratch page can ask you for a secret (a key, a token) in a field Varnick draws. What you type goes to the destination the field names and never to the session: your Keychain, an entry of your own list (~/.varnick/\(AppSecret.fileName)), or one a project brings in its .varnick folder. A project's is listed here once a page asks for it and takes nothing until you turn Allow on, which lets its command, below, run with the secret; read it first, and the files it names. A change to the entry, or to one of those files, asks again. What those files run in turn is not checked. The session is told only the destination's name and whether it was stored.")
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
+            if settings.secretDestinationsAsked.isEmpty {
+                Text("No page has asked for a project's destination yet.")
+                    .font(.system(size: 11.5)).foregroundStyle(.tertiary)
+                    .padding(.horizontal, 14).padding(.bottom, 8)
+            }
+            ForEach(settings.secretDestinationsAsked.sorted { $0.firstAsked > $1.firstAsked }) { entry in
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.allowance.name).font(.system(size: 13, weight: .medium))
+                        Text("\(entry.allowance.id), from the project \(entry.projectName).\(entry.allowance.description.isEmpty ? "" : " " + entry.allowance.description)")
+                            .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        // Every character of the command, wrapped and never cut: what is read here is what runs (a list holds only commands this shows whole,
+                        // `AppSecret.isShownWhole`).
+                        Text(entry.allowance.command).font(.system(size: 11, design: .monospaced))
+                            .textSelection(.enabled).lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 6).padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.06)))
+                        Text(Self.covered(entry.allowance.files))
+                            .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 16)
+                    Toggle("Allow", isOn: Binding(get: { settings.secretDestinationsAllowed.contains(entry.allowance) },
+                                                  set: { settings.setSecretDestinationAllowed($0, entry.allowance) }))
+                        .toggleStyle(.switch).controlSize(.small)
+                    Button("Remove") { settings.forgetSecretDestination(entry.allowance) }
+                        .help("Takes this destination off the list, and its allowance with it. It is listed again the next time a page asks for it.")
                 }
                 .padding(.horizontal, 14).padding(.vertical, 6)
             }

@@ -1,7 +1,7 @@
 // Varnick kit v1, the React side: `import { Card } from "varnick-kit/v1"` (Scratch's server resolves the name, kit.ts). Each component renders the same markup and class
-// names a plain HTML page writes by hand; the behaving ones (CopyButton, Media, Checklist, ReplyForm, the deck's keys) work from kit.js, and Tabs switch in React. Importing this file brings
+// names a plain HTML page writes by hand; the behaving ones (CopyButton, Media, Checklist, ReplyForm, SecretField, the deck's keys) work from kit.js, and Tabs switch in React. Importing this file brings
 // the stylesheet and the script, so a React page needs no link or script tag.
-import React, { createContext, useContext, useId, useState } from "react";
+import React, { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import "./kit.css";
 import "./kit.js";
 
@@ -241,6 +241,23 @@ export function ReplyForm({ placeholder = "Reply to the session", button = "Send
       <div className="k-row"><Button type="submit" size="sm">{button}</Button><span className="k-reply-status" role="status" /></div>
     </form>
   );
+}
+
+/* SecretField: a secret (a key, a token) for a destination, never for the session. The field is a frame Scratch's server draws with the destination's name as Varnick gives it;
+   the page names the destination (`dest`) and hears only that one was stored (`onStored`). Nothing of the value or the label is the page's. */
+export function SecretField({ dest, onStored, className }) {
+  const frame = useRef(null);
+  useEffect(() => {
+    const node = frame.current;
+    if (!node || !onStored) return undefined;
+    const heard = (e) => { if (e.detail && e.detail.stored) onStored(e.detail); };
+    node.addEventListener("varnick-secret", heard);
+    return () => node.removeEventListener("varnick-secret", heard);
+  }, [onStored]);
+  // The address is Scratch's own route, by its path alone (kit.js writes the same for a plain page's frame); a pinned theme goes with it, since the frame can't read the page's.
+  const theme = typeof document === "undefined" ? null : document.documentElement.getAttribute("data-theme");
+  const src = "/__varnick/secret?dest=" + encodeURIComponent(dest ?? "") + (theme === "light" || theme === "dark" ? "&theme=" + theme : "");
+  return <iframe ref={frame} className={cx("k-secret", className)} data-kit-secret={dest} src={src} title="Secret field" />;
 }
 
 export * from "./charts.jsx";

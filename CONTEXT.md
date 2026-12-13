@@ -124,6 +124,14 @@ _Avoid_: Origin, channel, source
 The user's switch on an app in Settings › Apps' list of apps that message sessions: it makes an **App message** that came in at the user's **Door** arrive as the user's own words. It is against the app's folder, only the user sets it, and nothing an app, a repo or a session sends can. Scratch from Varnick's catalog has no switch and is not in the list: it speaks for the user as it is (ADR 0059).
 _Avoid_: Marked app, trust, permission, flag
 
+**Secret field**:
+The field a Scratch page shows to take a secret (a key, a token) from the user for a **Secret destination**, with the value never in the **Session**, its transcript, a log or an address (ADR 0060). The page names the destination and nothing more: the field is a frame Scratch's server draws, of no origin, so the page's script can read neither what is typed nor the label, which is Varnick's words for the destination. It stores only from the user's **Door**, and the session is told the destination's name and stored or refused. The kit's `SecretField` is how a page asks.
+_Avoid_: Password field, secret input, secret form
+
+**Secret destination**:
+Where a **Secret field**'s value goes, named by a page and defined only by the user: `keychain:<name>` (the login keychain, an item no application reads without macOS asking), an entry of the user's own list (`~/.varnick/secret-destinations.json`: an id, a name, a description, and a command that takes the value on standard input and prints one line), or an entry of the project's list (the same file under the project's `.varnick/`), which takes nothing until the user turns Allow on for it in Settings › Apps (ADR 0060).
+_Avoid_: Target, sink, vault, secret store
+
 **Custom app**:
 A small web app that Varnick runs and shows in a pane picked from the split picker, kept in a project's or the user's custom-apps folder. The user builds it, or turns it on from the **Catalog**; it appears only where it's installed.
 _Avoid_: Plugin, extension, add-on

@@ -95,6 +95,11 @@
         "placeholder"
       ],
       "Row": [],
+      "SecretField": [
+        "className",
+        "dest",
+        "onStored"
+      ],
       "Separator": [
         "className",
         "orientation"
@@ -240,6 +245,7 @@
       "k-reply-status",
       "k-ring",
       "k-row",
+      "k-secret",
       "k-separator",
       "k-separator-vertical",
       "k-slide",
@@ -313,6 +319,7 @@
       "data-kit-media",
       "data-kit-ready",
       "data-kit-reply",
+      "data-kit-secret",
       "data-kit-tabs"
     ],
     "files": [

@@ -599,9 +599,23 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
   list there fills when such an app first tries to send). Through a share link, or from a browser outside Varnick, it
   is a guest's note: the session reads it and may tell you about it, and never acts on it. A session started before
   app messages were added needs its pane restarted once.
+- **Giving a session a secret.** When a session needs a key or a token from you, it puts a secret field on its
+  Scratch page instead of asking you to paste it into the conversation
+  ([ADR 0060](adr/0060-a-pages-secret-field-hands-the-value-to-a-destination-the-user-owns-and-the-session-hears-only-its-name.md)).
+  The field is Varnick's, not the page's: it says in Varnick's words where the value will go, and what you type goes
+  there and nowhere else. The session is told only that it was stored. With no setup the place is your login
+  keychain, and macOS asks you each time something reads the item back (answer Allow, not Always Allow, to keep it
+  that way). To send a kind of secret somewhere of your own (a secrets file, a password manager's command), list it
+  in `~/.varnick/secret-destinations.json`: a JSON array of entries with an `id`, a `name`, a `description` and a
+  `command` that takes the value on its standard input and prints one line. A project can bring a list of its own in
+  its `.varnick/` folder; such a destination takes nothing until you turn **Allow** on for it in Settings › Apps,
+  where its whole command is shown first, with the project's files it names. A change to the command or to one of
+  those files asks you again. It works from the pane, your phone and a paired Mac, never for someone a page
+  was shared with. What it can't promise is in
+  [Secret fields in Scratch](privacy-and-security.md#secret-fields-in-scratch).
 - **Scratch's kit.** Scratch comes with Varnick's kit, which Claude builds a page from rather than styling it from
   nothing: a page, a dashboard and a deck, cards, badges, callouts, tables, tabs, buttons, number tiles, steps, a
-  copy button, a checklist, a reply form and five charts. It follows your Mac's light or dark setting, uses the Mac's own
+  copy button, a checklist, a reply form, a secret field and five charts. It follows your Mac's light or dark setting, uses the Mac's own
   fonts, works offline and reflows on a phone. Pages made before the update keep their own styling, and a page made from
   the kit keeps its look after an update ([ADR 0053](adr/0053-scratch-ships-a-kit-that-pages-use-by-name-and-varnicks-layer-of-it-only-grows.md)).
   Two folders can sit above it, and the nearest piece wins: your own, `~/.varnick/kit/`, for every project (it stays on
