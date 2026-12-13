@@ -111,7 +111,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved bench-panes check-tree-zmx leftovers
+.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved check-panes bench-panes check-tree-zmx leftovers
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -366,14 +366,20 @@ check-tree:
 check-saved:
 	@swift run --package-path Packages/VarnickPeer saved-check
 
-# What the twice-a-second checks of their files cost the main thread with 30 working Claude panes (Packages/VarnickPeer/Sources/pane-check/Bench.swift): made-up panes in
-# a scratch folder, no Varnick. A measure, not a check: it fails nothing and no other target runs it. Built for release, as the app is. `make bench-panes ARGS="--panes 40 --seconds 20"`.
+# What a Claude pane's watch finds changed in its files (`PaneFiles`, Packages/VarnickPeer) in a scratch folder, with no Varnick: the session file, the message file, the turn file
+# and the transcript, each written in place, replaced by rename, truncated, deleted and made again, and changed with its date kept; what a look leaves unread, a look off the
+# caller's thread, and the lines of a transcript's last 64 KB (`TranscriptReader`). Built the same way as check-slots.
+check-panes:
+	@swift run --package-path Packages/VarnickPeer pane-check
+
+# What that look costs the main thread with 30 working Claude panes, in the timer's body and off the main thread as the app takes it (Packages/VarnickPeer/Sources/pane-check/Bench.swift):
+# made-up panes in a scratch folder, no Varnick. A measure, not a check: it fails nothing and no other target runs it. Built for release, as the app is. `make bench-panes ARGS="--panes 40 --seconds 20"`.
 bench-panes:
 	@swift run -c release --package-path Packages/VarnickPeer pane-check bench $(ARGS)
 
 # Every check above that needs no `make build`, no zmx and no network: the package's pure seams, in one target. CI runs it on a macOS runner
 # (.github/workflows/ci.yml), which builds the package first so each `swift run` only links. A new check of that kind is added here too.
-PEER_CHECKS := check-slots check-runs check-voice check-open check-messages check-watches check-load check-cookies check-engine check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-tree check-saved
+PEER_CHECKS := check-slots check-runs check-voice check-open check-messages check-watches check-load check-cookies check-engine check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-tree check-saved check-panes
 check-peer: $(PEER_CHECKS)
 
 # The same through zmx itself: a pane's zmx session per way of ending one (`Zmx.killNow`, `endConfirmed`, `endConfirmed(all:)`, `kill`), its program the same tree, in a throwaway

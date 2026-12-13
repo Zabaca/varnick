@@ -308,8 +308,7 @@ extension TranscriptReader {
     }
 
     static func customTitle(tail: Data, startsMidLine: Bool) -> String? {
-        var lines = tail.split(separator: 0x0A, omittingEmptySubsequences: true)
-        if startsMidLine, !lines.isEmpty { lines.removeFirst() }
+        let lines = lines(of: tail, startsMidLine: startsMidLine)
         for line in lines.reversed() {
             guard line.withUnsafeBytes({ has($0, "\"type\":\"custom-title\"") }),
                   let entry = line.withUnsafeBytes({ object($0) }), entry["type"] as? String == "custom-title",
@@ -328,12 +327,25 @@ extension TranscriptReader {
     }
 
     static func hasClaudeTitle(tail: Data, startsMidLine: Bool) -> Bool {
-        var lines = tail.split(separator: 0x0A, omittingEmptySubsequences: true)
-        if startsMidLine, !lines.isEmpty { lines.removeFirst() }
+        let lines = lines(of: tail, startsMidLine: startsMidLine)
         return lines.reversed().contains { line in
             line.withUnsafeBytes { has($0, "\"type\":\"ai-title\"") }
                 && line.withUnsafeBytes({ object($0) })?["type"] as? String == "ai-title"
         }
+    }
+
+    /// The tail's lines, without the empty ones and without a first one that begins before the tail does. `Data.split` gives the same a byte
+    /// at a time, which was most of what a read of the tail cost (`make bench-panes`).
+    private static func lines(of tail: Data, startsMidLine: Bool) -> [Data] {
+        var lines = [Data]()
+        tail.withUnsafeBytes { (all: UnsafeRawBufferPointer) in
+            forEachLine(in: all) { line in
+                guard !line.isEmpty, let base = all.baseAddress, let start = line.baseAddress.map({ base.distance(to: $0) }) else { return }
+                lines.append(tail[tail.startIndex + start ..< tail.startIndex + start + line.count])
+            }
+        }
+        if startsMidLine, !lines.isEmpty { lines.removeFirst() }
+        return lines
     }
 
     /// The last 64 KB of the file, and whether it starts in the middle of a line.
@@ -355,8 +367,7 @@ extension TranscriptReader {
     }
 
     static func lastAssistantText(tail: Data, startsMidLine: Bool, since: Date) -> String? {
-        var lines = tail.split(separator: 0x0A, omittingEmptySubsequences: true)
-        if startsMidLine, !lines.isEmpty { lines.removeFirst() }
+        let lines = lines(of: tail, startsMidLine: startsMidLine)
         let dates = dateParser()
         for line in lines.reversed() {
             // A line that doesn't parse may be one being written.
@@ -373,8 +384,7 @@ extension TranscriptReader {
     }
 
     static func stoppedAt(tail: Data, startsMidLine: Bool) -> Date? {
-        var lines = tail.split(separator: 0x0A, omittingEmptySubsequences: true)
-        if startsMidLine, !lines.isEmpty { lines.removeFirst() }
+        let lines = lines(of: tail, startsMidLine: startsMidLine)
         let dates = dateParser()
         var stop: Date?
         for line in lines.reversed() {
@@ -400,8 +410,7 @@ extension TranscriptReader {
     /// The kind of API error if the tail's last conversation entry is Claude Code's API-error entry, dated no more than
     /// `PaneFolder.staleWindow` before `since` (the hook writes the turn file just after the entry).
     static func apiFailure(tail: Data, startsMidLine: Bool, since: Date) -> TurnFailure? {
-        var lines = tail.split(separator: 0x0A, omittingEmptySubsequences: true)
-        if startsMidLine, !lines.isEmpty { lines.removeFirst() }
+        let lines = lines(of: tail, startsMidLine: startsMidLine)
         let dates = dateParser()
         for line in lines.reversed() {
             // A line that doesn't parse may be one being written, so the end isn't known.
@@ -493,8 +502,7 @@ extension TranscriptReader {
     /// With no tasks in the input, only the workflows the last `turn_duration` counts (`workflowsPending`).
     static func pendingBackground(tail: Data, startsMidLine: Bool, since: Date, input: StopInput)
         -> (work: BackgroundWork, teammates: [RunningTask]) {
-        var lines = tail.split(separator: 0x0A, omittingEmptySubsequences: true)
-        if startsMidLine, !lines.isEmpty { lines.removeFirst() }
+        let lines = lines(of: tail, startsMidLine: startsMidLine)
         if input.tasks.isEmpty { return (BackgroundWork(workflows: workflowsPending(lines: lines, since: since)), []) }
         let dates = dateParser()
         let saved = input.savedAt - PaneFolder.staleWindow

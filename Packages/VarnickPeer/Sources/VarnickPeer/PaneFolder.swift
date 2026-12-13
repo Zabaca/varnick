@@ -83,6 +83,9 @@ public enum PaneFolder {
     /// only for a waiting turn, so a conversation that never had a waiting read is missing from the list.
     static func recordConversation(for id: UUID, transcriptPath: String) {
         let current = URL(fileURLWithPath: transcriptPath).deletingPathExtension().lastPathComponent
+        // A pane's look off the main thread and a read on it can come here together (`PaneFiles`).
+        conversationsLock.lock()
+        defer { conversationsLock.unlock() }
         // With nothing in the file the pane is on the conversation its id names.
         guard !current.isEmpty, (recordedConversations(for: id).last ?? id.uuidString.lowercased()) != current else { return }
         let file = conversationsFile(for: id)
@@ -95,6 +98,8 @@ public enum PaneFolder {
             try? line.write(to: file)
         }
     }
+
+    private static let conversationsLock = NSLock()
 
     private static func recordedConversations(for id: UUID) -> [String] {
         ((try? String(contentsOf: conversationsFile(for: id), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
@@ -183,8 +188,23 @@ public enum PaneFolder {
         }
     }
 
-    public static func modificationDate(_ path: String) -> Date? {
-        (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+    /// The date `FileManager.attributesOfItem` gives, from one `lstat`: that call also looks up the owner's and group's names, which made
+    /// it 30 to 60 µs a file against 1 to 2 (`make bench-panes`), and a pane's watch asks for seven dates twice a second.
+    public static func modificationDate(_ path: String) -> Date? { stamp(path)?.modified }
+
+    /// The file's date and length; nil without a file.
+    static func stamp(_ path: String) -> PaneFiles.Stamp? {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return nil }
+        #if canImport(Darwin)
+        let time = info.st_mtimespec
+        #else
+        let time = info.st_mtim
+        #endif
+        // Foundation's own sum, so a date read here equals one it read (a message's id is its file's date).
+        let modified = Date(timeIntervalSinceReferenceDate: TimeInterval(time.tv_sec) - Date.timeIntervalBetween1970AndReferenceDate
+                            + TimeInterval(time.tv_nsec) / 1_000_000_000)
+        return PaneFiles.Stamp(modified: modified, size: Int64(info.st_size))
     }
 
     /// Written by a pane that starts claude, so a session started again isn't read as its last run's turn.

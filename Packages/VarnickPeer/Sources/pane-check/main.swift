@@ -1,9 +1,343 @@
 import Foundation
 import VarnickPeer
 
-// `make bench-panes` (Bench.swift): a measure, with no checks yet.
-guard CommandLine.arguments.dropFirst().first == "bench" else {
-    FileHandle.standardError.write(Data("usage: pane-check bench [--panes N] [--seconds N]\n".utf8))
-    exit(2)
+// `make check-panes`: what a Claude pane's watch finds changed in its files (`PaneFiles`, Packages/VarnickPeer) in a scratch folder, with no
+// Varnick: the session file, the message file, the turn file and the transcript, each written in place, replaced by rename, truncated, deleted
+// and made again, and changed with its date kept; what a look leaves unread; a look off the caller's thread; and the tail's lines
+// (`TranscriptReader`). `make bench-panes` is the same program with `bench` (Bench.swift).
+// Neither Varnick nor this package has a test target; this is how `check-update` works. One `error:` line a failed case, exit 1 if there was any.
+
+if CommandLine.arguments.dropFirst().first == "bench" {
+    try MainActor.assumeIsolated { try bench(arguments: Array(CommandLine.arguments.dropFirst(2))) }
+    exit(0)
 }
-try MainActor.assumeIsolated { try bench(arguments: Array(CommandLine.arguments.dropFirst(2))) }
+
+var failures = 0
+var cases = 0
+
+func expect(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+    cases += 1
+    guard !ok else { return }
+    failures += 1
+    FileHandle.standardError.write(Data("error: check-panes: \(name)\(detail().isEmpty ? "" : ": " + detail())\n".utf8))
+}
+
+let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("pane-check-\(UUID().uuidString)", isDirectory: true)
+defer { try? FileManager.default.removeItem(at: scratch) }
+SupportFolder.url = scratch.appendingPathComponent("support", isDirectory: true)
+let projects = scratch.appendingPathComponent("projects", isDirectory: true)
+try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+
+/// Dates a second apart, so a file's date moves or stays only as a case says.
+let start = Date(timeIntervalSince1970: 1_800_000_000)
+var clock = 0
+func later() -> Date {
+    clock += 1
+    return start.addingTimeInterval(TimeInterval(clock))
+}
+
+func date(_ url: URL, _ date: Date) { try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: url.path) }
+
+/// Written over the file where it is, as a hook's `>` does, and dated.
+func write(_ text: String, _ url: URL, at when: Date) {
+    if let handle = try? FileHandle(forWritingTo: url) {
+        try? handle.truncate(atOffset: 0)
+        try? handle.write(contentsOf: Data(text.utf8))
+        try? handle.close()
+    } else {
+        try? Data(text.utf8).write(to: url)
+    }
+    date(url, when)
+}
+
+/// Written beside the file and renamed over it, so the name holds another file, and dated.
+func replace(_ text: String, _ url: URL, at when: Date) {
+    try? Data(text.utf8).write(to: url, options: .atomic)
+    date(url, when)
+}
+
+func append(_ text: String, _ url: URL, at when: Date) {
+    guard let handle = try? FileHandle(forWritingTo: url) else { return write(text, url, at: when) }
+    _ = try? handle.seekToEnd()
+    try? handle.write(contentsOf: Data(text.utf8))
+    try? handle.close()
+    date(url, when)
+}
+
+/// Cut to its first `bytes` bytes where it is, and dated.
+func truncate(_ url: URL, to bytes: Int, at when: Date) {
+    if let handle = try? FileHandle(forWritingTo: url) {
+        try? handle.truncate(atOffset: UInt64(bytes))
+        try? handle.close()
+    }
+    date(url, when)
+}
+
+func remove(_ url: URL) { try? FileManager.default.removeItem(at: url) }
+
+let stamps: ISO8601DateFormatter = {
+    let dates = ISO8601DateFormatter()
+    dates.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return dates
+}()
+func assistant(_ text: String, at when: Date) -> String {
+    #"{"type":"assistant","timestamp":"\#(stamps.string(from: when))","message":{"role":"assistant","content":[{"type":"text","text":"\#(text)"}]}}"# + "\n"
+}
+func interrupt(at when: Date) -> String {
+    #"{"type":"user","timestamp":"\#(stamps.string(from: when))","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}"# + "\n"
+}
+func named(_ name: String) -> String { #"{"type":"custom-title","customTitle":"\#(name)","sessionId":"s"}"# + "\n" }
+let claudeTitle = #"{"type":"ai-title","aiTitle":"A title of Claude's","sessionId":"s"}"# + "\n"
+func session(_ conversation: String, transcript: URL) -> String { #"{"session_id":"\#(conversation)","transcript_path":"\#(transcript.path)"}"# }
+func message(_ text: String) -> String { #"{"tool_name":"PushNotification","tool_input":{"message":"\#(text)"}}"# }
+
+/// A pane as the app keeps one: what it knows, moved on by each look it takes.
+final class Pane {
+    let id = UUID()
+    var known = PaneFiles.Known()
+    var sessionFile: URL { PaneFolder.sessionFile(for: id) }
+    var turnFile: URL { PaneFolder.turnFile(for: id) }
+    var messageFile: URL { PaneFolder.messageFile(for: id) }
+
+    init() { try? FileManager.default.createDirectory(at: PaneFolder.url(for: id), withIntermediateDirectories: true) }
+
+    func take(_ found: PaneFiles.Found) -> PaneFiles.Found {
+        known = found.known
+        if found.readMessage { known.messageKnown = true }
+        return found
+    }
+
+    func look(_ parts: PaneFiles.Parts = [.conversation, .turn, .titles]) -> PaneFiles.Found {
+        take(PaneFiles.look(at: id, knowing: known, parts: parts))
+    }
+
+    func transcript(_ name: String) -> URL { projects.appendingPathComponent(name + ".jsonl") }
+}
+
+func nothing(_ found: PaneFiles.Found) -> Bool {
+    found.conversation == nil && !found.readMessage && found.turn == nil && found.titles == nil && found.known == found.from
+}
+
+// MARK: A file's date
+
+expect("no file has no date", PaneFolder.modificationDate(scratch.appendingPathComponent("none").path) == nil)
+#if canImport(Darwin)
+// A message's id is its file's date, and a relay of another build reads the same file through Foundation.
+let dated = scratch.appendingPathComponent("dated")
+FileManager.default.createFile(atPath: dated.path, contents: Data())
+var unequal = [String]()
+for index in 0 ..< 200 {
+    var times = [timespec(tv_sec: 1_600_000_000 + index * 1_234_567, tv_nsec: (index * 7_654_321 + 999_999_000) % 1_000_000_000), timespec()]
+    times[1] = times[0]
+    utimensat(AT_FDCWD, dated.path, &times, 0)
+    let foundation = (try? FileManager.default.attributesOfItem(atPath: dated.path))?[.modificationDate] as? Date
+    if PaneFolder.modificationDate(dated.path) != foundation { unequal.append("\(times[0].tv_sec).\(times[0].tv_nsec)") }
+}
+expect("a file's date is the one Foundation gives, to the nanosecond", unequal.isEmpty, unequal.prefix(3).joined(separator: ", "))
+#endif
+
+// MARK: A pane with no files
+
+let empty = Pane()
+let first = empty.look()
+expect("with no files the first look reads the message as none and nothing else",
+       first.readMessage && first.message == nil && first.conversation == nil && first.turn == nil && first.titles == nil)
+expect("and the next look reads nothing", nothing(empty.look()))
+
+// MARK: The session file
+
+let pane = Pane()
+_ = pane.look()
+let one = pane.transcript("one"), two = pane.transcript("two")
+write(session("one", transcript: one), pane.sessionFile, at: later())
+expect("a session file written is the conversation it reports", pane.look().conversation == "one")
+expect("unchanged, it is not read again", nothing(pane.look()))
+
+let halfAt = later()
+write(#"{"session_id":"two"]"#, pane.sessionFile, at: halfAt)
+expect("a session file that doesn't parse reports nothing", pane.look().conversation == nil)
+write(#"{"session_id":"two"}"#, pane.sessionFile, at: halfAt)
+expect("and is read again once it does, though its date and length are the same", pane.look().conversation == "two")
+
+replace(session("three", transcript: one), pane.sessionFile, at: later())
+expect("a session file replaced by rename is read", pane.look().conversation == "three")
+let keptAt = later()
+replace(session("four", transcript: one), pane.sessionFile, at: keptAt)
+_ = pane.look()
+replace(session("fourteen", transcript: one), pane.sessionFile, at: keptAt)
+expect("one replaced with its date kept is read by its length", pane.look().conversation == "fourteen")
+
+remove(pane.sessionFile)
+expect("a session file deleted reports nothing", pane.look().conversation == nil)
+write(session("fourteen", transcript: one), pane.sessionFile, at: later())
+expect("made again, it is read", pane.look().conversation == "fourteen")
+write("", pane.sessionFile, at: later())
+expect("truncated to nothing, it reports nothing", pane.look().conversation == nil)
+write(session("one", transcript: one), pane.sessionFile, at: later())
+expect("and written again, it is read", pane.look().conversation == "one")
+
+// MARK: The turn file
+
+let turnAt = later()
+write("working", pane.turnFile, at: turnAt)
+var found = pane.look()
+expect("a turn file written is the turn, begun at the file's date", found.turn?.turn == .working && found.turn?.since == turnAt, "\(String(describing: found.turn))")
+expect("unchanged, it is not read again", nothing(pane.look()))
+write("waiting", pane.turnFile, at: later())
+expect("a word written over it, the same length, is read by its date", pane.look().turn?.turn == .waiting)
+replace("permission", pane.turnFile, at: later())
+expect("a turn file replaced by rename is read", pane.look().turn?.turn == .permission)
+let wordAt = later()
+write("plan", pane.turnFile, at: wordAt)
+_ = pane.look()
+write("question", pane.turnFile, at: wordAt)
+expect("a word written with the file's date kept is read by its length", pane.look().turn?.turn == .question)
+remove(pane.turnFile)
+expect("a turn file deleted leaves the turn as it was", pane.look().turn == nil)
+write("working", pane.turnFile, at: later())
+expect("made again, it is read", pane.look().turn?.turn == .working)
+write("", pane.turnFile, at: later())
+expect("truncated to nothing, it is no turn", pane.look().turn == nil)
+let workingAt = later()
+write("working", pane.turnFile, at: workingAt)
+expect("and written again, it is read", pane.look().turn?.turn == .working)
+
+// MARK: The transcript, for the turn
+
+write(assistant("On it.", at: later()), one, at: later())
+found = pane.look([.conversation, .turn])
+expect("an entry in the transcript has the turn read again", found.turn?.turn == .working)
+expect("unchanged, neither is read again", nothing(pane.look([.conversation, .turn])))
+append(interrupt(at: later()), one, at: later())
+found = pane.look([.conversation, .turn])
+expect("an Esc appended to the transcript makes the working turn a waiting one", found.turn?.turn == .waiting && found.turn?.interrupted == true,
+       "\(String(describing: found.turn))")
+let appendedAt = later()
+date(one, appendedAt)
+_ = pane.look([.conversation, .turn])
+append(assistant("Going on.", at: later()), one, at: appendedAt)
+expect("an entry appended with the transcript's date kept is read by its length", pane.look([.conversation, .turn]).turn?.turn == .working)
+let goingOn = assistant("Still going.", at: later())
+write(goingOn + interrupt(at: later()), one, at: later())
+expect("(an Esc again)", pane.look([.conversation, .turn]).turn?.turn == .waiting)
+truncate(one, to: goingOn.utf8.count, at: later())
+expect("a transcript truncated is read again: the Esc it held is gone", pane.look([.conversation, .turn]).turn?.turn == .working)
+replace(assistant("On it.", at: later()) + interrupt(at: later()), one, at: later())
+expect("a transcript replaced by rename is read", pane.look([.conversation, .turn]).turn?.turn == .waiting)
+remove(one)
+expect("a transcript deleted leaves the turn file's word", pane.look([.conversation, .turn]).turn?.turn == .working)
+write(assistant("On it.", at: later()) + interrupt(at: later()), one, at: later())
+expect("made again, it is read", pane.look([.conversation, .turn]).turn?.turn == .waiting)
+
+// MARK: The transcript's names
+
+found = pane.look()
+expect("the names are read at the first look that asks for them, and there are none", found.titles != nil && found.titles?.customTitle == nil && found.titles?.hasClaudeTitle == false)
+expect("unchanged, the transcript is not searched again", nothing(pane.look()))
+append(named("Ledger"), one, at: later())
+found = pane.look()
+expect("a /rename appended is the name", found.titles?.customTitle == "Ledger" && found.titles?.hasClaudeTitle == false)
+append(claudeTitle, one, at: later())
+found = pane.look()
+expect("a title of Claude's appended is seen, the name still there", found.titles?.customTitle == "Ledger" && found.titles?.hasClaudeTitle == true)
+replace(named("Budget"), one, at: later())
+expect("a transcript replaced by rename is searched again", pane.look().titles?.customTitle == "Budget")
+let nameAt = later()
+replace(named("Rent"), one, at: nameAt)
+_ = pane.look()
+replace(named("Rents"), one, at: nameAt)
+expect("one replaced with its date kept is searched by its length", pane.look().titles?.customTitle == "Rents")
+replace(goingOn + named("Rents"), one, at: later())
+expect("(the name again, after an entry)", pane.look().titles?.customTitle == "Rents")
+truncate(one, to: goingOn.utf8.count, at: later())
+found = pane.look()
+expect("a transcript truncated is searched again: the name it held is gone", found.titles != nil && found.titles?.customTitle == nil)
+remove(one)
+expect("a transcript deleted is not searched", pane.look().titles == nil)
+let sameAt = later()
+write(named("First"), one, at: sameAt)
+expect("made again, it is searched", pane.look().titles?.customTitle == "First")
+// /clear: the session file names another transcript, here one with the first one's date and length.
+write(named("Other"), two, at: sameAt)
+write(session("two", transcript: two), pane.sessionFile, at: later())
+found = pane.look()
+expect("another transcript named by the session file is searched, though its date and length are the first one's",
+       found.conversation == "two" && found.titles?.customTitle == "Other", "\(String(describing: found.titles))")
+expect("and the turn is read again from it", found.turn != nil)
+
+// MARK: The message
+
+write(message("Build is green"), pane.messageFile, at: later())
+found = pane.look()
+expect("a message written is read", found.readMessage && found.message?.title == "Build is green")
+expect("unchanged, it is not read again", nothing(pane.look()))
+replace(message("Deploy is out"), pane.messageFile, at: later())
+expect("a message replaced by rename is read", pane.look().message?.title == "Deploy is out")
+remove(pane.messageFile)
+found = pane.look()
+expect("a message deleted is read as none", found.readMessage && found.message == nil)
+write(message("Back"), pane.messageFile, at: later())
+expect("made again, it is read", pane.look().message?.title == "Back")
+
+// MARK: What a look is not asked for
+
+write(session("three", transcript: one), pane.sessionFile, at: later())
+write("waiting", pane.turnFile, at: later())
+append(named("Late"), one, at: later())
+found = pane.look(.turn)
+expect("a look at the turn alone reads the turn", found.turn?.turn == .waiting)
+expect("and leaves the conversation and the names", found.conversation == nil && found.titles == nil)
+found = pane.look()
+expect("which the next whole look finds", found.conversation == "three" && found.titles?.customTitle == "Late")
+
+// MARK: Off the caller's thread
+
+/// The app drops a look that was out while the pane read its files itself: what the look began from is no longer what the pane knows.
+final class Box: @unchecked Sendable { var found: PaneFiles.Found? }
+func away(_ pane: Pane, _ parts: PaneFiles.Parts) -> PaneFiles.Found? {
+    let box = Box(), done = DispatchSemaphore(value: 0)
+    let (id, known) = (pane.id, pane.known)
+    Task.detached {
+        box.found = await PaneFiles.found(at: id, knowing: known, parts: parts)
+        done.signal()
+    }
+    return done.wait(timeout: .now() + 10) == .success ? box.found : nil
+}
+
+write("working", pane.turnFile, at: later())
+let out = away(pane, [.conversation, .turn, .titles])
+expect("a look off the caller's thread finds what one on it would", out?.turn?.turn == .working && out?.from == pane.known && out?.known != pane.known)
+// The pane reads its turn itself before that look comes back.
+let own = pane.look(.turn)
+expect("the pane's own look meanwhile finds the same", own.turn?.turn == .working)
+expect("so the look that was out no longer begins from what the pane knows, and is dropped", out?.from != pane.known)
+let quiet = away(pane, [.conversation, .turn, .titles])
+expect("a look that finds nothing leaves what the pane knows as it was", quiet.map(nothing) == true)
+_ = pane.look(.turn)
+expect("so a look out while the pane found nothing itself still stands", quiet?.from == pane.known)
+
+// MARK: The tail's lines
+
+let tail = pane.transcript("tail")
+write(named("Kept") + "\n\n" + assistant("After.", at: later()) + "\n" + String(named("Last").dropLast()), tail, at: later())
+expect("empty lines are passed over, and a last line with no newline is read", TranscriptReader.customTitle(path: tail.path) == "Last")
+let filler = assistant(String(repeating: "x", count: 1000), at: later())
+/// An entry of exactly `bytes` bytes, its newline counted.
+func entry(bytes: Int) -> String {
+    let at = later()
+    return assistant(String(repeating: "x", count: bytes - assistant("", at: at).utf8.count), at: at)
+}
+let tailSize = 64 * 1024
+// The last 64 KB begin at the brace of a name's entry, which is the end of a longer line: read from there it would parse.
+write("the line's beginning, before the tail " + named("Cut") + entry(bytes: tailSize - named("Cut").utf8.count), tail, at: later())
+expect("a first line that begins before the tail is left out", TranscriptReader.customTitle(path: tail.path) == nil)
+write(named("Cut") + entry(bytes: tailSize - named("Cut").utf8.count), tail, at: later())
+expect("a first line that begins the file is read", TranscriptReader.customTitle(path: tail.path) == "Cut")
+write(named("Far") + String(repeating: filler, count: 70), tail, at: later())
+expect("an entry further back than the tail is not found", TranscriptReader.customTitle(path: tail.path) == nil)
+write(String(repeating: filler, count: 70) + named("Whole") + String(repeating: filler, count: 30), tail, at: later())
+expect("an entry whole in the tail is", TranscriptReader.customTitle(path: tail.path) == "Whole")
+expect("no file is no name", TranscriptReader.customTitle(path: pane.transcript("none").path) == nil)
+
+if failures > 0 { exit(1) }
+print("check-panes: \(cases) cases passed")

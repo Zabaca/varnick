@@ -1,77 +1,38 @@
 import Foundation
 import VarnickPeer
 
-// `make bench-panes`: what the twice-a-second checks of their files cost the main thread with 30 working Claude panes, over made-up panes in a
+// `make bench-panes`: what the twice-a-second look at their files costs the main thread with 30 working Claude panes, over made-up panes in a
 // scratch folder with no Varnick. A writer thread appends entries to each pane's transcript; the main thread runs a 0.5 s timer a pane, all
-// started together as a launch's restored panes are, with the checks in its body, and its own CPU time is read each half second.
+// started together as a launch's restored panes are, and its own CPU time is read each half second. Each pace is run twice: the look in the
+// timer's body, and the look as the pane's watch takes it (`PaneFiles.found`, off the main thread, taken on it).
 
-/// One pane's checks as `ClaudeSession` runs them in its timer's body (`checkConversation`, `checkTurn` with `checkMessage`, `checkRename`):
-/// the same stats, reads and parses in the same order, less what the pane does with what they find.
-final class InlinePane {
+/// One pane's watch as `ClaudeSession` keeps it, less what it does with what a look finds.
+@MainActor
+final class WatchedPane {
+    static let all: PaneFiles.Parts = [.conversation, .turn, .titles]
     let id: UUID
-    private var conversationStamp: Date?
-    private var recordedTurn: PaneTurn?
-    private var transcriptStamp: Date?
-    private var messageKnown = false
-    private var messageStamp: Date?
-    private var renameStamp: Date?
-    private var transcriptPath: (path: String, sessionFileDate: Date?)?
-    private(set) var turn: PaneTurn?
-    /// The checks that found the transcript changed.
+    private var files = PaneFiles.Known()
+    private var looking = false
+    /// The looks that found the transcript changed.
     private(set) var entriesRead = 0
 
     init(id: UUID) { self.id = id }
 
-    func tick() {
-        checkConversation()
-        checkTurn()
-        checkRename()
+    func lookNow() { take(PaneFiles.look(at: id, knowing: files, parts: Self.all)) }
+
+    func lookAway() async {
+        guard !looking else { return }
+        looking = true
+        let found = await PaneFiles.found(at: id, knowing: files, parts: Self.all)
+        looking = false
+        guard found.from == files else { return }
+        take(found)
     }
 
-    private func checkConversation() {
-        let file = PaneFolder.sessionFile(for: id)
-        guard let stamp = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date,
-              stamp != conversationStamp,
-              let data = try? Data(contentsOf: file),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              json["session_id"] as? String != nil else { return }
-        conversationStamp = stamp
-    }
-
-    private func checkTurn() {
-        checkMessage()
-        guard let stamp = PaneFolder.modificationDate(PaneFolder.turnFile(for: id).path) else { return }
-        let fileChanged = stamp != recordedTurn?.since
-        let transcriptPath = currentTranscriptPath()
-        let transcriptDate = transcriptPath.flatMap(PaneFolder.modificationDate)
-        guard fileChanged || transcriptDate != transcriptStamp,
-              let recorded = fileChanged ? PaneFolder.recordedTurn(for: id) : recordedTurn else { return }
-        recordedTurn = recorded
-        transcriptStamp = transcriptDate
-        turn = PaneFolder.corrected(recorded, for: id, transcriptPath: transcriptPath)
-    }
-
-    private func checkMessage() {
-        let stamp = PaneFolder.modificationDate(PaneFolder.messageFile(for: id).path)
-        guard !messageKnown || stamp != messageStamp else { return }
-        messageStamp = stamp
-        messageKnown = true
-        _ = stamp == nil ? nil : PaneFolder.message(for: id)
-    }
-
-    private func checkRename() {
-        guard let path = currentTranscriptPath(), let date = PaneFolder.modificationDate(path), date != renameStamp else { return }
-        renameStamp = date
-        guard TranscriptReader.tailTitles(path: path) != nil else { return }
-        entriesRead += 1
-    }
-
-    private func currentTranscriptPath() -> String? {
-        let date = PaneFolder.modificationDate(PaneFolder.sessionFile(for: id).path)
-        if let cached = transcriptPath, cached.sessionFileDate == date { return cached.path }
-        guard let path = PaneFolder.transcriptPath(for: id) else { return nil }
-        transcriptPath = (path, date)
-        return path
+    private func take(_ found: PaneFiles.Found) {
+        files = found.known
+        if found.readMessage { files.messageKnown = true }
+        if found.titles != nil { entriesRead += 1 }
     }
 }
 
@@ -240,23 +201,28 @@ func bench(arguments: [String]) throws {
     }
     print("pane-bench: \(count) working panes, a 0.5 s timer each on the main thread, \(Int(seconds)) s a run")
     print(line("the timers alone:", run(panes: count, seconds: min(seconds, 3)) { _ in }))
-    for everyCheck in [false, true] {
-        print(everyCheck ? "  an entry before every check:" : "  a working session's pace, an entry before about one check in seven:")
-        let panes = try BenchPanes(count: count)
-        defer { panes.remove() }
-        let inline = panes.ids.map(InlinePane.init)
-        let writer = BenchWriter(transcripts: panes.transcripts, everyTick: everyCheck)
-        writer.start()
-        let cost = run(panes: count, seconds: seconds) { index in inline[index].tick() }
-        writer.stop()
-        print(line("checks in the timer:", cost, ", \(inline.reduce(0) { $0 + $1.entriesRead }) checks read an entry"))
+    for everyLook in [false, true] {
+        print(everyLook ? "  an entry before every look:" : "  a working session's pace, an entry before about one look in seven:")
+        for away in [false, true] {
+            let panes = try BenchPanes(count: count)
+            defer { panes.remove() }
+            let watched = panes.ids.map(WatchedPane.init)
+            let writer = BenchWriter(transcripts: panes.transcripts, everyTick: everyLook)
+            writer.start()
+            let cost = run(panes: count, seconds: seconds) { index in
+                if away { Task { @MainActor in await watched[index].lookAway() } } else { watched[index].lookNow() }
+            }
+            writer.stop()
+            print(line(away ? "looks off the main thread:" : "looks in the timer:", cost, ", \(watched.reduce(0) { $0 + $1.entriesRead }) looks read an entry"))
+        }
     }
     let panes = try BenchPanes(count: 1)
     defer { panes.remove() }
-    let pane = InlinePane(id: panes.ids[0])
-    pane.tick()
+    let id = panes.ids[0]
+    var known = PaneFiles.look(at: id, knowing: PaneFiles.Known(), parts: WatchedPane.all).known
+    known.messageKnown = true
     var started = nanoseconds()
-    for _ in 0 ..< 2000 { pane.tick() }
+    for _ in 0 ..< 2000 { _ = PaneFiles.look(at: id, knowing: known, parts: WatchedPane.all) }
     let quiet = Double(nanoseconds() - started) / 1e3 / 2000
     var maker = EntryMaker(seed: 13)
     var reading: UInt64 = 0
@@ -265,10 +231,10 @@ func bench(arguments: [String]) throws {
         for _ in 0 ..< 300 {
             try? handle.write(contentsOf: maker.line())
             started = nanoseconds()
-            pane.tick()
+            known = PaneFiles.look(at: id, knowing: known, parts: WatchedPane.all).known
             reading += nanoseconds() - started
         }
         try? handle.close()
     }
-    print(String(format: "  one pane's checks: %.0f us with nothing changed, %.0f us after an entry", quiet, Double(reading) / 1e3 / 300))
+    print(String(format: "  one look, wherever it runs: %.0f us with nothing changed, %.0f us after an entry", quiet, Double(reading) / 1e3 / 300))
 }
