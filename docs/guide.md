@@ -158,11 +158,16 @@ database can't be found from where Varnick runs, and a restart waits while a bui
 
 ## Notices
 
-Varnick tells you when a Claude session needs a look, without a macOS notification, so nothing asks for a permission. When
+Varnick tells you when a Claude session needs a look. When
 a session's turn ends, stops on a permission dialog, a question, a plan to approve or an MCP request, or stops on an API
 error (a rate limit, say), the menu bar icon gets a dot (orange for a dialog or an error), a system sound plays (softer for
 a finished turn) and the menu lists the session at the top, newest first, with its Mac when it runs on another one and what
 happened. Choosing it shows that pane in its window.
+
+- **Banners.** In the installed Varnick app (not a copy run from a checkout), the same notice is also a macOS banner, grouped by session in
+  Notification Center. It names the session (and its Mac, when it is another) and says what the menu says, and nothing from the conversation. Clicking
+  it brings that session's pane up. macOS asks for permission at the first one, never at launch; Focus modes and System Settings › Notifications decide
+  whether it shows. Settings › **Notifications** › **Show banners** turns it off, and shows what macOS answered. A banner goes when its notice does.
 
 - **Not for what you are looking at.** Nothing is raised for the pane on screen when its window has the keyboard, nor
   for any pane while the session board shows. A notice is cleared when its pane comes on screen or closes, or when the

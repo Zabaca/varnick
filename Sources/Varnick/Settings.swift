@@ -352,6 +352,14 @@ final class Settings: ObservableObject {
     @Published var notifyError: Bool { didSet { defaults.set(notifyError, forKey: "notifyError") } }
     /// "Sends me a message" (option 04 of `phone-page-is-only-a-browser-tab`): the session itself told me something, through `notify` or Claude Code's PushNotification.
     @Published var notifyMessages: Bool { didSet { defaults.set(notifyMessages, forKey: "notifyMessages") } }
+    /// "Show banners" (option 03 of `sessions-finish-unnoticed`): a notice also gets a macOS banner, in the installed app only (`NoticeBanners`). On unless switched off: it is
+    /// all on this Mac, and macOS asks its own permission before the first one shows.
+    @Published var notifyBanners: Bool {
+        didSet {
+            defaults.set(notifyBanners, forKey: "notifyBanners")
+            if !notifyBanners { NoticeBanners.shared.withdrawAll() }
+        }
+    }
     var noticeSwitches: NoticeSwitches { NoticeSwitches(needsMe: notifyNeedsMe, done: notifyDone, error: notifyError, messages: notifyMessages) }
     /// Voice Varnick speaks in (an `AVSpeechSynthesisVoice` identifier); empty is the system voice.
     /// With an ElevenLabs voice chosen it is the fallback voice, spoken when ElevenLabs fails (ADR 0033).
@@ -578,6 +586,7 @@ final class Settings: ObservableObject {
         notifyDone = defaults.object(forKey: "notifyDone") as? Bool ?? true
         notifyError = defaults.object(forKey: "notifyError") as? Bool ?? true
         notifyMessages = defaults.object(forKey: "notifyMessages") as? Bool ?? true
+        notifyBanners = defaults.object(forKey: "notifyBanners") as? Bool ?? true
         voice = defaults.string(forKey: "voice") ?? ""
         elevenLabsVoice = defaults.string(forKey: "elevenLabsVoice") ?? ""
         elevenLabsVoices = defaults.data(forKey: "elevenLabsVoices")
@@ -928,6 +937,7 @@ struct SettingsView: View {
                                        detail: "The session tells you something itself, through its notify tool or Claude Code's own push notification (\"notify me when the tests pass\"). The louder sound and the orange dot; at most one alert a minute for a session, and the menu line shows the message's title. A turn that ends right after a message adds no second notice.") {
                                 Toggle("", isOn: $settings.notifyMessages).labelsHidden().toggleStyle(.switch).controlSize(.small)
                             }
+                            NoticeBannersRow(settings: settings)
                             Button("Phones and other devices that get these: Settings › Peers") { sectionID = SettingsSection.peers.rawValue }
                                 .buttonStyle(.link)
                                 .font(.system(size: 12))

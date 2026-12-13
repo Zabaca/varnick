@@ -38,7 +38,7 @@
   your Claude plan.
 - **Know when a session needs you.** When a turn ends, or a session stops on a permission dialog, a question or an API
   error, the menu bar icon gets a dot, a sound plays and the menu lists the session. The session board shows every tab
-  by what Claude is doing in it. No macOS notification permission is asked for.
+  by what Claude is doing in it. The installed app also posts a macOS banner for a session out of sight, asking permission at the first one (a switch in Settings turns it off).
 - **Find any session or page by describing it.** Every Claude Code session you've had is listed and searchable, by
   words, and by meaning once you download the 650 MB search model (only when you ask). So is a Chrome history archive on your Mac that outlives Chrome's own.
 - **Reach a session on another machine, or from your phone.** Pair your other Macs over SSH, or a headless x86_64 or aarch64
