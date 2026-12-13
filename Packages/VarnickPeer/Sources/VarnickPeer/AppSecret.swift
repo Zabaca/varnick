@@ -368,20 +368,175 @@ public enum AppSecret {
     /// It is made in this process (`SecItemAdd`), so the value is handed over whole, as bytes, and is in no argument and no other program's input; the status
     /// says whether the keychain took all of it. Nothing already there is touched until the new item exists: the new one is made aside
     /// (`keychainIncomingService`), the old one is moved aside (`keychainPreviousService`), the new one is given its name, and only then is the old one
-    /// deleted. A step that fails puts back what it moved, so a store that is refused leaves the item that was there as it was. A locked keychain is refused
-    /// and never asked to unlock: nothing here waits for a person.
+    /// deleted. A step that fails puts back what it moved and says so only when that worked: when the old one could not be put back, the line names where it
+    /// is kept. A locked keychain is refused and never asked to unlock: nothing here waits for a person.
+    ///
+    /// One store of a name runs at a time on this Mac, whichever process asks (a lock file for the name, `keychainLockPath`), and each begins by mending what
+    /// an earlier one that was ended between two steps left (`mendKeychain`).
     public static func storeInKeychain(name: String, value: String) -> Outcome {
-        keychainStore(name: name, value: value, keychainFile: nil, readableByThisProgram: false)
+        keychainStore(name: name, value: value, keychainFile: nil, readableByThisProgram: false, lockWait: keychainLockWait, betweenSteps: nil)
     }
 
     /// The same store into a keychain file, for `make check-secrets` alone, which works in a throwaway file it makes and deletes. `readableByThisProgram`
     /// makes an item this very program may read back with no question, so the check can compare what was stored with what was given; it exists only here,
-    /// where a file is named, and never for the login keychain.
-    public static func storeInKeychain(name: String, value: String, file: String, readableByThisProgram: Bool = false) -> Outcome {
-        keychainStore(name: name, value: value, keychainFile: file, readableByThisProgram: readableByThisProgram)
+    /// where a file is named, and never for the login keychain. `betweenSteps` is called after step 1, 2 and 3 of a replace, where the check does what
+    /// another writer or a crash would, and `lockWait` is how long the store waits for another of the same name.
+    public static func storeInKeychain(name: String, value: String, file: String, readableByThisProgram: Bool = false, lockWait: TimeInterval = keychainLockWait,
+                                       betweenSteps: ((Int) -> Void)? = nil) -> Outcome {
+        keychainStore(name: name, value: value, keychainFile: file, readableByThisProgram: readableByThisProgram, lockWait: lockWait, betweenSteps: betweenSteps)
     }
 
-    private static func keychainStore(name: String, value: String, keychainFile: String?, readableByThisProgram: Bool) -> Outcome {
+    /// How long a store waits for another store of the same name to end before it gives up.
+    public static let keychainLockWait: TimeInterval = 10
+
+    /// What `mendKeychain` did with the items an ended store left aside.
+    public struct Mended: Equatable, Sendable {
+        /// An item moved aside to be replaced was given its name back: nothing was under the name.
+        public var putBack = false
+        /// Items deleted: new ones that never took the name, and old ones whose replacement did.
+        public var deleted = 0
+        /// Whether everything that had to be done was done.
+        public var whole = true
+
+        public init(putBack: Bool = false, deleted: Int = 0, whole: Bool = true) {
+            self.putBack = putBack
+            self.deleted = deleted
+            self.whole = whole
+        }
+    }
+
+    /// The lock file for one name: in the keychain file's folder for a check, else in this user's own temporary folder, which is one folder for every
+    /// process of the user. It is empty and only ever locked.
+    public static func keychainLockPath(name: String, file: String? = nil) -> String {
+        if let file { return file + "." + name + ".lock" }
+        #if canImport(Darwin)
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        let folder = confstr(_CS_DARWIN_USER_TEMP_DIR, &buffer, buffer.count) > 0 ? String(cString: buffer) : NSTemporaryDirectory()
+        #else
+        let folder = NSTemporaryDirectory()
+        #endif
+        return (folder.hasSuffix("/") ? folder : folder + "/") + "varnick-secret." + name + ".lock"
+    }
+
+    /// Mends what a store of `name` that was ended between two steps left in a keychain file (the check's way in; a store does the same before its first
+    /// step). An item moved aside to be replaced is given its name back when nothing is under the name (the newest, when there are several); any other is
+    /// deleted, as is every new item that never took the name. No value is read, printed or logged: items are told apart by their names and dates alone.
+    public static func mendKeychain(name: String, file: String, lockWait: TimeInterval = keychainLockWait) -> Mended? {
+        #if os(macOS)
+        guard isName(name) else { return nil }
+        var asked: DarwinBoolean = true
+        SecKeychainGetUserInteractionAllowed(&asked)
+        SecKeychainSetUserInteractionAllowed(false)
+        defer { SecKeychainSetUserInteractionAllowed(asked.boolValue) }
+        var found: SecKeychain?
+        var state: SecKeychainStatus = 0
+        guard SecKeychainOpen(file, &found) == errSecSuccess, let keychain = found, SecKeychainGetStatus(keychain, &state) == errSecSuccess,
+              state & kSecUnlockStateStatus != 0, state & kSecWritePermStatus != 0, let lock = KeychainLock(path: keychainLockPath(name: name, file: file), wait: lockWait) else { return nil }
+        defer { lock.release() }
+        return KeychainItems(keychain: keychain, file: file, name: name).mend()
+        #else
+        return nil
+        #endif
+    }
+
+    #if os(macOS)
+    /// One name's lock, held from before a store's first look to after its last step: `flock` on the name's lock file, which two processes, and two threads
+    /// of one, cannot both hold. Nil when it could not be had within `wait`.
+    private final class KeychainLock {
+        private let descriptor: Int32
+
+        init?(path: String, wait: TimeInterval) {
+            descriptor = open(path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+            guard descriptor >= 0 else { return nil }
+            let until = Date().addingTimeInterval(wait)
+            while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+                guard Date() < until else {
+                    close(descriptor)
+                    return nil
+                }
+                usleep(20_000)
+            }
+        }
+
+        func release() {
+            flock(descriptor, LOCK_UN)
+            close(descriptor)
+        }
+    }
+
+    /// The items of one name in one keychain: the one under the name, and the ones a store keeps aside while it replaces it, whose accounts are the name, a
+    /// dot and a UUID. Everything here goes by attributes, which need no question; no item's data is ever read.
+    private struct KeychainItems {
+        let keychain: SecKeychain
+        /// The keychain's file when it is not the login keychain (a check's).
+        let file: String?
+        let name: String
+
+        func item(_ service: String, _ account: String) -> [CFString: Any] {
+            [kSecClass: kSecClassGenericPassword, kSecMatchSearchList: [keychain] as CFArray, kSecAttrService: service, kSecAttrAccount: account]
+        }
+
+        var place: [CFString: Any] { item(keychainService, name) }
+
+        func exists(_ query: [CFString: Any]) -> Bool {
+            var asking = query
+            asking[kSecReturnAttributes] = true
+            asking[kSecMatchLimit] = kSecMatchLimitOne
+            var out: CFTypeRef?
+            return SecItemCopyMatching(asking as CFDictionary, &out) == errSecSuccess
+        }
+
+        func move(_ from: [CFString: Any], service: String, account: String) -> OSStatus {
+            SecItemUpdate(from as CFDictionary, [kSecAttrService: service, kSecAttrAccount: account] as CFDictionary)
+        }
+
+        /// Deletes one item kept aside, and says whether it is gone. An item this program made trusts nobody and anything may delete it. One whose list of
+        /// readers was changed since (the user answered Always Allow to `security`), or that `security` made, is the listed program's to delete and not
+        /// this one's (measured: status -25244 with no question allowed), so `security` is asked to, by the item's names alone.
+        func remove(_ service: String, _ account: String) -> Bool {
+            let query = item(service, account)
+            if SecItemDelete(query as CFDictionary) == errSecSuccess { return true }
+            _ = AppSecret.launch("/usr/bin/security", ["delete-generic-password", "-s", service, "-a", account] + (file.map { [$0] } ?? []), input: "", directory: nil,
+                                 environment: nil, timeout: 10)
+            return !exists(query)
+        }
+
+        /// The accounts kept aside for this name under a service, newest first by when each was last moved. `a.b.<uuid>` is `a.b`'s, never `a`'s.
+        func aside(_ service: String) -> [String] {
+            let all: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecMatchSearchList: [keychain] as CFArray, kSecAttrService: service,
+                                        kSecReturnAttributes: true, kSecMatchLimit: kSecMatchLimitAll]
+            var out: CFTypeRef?
+            guard SecItemCopyMatching(all as CFDictionary, &out) == errSecSuccess, let found = out as? [[String: Any]] else { return [] }
+            let mine = found.compactMap { attributes -> (account: String, moved: Date)? in
+                guard let account = attributes[kSecAttrAccount as String] as? String, account.count == name.count + 37, account.hasPrefix(name + "."),
+                      UUID(uuidString: String(account.suffix(36))) != nil else { return nil }
+                return (account, attributes[kSecAttrModificationDate as String] as? Date ?? .distantPast)
+            }
+            return mine.sorted { $0.moved > $1.moved }.map(\.account)
+        }
+
+        /// What an ended store left, put right. Called with the name's lock held, so nothing here is another store's work in progress.
+        func mend() -> Mended {
+            var mended = Mended()
+            for account in aside(keychainIncomingService) {
+                if remove(keychainIncomingService, account) { mended.deleted += 1 } else { mended.whole = false }
+            }
+            for account in aside(keychainPreviousService) {
+                let kept = item(keychainPreviousService, account)
+                if !exists(place), !mended.putBack {
+                    if move(kept, service: keychainService, account: name) == errSecSuccess { mended.putBack = true } else { mended.whole = false }
+                } else if remove(keychainPreviousService, account) {
+                    mended.deleted += 1
+                } else {
+                    mended.whole = false
+                }
+            }
+            return mended
+        }
+    }
+    #endif
+
+    private static func keychainStore(name: String, value: String, keychainFile: String?, readableByThisProgram: Bool, lockWait: TimeInterval, betweenSteps: ((Int) -> Void)?) -> Outcome {
         #if os(macOS)
         let untouched = "Nothing was stored, and what was there before is as it was."
         guard isName(name) else { return Outcome(stored: false, line: "That is not a Keychain name. Nothing was stored.") }
@@ -415,36 +570,53 @@ public enum AppSecret {
         guard SecAccessCreate("Varnick secret: \(name)" as CFString, trusted as CFArray, &made) == errSecSuccess, let access = made else {
             return Outcome(stored: false, line: "The keychain did not take it. \(untouched)")
         }
-        func item(_ service: String, _ account: String) -> [CFString: Any] {
-            [kSecClass: kSecClassGenericPassword, kSecMatchSearchList: [keychain] as CFArray, kSecAttrService: service, kSecAttrAccount: account]
+
+        // One store of a name at a time, from here to the end: two panes storing the same name can't move each other's items.
+        guard let lock = KeychainLock(path: keychainLockPath(name: name, file: keychainFile), wait: lockWait) else {
+            return Outcome(stored: false, line: "Another store under this name is still running. \(untouched) Try again in a moment.")
         }
-        func move(_ from: [CFString: Any], service: String, account: String) -> OSStatus {
-            SecItemUpdate(from as CFDictionary, [kSecAttrService: service, kSecAttrAccount: account] as CFDictionary)
-        }
+        defer { lock.release() }
+        let items = KeychainItems(keychain: keychain, file: keychainFile, name: name)
+        // What a store that was ended between two steps left: an old item with no name gets it back before anything else is done.
+        _ = items.mend()
+
         let aside = name + "." + UUID().uuidString.lowercased()
-        let incoming = item(keychainIncomingService, aside), previous = item(keychainPreviousService, aside), place = item(keychainService, name)
+        let incoming = items.item(keychainIncomingService, aside), previous = items.item(keychainPreviousService, aside)
+        func dropIncoming() { _ = items.remove(keychainIncomingService, aside) }
 
         // 1. The new item, whole, aside. Nothing that was there has been touched yet.
         let added = SecItemAdd([kSecClass: kSecClassGenericPassword, kSecUseKeychain: keychain, kSecAttrService: keychainIncomingService, kSecAttrAccount: aside,
                                 kSecAttrLabel: "Varnick secret: \(name)", kSecAttrComment: "Stored by Varnick from a secret field.",
                                 kSecValueData: Data(value.utf8), kSecAttrAccess: access] as CFDictionary, nil)
         guard added == errSecSuccess else { return Outcome(stored: false, line: "The keychain did not take it (status \(added)). \(untouched)") }
-        // 2. The one already there steps aside, if there is one.
-        let moved = move(place, service: keychainPreviousService, account: aside)
+        betweenSteps?(1)
+        // 2. The one already there steps aside, if there is one now.
+        let moved = items.exists(items.place) ? items.move(items.place, service: keychainPreviousService, account: aside) : errSecItemNotFound
         guard moved == errSecSuccess || moved == errSecItemNotFound else {
-            SecItemDelete(incoming as CFDictionary)
+            dropIncoming()
             return Outcome(stored: false, line: "The keychain did not let the one already there be replaced (status \(moved)). \(untouched)")
         }
-        // 3. The new one takes the name.
-        let named = move(incoming, service: keychainService, account: name)
+        betweenSteps?(2)
+        // 3. The new one takes the name, which is looked at again first: something that does not keep to the lock may have taken it since step 2.
+        let named = items.exists(items.place) ? errSecDuplicateItem : items.move(incoming, service: keychainService, account: name)
         guard named == errSecSuccess else {
-            if moved == errSecSuccess { _ = move(previous, service: keychainService, account: name) }
-            SecItemDelete(incoming as CFDictionary)
+            dropIncoming()
+            guard moved == errSecSuccess else { return Outcome(stored: false, line: "The keychain did not take it (status \(named)). \(untouched)") }
+            // The old one goes back under its name, and the line says it is as it was only when it is.
+            let back = items.exists(items.place) ? errSecDuplicateItem : items.move(previous, service: keychainService, account: name)
+            guard back == errSecSuccess else {
+                return Outcome(stored: false, line: "The keychain did not take it (status \(named)). Nothing new was stored. What was there before could not be put back under its name (status \(back)): "
+                    + "it is kept in your keychain as \"\(aside)\" under \(keychainPreviousService). The next store under this name puts it back if the name is free, and deletes it if not.")
+            }
             return Outcome(stored: false, line: "The keychain did not take it (status \(named)). \(untouched)")
         }
+        betweenSteps?(3)
         // 4. Only now does the old one go.
-        if moved == errSecSuccess { SecItemDelete(previous as CFDictionary) }
-        return Outcome(stored: true, line: "Stored in your login keychain as \"\(name)\". macOS asks you before anything reads it back.")
+        let stored = "Stored in your login keychain as \"\(name)\". macOS asks you before anything reads it back."
+        if moved == errSecSuccess, !items.remove(keychainPreviousService, aside) {
+            return Outcome(stored: true, line: stored + " The one it replaced could not be deleted: it is kept as \"\(aside)\" under \(keychainPreviousService), and can be deleted in Keychain Access.")
+        }
+        return Outcome(stored: true, line: stored)
         #else
         return Outcome(stored: false, line: "The Keychain is a Mac's. Nothing was stored.")
         #endif
