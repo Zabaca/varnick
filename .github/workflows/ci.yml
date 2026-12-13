@@ -1,0 +1,107 @@
+# The checks that need no app build and no user's Mac: the Bun tests (Phone page server and scripts), the pure Swift checks of
+# Packages/VarnickPeer (`make check-peer`) on a macOS runner, and the headless relay built on Linux the way scripts/remote/install-peer.sh
+# builds it on a host. Each job runs only when its own files change; a change to anything else (docs, the app's Sources) starts nothing.
+# The app itself is still checked by `make build` before a merge (CLAUDE.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - PhonePage/**
+      - scripts/**
+      - apps/**
+      - Packages/VarnickPeer/**
+      - Makefile
+      - .github/workflows/ci.yml
+  pull_request:
+    paths:
+      - PhonePage/**
+      - scripts/**
+      - apps/**
+      - Packages/VarnickPeer/**
+      - Makefile
+      - .github/workflows/ci.yml
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      bun: ${{ steps.filter.outputs.bun }}
+      peer: ${{ steps.filter.outputs.peer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            bun:
+              - PhonePage/**
+              - scripts/**
+              - apps/**
+              - .github/workflows/ci.yml
+            peer:
+              - Packages/VarnickPeer/**
+              - Makefile
+              - .github/workflows/ci.yml
+
+  # Linux is enough: the tests run the Phone page's server and the scripts on Bun alone (a headless host runs the same server).
+  bun:
+    needs: changes
+    if: needs.changes.outputs.bun == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.3.14 # BUN_VERSION in the Makefile
+      # scripts/scratch-kit.test.ts serves pages through Scratch's Vite (`make check-scratch-kit`).
+      - run: bun install --frozen-lockfile
+        working-directory: apps/scratch
+      # scripts/kit-markup-bar.test.ts measures the markup bar in a headless Chromium found in Playwright's cache, and skips without one.
+      - run: bunx playwright@1.66.0 install --only-shell chromium
+      - run: bun scripts/check-kit.ts
+      - run: bun test PhonePage
+      - run: bun test scripts
+
+  # `make check-peer`: the package's pure seams over tables of cases. Built once first, so each check's `swift run` only links.
+  peer-checks:
+    needs: changes
+    if: needs.changes.outputs.peer == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: swift --version
+      - run: swift build --package-path Packages/VarnickPeer
+      - run: make check-peer
+
+  # The headless relay on both architectures it ships for, with the current Swift (what swiftly installs on a host) and the installer's
+  # flags: a static stdlib and the native build system. Every product of the package is built, as the installer does.
+  relay:
+    needs: changes
+    if: needs.changes.outputs.peer == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    container: swift:6.4
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: swift --version
+      - run: swift build -c release --static-swift-stdlib --build-system native
+        working-directory: Packages/VarnickPeer
+      # The installer's STATIC check: no Swift runtime library is linked dynamically.
+      - run: "! ldd .build/release/varnick-peer | grep -i swift"
+        working-directory: Packages/VarnickPeer

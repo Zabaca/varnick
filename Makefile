@@ -122,7 +122,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps cutover-check check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-tree-zmx leftovers
+.PHONY: build build-steps cutover-check check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog cutover-confirm run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-tree-zmx leftovers
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -369,6 +369,11 @@ check-move:
 # of the check named zmx, ended as `Zmx.kill` ends a pane's, and what an ended pane left running (`Leftovers`; option 03), named for a zmx folder of the check's own. No Varnick, no zmx and no network; it signals only processes it started. Built the same way as check-slots.
 check-tree:
 	@swift run --package-path Packages/VarnickPeer tree-check
+
+# Every check above that needs no `make build`, no zmx and no network: the package's pure seams, in one target. CI runs it on a macOS runner
+# (.github/workflows/ci.yml), which builds the package first so each `swift run` only links. A new check of that kind is added here too.
+PEER_CHECKS := check-slots check-runs check-voice check-open check-messages check-watches check-load check-cookies check-engine check-titles check-transcripts check-update check-first-run check-windows check-move check-tree
+check-peer: $(PEER_CHECKS)
 
 # The same through zmx itself: a pane's zmx session per way of ending one (`Zmx.killNow`, `endConfirmed`, `endConfirmed(all:)`, `kill`), its program the same tree, in a throwaway
 # zmx folder (`VARNICK_ZMX_DIR`), never the user's zmx sessions. After `make build`, whose zmx it links beside the check for the run (`Zmx.binary` looks nowhere else) and removes
