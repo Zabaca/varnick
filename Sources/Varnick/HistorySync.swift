@@ -1246,6 +1246,13 @@ enum HistorySync {
         }
         try db.transaction {
             try db.exec("CREATE TEMP TABLE IF NOT EXISTS current_keys (key TEXT PRIMARY KEY); DELETE FROM current_keys")
+            // Only rows that changed are written: a refresh runs whenever one session's prompt or one page changes, and rewriting all
+            // ~10k rows with their vectors put ~30 MB into the WAL each minute (macOS's disk-writes report, 2026-12-08).
+            var searchText: [String: (id: Int64, text: [String])] = [:]
+            for row in try db.rows("SELECT favorite_key, id, title, description, tags FROM favorites") {
+                guard let key = row[0] as? String, let id = row[1] as? Int64 else { continue }
+                searchText[key] = (id, row[2...4].map { $0 as? String ?? "" })
+            }
             func write(key favoriteKey: String, source: String, url: String, title: String, description: String, tags: String,
                        shown: String?, embedding: Data?, visits: Int64, last: String?, host: String? = nil) throws {
                 try db.run("""
@@ -1255,11 +1262,18 @@ enum HistorySync {
                       description = excluded.description, tags = excluded.tags, created_at = excluded.created_at,
                       embedding = excluded.embedding, visit_count = excluded.visit_count, last_visit = excluded.last_visit,
                       host = excluded.host
+                    WHERE source IS NOT excluded.source OR url IS NOT excluded.url OR title IS NOT excluded.title
+                      OR description IS NOT excluded.description OR tags IS NOT excluded.tags OR created_at IS NOT excluded.created_at
+                      OR embedding IS NOT excluded.embedding OR visit_count IS NOT excluded.visit_count
+                      OR last_visit IS NOT excluded.last_visit OR host IS NOT excluded.host
                     """, [favoriteKey, source, url, title, description, tags, shown, embedding, visits, last, host])
-                let id = try db.rows("SELECT id FROM favorites WHERE favorite_key = ?", [favoriteKey])[0][0] as! Int64
-                try db.run("DELETE FROM favorites_fts WHERE rowid = ?", [id])
-                try db.run("INSERT INTO favorites_fts(rowid, title, description, tags) VALUES (?,?,?,?)",
-                           [id, title, description, tags])
+                let held = searchText.removeValue(forKey: favoriteKey)
+                if held?.text != [title, description, tags] {
+                    let id = try held?.id ?? db.rows("SELECT id FROM favorites WHERE favorite_key = ?", [favoriteKey])[0][0] as! Int64
+                    try db.run("DELETE FROM favorites_fts WHERE rowid = ?", [id])
+                    try db.run("INSERT INTO favorites_fts(rowid, title, description, tags) VALUES (?,?,?,?)",
+                               [id, title, description, tags])
+                }
                 try db.run("INSERT OR IGNORE INTO current_keys (key) VALUES (?)", [favoriteKey])
             }
             for (key, g) in groups {
@@ -1492,12 +1506,12 @@ enum HistorySync {
                 group.addTask { (peer.id, .pages, await PeerManager.shared.send(pagesRequest, to: peer.id, timeout: peerPullTimeout)) }
             }
             for await (id, op, result) in group {
+                let what = "\(manager.name(of: id))'s \(op == .pages ? "pages" : "sessions")"
                 guard case .success(let reply) = result else {
-                    if case .failure(let refusal) = result {
-                        NSLog("Varnick: couldn't read \(manager.name(of: id))'s \(op == .pages ? "pages" : "sessions"): \(refusal.message)")
-                    }
+                    if case .failure(let refusal) = result { notePeerRead(failure: refusal.message, of: id, op, what) }
                     continue
                 }
+                notePeerRead(failure: nil, of: id, op, what)
                 if op == .pages {
                     if let cursor = reply.cursor {
                         pageAnswers.append(PagesPull(peer: id, name: manager.name(of: id), full: cursors[id] == nil, pages: reply.pages ?? [],
@@ -1525,6 +1539,25 @@ enum HistorySync {
             for id in incomplete { readInFull.remove(id) }
         } catch {
             NSLog("Varnick: keeping the paired Macs' sessions failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// The failed reads of each paired Mac, by Mac and request (`FailureRuns`).
+    @MainActor private static var peerReadFailures = FailureRuns()
+
+    /// Logs a failed read when a run of them begins for that Mac and request, and the first good read after with their count: a Mac that is
+    /// asleep or away fails every minute, which wrote the same two lines a minute into the log for days.
+    @MainActor
+    private static func notePeerRead(failure: String?, of peer: String, _ op: PeerOp, _ what: String) {
+        let key = peer + " " + op.rawValue
+        guard let failure else {
+            if let run = peerReadFailures.succeeded(key) {
+                NSLog("Varnick: read " + FailureRuns.endLine(what, count: run.count, message: run.message))
+            }
+            return
+        }
+        if peerReadFailures.failed(key, failure) {
+            NSLog("Varnick: couldn't read \(what): \(failure) (not logged again until a read succeeds)")
         }
     }
 
@@ -1646,9 +1679,12 @@ enum HistorySync {
         let bytes = answer.pages.reduce(0) { $0 + $1.url.utf8.count + $1.title.utf8.count + $1.profiles.utf8.count + 80 }
             + answer.terms.reduce(0) { $0 + $1.url.utf8.count + $1.term.utf8.count + 50 }
             + answer.descriptions.reduce(0) { $0 + $1.url.utf8.count + $1.description.utf8.count + 40 }
-        NSLog("Varnick: \(answer.name)'s pages, \(answer.full ? "full read" : "from the cursor"): \(answer.pages.count) pages, "
-              + "\(answer.terms.count) search terms, \(answer.descriptions.count) descriptions, about \(bytes) bytes"
-              + (answer.more ? ", more to come" : ""))
+        // A reply with nothing in it comes every minute from each Mac with nothing new, so it isn't logged.
+        if bytes > 0 || answer.more {
+            NSLog("Varnick: \(answer.name)'s pages, \(answer.full ? "full read" : "from the cursor"): \(answer.pages.count) pages, "
+                  + "\(answer.terms.count) search terms, \(answer.descriptions.count) descriptions, about \(bytes) bytes"
+                  + (answer.more ? ", more to come" : ""))
+        }
         var cursor: PeerPagesCursor? = answer.cursor
         if !answer.more {
             func held(_ table: String) throws -> Int64 {

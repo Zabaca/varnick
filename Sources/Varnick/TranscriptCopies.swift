@@ -8,8 +8,8 @@ import VarnickPeer
 @MainActor
 enum TranscriptCopies {
     private static let timeout: TimeInterval = 15
-    /// Each Mac's last failure, so one is logged when it begins and again only when it changes, not every minute.
-    private static var failures: [String: String] = [:]
+    /// Each Mac's run of failed copies, logged when it begins and when a copy succeeds again (`FailureRuns`), not every minute.
+    private static var failures = FailureRuns()
 
     static func pull() async {
         let manager = PeerManager.shared
@@ -20,7 +20,7 @@ enum TranscriptCopies {
             return true
         }
         let named = paired.map { (id: $0.id, name: $0.name) }
-        failures = failures.filter { failure in asked.contains { $0.id == failure.key } }
+        failures.keep { key in asked.contains { $0.id == key } }
         let (folders, held) = await Task.detached(priority: .utility) { () -> ([String: URL], [String: [String: Int64]]) in
             let folders = TranscriptFolders.reconcile(Transcript.directory, peers: named)
             return (folders, folders.mapValues(TranscriptFolders.held(in:)))
@@ -48,14 +48,16 @@ enum TranscriptCopies {
         }
     }
 
-    /// Logs a failure (never any transcript text) when it is new for the Mac; a good pull clears it.
+    /// Logs a failure (never any transcript text) when a run of them begins for the Mac; a good pull ends the run with its count.
     private static func note(_ failure: String?, for peer: Peer) {
         guard let failure else {
-            failures[peer.id] = nil
+            if let run = failures.succeeded(peer.id) {
+                NSLog("Varnick: copied " + FailureRuns.endLine("\(peer.name)'s transcripts", count: run.count, message: run.message))
+            }
             return
         }
-        guard failures[peer.id] != failure else { return }
-        failures[peer.id] = failure
-        NSLog("Varnick: couldn't copy \(peer.name)'s transcripts: \(failure)")
+        if failures.failed(peer.id, failure) {
+            NSLog("Varnick: couldn't copy \(peer.name)'s transcripts: \(failure) (not logged again until a copy succeeds)")
+        }
     }
 }

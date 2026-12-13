@@ -40,7 +40,8 @@ open it? Choose **Open**. Each release also carries `Varnick.zip`, the same app 
    with a sentence of Varnick's saying why. With no paired Macs and no Browser pane restored at a local address, Varnick makes no such request at launch, so nothing asks then.
 3. Settings › **Open at login** (off until you turn it on) starts Varnick with your Mac through Login Items.
    Remove it there or in System Settings.
-4. The app writes its log to `~/Library/Logs/Varnick.log`, and keeps its state in
+4. The app writes its log to `~/Library/Logs/Varnick.log` (past 10 MB it becomes `Varnick.1.log`, and three older
+   files are kept), and keeps its state in
    `~/Library/Application Support/Varnick`. One Varnick runs per account: a second one says where the
    first runs from and quits.
 

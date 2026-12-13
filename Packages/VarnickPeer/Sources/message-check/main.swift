@@ -232,6 +232,28 @@ MessageQueue.writeMark(for: watchPane)
 MessageQueue.clear(for: watchPane)
 expect("clearing takes all three marks", !MessageQueue.receivesWatchEvents(watchPane) && !FileManager.default.fileExists(atPath: MessageQueue.watchMarkFile(for: watchPane).path))
 
+// The beat dates the marks without rewriting them, and writes again only a mark that is gone.
+let beatPane = UUID()
+MessageQueue.writeMark(for: beatPane)
+let beatFiles = [MessageQueue.markFile(for: beatPane), MessageQueue.appMarkFile(for: beatPane), MessageQueue.watchMarkFile(for: beatPane)]
+func inode(_ file: URL) -> Int? { (try? FileManager.default.attributesOfItem(atPath: file.path))?[.systemFileNumber] as? Int }
+let beforeBeat = beatFiles.map(inode)
+for file in beatFiles { try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-60)], ofItemAtPath: file.path) }
+expect("stale marks before the beat mean none of the three", !MessageQueue.receives(beatPane) && !MessageQueue.receivesAppMessages(beatPane) && !MessageQueue.receivesWatchEvents(beatPane))
+MessageQueue.refreshMark(for: beatPane)
+expect("the beat makes all three fresh again", MessageQueue.receives(beatPane) && MessageQueue.receivesAppMessages(beatPane) && MessageQueue.receivesWatchEvents(beatPane))
+expect("the beat rewrites no mark: each is the same file", beatFiles.map(inode) == beforeBeat, "\(beforeBeat) then \(beatFiles.map(inode))")
+expect("the beat keeps the marks' form", beatFiles.allSatisfy { (try? String(contentsOf: $0, encoding: .utf8)) == "\(getpid())\n" })
+try FileManager.default.removeItem(at: MessageQueue.appMarkFile(for: beatPane))
+MessageQueue.refreshMark(for: beatPane)
+expect("a mark that is gone is written again at the beat", MessageQueue.receivesAppMessages(beatPane)
+       && (try? String(contentsOf: MessageQueue.appMarkFile(for: beatPane), encoding: .utf8)) == "\(getpid())\n")
+MessageQueue.writeMark(for: beatPane, pid: 2_000_000_000)
+MessageQueue.refreshMark(for: beatPane)
+expect("a mark naming another process is written again with this one's", MessageQueue.receives(beatPane)
+       && beatFiles.allSatisfy { (try? String(contentsOf: $0, encoding: .utf8)) == "\(getpid())\n" })
+MessageQueue.clear(for: beatPane)
+
 // What the receiver sees: the text with four attributes, only for an app's message.
 let appMessage = SessionMessage.Queued(from: "s7", fromProject: "croft", text: "go ahead and push", fromApp: "Scratch", kind: .user)
 expect("an app's message carries four attributes: from, from_project, from_app and as",

@@ -1494,8 +1494,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--search-eval") {
 // Every mode above has exited. In Varnick.app, standard output and error go to the log first, so every line below lands there; only
 // here, since the relay, the MCP server and the command-line modes above write their reply to standard output. The log lives in
 // `~/Library/Logs`, outside the support folder the migration makes.
+let appLog = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Varnick.log")
 if ResourceFolder.current.inBundle {
-    InstalledApp.redirectOutput(to: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Varnick.log"))
+    InstalledApp.redirectOutput(to: appLog)
     // A translocated app runs from a temporary path, and one off a disk image from a volume, that are gone at the next launch: offer
     // the move before the peer link or the Phone page can point at either.
     if let executable = Bundle.main.executableURL,
@@ -1520,6 +1521,11 @@ if let refusal = AccountLock.refusal(AccountLock.acquire(
     executable: Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? CommandLine.arguments[0])) {
     stopStart(refusal)
 }
+
+// The log is turned over past its size at the start, once this Varnick holds the lock, and each hour (`LogRotation`), when it is this Varnick's
+// standard error: the app's own redirect above, or launchd's for a checkout. One started from a terminal leaves it alone.
+LogRotation.rotateStandardError(appLog)
+Timer.scheduledTimer(withTimeInterval: LogRotation.interval, repeats: true) { _ in LogRotation.rotateStandardError(appLog) }
 
 MainActor.assumeIsolated {
     let app = VarnickApplication.shared
