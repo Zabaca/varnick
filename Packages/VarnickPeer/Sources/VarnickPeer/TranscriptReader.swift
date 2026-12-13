@@ -324,10 +324,14 @@ extension TranscriptReader {
     /// renamed entry type finds nothing, with no error. Off the main thread only (`PaneFiles.found`): the longer reads are megabytes.
     /// `onRead` is told the size of each read the file takes, the tail's first: what a check counts to show the search reads each byte once.
     public static func tailFacts(path: String, onRead: ((Int) -> Void)? = nil) -> (customTitle: String?, hasClaudeTitle: Bool, context: ContextUse?)? {
-        guard let (tail, start) = readTailAt(path) else { return nil }
+        // One handle for the tail and every step further back: a transcript replaced meanwhile is never read half from one file and half from another.
+        guard let handle = FileHandle(forReadingAtPath: path), let end = try? handle.seekToEnd() else { return nil }
+        defer { try? handle.close() }
+        let start = end > UInt64(tailSize) ? end - UInt64(tailSize) : 0
+        guard let (tail, mid) = read(handle, from: start, to: end) else { return nil }
         onRead?(tail.count)
-        return (customTitle(tail: tail, startsMidLine: start > 0), hasClaudeTitle(tail: tail, startsMidLine: start > 0),
-                context(path: path, firstTail: tail, firstStart: start, onRead: onRead))
+        return (customTitle(tail: tail, startsMidLine: mid), hasClaudeTitle(tail: tail, startsMidLine: mid),
+                context(handle: handle, firstTail: tail, firstStart: start, firstMidLine: mid, onRead: onRead))
     }
 
     /// How far back a search for the last reply or compaction goes: Claude Code writes 100 KB to 3 MB of attachments and the summary right after a
@@ -337,23 +341,23 @@ extension TranscriptReader {
     /// `context(tail:)` of the 64 KB tail, then of the bytes before it while it finds neither a reply nor a compaction, up to the last of
     /// `contextSearchSizes` back from the tail's end. A transcript that has neither that far back leaves the pane's context as it was.
     /// Each step reads only what the steps before did not: they found nothing, so what they saw changes nothing. The line a step cuts in two is read whole by joining the
-    /// piece the step before left (`carry`: the first line of what it read, which it did not look at). `firstStart` is where in the file the tail began.
-    static func context(path: String, firstTail: Data, firstStart: UInt64, onRead: ((Int) -> Void)? = nil) -> ContextUse? {
-        if let found = context(tail: firstTail, startsMidLine: firstStart > 0) { return found }
-        guard firstStart > 0, let handle = FileHandle(forReadingAtPath: path) else { return nil }
-        defer { try? handle.close() }
+    /// piece the step before left (`carry`: the first line of what it read, which it did not look at; none when that read began at a line's start, and so looked at all of it).
+    /// `firstStart` is where in the file the tail began, `firstMidLine` whether that was inside a line.
+    static func context(handle: FileHandle, firstTail: Data, firstStart: UInt64, firstMidLine: Bool, onRead: ((Int) -> Void)? = nil) -> ContextUse? {
+        if let found = context(tail: firstTail, startsMidLine: firstMidLine) { return found }
+        guard firstStart > 0 else { return nil }
         let end = firstStart + UInt64(firstTail.count)
         var from = firstStart
-        var carry = firstTail.prefix { $0 != 0x0A }
+        var carry = firstMidLine ? Data(firstTail.prefix { $0 != 0x0A }) : Data()
         for size in contextSearchSizes {
             let start = end > UInt64(size) ? end - UInt64(size) : 0
             guard start < from else { continue }
-            guard (try? handle.seek(toOffset: start)) != nil, let earlier = try? handle.read(upToCount: Int(from - start)) else { return nil }
+            guard let (earlier, mid) = read(handle, from: start, to: from) else { return nil }
             onRead?(earlier.count)
             let chunk = earlier + carry
-            if let found = context(tail: chunk, startsMidLine: start > 0) { return found }
+            if let found = context(tail: chunk, startsMidLine: mid) { return found }
             if start == 0 { return nil }
-            carry = chunk.prefix { $0 != 0x0A }
+            carry = mid ? Data(chunk.prefix { $0 != 0x0A }) : Data()
             from = start
         }
         return nil
@@ -404,24 +408,28 @@ extension TranscriptReader {
                 lines.append(tail[tail.startIndex + start ..< tail.startIndex + start + line.count])
             }
         }
-        if startsMidLine, !lines.isEmpty { lines.removeFirst() }
+        // The first line is cut unless the read begins with the newline that ended it: then there is no piece of it, and the next line is whole.
+        if startsMidLine, tail.first != 0x0A, !lines.isEmpty { lines.removeFirst() }
         return lines
     }
 
     /// The last `bytes` (64 KB) of the file, and whether it starts in the middle of a line.
     private static func readTail(_ path: String, size bytes: Int = tailSize) -> (Data, startsMidLine: Bool)? {
-        readTailAt(path, size: bytes).map { ($0.0, $0.start > 0) }
-    }
-
-    /// The same, with where in the file the bytes began, which the search further back goes on from (`context(path:firstTail:firstStart:)`).
-    private static func readTailAt(_ path: String, size bytes: Int = tailSize) -> (Data, start: UInt64)? {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd() else { return nil }
-        let start = size > UInt64(bytes) ? size - UInt64(bytes) : 0
-        guard (try? handle.seek(toOffset: start)) != nil,
-              let tail = try? handle.read(upToCount: bytes) else { return nil }
-        return (tail, start)
+        return read(handle, from: size > UInt64(bytes) ? size - UInt64(bytes) : 0, to: size).map { ($0.0, $0.midLine) }
+    }
+
+    /// The bytes `start` to `end` of an open file, and whether they begin inside a line. The byte before `start` is looked at too: when it is a newline the first line is whole
+    /// and kept, where a read cut anywhere else drops its first (partial) line (`lines(of:startsMidLine:)`).
+    private static func read(_ handle: FileHandle, from start: UInt64, to end: UInt64) -> (Data, midLine: Bool)? {
+        let before: UInt64 = start > 0 ? 1 : 0
+        guard end >= start, (try? handle.seek(toOffset: start - before)) != nil,
+              let data = try? handle.read(upToCount: Int(end - start + before)) else { return nil }
+        guard before == 1 else { return (data, false) }
+        guard let first = data.first else { return (Data(), true) }
+        return (Data(data.dropFirst()), first != 0x0A)
     }
 
     /// The text of the last assistant message in the last 64 KB of the transcript that is dated no earlier than `since`: the answer of a voice

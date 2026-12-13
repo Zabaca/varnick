@@ -440,6 +440,22 @@ expect("a reply in the tail reads the tail alone", read.use?.tokens == 90_006 &&
 read = reads(reply(read: 150_000, at: later()) + boundary + attachments(kilobytes: 3 * 1024) + summary)
 expect("a line cut by a step's edge is read whole: the compaction 3 MB back is found", read.use?.compactedAt == 150_000 && read.use?.tokens == nil, "\(read.sizes) \(String(describing: read.use))")
 
+// A read that begins right at a line, or on the newline that ends the one before it, keeps that line: the reply there is the newest, and an older one is not the count.
+/// A user entry of exactly `bytes` bytes with its newline, which says nothing of context.
+func filler(bytes: Int) -> String {
+    let frame = #"{"type":"user","x":""}"# + "\n"
+    return #"{"type":"user","x":""# + String(repeating: "c", count: max(0, bytes - frame.utf8.count)) + #""}"# + "\n"
+}
+let newest = reply(read: 90_000, at: later())
+for (name, window) in [("the tail", 64 * 1024), ("the first step", 256 * 1024), ("the second step", mebibyte), ("the third step", 4 * mebibyte)] {
+    for (edge, extra) in [("on the newline before it", 1), ("at its first byte", 0), ("one byte into the line before it", 2)] {
+        // The file's last `window` bytes begin `extra` bytes before the newest reply's line: with 1, on the newline that ends the line before it.
+        let text = reply(read: 10_000, at: later()) + filler(bytes: 10_000) + newest + filler(bytes: window - newest.utf8.count - extra)
+        let found = reads(text)
+        expect("a read of \(name) that begins \(edge) of the newest reply finds it, not the one before", found.use?.tokens == 90_006, "\(String(describing: found.use?.tokens)) \(found.sizes)")
+    }
+}
+
 // What is shown.
 expect("a 5.x model shows its tokens, not a share of 1M", ContextUse(model: "claude-opus-5-5", tokens: 312_000).text == "Opus 5.5 · 312k" && ContextUse(model: "claude-opus-5-5", tokens: 312_000).fraction == nil)
 expect("and never warms", !ContextUse(model: "claude-opus-5-5", tokens: 990_000).isNearFull && !ContextUse(model: "claude-sonnet-5-5[1m]", tokens: 990_000).isNearFull)
