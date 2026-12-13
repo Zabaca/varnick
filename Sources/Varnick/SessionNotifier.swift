@@ -217,15 +217,17 @@ final class SessionNotifier: ObservableObject {
     /// notice (or a run's) gets one; a paired Mac's ask, a deletion, a watch and a recording keep to the menu.
     private func banner(_ kind: NoticeKind, for id: UUID, quiet: Bool) {
         guard NoticeBanners.available, let model else { return }
-        let title: String, host: String?, shown: Bool
+        let title: String?, host: String?, shown: Bool
+        var project: String?
         if let pane = model.claudePane(id) {
-            (title, host, shown) = (pane.label, pane.hostName, model.isOnScreen(pane))
+            (title, host, shown) = (pane.bannerName, pane.hostName, model.isOnScreen(pane))
+            project = NoticeBanner.projectName(directory: pane.record.directory, home: NSHomeDirectory())
         } else if let run = model.endedRun(id) {
             (title, host, shown) = (run.automation.name, nil, false)
         } else {
             return
         }
-        NoticeBanners.shared.post(NoticeBanner.content(sessionTitle: title, host: host, line: kind.text, pane: id), pane: id, paneShown: shown, quiet: quiet) { [weak self] in
+        NoticeBanners.shared.post(NoticeBanner.content(sessionTitle: title, project: project, host: host, line: kind.text, pane: id), pane: id, paneShown: shown, quiet: quiet) { [weak self] in
             self?.notices.contains { $0.id == id } == true
         }
     }

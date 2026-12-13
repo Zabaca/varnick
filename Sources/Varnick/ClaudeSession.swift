@@ -1738,6 +1738,13 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         return prompt.isEmpty ? "New session" : prompt
     }
 
+    /// The pane's name for a macOS banner, which a lock screen may show: its label, but never the first prompt or a cut of it (the label's last fallback, and what an older build saved as a
+    /// title), which can hold a path or a secret. Nil then, and `NoticeBanner.content` names the session neutrally.
+    var bannerName: String? {
+        let name = label
+        return NoticeBanner.isPromptText(name, prompt: prompt) ? nil : name
+    }
+
     /// A run nobody had opened is shown or taken over: its tab is an ordinary one from now on (`LauncherModel.runOpened`).
     func markRunOpened() {
         record.runUnopened = nil

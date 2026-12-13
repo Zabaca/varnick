@@ -58,3 +58,9 @@ Option 01's notices, rules and Settings switches stand unchanged. Option 02's ba
 ## Comments
 
 **2026-10-17, at the user's ask.** The notice switches moved from Settings › Claude to their own Settings › Notifications section. Where this option says Settings › Claude, read Settings › Notifications.
+
+**2026-12-13, what was built (PR 12 and its follow-up) and where it differs from option 02, which this option adopts.**
+- **The banner is silent, and Varnick's own sound still plays.** Option 02 has the system's sound on the banner and Varnick's own off while banners are allowed. Built the other way: Varnick's sound (`NoticeKind.soundName`) plays as it did, and the banner carries none. Why: whether a banner was allowed is known only after an asynchronous answer from macOS, so Varnick's sound could not be held back for it without a notice that is silent for a moment, and a Mac with banners off, a Focus on or the permission refused would lose the sound the user had. The cost: a Focus mode silences the banner but not Varnick's sound, as before.
+- **A click on a banner whose pane has closed shows Varnick as it is,** not the session board. A click that arrives before the launch has made the model waits for the end of the launch and then does the same.
+- **The title never shows the first prompt.** Option 02's title is the session's title as the board shows it, which falls back to the first prompt for a session with no name of its own. A banner can reach a lock screen, so such a session is "Claude session" (with its project's folder name), never a prompt.
+- **A banner's click asks for no permission and sends nothing;** the permission is asked at the first banner, never at launch.

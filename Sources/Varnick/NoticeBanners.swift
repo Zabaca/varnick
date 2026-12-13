@@ -10,8 +10,8 @@ import VarnickPeer
 final class NoticeBanners: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NoticeBanners()
 
-    /// Whether this process may use the notification center at all: it runs from an app bundle.
-    static var available: Bool { ResourceFolder.current.inBundle }
+    /// Whether this process may use the notification center at all: it runs from an app bundle (its executable in one, and the main bundle itself a `.app`).
+    static var available: Bool { ResourceFolder.current.inBundle && Bundle.main.bundleURL.pathExtension == "app" }
 
     /// A click on a banner: the pane to show (`AppDelegate.openBannerPane`), nil when the banner carried none.
     var onClick: ((UUID?) -> Void)?
