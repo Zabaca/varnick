@@ -45,11 +45,14 @@ enum ProblemReporting {
         return names.filter { !$0.isEmpty }
     }
 
-    /// At launch, once: the newest crash report of Varnick's own that was not offered before (`CrashSummary.unseen`) is read off the main thread, summarised, and put to the
-    /// user in full. Nothing is read when the setting is off, and a report is never offered twice whatever the answer: the date offered through is stored first. Nothing leaves
-    /// the Mac here; the browser opens only on the button.
+    /// At launch, once: the newest crash report of Varnick's own written since the last launch and not offered before (`CrashSummary.unseen`) is read off the main thread,
+    /// summarised, and put to the user in full. Nothing is read when the setting is off, and a report is not offered twice whatever the answer: the date offered through is stored
+    /// first (a later crash rewrites the report and is offered again). This launch's time is stored either way, so a report from before it is never offered later, by turning the
+    /// setting on. Nothing leaves the Mac here; the browser opens only on the button.
     static func offerLastCrash() {
         let settings = Settings.shared
+        let lastLaunch = settings.lastLaunchAt
+        settings.lastLaunchAt = Date()
         guard settings.offerCrashReports else { return }
         let offeredThrough = settings.crashOfferedThrough
         let folder = reportsFolder
@@ -63,7 +66,7 @@ enum ProblemReporting {
                     guard let modified = try? url.resourceValues(forKeys: Set(keys)).contentModificationDate else { return nil }
                     return (CrashSummary.Found(name: url.lastPathComponent, modified: modified), url)
                 }
-                guard let pick = CrashSummary.unseen(in: files.map(\.0), offeredThrough: offeredThrough, now: Date()),
+                guard let pick = CrashSummary.unseen(in: files.map(\.0), offeredThrough: offeredThrough, lastLaunch: lastLaunch, now: Date()),
                       let url = files.first(where: { $0.0 == pick })?.1 else { return nil }
                 // Past the size a report has (a few hundred KB) is not one of macOS's.
                 guard (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map({ $0 <= 8_000_000 }) ?? false,

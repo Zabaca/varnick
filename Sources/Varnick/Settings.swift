@@ -370,10 +370,16 @@ final class Settings: ObservableObject {
     /// "Offer to report a crash" (vn-report): at the launch after a crash, Varnick offers to open a prefilled GitHub issue with a summary of macOS's crash report, shown in full first.
     /// On unless switched off, since it reads one local file and sends nothing: only the button opens a page, in the browser. Never an automatic report.
     @Published var offerCrashReports: Bool { didSet { defaults.set(offerCrashReports, forKey: "offerCrashReports") } }
-    /// The modification date of the newest crash report already offered (or found unreadable), so a report is offered once; nil before any.
+    /// The modification date of the newest crash report already offered (or found unreadable), so a report is offered once until a later crash rewrites it; nil before any.
     var crashOfferedThrough: Date? {
         get { (defaults.object(forKey: "crashOfferedThrough") as? Double).map(Date.init(timeIntervalSince1970:)) }
         set { defaults.set(newValue?.timeIntervalSince1970, forKey: "crashOfferedThrough") }
+    }
+    /// When the last launch looked for a crash report (`ProblemReporting.offerLastCrash`, which stores it at every launch, with the offer on or off): a report older than it is from an
+    /// earlier run, so it is never offered. nil until a launch of a build that has this stores one.
+    var lastLaunchAt: Date? {
+        get { (defaults.object(forKey: "lastLaunchAt") as? Double).map(Date.init(timeIntervalSince1970:)) }
+        set { defaults.set(newValue?.timeIntervalSince1970, forKey: "lastLaunchAt") }
     }
     var noticeSwitches: NoticeSwitches { NoticeSwitches(needsMe: notifyNeedsMe, done: notifyDone, error: notifyError, messages: notifyMessages) }
     /// Voice Varnick speaks in (an `AVSpeechSynthesisVoice` identifier); empty is the system voice.

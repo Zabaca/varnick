@@ -65,11 +65,17 @@ func found(_ name: String, daysAgo: Double) -> CrashSummary.Found { CrashSummary
 expect("Varnick's own reports are Varnick- and .ips", CrashSummary.isOwnReport(name: "Varnick-2026-12-13-101530.ips") && CrashSummary.isOwnReport(name: "Varnick-2026-12-13-101530.0001.ips"))
 expect("another app's, the relay's and a retired copy's are not", ![ "bun-2026-12-13-000401.ips", "varnick-peer-2026-12-13.ips", "Varnick.ips", "VarnickHelper-2026.ips", "Varnick-2026-12-13.crash" ].contains { CrashSummary.isOwnReport(name: $0) })
 let reports = [found("Varnick-a.ips", daysAgo: 3), found("Varnick-b.ips", daysAgo: 1), found("bun-c.ips", daysAgo: 0.1)]
-expect("the newest of Varnick's is the one offered", CrashSummary.unseen(in: reports, offeredThrough: nil, now: now)?.name == "Varnick-b.ips")
-expect("one already offered is not offered again, nor an older one", CrashSummary.unseen(in: reports, offeredThrough: reports[1].modified, now: now) == nil)
-expect("a newer one after an offer is offered", CrashSummary.unseen(in: reports, offeredThrough: reports[0].modified, now: now)?.name == "Varnick-b.ips")
-expect("a report older than the window is not offered", CrashSummary.unseen(in: [found("Varnick-old.ips", daysAgo: 15)], offeredThrough: nil, now: now) == nil)
-expect("no reports offers nothing", CrashSummary.unseen(in: [], offeredThrough: nil, now: now) == nil)
+let longAgo = now.addingTimeInterval(-30 * 86400)
+expect("the newest of Varnick's since the last launch is the one offered", CrashSummary.unseen(in: reports, offeredThrough: nil, lastLaunch: longAgo, now: now)?.name == "Varnick-b.ips")
+expect("one already offered is not offered again, nor an older one", CrashSummary.unseen(in: reports, offeredThrough: reports[1].modified, lastLaunch: longAgo, now: now) == nil)
+expect("a newer one after an offer is offered", CrashSummary.unseen(in: reports, offeredThrough: reports[0].modified, lastLaunch: longAgo, now: now)?.name == "Varnick-b.ips")
+expect("a report rewritten by a crash that repeats is offered again", CrashSummary.unseen(in: [CrashSummary.Found(name: "Varnick-b.ips", modified: now.addingTimeInterval(-3600))], offeredThrough: reports[1].modified, lastLaunch: longAgo, now: now)?.name == "Varnick-b.ips")
+expect("a report from before the last launch is not offered", CrashSummary.unseen(in: reports, offeredThrough: nil, lastLaunch: now.addingTimeInterval(-0.5 * 86400), now: now) == nil)
+expect("one written after the last launch began is", CrashSummary.unseen(in: reports, offeredThrough: nil, lastLaunch: now.addingTimeInterval(-1.5 * 86400), now: now)?.name == "Varnick-b.ips")
+expect("the first launch with nothing stored looks back a day, not two weeks", CrashSummary.unseen(in: reports, offeredThrough: nil, lastLaunch: nil, now: now) == nil
+       && CrashSummary.unseen(in: [found("Varnick-new.ips", daysAgo: 0.5)], offeredThrough: nil, lastLaunch: nil, now: now)?.name == "Varnick-new.ips")
+expect("a report older than the window is not offered", CrashSummary.unseen(in: [found("Varnick-old.ips", daysAgo: 15)], offeredThrough: nil, lastLaunch: longAgo.addingTimeInterval(-86400 * 30), now: now) == nil)
+expect("no reports offers nothing", CrashSummary.unseen(in: [], offeredThrough: nil, lastLaunch: nil, now: now) == nil)
 
 // MARK: The summary
 
@@ -114,8 +120,9 @@ expect("a Varnick report has a summary", summary != nil)
 if let summary {
     expect("it names the exception and its signal", summary.exception == "EXC_BREAKPOINT (SIGTRAP)" && summary.text.contains("Exception: EXC_BREAKPOINT (SIGTRAP)"), summary.text)
     expect("it carries the versions of the crashed run", summary.version == "2026.12.3 (build 41)" && summary.macOS == "macOS 26.5.1 (25F80)" && summary.model == "Mac15,14", "\(summary)")
-    expect("it holds the crashed thread's frames, not another's", summary.text.contains("_assertionFailure") && summary.text.contains("Crashed thread 101") && !summary.text.contains("Crashed thread 100"), summary.text)
-    expect("a frame is its image, its symbol and its offset; with no symbol, the image and the offset", summary.text.contains("0 libswiftCore.dylib  _assertionFailure(_:_:file:line:flags:) + 304") && summary.text.contains("2 Varnick  +4096"), summary.text)
+    expect("it holds the crashed thread's frames, not another's, from Varnick's own code", summary.text.contains("Crashed thread 101, from Varnick's own code:") && !summary.text.contains("Crashed thread 100"), summary.text)
+    expect("the runtime frame above Varnick's first is skipped, and the rest keep their places", !summary.text.contains("_assertionFailure") && summary.text.contains("\n1 Varnick  LauncherModel.openProject(_:) + 128\n"), summary.text)
+    expect("a frame is its image, its symbol and its offset; with no symbol, the image and the offset", summary.text.contains("2 Varnick  +4096"), summary.text)
     expect("the termination line is there", summary.text.contains("Termination: Trace/BPT trap: 5"), summary.text)
     for forbidden in ["alexr", "Alex", "Rivers", "/Users", "secret-launch", "notes.md", "Mac Studio", home] {
         expect("the summary and the facts hold no \(forbidden)", ![summary.text, summary.version, summary.macOS, summary.model, summary.exception].contains { $0.localizedCaseInsensitiveContains(forbidden) }, summary.text)
@@ -129,6 +136,45 @@ if let summary {
     expect("what the user is shown is every value the address carries", fields.filter { $0.key != "template" }.values.allSatisfy { draft.preview.contains($0) }, draft.preview)
     expect("the address stays inside the limit", draft.url.absoluteString.utf8.count <= ProblemReport.urlLimit, "\(draft.url.absoluteString.utf8.count)")
 }
+
+// The two shapes of a real crash: a Swift trap (the runtime's frames on top of Varnick's) and an uncaught exception (the handler's frames on the crashed thread, the throw in `lastExceptionBacktrace`).
+let shapeImages: [[String: Any]] = [
+    ["name": "Varnick"], ["name": "libswiftCore.dylib"], ["name": "libsystem_kernel.dylib"], ["name": "CoreFoundation"], ["name": "libobjc.A.dylib"], ["name": "AppKit"],
+]
+func frame(_ image: Int, _ symbol: String, _ at: Int = 0) -> [String: Any] { ["imageIndex": image, "imageOffset": at, "symbol": symbol, "symbolLocation": at] }
+let trap: [[String: Any]] = (0..<4).map { frame(1, "swift_runtime_\($0)", $0) } + (0..<12).map { frame($0 == 11 ? 2 : 0, "Varnick.fn\($0)(_:)", $0) }
+if let swiftTrap = CrashSummary.make(report: report(frames: trap, images: shapeImages), userNames: names, home: home) {
+    let lines = swiftTrap.text.split(separator: "\n").map(String.init)
+    let frameLines = lines.filter { $0.first?.isNumber == true }
+    expect("a Swift trap's summary starts at Varnick's first frame, the runtime's four skipped", frameLines.first == "4 Varnick  Varnick.fn0(_:) + 0" && !swiftTrap.text.contains("swift_runtime"), swiftTrap.text)
+    expect("and keeps eight frames, as the privacy page says", frameLines.count == 8 && frameLines.last == "11 Varnick  Varnick.fn7(_:) + 7", "\(frameLines)")
+    expect("under the limit, none cut", swiftTrap.text.count <= CrashSummary.limit && !swiftTrap.text.contains("..."), "\(swiftTrap.text.count)")
+} else { expect("a Swift trap has a summary", false) }
+
+let handler: [[String: Any]] = (0..<10).map { frame(5, "NSApplicationHandler\($0)", $0) }
+let thrown: [[String: Any]] = [frame(3, "__exceptionPreprocess"), frame(4, "objc_exception_throw")] + (0..<6).map { frame(0, "Varnick.throwing\($0)()", $0) } + [frame(5, "NSApplicationMain")]
+if let uncaught = CrashSummary.make(report: report(frames: handler, images: shapeImages, extra: ["lastExceptionBacktrace": thrown]), userNames: names, home: home) {
+    let frameLines = uncaught.text.split(separator: "\n").map(String.init).filter { $0.first?.isNumber == true }
+    expect("an uncaught exception's summary is its own backtrace, from Varnick's first frame", uncaught.text.contains("Uncaught exception's backtrace, from Varnick's own code:") && frameLines.first == "2 Varnick  Varnick.throwing0() + 0", uncaught.text)
+    expect("the handler's frames and the throw's are not in it", !uncaught.text.contains("NSApplicationHandler") && !uncaught.text.contains("__exceptionPreprocess"), uncaught.text)
+    expect("it keeps the seven frames after Varnick's first, no more than there are", frameLines.count == 7 && frameLines.last == "8 AppKit  NSApplicationMain + 0", "\(frameLines)")
+} else { expect("an uncaught exception has a summary", false) }
+let none = (0..<12).map { frame(1, "swift_only_\($0)", $0) }
+if let foreign = CrashSummary.make(report: report(frames: none, images: shapeImages), userNames: names, home: home) {
+    expect("a crash with none of Varnick's frames gives the first eight and says so", foreign.text.contains("top frames (none in Varnick's own code):") && foreign.text.contains("0 libswiftCore.dylib  swift_only_0") && foreign.text.contains("7 libswiftCore.dylib  swift_only_7") && !foreign.text.contains("swift_only_8"), foreign.text)
+} else { expect("a crash with none of Varnick's frames has a summary", false) }
+// Realistic Swift symbols are long: eight of them still fit whole.
+let wordy: [[String: Any]] = (0..<8).map { frame(0, "closure #1 in LauncherModel.openProjectNamed(_:inWindowShowing:thenFocusing:) specialized \($0)", $0) }
+if let wide = CrashSummary.make(report: report(frames: wordy, images: shapeImages), userNames: names, home: home) {
+    expect("eight long symbols all fit", wide.text.split(separator: "\n").filter { $0.first?.isNumber == true }.count == 8 && wide.text.count <= CrashSummary.limit, "\(wide.text.count)")
+} else { expect("long symbols have a summary", false) }
+
+// Names go before the reduction to ASCII.
+let accented = ["José Müller", "José", "Müller", "alexr"]
+let accentText = "owner Jose Muller, JOSÉ MÜLLER, Jose\u{0301} and jose, but Josephine; Müller's"
+let accentOut = CrashSummary.scrub(accentText, userNames: accented, home: home)
+expect("an accented name is taken out however it is written", accentOut == "owner <user>, <user>, <user> and <user>, but Josephine; <user>'s", accentOut)
+expect("no fragment of an accented name is left behind", !CrashSummary.scrub("/x José", userNames: ["José"], home: home).contains("Jos") && CrashSummary.scrub("Zoë wrote", userNames: ["Zoë"], home: home) == "<user> wrote")
 
 // The scrub on its own.
 func scrub(_ text: String) -> String { CrashSummary.scrub(text, userNames: names, home: home) }
