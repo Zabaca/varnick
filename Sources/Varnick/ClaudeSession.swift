@@ -35,8 +35,6 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private(set) var startedAt = Date()
     /// Called when the label changes, so the model can save it.
     var onLabelChange: () -> Void = {}
-    /// The transcript's date at the last search of its tail for a /rename.
-    private var renameStamp: Date?
     /// The title Varnick wrote for the conversation (`SessionTitleRules`, ADR 0051), which the model sets from the search database after a sync and
     /// when the pane is made. Shown ahead of the terminal title, which is the agent's name for a session started with an agent, and behind a /rename
     /// name and a title of Claude's (`claudeTitled`).
@@ -289,8 +287,12 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// Closed with ⌘W or ×: a zmx pane then reports a normal exit, not a failed start. The exit handler also
     /// reads it to tell the user's close from a card's check finding the session gone.
     private(set) var endedByUser = false
-    /// Modification date of the conversation file when last read.
-    private var conversationStamp: Date?
+    /// What the pane has taken from its files (the session, message and turn files and the transcript): each one's date and length when last read.
+    private var files = PaneFiles.Known()
+    /// The watch's look at the files is out, off the main thread; the next tick doesn't ask again.
+    private var lookingAtFiles = false
+    /// The last look, less what the pane has taken of it (`takeRest`).
+    private var untaken: PaneFiles.Found?
     /// The pane's turn and when it began, read by `checkTurn`, or for a session on a peer taken from the
     /// host's `status` by `follow`; nil without a file.
     private(set) var turn: PaneTurn? {
@@ -304,21 +306,13 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     var onTurnWordChange: (_ old: PaneTurn?, _ new: PaneTurn) -> Void = { _, _ in }
     /// When a pane on a peer last took in its host's reply: a change of the turn's word is settled by a reply after it (`SessionNotifier`).
     private(set) var turnHeardAt = Date.distantPast
-    /// The pane's standing message (option 04 of `phone-page-is-only-a-browser-tab`), read by `checkMessage` when its file's date changes, or for
-    /// a session on a peer taken from the host's `status` (`follow`); nil when there is none.
+    /// The pane's standing message (option 04 of `phone-page-is-only-a-browser-tab`), read with the turn when its file changes, or for
+    /// a session on a peer taken from the host's `status` (`follow`); nil when there is none. Whether a reading has been taken yet is
+    /// `files.messageKnown`: the first is a starting point and raises nothing.
     private(set) var message: PaneMessage?
-    /// Whether a reading of the message has been taken yet: the first is a starting point and raises nothing.
-    private var messageKnown = false
-    private var messageStamp: Date?
     /// Called when the message changes, with the one before, and whether this is the first reading (`SessionNotifier`). A message is read before
     /// the turn it comes with, so a Done that follows it is folded into it.
     var onMessageChange: (_ old: PaneMessage?, _ new: PaneMessage?, _ first: Bool) -> Void = { _, _, _ in }
-    /// What the turn file held when `checkTurn` last read it, before the transcript's correction, and the
-    /// transcript's date then.
-    private var recordedTurn: PaneTurn?
-    private var transcriptStamp: Date?
-    /// `transcript_path` from the session file, read again when that file's date changes.
-    private var transcriptPath: (path: String, sessionFileDate: Date?)?
     /// App panes: the app this pane runs, set when the pane is made from the picker.
     var customApp: CustomApp?
     /// App panes: the server ended while the pane was open. The pane then shows `appOutput`
@@ -492,19 +486,71 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     }
 
     /// SwiftTerm's exit notification doesn't always arrive (the child was left as a
-    /// zombie and the pane stuck after /exit), so also poll the pid ourselves.
+    /// zombie and the pane stuck after /exit), so also poll the pid ourselves. The same tick looks at the pane's files first.
     private func watchExit() {
         exitWatch?.invalidate()
         exitWatch = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                self?.checkConversation()
-                self?.checkTurn()
+                await self?.lookAtFiles()
+                // The watch stopped while the look was out.
+                guard let self, self.exitWatch != nil else { return }
                 // The question on Done is the tab's, so it stays while any session of the tab works; Restart's is this pane's.
-                if let asking = self?.asking, (asking == .done ? self?.tabAsksBeforeDone() : self?.asksBeforeDone) == false { self?.asking = nil }
-                self?.checkRename()
-                self?.checkExit()
-                self?.checkSessionStillRuns()
+                if let asking = self.asking, (asking == .done ? self.tabAsksBeforeDone() : self.asksBeforeDone) == false { self.asking = nil }
+                self.checkExit()
+                self.checkSessionStillRuns()
             }
+        }
+    }
+
+    /// The watch's look at the pane's files (the conversation, the message and turn, the transcript's names), read off the main thread
+    /// (`PaneFiles.found`): in the timer's body, 30 working panes' reads cost it 35 to 100 ms a second, 26 to 56 ms of one half second when
+    /// their ticks came together (`make bench-panes`). A look still out (a disk that doesn't answer) isn't asked again, so the rest of the
+    /// tick goes on without it. What a look found is dropped when the watch has stopped or the pane has read its files itself meanwhile
+    /// (`lookNow`): the next look finds it again.
+    private func lookAtFiles() async {
+        guard isClaude, !isOnPeer, !lookingAtFiles else { return }
+        var parts: PaneFiles.Parts = .turn
+        if started { parts.insert(.conversation) }
+        if started, !finished { parts.insert(.titles) }
+        lookingAtFiles = true
+        let found = await PaneFiles.found(at: record.id, knowing: files, parts: parts)
+        lookingAtFiles = false
+        guard exitWatch != nil, found.from == files else { return }
+        take(found)
+    }
+
+    /// A look here and now, for a caller that reads what it finds next.
+    private func lookNow(at parts: PaneFiles.Parts) {
+        takeRest()
+        take(PaneFiles.look(at: record.id, knowing: files, parts: parts))
+    }
+
+    private func take(_ found: PaneFiles.Found) {
+        files = found.known
+        untaken = found
+        takeRest()
+    }
+
+    /// Takes what is left of the last look in a tick's order: the conversation, the message before the turn (a Done in this look is folded
+    /// into a message the same look holds), then the transcript's names. Each piece is removed before it is taken, so a callback that reads
+    /// the pane's files itself (`lookNow`) finishes this look before its own and an older turn never lands on a newer one.
+    private func takeRest() {
+        if let reported = untaken?.conversation {
+            untaken?.conversation = nil
+            take(conversation: reported)
+        }
+        if untaken?.readMessage == true {
+            let message = untaken?.message
+            untaken?.readMessage = false
+            take(message: message)
+        }
+        if let turn = untaken?.turn {
+            untaken?.turn = nil
+            self.turn = turn
+        }
+        if let titles = untaken?.titles {
+            untaken?.titles = nil
+            take(titles: titles)
         }
     }
 
@@ -1333,17 +1379,15 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         PaneFolder.sessionFile(for: record.id)
     }
 
-    /// Follows the pane to the conversation the hook last reported.
+    /// Follows the pane to the conversation the hook last reported, read here and now: a start and the pane's end take a switch the watch
+    /// has not read yet.
     private func checkConversation() {
         // A session on a peer writes its hook file on the host; `follow` learns it from there.
-        guard started, isClaude, !isOnPeer,
-              let stamp = (try? FileManager.default.attributesOfItem(atPath: conversationFile.path))?[.modificationDate] as? Date,
-              stamp != conversationStamp,
-              let data = try? Data(contentsOf: conversationFile),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let reported = json["session_id"] as? String else { return }
-        // Only stamped once parsed: a half-written file is read again on the next tick.
-        conversationStamp = stamp
+        guard started, isClaude, !isOnPeer else { return }
+        lookNow(at: .conversation)
+    }
+
+    private func take(conversation reported: String) {
         let conversation = record.conversation(reportedAs: reported)
         guard conversation != record.conversation else { return }
         // Its own record id: the pane keeps this one (and the folder it names).
@@ -1363,10 +1407,11 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         left.titleRecord = record.currentTitleRecord
         left.title = left.titleRecord?.name ?? left.transcriptTitle ?? writtenTitle ?? ""
         record.titleRecord = nil
-        // The title written, and the title of Claude's seen, were the conversation's it left.
+        // The title written, and the title of Claude's seen, were the conversation's it left, and so may the names last read have been
+        // kept for: the next look searches the transcript again.
         writtenTitle = nil
         claudeTitled = false
-        renameStamp = nil
+        files.forgetTitles()
         record.conversation = conversation
         // The conversation that follows was not opened by that session (the running process keeps its paragraph; the next start passes none).
         record.opener = nil
@@ -1376,49 +1421,26 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// The pane's own watch reads its turn twice a second, so no one else need (the hidden tabs' reads skip it).
     var readsOwnTurn: Bool { exitWatch != nil }
 
-    /// Reads the turn file when its date changes, and the transcript when its date does, whatever the word
-    /// (`PaneFolder.corrected`). The board calls it for panes with no watch of their own. A peer's file is on its host.
+    /// Reads the message file when it changes, then the turn file when it changes and the transcript when it does, whatever the word
+    /// (`PaneFolder.corrected`), here and now: for a caller that reads the turn next. The board calls it for panes with no watch of their own.
+    /// A peer's files are on its host.
     func checkTurn() {
-        // The message first: a Done in this read is folded into a message the same read holds.
-        checkMessage()
-        guard isClaude, !isOnPeer, let stamp = PaneFolder.modificationDate(PaneFolder.turnFile(for: record.id).path)
-        else { return }
-        let fileChanged = stamp != recordedTurn?.since
-        let transcriptPath = currentTranscriptPath()
-        let transcriptDate = transcriptPath.flatMap(PaneFolder.modificationDate)
-        guard fileChanged || transcriptDate != transcriptStamp,
-              let recorded = fileChanged ? PaneFolder.recordedTurn(for: record.id) : recordedTurn else { return }
-        recordedTurn = recorded
-        transcriptStamp = transcriptDate
-        turn = PaneFolder.corrected(recorded, for: record.id, transcriptPath: transcriptPath)
-    }
-
-    /// Reads the message file when its date changes, one stat a tick. A peer's file is on its host.
-    func checkMessage() {
         guard isClaude, !isOnPeer else { return }
-        let stamp = PaneFolder.modificationDate(PaneFolder.messageFile(for: record.id).path)
-        guard !messageKnown || stamp != messageStamp else { return }
-        messageStamp = stamp
-        take(message: stamp == nil ? nil : PaneFolder.message(for: record.id))
+        lookNow(at: .turn)
     }
 
     private func take(message new: PaneMessage?) {
-        let first = !messageKnown
-        messageKnown = true
+        let first = !files.messageKnown
+        files.messageKnown = true
         let old = message
         message = new
         if first || new != old { onMessageChange(old, new, first) }
     }
 
-    /// A name given with /rename outranks Claude's own title: searches the transcript's last 64 KB for it each time the
-    /// transcript's date changes, and keeps it in the title record. The same look finds whether Claude has a title yet, which a
+    /// A name given with /rename outranks Claude's own title: the watch searches the transcript's last 64 KB for it each time the
+    /// transcript changes (`PaneFiles`), and it is kept in the title record. The same look finds whether Claude has a title yet, which a
     /// title Varnick wrote gives way to at once.
-    private func checkRename() {
-        guard started, !finished, isClaude, !isOnPeer,
-              let path = currentTranscriptPath(), let date = PaneFolder.modificationDate(path), date != renameStamp
-        else { return }
-        renameStamp = date
-        guard let found = TranscriptReader.tailTitles(path: path) else { return }
+    private func take(titles found: (customTitle: String?, hasClaudeTitle: Bool)) {
         let name = found.customTitle.flatMap { $0.isEmpty || $0 == record.currentTitleRecord?.name ? nil : $0 }
         // Latched: a title of Claude's seen stays seen, though an entry of more than 64 KB written since pushes it out of the tail.
         let titled = claudeTitled || found.hasClaudeTitle
@@ -1439,16 +1461,6 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         if announcing { objectWillChange.send() }
         writtenTitle = title
         if announcing { onLabelChange() }
-    }
-
-    /// Parses the session file only when its date has changed since the path was read, so a tick costs a stat.
-    private func currentTranscriptPath() -> String? {
-        let date = PaneFolder.modificationDate(PaneFolder.sessionFile(for: record.id).path)
-        if let cached = transcriptPath, cached.sessionFileDate == date { return cached.path }
-        // Only kept once read: a half-written file is read again on the next tick.
-        guard let path = PaneFolder.transcriptPath(for: record.id) else { return nil }
-        transcriptPath = (path, date)
-        return path
     }
 
     /// A session on a peer: takes in what its host says of it, which is how this Mac follows /clear and
@@ -1488,7 +1500,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         turn = nil
         // Not known to hold either; the next reply is a starting point again, as for the turn.
         message = nil
-        messageKnown = false
+        files.messageKnown = false
     }
 
     /// Runs the exit callback exactly once, whichever path notices first.
@@ -1578,7 +1590,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// Whether the conversation has a transcript to resume: the file the hook reported if it is this conversation's, else where
     /// claude keeps it for the pane's folder.
     private var hasTranscript: Bool {
-        let hooked = currentTranscriptPath().flatMap {
+        let hooked = PaneFiles.transcriptPath(for: record.id, knowing: &files).flatMap {
             URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent == record.conversationID ? $0 : nil
         }
         return hooked.map(TranscriptReader.hasContent(atPath:)) ?? record.transcriptExists
