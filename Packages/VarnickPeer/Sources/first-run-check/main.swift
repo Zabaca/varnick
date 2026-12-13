@@ -34,6 +34,22 @@ expect("a rebound hotkey is named as it is now", FirstRun.hint(hotkey: "⌥⌘K"
 expect("with no hotkey bound only the icon is named", FirstRun.hint(hotkey: nil) == "The Varnick icon in the menu bar opens Varnick." && FirstRun.hint(hotkey: "") == FirstRun.hint(hotkey: nil))
 expect("the hint is one line, with no em dash", !FirstRun.hint(hotkey: "⌃Space").contains("\n") && !FirstRun.hint(hotkey: "⌃Space").contains("\u{2014}"))
 
+// MARK: The welcome card
+
+let fresh = FirstRun.welcomeAtLaunch(dismissed: nil, hasPriorState: false)
+expect("a first run, with nothing stored and no earlier install, shows the card and stores it as not dismissed", fresh.up && fresh.store == false, "\(fresh)")
+let upgrading = FirstRun.welcomeAtLaunch(dismissed: nil, hasPriorState: true)
+expect("an existing install upgrading never sees the card, and is stored as dismissed so it never does", !upgrading.up && upgrading.store == true, "\(upgrading)")
+let notYet = FirstRun.welcomeAtLaunch(dismissed: false, hasPriorState: false)
+expect("a card not dismissed is up again at the next launch, and nothing is stored", notYet.up && notYet.store == nil, "\(notYet)")
+expect("a card not dismissed stays up even where earlier state exists now", FirstRun.welcomeAtLaunch(dismissed: false, hasPriorState: true) == notYet)
+let gone = FirstRun.welcomeAtLaunch(dismissed: true, hasPriorState: false)
+expect("a dismissed card is never up again, with or without earlier state", !gone.up && gone.store == nil && FirstRun.welcomeAtLaunch(dismissed: true, hasPriorState: true) == gone, "\(gone)")
+expect("the card offers the four first things, in order", FirstRun.WelcomeStep.allCases.map(\.rawValue) == ["claude", "split", "board", "scratch"])
+let welcomeWords = [FirstRun.welcomeTitle, FirstRun.welcomeDismiss, FirstRun.welcomeAgain] + FirstRun.welcomeLines + FirstRun.WelcomeStep.allCases.flatMap { [$0.title, $0.note] }
+expect("the card's words are plain, one line each, with no em dash", welcomeWords.allSatisfy { !$0.isEmpty && !$0.contains("\n") && !$0.contains("\u{2014}") && !$0.contains("\u{2013}") }, "\(welcomeWords)")
+expect("each step's title is short and its note is one sentence", FirstRun.WelcomeStep.allCases.allSatisfy { $0.title.count <= 24 && $0.note.hasSuffix(".") && !$0.note.dropLast().contains(".") })
+
 // MARK: Open at login
 
 expect("a copy never registered says nothing, even when the status reads not found", FirstRun.loginItemNote(status: .notFound, switchTried: false) == nil)

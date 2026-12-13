@@ -117,7 +117,10 @@ struct LauncherView: View {
                 Theme.hairline.frame(height: 1)
                 if !model.results.isEmpty { searchResults } else if model.searchText.isEmpty { searchHint } else { emptyState }
             case .sessions:
-                if model.showsSessionList {
+                if model.showsWelcome {
+                    Theme.hairline.frame(height: 1)
+                    WelcomeCard(model: model)
+                } else if model.showsSessionList {
                     Theme.hairline.frame(height: 1)
                     sessionList
                 } else if model.showsFirstRunHint {

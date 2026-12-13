@@ -387,6 +387,8 @@ final class LauncherModel: ObservableObject {
     static let promptHeight: CGFloat = 64
     /// The one line under a bare search field on a first launch (`showsFirstRunHint`).
     static let firstRunHintHeight: CGFloat = 34
+    /// The welcome card under a bare search field (`showsWelcome`, `WelcomeCard`): fixed, as its view's frame is.
+    static let welcomeHeight: CGFloat = 268
     static let claudeHeaderHeight: CGFloat = 36
     static let claudeTerminalHeight: CGFloat = 540
     static let settingsHeight: CGFloat = 600
@@ -481,6 +483,7 @@ final class LauncherModel: ObservableObject {
             if !results.isEmpty { return Self.searchHeight + 1 + Self.resultsHeight + 1 + Self.footerHeight }
             return Self.searchHeight + 1 + Self.emptyHeight   // "No results", or the hint under a bare `?`
         case .sessions:
+            if showsWelcome { return Self.searchHeight + 1 + Self.welcomeHeight }
             guard showsSessionList else { return Self.searchHeight + (showsFirstRunHint ? 1 + Self.firstRunHintHeight : 0) }
             let headers = (shownTabs.isEmpty ? 0 : 1) + Set(peerListTabs.map(\.peer.id)).count + (shownRecent.isEmpty ? 0 : 1)
             return Self.searchHeight + 1 + CGFloat(headers) * Self.sessionHeaderHeight
@@ -715,6 +718,83 @@ final class LauncherModel: ObservableObject {
 
     /// The line itself, with the hotkey as it is set now.
     var firstRunHint: String { FirstRun.hint(hotkey: Settings.shared.combo(.toggleLauncher)?.label) }
+
+    // MARK: Welcome card
+
+    /// The welcome card is up until it is dismissed for good: stored absent-as-up at a first run only (`Settings.storeWelcomeAtLaunch`, `FirstRun.welcomeAtLaunch`), brought back by the
+    /// status menu's Welcome to Varnick. Not saved here: only a dismissal is (`dismissWelcome`).
+    @Published private(set) var welcomeOpen = Settings.shared.welcomeDismissed == false
+    /// Why the last step on the card didn't go ahead.
+    @Published private(set) var welcomeNote: String?
+    /// A step that turns Scratch on is under way: a second click waits.
+    @Published private(set) var welcomeBusy = false
+
+    /// The card shows under a bare search field, in place of the list and the hint; typing a query shows what it searches and clearing it brings the card back.
+    var showsWelcome: Bool { mode == .sessions && welcomeOpen }
+
+    func showWelcome() {
+        welcomeNote = nil
+        welcomeOpen = true
+    }
+
+    /// One click, for good: the card is gone from every later launch until the menu brings it back.
+    func dismissWelcome() {
+        welcomeNote = nil
+        welcomeOpen = false
+        Settings.shared.welcomeDismissed = true
+    }
+
+    /// A step's button does the thing and puts the card away: it has done its job, and the menu brings it back.
+    func runWelcomeStep(_ step: FirstRun.WelcomeStep) {
+        guard !welcomeBusy else { return }
+        let over = overlaySurface
+        switch step {
+        case .claude:
+            dismissWelcome()
+            startClaude()
+        case .board:
+            dismissWelcome()
+            toggleBoard(from: overlayAnchor)
+        case .split:
+            dismissWelcome()
+            withTabUnder(over) { [weak self] in self?.askSplit(.sideBySide) }
+        case .scratch:
+            welcomeNote = nil
+            welcomeBusy = true
+            let panes = openAppPanes()
+            Task { @MainActor [weak self] in
+                // The copy and the skill link are the Settings › Apps switch's own, off the main thread as there.
+                let change = await Task.detached(priority: .userInitiated) { AppCatalog.turnOn("scratch", AppCatalog.Places.live(panes: panes)) }.value
+                guard let self else { return }
+                self.welcomeBusy = false
+                switch change {
+                case .turnedOn, .alreadyOn, .userApp: break
+                case .failed(let reason): return self.welcomeNote = "Couldn't turn on Scratch: \(reason)"
+                case .turnedOff, .panesOpen, .notInstalled: return self.welcomeNote = "Couldn't turn on Scratch."
+                }
+                self.dismissWelcome()
+                self.withTabUnder(over) { [weak self] in
+                    guard let self else { return }
+                    let folder = self.activeSession?.record.directory ?? HomeFolder.path
+                    guard let app = CustomApp.find("scratch", from: folder) else { return }
+                    self.split(.sideBySide, kind: .app(app))
+                }
+            }
+        }
+    }
+
+    /// Runs `then` once a tab is on screen in the window that has the keyboard: the one under the launcher when it shows a tab (the launcher closes over it), else a new Claude pane. A
+    /// window made for it takes the keyboard a moment later, so this asks again for up to two seconds.
+    private func withTabUnder(_ surface: TabSurface?, then: @escaping () -> Void) {
+        if surface?.shown == nil { startClaude() } else { closeSearchOverlay(keying: surface) }
+        Task { @MainActor [weak self] in
+            for _ in 0..<20 {
+                guard let self else { return }
+                if self.showsTerminal, self.activeTab != nil { return then() }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
     var shownRecent: ArraySlice<TabRecord> { allRecent.prefix(Self.recentShown) }
 
     /// Rebuilds `allRecent` from this Mac's Recent and the paired Macs': newest first, one entry per tab under the host's id. A tab open
