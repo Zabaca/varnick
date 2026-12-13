@@ -54,7 +54,9 @@ public enum FirstRun {
     ]
     public static let welcomeDismiss = "Got it"
     /// Where the card comes back from, for the line under the steps.
-    public static let welcomeAgain = "Welcome to Varnick in the menu bar icon's menu shows this again."
+    public static let welcomeAgain = "Show the welcome again from the menu bar icon."
+    /// Said on the card when Split it found no pane to split.
+    public static let welcomeSplitFailed = "No pane opened to split. Open a Claude pane first."
 
     public enum WelcomeStep: String, CaseIterable, Equatable {
         case claude, split, board, scratch
@@ -73,7 +75,7 @@ public enum FirstRun {
             case .claude: "A Claude Code session, ready to talk to."
             case .split: "Put a terminal, a page or an app beside it."
             case .board: "Every session, by what Claude is doing."
-            case .scratch: "A live page Claude draws on, beside its session."
+            case .scratch: "Turn it on in Settings, then split with it."
             }
         }
     }

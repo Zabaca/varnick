@@ -22,7 +22,6 @@ struct WelcomeCard: View {
                 ForEach(FirstRun.WelcomeStep.allCases, id: \.self) { step in
                     Button { model.runWelcomeStep(step) } label: { tile(step) }
                         .buttonStyle(.plain)
-                        .disabled(model.welcomeBusy)
                 }
             }
             .padding(.top, 12)

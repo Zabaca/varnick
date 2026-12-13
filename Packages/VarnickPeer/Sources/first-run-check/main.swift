@@ -46,7 +46,7 @@ expect("a card not dismissed stays up even where earlier state exists now", Firs
 let gone = FirstRun.welcomeAtLaunch(dismissed: true, hasPriorState: false)
 expect("a dismissed card is never up again, with or without earlier state", !gone.up && gone.store == nil && FirstRun.welcomeAtLaunch(dismissed: true, hasPriorState: true) == gone, "\(gone)")
 expect("the card offers the four first things, in order", FirstRun.WelcomeStep.allCases.map(\.rawValue) == ["claude", "split", "board", "scratch"])
-let welcomeWords = [FirstRun.welcomeTitle, FirstRun.welcomeDismiss, FirstRun.welcomeAgain] + FirstRun.welcomeLines + FirstRun.WelcomeStep.allCases.flatMap { [$0.title, $0.note] }
+let welcomeWords = [FirstRun.welcomeTitle, FirstRun.welcomeDismiss, FirstRun.welcomeAgain, FirstRun.welcomeSplitFailed] + FirstRun.welcomeLines + FirstRun.WelcomeStep.allCases.flatMap { [$0.title, $0.note] }
 expect("the card's words are plain, one line each, with no em dash", welcomeWords.allSatisfy { !$0.isEmpty && !$0.contains("\n") && !$0.contains("\u{2014}") && !$0.contains("\u{2013}") }, "\(welcomeWords)")
 expect("each step's title is short and its note is one sentence", FirstRun.WelcomeStep.allCases.allSatisfy { $0.title.count <= 24 && $0.note.hasSuffix(".") && !$0.note.dropLast().contains(".") })
 

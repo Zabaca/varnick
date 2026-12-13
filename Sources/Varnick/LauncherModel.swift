@@ -721,15 +721,14 @@ final class LauncherModel: ObservableObject {
 
     // MARK: Welcome card
 
-    /// The welcome card is up until it is dismissed for good: stored absent-as-up at a first run only (`Settings.storeWelcomeAtLaunch`, `FirstRun.welcomeAtLaunch`), brought back by the
-    /// status menu's Welcome to Varnick. Not saved here: only a dismissal is (`dismissWelcome`).
+    /// The welcome card is up until Got it dismisses it for good: stored not dismissed at a first run only (`Settings.storeWelcomeAtLaunch`, `FirstRun.welcomeAtLaunch`), and brought back
+    /// by the status menu's Welcome to Varnick. A step's button puts it away for this launch only (`closeWelcomeForNow`); only a dismissal is saved.
     @Published private(set) var welcomeOpen = Settings.shared.welcomeDismissed == false
     /// Why the last step on the card didn't go ahead.
     @Published private(set) var welcomeNote: String?
-    /// A step that turns Scratch on is under way: a second click waits.
-    @Published private(set) var welcomeBusy = false
 
-    /// The card shows under a bare search field, in place of the list and the hint; typing a query shows what it searches and clearing it brings the card back.
+    /// The card shows under a bare search field, in place of the list and the hint (and the list takes no key meanwhile: `move`, `openSelected`); typing a query shows what it
+    /// searches and clearing it brings the card back.
     var showsWelcome: Bool { mode == .sessions && welcomeOpen }
 
     func showWelcome() {
@@ -744,48 +743,39 @@ final class LauncherModel: ObservableObject {
         Settings.shared.welcomeDismissed = true
     }
 
-    /// A step's button does the thing and puts the card away: it has done its job, and the menu brings it back.
+    /// A step's button does the thing and puts the card away until the next launch: it is dismissed for good only by Got it.
+    private func closeWelcomeForNow() {
+        welcomeNote = nil
+        welcomeOpen = false
+    }
+
     func runWelcomeStep(_ step: FirstRun.WelcomeStep) {
-        guard !welcomeBusy else { return }
         let over = overlaySurface
+        closeWelcomeForNow()
         switch step {
         case .claude:
-            dismissWelcome()
             startClaude()
         case .board:
-            dismissWelcome()
             toggleBoard(from: overlayAnchor)
         case .split:
-            dismissWelcome()
-            withTabUnder(over) { [weak self] in self?.askSplit(.sideBySide) }
-        case .scratch:
-            welcomeNote = nil
-            welcomeBusy = true
-            let panes = openAppPanes()
-            Task { @MainActor [weak self] in
-                // The copy and the skill link are the Settings › Apps switch's own, off the main thread as there.
-                let change = await Task.detached(priority: .userInitiated) { AppCatalog.turnOn("scratch", AppCatalog.Places.live(panes: panes)) }.value
-                guard let self else { return }
-                self.welcomeBusy = false
-                switch change {
-                case .turnedOn, .alreadyOn, .userApp: break
-                case .failed(let reason): return self.welcomeNote = "Couldn't turn on Scratch: \(reason)"
-                case .turnedOff, .panesOpen, .notInstalled: return self.welcomeNote = "Couldn't turn on Scratch."
-                }
-                self.dismissWelcome()
-                self.withTabUnder(over) { [weak self] in
-                    guard let self else { return }
-                    let folder = self.activeSession?.record.directory ?? HomeFolder.path
-                    guard let app = CustomApp.find("scratch", from: folder) else { return }
-                    self.split(.sideBySide, kind: .app(app))
-                }
+            withTabUnder(over) { [weak self] in self?.askSplit(.sideBySide) } failed: { [weak self] in
+                // Nothing came up to split: the launcher comes back with the card and says so.
+                guard let self, !self.cardIsUp else { return }
+                self.welcomeNote = FirstRun.welcomeSplitFailed
+                self.welcomeOpen = true
+                self.openSearchOverlay(over: self.overlayAnchor)
             }
+        case .scratch:
+            // Scratch is turned on by its switch in Settings › Apps and not from here: its page says what the first opening fetches (Vite from the npm registry), that an app runs with the
+            // user's rights and that Scratch's pages count as the user's own words, which a click on this card must not stand in for.
+            UserDefaults.standard.set(SettingsSection.apps.rawValue, forKey: "settingsSection")
+            toggleSettings(from: over ?? overlayAnchor)
         }
     }
 
     /// Runs `then` once a tab is on screen in the window that has the keyboard: the one under the launcher when it shows a tab (the launcher closes over it), else a new Claude pane. A
-    /// window made for it takes the keyboard a moment later, so this asks again for up to two seconds.
-    private func withTabUnder(_ surface: TabSurface?, then: @escaping () -> Void) {
+    /// window made for it takes the keyboard a moment later, so this asks again for up to two seconds, and runs `failed` if none came.
+    private func withTabUnder(_ surface: TabSurface?, then: @escaping () -> Void, failed: @escaping () -> Void) {
         if surface?.shown == nil { startClaude() } else { closeSearchOverlay(keying: surface) }
         Task { @MainActor [weak self] in
             for _ in 0..<20 {
@@ -793,6 +783,7 @@ final class LauncherModel: ObservableObject {
                 if self.showsTerminal, self.activeTab != nil { return then() }
                 try? await Task.sleep(for: .milliseconds(100))
             }
+            failed()
         }
     }
     var shownRecent: ArraySlice<TabRecord> { allRecent.prefix(Self.recentShown) }
@@ -1284,7 +1275,7 @@ final class LauncherModel: ObservableObject {
         case .spaces:
             commandSelection = max(0, min(spaceRows.count - 1, commandSelection + delta))
         case .sessions:
-            if showsSessionList { sessionSelection = max(0, min(sessionListCount - 1, sessionSelection + delta)) }
+            if showsSessionList, !showsWelcome { sessionSelection = max(0, min(sessionListCount - 1, sessionSelection + delta)) }
         case .search:
             guard !results.isEmpty else { return }
             selection = max(0, min(results.count - 1, selection + delta))
@@ -1292,6 +1283,8 @@ final class LauncherModel: ObservableObject {
     }
 
     func openSelected() {
+        // The list is hidden under the welcome card, and ↩ is not for a row nobody can see.
+        if showsWelcome { return }
         if showsSessionList {
             let peerTabs = peerListTabs, shown = shownTabs
             if shown.indices.contains(sessionSelection) {
