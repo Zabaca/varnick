@@ -64,6 +64,10 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
   banner would be posted (never at launch), and never again after a refusal; **Focus modes and System Settings decide whether a banner shows.** A banner is withdrawn when its notice goes,
   and Varnick withdraws what the last run left when it starts. Clicking one brings Varnick forward on that session. A copy run from a checkout never posts or asks. Turning the switch off takes
   down the banners that stand; the name in a banner is the one the board shows, so a name you would not want seen is a reason to turn it off.
+- **Varnick's own crash reports.** When Varnick crashes, macOS itself writes a report to `~/Library/Logs/DiagnosticReports/Varnick-<date>.ips`; Varnick does not write it. At the next launch, with
+  **Settings › Offer to report a crash** on (the default), Varnick reads the newest such report it has not offered before (not older than 14 days) once, on this Mac, to offer a summary of it
+  ([Reporting a problem or a crash](#reporting-a-problem-or-a-crash)). It remembers only the date of the newest report offered, in its settings. It never copies, moves or deletes the report, and
+  with the switch off it does not read the folder.
 - **Pictures of the screen.** When it reads a window from a picture, the picture is never written to disk,
   logged or sent.
 
@@ -92,6 +96,27 @@ version (`Varnick/<version> Sparkle/<version>`). `SUEnableSystemProfiling` is of
 Sparkle asks at the second launch whether to check automatically; the answer, and **Settings › Updates**, turn the daily check off, and
 **Check for Updates…** in the menu bar menu still checks when you ask. Nothing downloads until you choose Install in Sparkle's window,
 and that download, of `Varnick.zip`, is from GitHub too. [Updates install a new app](#updates-install-a-new-app) says what that trusts.
+
+### Reporting a problem or a crash
+
+Varnick sends nothing about a problem or a crash. Both ways below end in your browser, on a GitHub page you can edit, close or submit; what leaves your Mac is what you submit there, to GitHub,
+under your own GitHub account, in the public issue tracker of `Zabaca/varnick`, where anyone can read it. Varnick makes no request to GitHub for either.
+
+- **Report a Problem…** in the menu bar icon's menu opens `https://github.com/Zabaca/varnick/issues/new` in your default browser with the bug form's first three fields filled in: **the Varnick
+  version** (the installed app's version and build and its commit; a copy run from a checkout names its commit, and "with changes" if it was built with uncommitted ones), **the macOS version**
+  and **the Mac model** (for example `Mac15,14`). Nothing else is filled in: no user or Mac name, no project or session, no log and no settings. You write the rest and submit it on GitHub yourself.
+- **A crash report, offered once.** At the first launch after a crash, if macOS left a report of Varnick's own (`~/Library/Logs/DiagnosticReports/Varnick-*.ips`, not older than 14 days, newer than
+  the last one offered), Varnick asks whether to open a prefilled issue and **shows you the whole text first**, in a box in the question, with the title. It opens the page only on **Open Issue**.
+  **Not Now** and closing the question both end the offer for that report: it is not asked again, and Varnick stores only the report's date to know that. A check box in the question, and
+  **Settings › Offer to report a crash**, turn the offer off for good (the offer is on by default because it does nothing but ask; nothing is read or shown with the switch off).
+  What the summary holds: the exception type and signal, the termination line, the crashed thread's top eight frames (the image's name, the symbol and its offset, or the offset alone), and the
+  versions the crashed run had (Varnick's, macOS's and the Mac model). It is cut to 700 characters, plain ASCII, and the whole address to a size GitHub accepts. **What it never holds:** a file
+  path other than one inside `Varnick.app` (every other path, the home folder's included, is replaced by `<path>`), your account's short and full name, the Mac's name (each replaced by
+  `<user>`), the report's own list of loaded libraries and their paths, its application-specific messages (which can hold file names), the process list, a prompt, a session or a project name.
+  The scrub is applied again to the finished text, so it does not depend on macOS having already hidden your folder name in the report (it usually has).
+- **Nothing is sent automatically, ever.** There is no crash reporter, no background upload and no account. Whether the summary is clear of private names is the scrub's job and your reading of the box
+  before you press Open Issue; a third-party library's name in a frame is the one thing that comes from your Mac that the scrub cannot know is private, and you see it too. Reading the page on
+  GitHub, the issue templates and what the forms ask: [`.github/ISSUE_TEMPLATE/`](../.github/ISSUE_TEMPLATE/). A security problem is reported privately instead ([the end of this page](#reporting-a-vulnerability)).
 
 ### Paired Macs
 

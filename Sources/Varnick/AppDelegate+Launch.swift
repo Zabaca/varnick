@@ -190,6 +190,7 @@ extension AppDelegate {
         menu.addItem(.separator())
         // Varnick has no menu bar of its own (an accessory app), so the help is here: the welcome card, brought back.
         menu.addItem(withTitle: "Welcome to Varnick", action: #selector(showWelcomeFromMenu), keyEquivalent: "")
+        menu.addItem(withTitle: "Report a Problem…", action: #selector(reportProblemFromMenu), keyEquivalent: "")
         updatesItem = menu.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdatesFromMenu), keyEquivalent: "")
         restartItem = menu.addItem(withTitle: "Restart Varnick", action: #selector(restartFromMenu), keyEquivalent: "")
         menu.delegate = self
@@ -266,6 +267,8 @@ extension AppDelegate {
             pendingBannerPane = nil
             openBannerPane(waiting)
         }
+        // Last, so nothing of the launch waits on it: the offer to report a crash the last run left (`ProblemReporting`), asked once.
+        ProblemReporting.offerLastCrash()
     }
 
     /// No menu bar shows (accessory app), but key equivalents still go through the main

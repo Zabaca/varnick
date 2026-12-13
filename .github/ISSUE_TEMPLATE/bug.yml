@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in Varnick is wrong, or it crashed.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Varnick's menu bar menu has **Report a Problem…**, which opens this form with the first three fields filled in (Varnick version, macOS version, Mac model). If Varnick offered to report a crash, the crash summary is filled in too, and it showed you the whole text before opening this page. Varnick sends nothing itself: you write the rest and submit it here.
+
+        Please leave out anything private (project names, file paths, what a session said). Do not report a security problem here; see the link on the issue chooser.
+  - type: input
+    id: varnick_version
+    attributes:
+      label: Varnick version
+      description: Filled in by "Report a Problem…" in the menu bar menu. A checkout shows its commit.
+    validations:
+      required: true
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS version
+      description: Filled in by "Report a Problem…".
+    validations:
+      required: true
+  - type: input
+    id: mac_model
+    attributes:
+      label: Mac model
+      description: Filled in by "Report a Problem…", for example Mac15,14.
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what Varnick did instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Optional. The shortest steps that show it.
+  - type: textarea
+    id: crash_summary
+    attributes:
+      label: Crash summary
+      description: Filled in only when Varnick offered to report a crash and you chose to open it. The exception, the crashed thread's top frames and the versions, with home paths and your name removed. Leave empty for anything but a crash.
+      render: text

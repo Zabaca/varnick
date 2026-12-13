@@ -209,6 +209,9 @@ extension AppDelegate {
 
     @objc func checkForUpdatesFromMenu() { Updates.shared.checkNow() }
 
+    /// Opens the bug form on GitHub in the browser, prefilled with the version, macOS and Mac model (`ProblemReporting`); Varnick sends nothing.
+    @objc func reportProblemFromMenu() { ProblemReporting.reportProblem() }
+
     @objc func showTranscript() {
         model.openTranscript()
         if !VarnickShown.isUp { show() }
