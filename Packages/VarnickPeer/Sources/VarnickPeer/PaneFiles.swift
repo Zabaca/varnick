@@ -43,6 +43,9 @@ public enum PaneFiles {
 
         public init() {}
 
+        /// When the conversation's transcript was last written, as the last look that found a turn file stamped it; nil before one has.
+        public var transcriptWrittenAt: Date? { turnTranscript?.stamp?.modified }
+
         /// Has the next look search the transcript's tail for its names again, whatever its stamp. For the pane when it moves to another
         /// conversation: a look whose session file was replaced between its reads has the new transcript's names before the pane knows of
         /// the move, and the pane keeps them under the conversation it is leaving.

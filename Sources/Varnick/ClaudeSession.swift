@@ -297,6 +297,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private(set) var endedByUser = false
     /// What the pane has taken from its files (the session, message and turn files and the transcript): each one's date and length when last read.
     private var files = PaneFiles.Known()
+    /// When the conversation's transcript was last written, as the pane's last look found it (no extra read); nil for a session on a peer and before a look.
+    var transcriptWrittenAt: Date? { files.transcriptWrittenAt }
     /// The watch's look at the files is out, off the main thread; the next tick doesn't ask again.
     private var lookingAtFiles = false
     /// The last look, less what the pane has taken of it (`takeRest`).

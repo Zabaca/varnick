@@ -113,6 +113,8 @@ final class SessionBoard: ObservableObject {
             var background = BackgroundWork()
             /// What the pane's card says of it (Controlled on…, Lost connection).
             var note: String?
+            /// When the session's transcript was last written, or a pane that resumes when opened was last used; nil for a session on another machine.
+            var written: Date?
             /// The session comes from a paired Mac or the headless host.
             var foreign = false
             /// The context window's use and the model, from the transcript; nil for a session on another machine (the pairing carries neither) and for a pane not yet read.
@@ -124,6 +126,17 @@ final class SessionBoard: ObservableObject {
             }
 
             var isRunning: Bool { turn?.isRunning == true }
+
+            /// The session's last update (`BoardOrder.updated`).
+            var updated: Date? {
+                let standingDate: Date? = switch standing {
+                case .turn(_, let since): since
+                case .unknown(let lastUsed): lastUsed
+                case .resumes: nil
+                case .done(let at), .ended(let at): at
+                }
+                return BoardOrder.updated([standingDate, written])
+            }
 
             var mark: String? { turn?.mark }
 
@@ -182,6 +195,13 @@ final class SessionBoard: ObservableObject {
 
         var standing: Standing { closed ?? lead.standing }
 
+        /// When the card was last updated, the one date every column is ordered by, newest first (`BoardOrder.updated`): the latest over all the tab's sessions, or the date a Completed
+        /// or ended card was marked.
+        var updated: Date? {
+            if let closed { return Line(id: id, title: title, standing: closed).updated }
+            return BoardOrder.updated(lines.map(\.updated))
+        }
+
         /// It ended: opening it reopens the tab, and Done moves it to Completed with no question.
         var isEnded: Bool {
             if case .ended = closed { true } else { false }
@@ -229,7 +249,7 @@ final class SessionBoard: ObservableObject {
 
     enum Direction { case up, down, left, right }
 
-    /// Cards in tab order; a column is the cards whose `column` it is.
+    /// Cards by last update, newest first (`Card.updated`); a column is the cards whose `column` it is.
     @Published private(set) var cards: [Card] = []
     @Published var selection: UUID? {
         didSet {
@@ -353,7 +373,7 @@ final class SessionBoard: ObservableObject {
     /// What is in force: the list's choice, All while the list is not shown or when the chosen Space has gone (`BoardSpaces.resolved`).
     var filter: BoardSpaces.Filter { BoardSpaces.resolved(chosen, among: spaces) }
 
-    /// The cards the board shows under the filter, in tab order; a column is the ones whose `column` it is. `cards` stays whole, for `board_read` and the ids a session sends to.
+    /// The cards the board shows under the filter, in board order (`BoardOrder`); a column is the ones whose `column` it is. `cards` stays whole, for `board_read` and the ids a session sends to.
     var visibleCards: [Card] {
         let filter = filter
         return filter == .all ? cards : cards.filter { BoardSpaces.shows(filter, cardSpace: $0.space) }
@@ -534,11 +554,10 @@ final class SessionBoard: ObservableObject {
                 next.append(card)
             }
         }
-        // Completed shows marked tabs and the Completed list together, newest mark first; the other columns keep tab order.
-        let doneAt = { (card: Card) -> Date in if case .done(let at) = card.standing { at } else { .distantPast } }
-        let completed = next.enumerated().filter { $0.element.column == .completed }
-            .sorted { doneAt($0.element) != doneAt($1.element) ? doneAt($0.element) > doneAt($1.element) : $0.offset < $1.offset }.map(\.element)
-        next = next.filter { $0.column != .completed } + completed
+        // Every column is newest update first (`Card.updated`), ties by title; the selection is an id, so it stays on its card when the order changes.
+        let order = BoardOrder.ordered(next.map { BoardOrder.Entry(id: $0.id, title: $0.title, updated: $0.updated) }).map(\.id)
+        let place = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        next.sort { (place[$0.id] ?? 0) < (place[$1.id] ?? 0) }
         if let confirming, !next.contains(where: { $0.id == confirming.id && $0.asksBeforeDone }) { self.confirming = nil }
         if next != cards { cards = next }
         keepSelectionVisible(from: previous)
@@ -591,7 +610,8 @@ final class SessionBoard: ObservableObject {
             standing = .unknown(lastUsed: pane.record.lastUsed)
         }
         return Card.Line(id: pane.id, title: pane.label, standing: standing, background: pane.turn?.background ?? BackgroundWork(),
-                         note: pane.awayNote, foreign: pane.isOnPeer, context: pane.isOnPeer ? nil : pane.context)
+                         note: pane.awayNote, written: pane.isOnPeer ? nil : BoardOrder.updated([pane.transcriptWrittenAt, standing == .resumes ? pane.record.lastUsed : nil]),
+                         foreign: pane.isOnPeer, context: pane.isOnPeer ? nil : pane.context)
     }
 
     /// A paired Mac's open tab that no tab here shows. A session's turn is the Mac's reply, begun that many seconds before the reply

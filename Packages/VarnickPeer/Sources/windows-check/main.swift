@@ -1,7 +1,7 @@
 import Foundation
 import VarnickPeer
 
-// `make check-windows`: the session board's Space filter (`BoardSpaces`), and the pure rules of tab windows and of Spaces (`Spaces`, option 06, slice (a): what a switch orders and who has the keyboard, a closed window's heir, the `:` list, names, the ⌃⌥ digits, a new Space's display, the saved fallbacks and which Spaces go when their last window does) (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of
+// `make check-windows`: the session board's order (`BoardOrder`: every column newest update first, ties by title) and Space filter (`BoardSpaces`), and the pure rules of tab windows and of Spaces (`Spaces`, option 06, slice (a): what a switch orders and who has the keyboard, a closed window's heir, the `:` list, names, the ⌃⌥ digits, a new Space's display, the saved fallbacks and which Spaces go when their last window does) (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of
 // `tabs-tied-to-one-window`, slice 1) over made-up displays, with no Varnick and no screen: where a window goes when its display is gone and back and where a new one opens, what a tab dropped at a point does, where the launcher's and the board's overlays go, which window and pane a focus key reaches, and which tabs a strip lists, where a new tab lands, which tab a window shows after one goes and whether a window is a new, empty one. Neither Varnick nor this package has a test target; this is how `check-first-run` works. One `error:` line a failed case, exit 1 if there was any.
 
 var failures = 0
@@ -693,6 +693,38 @@ expect("a step from a filter on a deleted Space starts from All", BoardSpaces.st
 expect("a renamed Space is the same row: the filter is by id", BoardSpaces.resolved(.space(sid(2)), among: [writing, Space(id: sid(2), name: "Operations"), research]) == .space(sid(2)))
 expect("a chip shows only under All and only on a card with a Space", BoardSpaces.showsChip(under: .all, cardSpace: sid(1)) && !BoardSpaces.showsChip(under: .all, cardSpace: nil)
        && !BoardSpaces.showsChip(under: .space(sid(1)), cardSpace: sid(1)) && !BoardSpaces.showsChip(under: .noSpace, cardSpace: nil))
+
+// MARK: The order of the board's cards
+
+func oid(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))! }
+let ordNow = Date(timeIntervalSinceReferenceDate: 800_000_000)
+func ago(_ seconds: Double) -> Date { ordNow.addingTimeInterval(-seconds) }
+func order(_ entries: [BoardOrder.Entry]) -> [Int] { BoardOrder.ordered(entries).map { e in (1...20).first { oid($0) == e.id }! } }
+func entry(_ n: Int, _ title: String, _ updated: Date?) -> BoardOrder.Entry { BoardOrder.Entry(id: oid(n), title: title, updated: updated) }
+
+// Stopped: the owner's screenshot had "Waiting 5h 24m" above "Waiting 11m", and "Waiting 4d" above "Waiting 1d".
+expect("Stopped: 11m ago before 5h 24m ago, 1d before 4d", order([entry(1, "Waiting 5h", ago(5 * 3600 + 24 * 60)), entry(2, "Waiting 4d", ago(4 * 86400)), entry(3, "Waiting 11m", ago(11 * 60)), entry(4, "Waiting 1d", ago(86400))]) == [3, 1, 4, 2])
+// Running: a session that is working and writes its transcript is newer than one that began the turn earlier and has written nothing since.
+let beganEarlier = BoardOrder.updated([ago(600), nil])
+let writtenSince = BoardOrder.updated([ago(900), ago(5)])
+expect("a session's last update is the latest of its dates, whichever it is", writtenSince == ago(5) && beganEarlier == ago(600) && BoardOrder.updated([nil, nil]) == nil && BoardOrder.updated([]) == nil)
+expect("Running: the transcript's last write counts over the turn's start", order([entry(1, "Began 10m ago", beganEarlier), entry(2, "Began 15m ago, wrote 5s ago", writtenSince)]) == [2, 1])
+// Completed: marked done newest first.
+expect("Completed: newest mark first", order([entry(1, "Done 3d", ago(3 * 86400)), entry(2, "Done 2h", ago(7200)), entry(3, "Done 1d", ago(86400))]) == [2, 3, 1])
+// A tie goes by title, then by id, whatever order the cards come in.
+let tied = [entry(5, "banana", ago(60)), entry(6, "Apple", ago(60)), entry(7, "cherry", ago(60)), entry(8, "Apple", ago(60))]
+expect("a tie goes by title (case ignored), then by id", order(tied) == [6, 8, 5, 7])
+expect("a tie keeps its place when the cards are read in another order", order(tied.reversed()) == order(tied) && order(tied.shuffled()) == order(tied))
+expect("titles with numbers go by number: 2 before 10", order([entry(1, "Session 10", ago(5)), entry(2, "Session 2", ago(5))]) == [2, 1])
+expect("a card with no date goes last, among its own by title", order([entry(1, "b", nil), entry(2, "a", nil), entry(3, "z", ago(99999))]) == [3, 2, 1])
+// A card that updates moves to the top of its column and the others keep their order.
+let before = [entry(1, "one", ago(30)), entry(2, "two", ago(20)), entry(3, "three", ago(10))]
+var after = before
+after[0].updated = ordNow
+expect("a card that updates takes the top and the rest keep their order", order(before) == [3, 2, 1] && order(after) == [1, 3, 2])
+// The selection is an id (`SessionBoard.selection`), so it stays on its card wherever the order puts it.
+let selected = oid(1)
+expect("the selected card is the same id in the new order, at its new row", BoardOrder.ordered(before).firstIndex { $0.id == selected } == 2 && BoardOrder.ordered(after).firstIndex { $0.id == selected } == 0)
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-windows: \(failures) of \(cases) cases failed\n".utf8))
