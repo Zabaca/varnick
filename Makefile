@@ -111,7 +111,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved check-tree-zmx leftovers
+.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved bench-panes check-tree-zmx leftovers
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -365,6 +365,11 @@ check-tree:
 # files in a scratch folder, no Varnick. Built the same way as check-slots.
 check-saved:
 	@swift run --package-path Packages/VarnickPeer saved-check
+
+# What the twice-a-second checks of their files cost the main thread with 30 working Claude panes (Packages/VarnickPeer/Sources/pane-check/Bench.swift): made-up panes in
+# a scratch folder, no Varnick. A measure, not a check: it fails nothing and no other target runs it. Built for release, as the app is. `make bench-panes ARGS="--panes 40 --seconds 20"`.
+bench-panes:
+	@swift run -c release --package-path Packages/VarnickPeer pane-check bench $(ARGS)
 
 # Every check above that needs no `make build`, no zmx and no network: the package's pure seams, in one target. CI runs it on a macOS runner
 # (.github/workflows/ci.yml), which builds the package first so each `swift run` only links. A new check of that kind is added here too.
