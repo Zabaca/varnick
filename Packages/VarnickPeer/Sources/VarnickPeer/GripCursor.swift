@@ -16,6 +16,11 @@ public enum GripCursor {
         case giveBack
         /// Nothing to do.
         case none
+
+        /// The move is taken, not passed on to the pane under the grip. A page (Chromium's engine, WebKit's Markdown view) is sent each move it hears and answers with the cursor it wants,
+        /// from its own process and after the hand was set, so a move it hears over the grip brings its cursor back. Only a move that set the hand is taken: handing the cursor back and
+        /// every move elsewhere go on to the view under the pointer, which must hear them to set its own cursor and keep its hover.
+        public var takesMove: Bool { self == .set }
     }
 
     /// What a mouse move does: `over` the grip with none shown (a maximized pane has none, `shown` false) or not, and whether the cursor is held from an earlier move.

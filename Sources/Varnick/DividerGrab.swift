@@ -92,7 +92,7 @@ final class DividerGrab: ObservableObject {
         // A pane being dragged by its grip has the pointer.
         if tab.paneDrag.isActive { release(); return event }
         let point = anchor.convert(event.locationInWindow, from: nil)
-        if event.type == .mouseMoved { keepGripCursor(at: point, in: tab, window: window) }
+        if event.type == .mouseMoved, keepGripCursor(at: point, in: tab, window: window) { return nil }
         switch event.type {
         case .leftMouseDown:
             guard let hit = zone(at: point, in: tab) else { return event }
@@ -135,11 +135,15 @@ final class DividerGrab: ObservableObject {
     }
 
     /// The hand over a pane's grip is set on every move inside it, and given back once on leaving (`GripCursor`). A terminal's view holds an I-beam cursor rect over its whole area, and a hand
-    /// set once as the pointer entered (as the grip's `onHover` did, with `push`) was overridden at the next move and came back at the one after. The event goes on either way: the grip's own hover
-    /// and the pane's need it.
-    private func keepGripCursor(at point: CGPoint, in tab: ClaudeTab, window: NSWindow) {
-        let over = tab.paneDrag.frames.values.contains { PaneGrip.rect(in: $0).contains(point) }
-        switch GripCursor.step(over: over, shown: tab.maximizedPane == nil, holding: holdsGripCursor) {
+    /// set once as the pointer entered (as the grip's `onHover` did, with `push`) was overridden at the next move and came back at the one after. A page does the same from its own process: it is
+    /// sent each move and answers with the cursor it wants (Chromium's engine, WebKit's Markdown view), after the hand was set. So the move over a grip that is drawn is taken (returns true: the
+    /// pane under it hears none, as with a divider's zone) and only a grip on screen counts (`PaneDrag.gripsShown`), so a pane whose hover has not shown its grip yet still gets its moves.
+    /// Enters and exits are not moves: the pane's hover still ends when the pointer leaves it.
+    private func keepGripCursor(at point: CGPoint, in tab: ClaudeTab, window: NSWindow) -> Bool {
+        let drag = tab.paneDrag
+        let over = drag.frames.contains { drag.gripsShown.contains($0.key) && PaneGrip.rect(in: $0.value).contains(point) }
+        let step = GripCursor.step(over: over, shown: tab.maximizedPane == nil, holding: holdsGripCursor)
+        switch step {
         case .set:
             NSCursor.openHand.set()
             holdsGripCursor = true
@@ -151,6 +155,7 @@ final class DividerGrab: ObservableObject {
         case .none:
             break
         }
+        return step.takesMove
     }
 
     /// The pointer is over nothing of ours again, or the panes are gone: the highlight goes and the cursor is handed back, once.

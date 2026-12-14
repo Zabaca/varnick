@@ -209,6 +209,8 @@ final class PaneDrag: ObservableObject {
     let drop = PaneDrop()
     /// Each pane's frame in `space`, reported by the panes. Not published, so nothing publishes while the views lay out.
     var frames: [UUID: CGRect] = [:]
+    /// The panes whose grip is on screen now (`PaneGrip` says so as it appears and goes). Not published: `DividerGrab` reads it on every move, to take the moves over a grip that is drawn.
+    var gripsShown: Set<UUID> = []
     var area: CGRect = .zero
     /// The view that lies under the panes' area (`PaneAreaProbe`): where it is on screen is asked of it while a pane of another tab is dragged over it (`screenRect`).
     weak var probe: NSView?
@@ -454,7 +456,8 @@ struct PaneGrip: View {
                 .contentShape(Capsule())
                 .padding(.top, Self.inset)
                 .help("Drag to move this pane")
-                // The hand over it is `DividerGrab`'s, set on every move (`keepGripCursor`): a hand pushed here was overridden by the terminal's I-beam and came back, a flicker.
+                // The hand over it is `DividerGrab`'s, set on every move and the move taken (`keepGripCursor`): a hand pushed here was overridden by the terminal's I-beam and came back, a flicker,
+                // and a page (Chromium's, WebKit's Markdown) sets its own cursor from its process in answer to each move it is sent.
                 .gesture(
                     DragGesture(minimumDistance: 4, coordinateSpace: .named(PaneDrag.space))
                         .updating($live) { _, state, _ in state = true }
@@ -463,8 +466,12 @@ struct PaneGrip: View {
                 )
                 // A cancelled gesture never ends, and a grip taken off the screen mid-drag can't. A turn later, so `ended` runs first.
                 .onChange(of: live) { _, now in if !now { DispatchQueue.main.async { drag.finish(session.id) } } }
-                .onAppear { CursorTrace.grip("grip appeared pane=\(session.id.uuidString.prefix(4)) hovering=\(hovering ? "yes" : "no") dragged=\(drag.dragged == session.id ? "yes" : "no") \(CursorTrace.focusFields())") }
+                .onAppear {
+                    drag.gripsShown.insert(session.id)
+                    CursorTrace.grip("grip appeared pane=\(session.id.uuidString.prefix(4)) hovering=\(hovering ? "yes" : "no") dragged=\(drag.dragged == session.id ? "yes" : "no") \(CursorTrace.focusFields())")
+                }
                 .onDisappear {
+                    drag.gripsShown.remove(session.id)
                     CursorTrace.grip("grip gone pane=\(session.id.uuidString.prefix(4)) hovering=\(hovering ? "yes" : "no") dragged=\(drag.dragged == session.id ? "yes" : "no") \(CursorTrace.focusFields())")
                     drag.finish(session.id)
                 }

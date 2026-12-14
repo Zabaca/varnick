@@ -782,6 +782,12 @@ expect("leaving the grip hands the cursor back once, and a move elsewhere then d
        GripCursor.step(over: false, shown: true, holding: true) == .giveBack && GripCursor.step(over: false, shown: true, holding: false) == .none)
 expect("a pane with no grip (maximized) sets nothing and gives back what was held",
        GripCursor.step(over: true, shown: false, holding: false) == .none && GripCursor.step(over: true, shown: false, holding: true) == .giveBack)
+// A page sets its own cursor from its process in answer to each move it hears, so a move over a drawn grip is taken; every other move goes on (the pane's hover and its own cursor need it).
+expect("a move that sets the hand is taken, so a page under the grip hears none and sets no cursor over it",
+       GripCursor.step(over: true, shown: true, holding: false).takesMove && GripCursor.step(over: true, shown: true, holding: true).takesMove)
+expect("leaving the grip, a move elsewhere and a pane with no grip are not taken",
+       !GripCursor.step(over: false, shown: true, holding: true).takesMove && !GripCursor.step(over: false, shown: true, holding: false).takesMove
+       && !GripCursor.step(over: true, shown: false, holding: true).takesMove && !GripCursor.step(over: true, shown: false, holding: false).takesMove)
 
 if failures > 0 {
     FileHandle.standardError.write(Data("check-windows: \(failures) of \(cases) cases failed\n".utf8))
