@@ -211,6 +211,7 @@ enum ChromiumEngine {
         }
         cdpDeadline = Date().addingTimeInterval(cdpIdle)
         armTimer()
+        DownloadWatch.ensure(port: port)
         return port
     }
 
@@ -235,6 +236,7 @@ enum ChromiumEngine {
         cdpTimer?.invalidate()
         cdpTimer = nil
         guard case .running(let kit) = state, let port = cdpPort else { return }
+        DownloadWatch.stop()
         kit.cdpStop()
         cdpPort = nil
         NSLog("Varnick: Chromium CDP stopped on port \(port): \(reason)")
@@ -586,6 +588,7 @@ final class ChromiumPage: NSView {
     private func holdView(_ new: Zebkit.View?) {
         if (view == nil) != (new == nil) {
             ChromiumEngine.pageViewChanged(by: new == nil ? -1 : 1)
+            if new == nil { Self.live.remove(self) } else { Self.live.add(self) }
             addressTimer?.invalidate()
             addressTimer = new == nil ? nil : Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] timer in
                 MainActor.assumeIsolated { if let self { self.checkAddress() } else { timer.invalidate() } }
@@ -593,6 +596,8 @@ final class ChromiumPage: NSView {
         }
         view = new
     }
+    /// Pages that have a view in the engine: what a download the watcher hears of (`DownloadWatch`) is routed among, by the page's CDP target.
+    static let live = NSHashTable<ChromiumPage>.weakObjects()
     /// The address last reported by a load or seen by `checkAddress`.
     private var seenAddress = ""
     private var addressTimer: Timer?
@@ -1023,6 +1028,8 @@ final class ChromiumPage: NSView {
     private func answerDownload(_ request: OpaquePointer, _ json: String) {
         guard let asked = Self.object(json), let id = asked["downloadId"] as? String else { return }
         let name = asked["suggestedName"] as? String ?? ""
+        // The watcher on CDP hears of this download too, and adds no note over what this one says.
+        DownloadWatch.hookSaw(url: asked["url"] as? String ?? "")
         let total = (asked["totalBytes"] as? NSNumber)?.int64Value
         let deadline = (asked["deadlineUnixMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
         nonisolated(unsafe) let token = request
@@ -1061,6 +1068,14 @@ final class ChromiumPage: NSView {
             _ = kit.downloadRespond(request, Zebkit.downloadCancel, nil, nil)
             onDownload(PageDownload(id: id, stage: .ended, line: "Couldn't save \(what): " + ((error as? ChromiumFailure)?.reason ?? error.localizedDescription)))
         }
+    }
+
+    /// A download the watcher on CDP tells of, which no hook answered: a session driving the page set the download behavior, which goes ahead of the hook
+    /// (`DownloadWatch`). Its file is the client's, so it is neither marked as downloaded nor removed here.
+    func showWatched(_ note: PageDownloadEvents.Note, cancel: @escaping () -> Void) {
+        let stage: PageDownload.Stage = note.stage == .started ? .started : note.stage == .receiving ? .receiving : .ended
+        onDownload(PageDownload(id: "cdp-" + note.guid, stage: stage, line: note.line, fraction: note.fraction,
+                                file: note.file.map { URL(fileURLWithPath: $0) }, cancel: note.stage == .ended ? nil : cancel))
     }
 
     /// What a note's Cancel does: the engine reports the download cancelled, which ends the note.
