@@ -434,12 +434,14 @@ struct PaneGrip: View {
         return CGRect(x: frame.midX - width / 2 - spare, y: frame.minY, width: width + 2 * spare, height: inset + height + spare)
     }
 
+    /// The grip itself in a pane's `frame`: where the pointer holds the hand (`GripCursor`).
+    static func rect(in frame: CGRect) -> CGRect { GripCursor.rect(inPane: frame, width: width, height: height, inset: inset) }
+
     let session: ClaudeSession
     @ObservedObject var drag: PaneDrag
     /// The pointer is over the pane.
     let hovering: Bool
     @GestureState private var live = false
-    @State private var overGrip = false
 
     var body: some View {
         if hovering || drag.dragged == session.id {
@@ -452,11 +454,7 @@ struct PaneGrip: View {
                 .contentShape(Capsule())
                 .padding(.top, Self.inset)
                 .help("Drag to move this pane")
-                .onHover { inside in
-                    guard inside != overGrip else { return }
-                    overGrip = inside
-                    if inside { NSCursor.openHand.push() } else { NSCursor.pop() }
-                }
+                // The hand over it is `DividerGrab`'s, set on every move (`keepGripCursor`): a hand pushed here was overridden by the terminal's I-beam and came back, a flicker.
                 .gesture(
                     DragGesture(minimumDistance: 4, coordinateSpace: .named(PaneDrag.space))
                         .updating($live) { _, state, _ in state = true }
@@ -468,7 +466,6 @@ struct PaneGrip: View {
                 .onAppear { CursorTrace.grip("grip appeared pane=\(session.id.uuidString.prefix(4)) hovering=\(hovering ? "yes" : "no") dragged=\(drag.dragged == session.id ? "yes" : "no") \(CursorTrace.focusFields())") }
                 .onDisappear {
                     CursorTrace.grip("grip gone pane=\(session.id.uuidString.prefix(4)) hovering=\(hovering ? "yes" : "no") dragged=\(drag.dragged == session.id ? "yes" : "no") \(CursorTrace.focusFields())")
-                    if overGrip { overGrip = false; NSCursor.pop() }
                     drag.finish(session.id)
                 }
         }
