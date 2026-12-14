@@ -106,6 +106,14 @@ extension AppDelegate {
                 if self.model.showingResources, self.model.resources.key(event) { return nil }
                 // The board's own keys (its navigation, Tab, esc, D, R and the End session key) first.
                 if self.model.overlayBoard, self.model.board.key(event) { return nil }
+                // ↑ and ↓ in the launcher move its selection here, before the search field sees them (`LauncherKeys`): through the field's own handlers alone a state in which the field
+                // kept the arrow for itself left every list unselectable while typing still worked.
+                if self.model.overlayLauncher,
+                   let step = LauncherKeys.step(keyCode: Int(event.keyCode), hasModifiers: !event.modifierFlags.intersection(KeyCombo.relevant).isEmpty,
+                                                composing: (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true, renaming: self.model.renamingSpace != nil) {
+                    self.model.move(step)
+                    return nil
+                }
                 // ⌘` and ⌘⇧` do nothing there either: the overlay is closed (esc, or a click) before the keyboard moves to another window.
                 guard let action = Settings.shared.action(for: event) else { return event }
                 switch action {
