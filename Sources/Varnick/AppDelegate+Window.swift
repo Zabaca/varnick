@@ -32,6 +32,7 @@ extension AppDelegate {
     /// The whole Space in front. `spaceWasUp` is a tab shown or a window keyed in a Space that is already up: only the window that takes the keyboard is raised, and the others stay as
     /// they are.
     func bringToFront(keying requested: TabSurface? = nil, spaceWasUp: Bool = false, launcher: Bool = true) {
+        CursorTrace.grip("space brought to front spaceWasUp=\(spaceWasUp ? "yes" : "no") \(CursorTrace.focusFields())")
         NSApp.activate(ignoringOtherApps: true)
         VarnickShown.isUp = true
         let key = model.keyTarget(requested)
@@ -55,6 +56,7 @@ extension AppDelegate {
     /// gives it back to.
     private func orderOutSpace() {
         let keyed = model.lastKeyed
+        CursorTrace.grip("space ordered out \(CursorTrace.focusFields())")
         // A tab being dragged ends with the Space: its ghost would stay up with nothing to drop on.
         model.tabDrag.cancel()
         // The launcher's overlay goes with the Space, and no window is given the keyboard on its way out. A name being typed into a Space's row is dropped.

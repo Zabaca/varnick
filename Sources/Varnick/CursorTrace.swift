@@ -9,6 +9,9 @@ import VarnickPeer
 //
 // What it is for: the board's resize cursor is hard to get where the board lies over a tab window. Case A: the overlay gets no pointer moves at the edge, so the band never asks for the
 // cursor. Case B: the band asks and another cursor follows. The log tells them apart (where-it-breaks.md says how to read it).
+//
+// It also writes, whether the board is up or not, the lines that start with `tab` (2026-12-13): the pane grip appearing and going, the pane's hover, the pointer events a tab window gets
+// and the keyboard and activation changes around them, for the grip that does not show on hover or goes at a click.
 
 /// All of its state is the main thread's; a swizzled method called from another thread only forwards.
 enum CursorTrace {
@@ -63,6 +66,7 @@ enum CursorTrace {
         let stamp = LaunchSnapshot.runningStamp.map { "build \($0.short)\($0.dirty ? " (dirty)" : "")" } ?? "build unstamped"
         emit("trace on; \(ProcessInfo.processInfo.operatingSystemVersionString); \(stamp); times are ms since launch; tracing while the board's overlay is up and the pointer is within \(Int(reach)) pt of it; cap \(byteCap / 1024 / 1024) MB; identical lines in a row are counted")
         installSwizzles()
+        watchWindows()
     }
 
     // MARK: Hooks from the app
@@ -139,6 +143,49 @@ enum CursorTrace {
         bandCursor = nil
         guard boardUp else { return }
         emit("band gave back (arrow set, cursor rects reset)")
+    }
+
+    // MARK: The pane grip (2026-12-13)
+
+    /// A line about the pane grip or the pointer in a tab window, written whenever the trace is on, with the board up or not: the grip that does not show on hover, or goes at a click
+    /// (where-it-breaks.md, Windows, "The pane grip's trace"). `text` is built only when the trace is on.
+    static func grip(_ text: @autoclosure () -> String) {
+        guard on else { return }
+        emit("tab " + text())
+    }
+
+    /// Whether the app is active and which window has the keyboard, in the words the rest of the trace uses.
+    static func focusFields() -> String {
+        "appActive=\(NSApp.isActive ? "yes" : "no") keyWindow=\(describe(NSApp.keyWindow))"
+    }
+
+    /// A pointer event addressed to a tab window, as `VarnickApplication.sendEvent` has it after the shield was asked: its kind, whether the window has the keyboard, and for an
+    /// enter, exit or cursor update the tracking area's owner and options (what SwiftUI's hover is made of). A move carries nothing else, so a run of them is one counted line.
+    static func tabPointer(_ event: NSEvent, dropped: Bool) {
+        guard on, Thread.isMainThread, let window = event.window as? TabWindow, let name = event.type.traceName else { return }
+        readingOwnState = true
+        defer { readingOwnState = false }
+        var line = "ev \(name) to=tab#\(window.windowNumber) key=\(window.isKeyWindow ? "yes" : "no") appActive=\(NSApp.isActive ? "yes" : "no") shield=\(dropped ? "dropped" : "passed")"
+        if event.type == .mouseEntered || event.type == .mouseExited || event.type == .cursorUpdate, let area = event.trackingArea {
+            line += " area=\(owner(of: area)) opts=\(options(of: area))"
+        }
+        emit("tab " + line)
+    }
+
+    /// The app's and the tab windows' own changes of state, written as they happen: who became key or resigned, the app active or not, a window ordered in or out or covered.
+    @MainActor private static func watchWindows() {
+        let center = NotificationCenter.default
+        for (name, text) in [(NSApplication.didBecomeActiveNotification, "app became active"), (NSApplication.didResignActiveNotification, "app resigned active")] {
+            center.addObserver(forName: name, object: nil, queue: .main) { _ in grip("\(text) \(focusFields())") }
+        }
+        let windowEvents: [(Notification.Name, String)] = [(NSWindow.didBecomeKeyNotification, "became key"), (NSWindow.didResignKeyNotification, "resigned key"),
+                                                           (NSWindow.didChangeOcclusionStateNotification, "occlusion changed"), (NSWindow.willCloseNotification, "closing")]
+        for (name, text) in windowEvents {
+            center.addObserver(forName: name, object: nil, queue: .main) { note in
+                guard let window = note.object as? NSWindow, window is TabWindow || window is SearchOverlayWindow else { return }
+                grip("window \(describe(window))#\(window.windowNumber) \(text) visible=\(window.isVisible ? "yes" : "no") onScreen=\(window.occlusionState.contains(.visible) ? "yes" : "no") \(focusFields())")
+            }
+        }
     }
 
     // MARK: The timer

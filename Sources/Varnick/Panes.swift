@@ -778,7 +778,10 @@ struct TerminalLeaf: View {
         .overlay(alignment: .top) {
             if tab.maximizedPane == nil { PaneGrip(session: session, drag: tab.paneDrag, hovering: hovering) }
         }
-        .onHover { hovering = $0 }
+        .onHover { inside in
+            hovering = inside
+            CursorTrace.grip("pane hover \(inside ? "in" : "out") pane=\(session.id.uuidString.prefix(4)) maximized=\(tab.maximizedPane != nil ? "yes" : "no") \(CursorTrace.focusFields())")
+        }
         .reportsPaneFrame(of: session)
     }
 
