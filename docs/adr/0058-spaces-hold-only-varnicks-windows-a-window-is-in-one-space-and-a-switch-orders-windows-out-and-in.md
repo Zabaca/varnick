@@ -114,3 +114,13 @@ Decided by the lead session coordinating the work, on the user's behalf and not 
 - The stage launcher and the overlays have no strip, so nothing changes there.
 
 Decided by the builder: `TabSurface.space` is `@Published`, since a window moved to another Space would otherwise not redraw its strip.
+
+## Amendment, 2026-12-13: the board's list shows each Space's windows, and a card dropped on a Space or a window moves its tab there
+
+The user asked: "i wish the space also showed windows, and so that I can drag session tabs to it and move from one space to another". Decided by the builder from the request and the model above (a window is in exactly one Space, a tab is in exactly one window), not in the user's words; the user may reverse any of it. The rules are `BoardSpaces` (`Packages/VarnickPeer`, checked by `make check-windows`).
+
+- **Each Space lists its windows under it,** in the order they were made, named as the move picker names a window ("Window on Studio Display", a second one on the same display "Window on Studio Display 2"), each with its count of cards. A Space with no window lists none. Clicking a window filters the columns to its cards, as a Space does; a window that closes while chosen, or one of a Space that goes, falls back to All. ⌘[ and ⌘] still step the Spaces only, a window's row stepping from its Space's.
+- **A card dropped on a window moves its tab into that window; dropped on a Space it goes to the window that last had the keyboard there, else the Space's first window, else a new window on the display the board is over.** It is `LauncherModel.move(_:to:)`, the move the strip's drag and the move picker make, with `showing` off: the board stays up, no Space is switched and no window comes forward. The card stays in its column; its Space chip and the list's counts follow at once. A tab already in the Space or window dropped on stays where it is.
+- **No Space takes no drop:** every tab is in a window and every window in a Space, so a tab cannot leave its Space, only change it.
+- **A card with no tab open on this Mac** (a paired Mac's tab that no tab here shows, an ended or Completed card) is refused, with the reason said under the list. A tab of another Mac (or the phone) that is open here in a window of this Mac moves like any other: which window shows it is this Mac's own arrangement, and the app refuses nothing of the kind in the move picker (only a pane's move into or out of such a tab is refused).
+

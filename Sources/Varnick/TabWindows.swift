@@ -687,8 +687,9 @@ extension LauncherModel {
     }
 
     /// Puts the whole tab in `target`, shows it there with the keyboard in its focused pane, and gives the surface it left a tab to show (the next in its strip,
-    /// else none: a window stays open and empty). Nothing ends: the panes' views move with the tab (where-it-breaks, Windows).
-    func move(_ tab: ClaudeTab, to target: TabSurface) {
+    /// else none: a window stays open and empty). Nothing ends: the panes' views move with the tab (where-it-breaks, Windows). `showing` off (a card dropped on the session board's list) only
+    /// puts the tab on screen in its new window: the overlay stays up, no Space is switched, no window comes forward and the keyboard stays where it was.
+    func move(_ tab: ClaudeTab, to target: TabSurface, showing: Bool = true) {
         guard tabs.contains(where: { $0 === tab }) else { return }
         let from = surface(of: tab)
         guard from !== target else { return activate(tab) }
@@ -709,7 +710,7 @@ extension LauncherModel {
         }
         refreshStrips()
         saveSessions()
-        activate(tab)
+        if showing { activate(tab) } else { activate(tab, keepingBoard: true, bringing: false, keepingPickers: true) }
     }
 
     // MARK: Windows
