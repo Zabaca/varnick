@@ -28,6 +28,7 @@ extension LauncherModel {
     func runSearch() {
         semanticTask?.cancel()
         let mode = self.mode
+        if mode != .prompt { blurbTask?.cancel(); blurbAsked = nil }
         if mode == .prompt || mode == .command || mode == .spaces {
             commandSelection = 0
             relevantCount = nil
@@ -166,6 +167,8 @@ extension LauncherModel {
             return (r.id, pills(folder: r.url, agent: agent, host: r.host))
         })
         promptSelection = keepSelection && promptSelection != nil && !new.isEmpty ? (new.firstIndex { $0.id == held } ?? 0) : nil
+        promptStates = Dictionary(uniqueKeysWithValues: new.filter(\.isSession).compactMap { r in promptState(of: r).map { (r.id, $0) } })
+        loadBlurbs()
     }
 
     /// The session row the user moved to under the prompt line.

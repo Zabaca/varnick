@@ -23,11 +23,6 @@ extension LauncherModel {
         return (Double(Self.panelWidth), Double(height))
     }
 
-    /// The rows under the prompt line: a session each, and a shorter row for the tab above its sessions.
-    private var resultRowsHeight: CGFloat {
-        results.reduce(0) { $0 + ($1.isTab ? Self.tabRowHeight : Self.sessionRowHeight) }
-    }
-
     var searchPanelHeight: CGFloat {
         switch mode {
         case .prompt:
@@ -35,7 +30,7 @@ extension LauncherModel {
             let shown = suggestions.count
             if shown > 0 { return prompt + 1 + CGFloat(shown) * Self.suggestionRowHeight + 8 }
             if results.isEmpty { return prompt }
-            return prompt + 1 + Self.sessionHeaderHeight + resultRowsHeight + 8
+            return prompt + 1 + Self.sessionHeaderHeight + promptListHeight + 8
         case .command:
             let shown = commands.count
             return Self.searchHeight + 1 + (shown == 0 ? Self.emptyHeight : CGFloat(shown) * Self.commandRowHeight + 8)
