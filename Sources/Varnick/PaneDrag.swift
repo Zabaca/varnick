@@ -465,7 +465,9 @@ struct PaneGrip: View {
                 )
                 // A cancelled gesture never ends, and a grip taken off the screen mid-drag can't. A turn later, so `ended` runs first.
                 .onChange(of: live) { _, now in if !now { DispatchQueue.main.async { drag.finish(session.id) } } }
+                .onAppear { CursorTrace.grip("grip appeared pane=\(session.id.uuidString.prefix(4)) hovering=\(hovering ? "yes" : "no") dragged=\(drag.dragged == session.id ? "yes" : "no") \(CursorTrace.focusFields())") }
                 .onDisappear {
+                    CursorTrace.grip("grip gone pane=\(session.id.uuidString.prefix(4)) hovering=\(hovering ? "yes" : "no") dragged=\(drag.dragged == session.id ? "yes" : "no") \(CursorTrace.focusFields())")
                     if overGrip { overGrip = false; NSCursor.pop() }
                     drag.finish(session.id)
                 }

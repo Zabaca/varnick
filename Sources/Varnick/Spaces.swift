@@ -279,6 +279,7 @@ extension LauncherModel {
     /// or no display can hold a new window.
     func moveTabFromBoard(_ id: UUID, _ drop: BoardSpaces.Drop) -> Bool {
         guard let tab = tabs.first(where: { $0.id == id }) else { return false }
+        CursorTrace.grip("board drop moves a tab \(CursorTrace.focusFields())")
         switch drop {
         case .move(let window):
             guard let target = windowSurfaces.first(where: { $0.id == window }) else { return false }
