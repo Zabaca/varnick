@@ -111,7 +111,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-secrets check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-load check-titles check-transcripts check-update check-first-run check-banners check-report check-blurb check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved check-panes bench-panes check-tree-zmx leftovers
+.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-secrets check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-download check-load check-titles check-transcripts check-update check-first-run check-banners check-report check-blurb check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved check-panes bench-panes check-tree-zmx leftovers
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -330,6 +330,12 @@ check-cookies:
 check-engine:
 	@swift run --package-path Packages/VarnickPeer engine-check
 
+# The notes a page pane shows for a download its engine hook never hears of, because a session driving the page over CDP set its own download behavior, which goes ahead of the hook
+# (`PageDownloadEvents` and `PageDownloadLedger`, Packages/VarnickPeer): the CDP messages read, a note held for the hook's claim and shown after it, never twice for a download the hook
+# put a note over, progress at most twice a second, and the end. Made-up messages and times, no Varnick, no engine and no CDP. Built the same way as check-slots.
+check-download:
+	@swift run --package-path Packages/VarnickPeer download-check
+
 # The rules of the title Varnick writes for a session with no name of its own (`SessionTitleRules`, Packages/VarnickPeer; ADR 0051) over made-up sessions: which are
 # asked for a title and from which block, when a kept title is written again or dropped, the order, and what reply is taken for a title. No Varnick, no model
 # and no database. Built the same way as check-slots.
@@ -412,7 +418,7 @@ bench-panes:
 
 # Every check above that needs no `make build`, no zmx and no network: the package's pure seams, in one target. CI runs it on a macOS runner
 # (.github/workflows/ci.yml), which builds the package first so each `swift run` only links. A new check of that kind is added here too.
-PEER_CHECKS := check-slots check-runs check-voice check-open check-messages check-secrets check-watches check-load check-cookies check-engine check-titles check-transcripts check-update check-first-run check-banners check-report check-blurb check-log check-windows check-move check-tree check-saved check-panes
+PEER_CHECKS := check-slots check-runs check-voice check-open check-messages check-secrets check-watches check-load check-cookies check-engine check-download check-titles check-transcripts check-update check-first-run check-banners check-report check-blurb check-log check-windows check-move check-tree check-saved check-panes
 check-peer: $(PEER_CHECKS)
 
 # The same through zmx itself: a pane's zmx session per way of ending one (`Zmx.killNow`, `endConfirmed`, `endConfirmed(all:)`, `kill`), its program the same tree, in a throwaway
