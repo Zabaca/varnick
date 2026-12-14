@@ -771,6 +771,18 @@ expect("a card that updates takes the top and the rest keep their order", order(
 let selected = oid(1)
 expect("the selected card is the same id in the new order, at its new row", BoardOrder.ordered(before).firstIndex { $0.id == selected } == 2 && BoardOrder.ordered(after).firstIndex { $0.id == selected } == 0)
 
+// The pane grip's cursor (`GripCursor`): set on every move inside the grip, once handed back on leaving, and none held for a pane that has no grip.
+let gripPane = CGRect(x: 100, y: 40, width: 400, height: 300)
+let gripRect = GripCursor.rect(inPane: gripPane, width: 36, height: 15, inset: 5)
+expect("the grip is at its pane's top centre, 5 below its top", gripRect == CGRect(x: 282, y: 45, width: 36, height: 15), "\(gripRect)")
+expect("a point on the grip is over it, one beside it is not", gripRect.contains(CGPoint(x: 300, y: 50)) && !gripRect.contains(CGPoint(x: 330, y: 50)) && !gripRect.contains(CGPoint(x: 300, y: 44)))
+expect("over the grip the hand is set, whether or not it was held (every move sets it again)",
+       GripCursor.step(over: true, shown: true, holding: false) == .set && GripCursor.step(over: true, shown: true, holding: true) == .set)
+expect("leaving the grip hands the cursor back once, and a move elsewhere then does nothing",
+       GripCursor.step(over: false, shown: true, holding: true) == .giveBack && GripCursor.step(over: false, shown: true, holding: false) == .none)
+expect("a pane with no grip (maximized) sets nothing and gives back what was held",
+       GripCursor.step(over: true, shown: false, holding: false) == .none && GripCursor.step(over: true, shown: false, holding: true) == .giveBack)
+
 if failures > 0 {
     FileHandle.standardError.write(Data("check-windows: \(failures) of \(cases) cases failed\n".utf8))
     exit(1)

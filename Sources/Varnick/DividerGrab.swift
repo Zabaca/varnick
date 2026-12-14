@@ -1,4 +1,5 @@
 import SwiftUI
+import VarnickPeer
 
 // Grabbing a split's divider. The divider shows 7 pt (`PaneView.divider`), too little to hit, and the terminals and web views next to it hand the
 // pointer their own cursor. So the pointer is read in the window's event monitor, not by a view: a grab zone `DividerReach.width` wide around each divider
@@ -82,6 +83,8 @@ final class DividerGrab: ObservableObject {
     }
     private var press: Press?
     private var holdsCursor = false
+    /// The hand over a grip is held (`keepGripCursor`).
+    private var holdsGripCursor = false
 
     /// What the window's event monitor does with `event`: nil when a zone took it, the event when it goes on to the view under it.
     func handle(_ event: NSEvent) -> NSEvent? {
@@ -89,6 +92,7 @@ final class DividerGrab: ObservableObject {
         // A pane being dragged by its grip has the pointer.
         if tab.paneDrag.isActive { release(); return event }
         let point = anchor.convert(event.locationInWindow, from: nil)
+        if event.type == .mouseMoved { keepGripCursor(at: point, in: tab, window: window) }
         switch event.type {
         case .leftMouseDown:
             guard let hit = zone(at: point, in: tab) else { return event }
@@ -127,6 +131,25 @@ final class DividerGrab: ObservableObject {
             return nil
         default:
             return event
+        }
+    }
+
+    /// The hand over a pane's grip is set on every move inside it, and given back once on leaving (`GripCursor`). A terminal's view holds an I-beam cursor rect over its whole area, and a hand
+    /// set once as the pointer entered (as the grip's `onHover` did, with `push`) was overridden at the next move and came back at the one after. The event goes on either way: the grip's own hover
+    /// and the pane's need it.
+    private func keepGripCursor(at point: CGPoint, in tab: ClaudeTab, window: NSWindow) {
+        let over = tab.paneDrag.frames.values.contains { PaneGrip.rect(in: $0).contains(point) }
+        switch GripCursor.step(over: over, shown: tab.maximizedPane == nil, holding: holdsGripCursor) {
+        case .set:
+            NSCursor.openHand.set()
+            holdsGripCursor = true
+        case .giveBack:
+            holdsGripCursor = false
+            NSCursor.arrow.set()
+            // The pane the pointer is going to set its own cursor; AppKit asks its cursor rects again.
+            window.resetCursorRects()
+        case .none:
+            break
         }
     }
 
