@@ -355,17 +355,18 @@ final class FavoritesStore {
         return found.flatMap(fetch)
     }
 
+    /// The query for a session's prompts, replies and first and last prompt times (`sessionTexts`), and what it binds: a paired Mac's copy by its peer, this Mac's in the row's folder.
+    static func textsQuery(host: String?, directory: String, sessionID: String) -> (sql: String, binds: [String]) {
+        if let host {
+            return ("SELECT prompts, replies, first_prompt, last_prompt FROM peer_sessions WHERE peer_id = ? AND session_id = ?", [host, sessionID])
+        }
+        return ("SELECT prompts, replies, first_prompt, last_prompt FROM sessions WHERE directory = ? AND session_id = ? ORDER BY modified DESC LIMIT 1", [directory, sessionID])
+    }
+
     /// What the index keeps of a session's typed text and when: its prompts and Claude's last reply after each (empty where none was kept), and
     /// the unix seconds of its first and last prompt. Read from this Mac's copy in the row's folder, or the paired Mac's.
     func sessionTexts(of row: SearchResult) -> (prompts: [String], replies: [String], first: Int64, last: Int64)? {
-        let sql: String, binds: [String]
-        if let host = row.host {
-            sql = "SELECT prompts, replies, first_prompt, last_prompt FROM peer_sessions WHERE peer_id = ? AND session_id = ?"
-            binds = [host, row.sessionID]
-        } else {
-            sql = "SELECT prompts, replies, first_prompt, last_prompt FROM sessions WHERE directory = ? AND session_id = ? ORDER BY modified DESC LIMIT 1"
-            binds = [row.url, row.sessionID]
-        }
+        let (sql, binds) = Self.textsQuery(host: row.host, directory: row.url, sessionID: row.sessionID)
         let separator = String(TranscriptReader.recordSeparator)
         return rows(sql, binds, limit: nil) { stmt in
             let prompts = Self.text(stmt, 0)

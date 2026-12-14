@@ -25,6 +25,19 @@ final class LauncherModel: ObservableObject {
     /// What each session row of a prompt shows as pills, worked out when the rows are set and never while one is drawn.
     @Published var promptPills: [Int64: SessionPills] = [:]
 
+    /// What each session row of a prompt says it is doing (a pane's turn, or where its tab stands), worked out with the pills.
+    @Published var promptStates: [Int64: String] = [:]
+
+    /// What each session row of a prompt reads beyond the search's row: what the session is and the exchanges that hold the words, read off the main thread
+    /// (`loadBlurbs`). A row shows what it has meanwhile.
+    @Published var promptBlurbs: [Int64: SessionBlurb.Card] = [:]
+
+    /// The rows and words the blurbs in flight or on screen were asked for, so the same ask is not made twice, and the read in flight.
+    var blurbAsked: (ids: [Int64], terms: [String])?
+    /// The words of the message the rows were last listed for (`loadBlurbs`), which the rows' hits are shown for: the list and the window's height read them on every change.
+    var promptTerms: [String] = []
+    var blurbTask: Task<Void, Never>?
+
     @Published var semanticStatus: SemanticStatus = .off
 
     @Published var rerankStatus: SemanticStatus = .off
@@ -586,7 +599,7 @@ final class LauncherModel: ObservableObject {
     static let debounce: Duration = .milliseconds(120)
 
     /// Sessions listed under the prompt line.
-    static let promptSessionsShown = 5
+    static let promptSessionsShown = 6
 
     /// How much of a message is matched against sessions, which is how much of a session the embedding reads.
     nonisolated static let promptMatchLimit = 1000

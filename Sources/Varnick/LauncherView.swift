@@ -255,22 +255,36 @@ struct LauncherView: View {
         .background(model.promptLineSelected ? Theme.selection.padding(.horizontal, 8).padding(.vertical, 6) : nil)
     }
 
-    /// The sessions that match the prompt, under it: ↓ moves into them and ↩ or a click opens one.
+    /// The sessions that match the prompt, under it: ↓ moves into them and ↩ or a click opens one. The selected row opens up to show more of what matched
+    /// (`PromptSessionRow`); the list scrolls past `SessionRowLayout.listMax`.
     private var promptSessionList: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionLabel(text: "Sessions")
                 .frame(height: LauncherModel.sessionHeaderHeight)
-            ForEach(Array(model.results.enumerated()), id: \.element.id) { i, r in
-                Group {
-                    if r.isTab {
-                        TabResultRow(result: r, isSelected: i == model.promptSelection)
-                    } else {
-                        PromptSessionRow(result: r, selected: i == model.promptSelection, pills: model.promptPills[r.id] ?? SessionPills(),
-                                         isOpen: model.openConversations.contains(r.sessionID), underTab: r.tab != nil)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(model.results.enumerated()), id: \.element.id) { i, r in
+                            Group {
+                                if r.isTab {
+                                    TabResultRow(result: r, isSelected: i == model.promptSelection)
+                                } else {
+                                    let blurb = model.promptBlurb(of: r)
+                                    PromptSessionRow(result: r, selected: i == model.promptSelection, pills: model.promptPills[r.id] ?? SessionPills(),
+                                                     isOpen: model.openConversations.contains(r.sessionID), underTab: r.tab != nil, state: model.promptStates[r.id],
+                                                     summary: blurb.summary, hits: blurb.hits, hitTotal: blurb.total, terms: model.promptTerms)
+                                }
+                            }
+                            .padding(.horizontal, r.isTab ? 6 : 0)
+                            .onTapGesture { model.promptSelection = i; model.submitPrompt() }
+                        }
                     }
                 }
-                .padding(.horizontal, r.isTab ? 6 : 0)
-                .onTapGesture { model.promptSelection = i; model.submitPrompt() }
+                .scrollIndicators(.never)
+                .frame(height: model.promptListHeight)
+                .onChange(of: model.promptSelection) { _, i in
+                    if let i, model.results.indices.contains(i) { proxy.scrollTo(model.results[i].id) }
+                }
             }
         }
         .padding(.bottom, 8)
@@ -1158,8 +1172,11 @@ struct PeerOpenTabRow: View {
     }
 }
 
-/// A session listed under the prompt line: Claude's tile and the title, then its pills and the keyword match, or the folder
-/// (when no `#project` pill says it) and when it was last used. ↩ opens it: "Open" when it is open somewhere, "Resume" when not.
+/// A session listed under the prompt line: Claude's tile, the title with its pills, and what it is doing and when it was last used with its Mac. Under them a line of what
+/// the session is (`summary`) and a line of the match: the first exchange that holds the words with some context, else the search's keyword snippet, else the folder. The
+/// selected row opens up: the summary in two lines, up to three exchanges that hold the words, each labelled you or Claude with its number (the one `session_read` takes),
+/// and how many more there were. ↩ opens it: "Open" when it is open somewhere, "Resume" when not. Its height is fixed from what it shows (`SessionRowLayout`), so the
+/// window can follow the list.
 struct PromptSessionRow: View {
     let result: SearchResult
     let selected: Bool
@@ -1167,27 +1184,119 @@ struct PromptSessionRow: View {
     let isOpen: Bool
     /// Listed under the row of its tab, whose tab ↩ opens.
     var underTab = false
+    /// What it is doing (`SessionBlurb.state`).
+    var state: String?
+    /// What the session is, once read.
+    var summary: String?
+    /// The exchanges that hold the words, best first, once read for the words typed, and how many held them.
+    var hits: [SessionBlurb.Hit] = []
+    var hitTotal = 0
+    var terms: [String] = []
+
+    private var height: CGFloat {
+        CGFloat(selected ? SessionRowLayout.open(summary: summary, hits: hits) : SessionRowLayout.closed(summary: summary != nil))
+    }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             if underTab { Color.clear.frame(width: Theme.underTabIndent, height: 1) }
             SourceTile(source: result.source)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(result.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                SessionDetailLine(pills: pills, folder: (result.url as NSString).lastPathComponent,
-                                  host: result.host.map { PeerManager.shared.name(of: $0) },
-                                  rest: result.date.map { ["Last used " + $0.formatted(.relative(presentation: .named))] } ?? [],
-                                  match: result.snippet.contains(FavoritesStore.hlStart) ? ResultRow.highlighted(result.snippet) : nil)
+            VStack(alignment: .leading, spacing: 0) {
+                head
+                if let summary {
+                    Text(summary)
+                        .font(.system(size: 11.5)).foregroundStyle(.primary.opacity(0.78))
+                        .lineLimit(selected ? SessionRowLayout.summaryLinesOpen : 1)
+                        .frame(height: CGFloat(selected ? SessionRowLayout.lines(summary, limit: SessionRowLayout.summaryLinesOpen) : 1) * SessionRowLayout.textLine, alignment: .top)
+                        .padding(.top, SessionRowLayout.gap)
+                }
+                if selected, !hits.isEmpty {
+                    ForEach(Array(hits.prefix(SessionRowLayout.hitsShown).enumerated()), id: \.offset) { _, hit in hitRow(hit) }
+                } else {
+                    Text(matchLine)
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+                        .frame(height: SessionRowLayout.textLine, alignment: .top)
+                        .padding(.top, SessionRowLayout.gap)
+                }
+                if selected { foot }
             }
-            Spacer(minLength: 8)
-            if isOpen { WordBadge(text: "open") }
-            if selected { KeyHint(label: underTab ? "Open tab" : isOpen ? "Open" : "Resume", keys: ["↩"]).font(.system(size: 11)) }
         }
         .padding(.horizontal, 10)
-        .frame(height: LauncherModel.sessionRowHeight)
+        .padding(.top, SessionRowLayout.padding / 2)
+        .frame(height: height, alignment: .top)
         .background(selected ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.horizontal, 6)
         .contentShape(Rectangle())
+    }
+
+    private var head: some View {
+        HStack(spacing: 6) {
+            Text(result.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            SessionPillBadges(pills: pills, hostName: result.host.map { PeerManager.shared.name(of: $0) })
+            Spacer(minLength: 8)
+            if let standing { Text(standing).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+            if pills.host == nil, let mac = result.host.map({ PeerManager.shared.name(of: $0) }) { WordBadge(text: mac) }
+            if isOpen { WordBadge(text: "open") }
+        }
+        .frame(height: SessionRowLayout.titleLine)
+    }
+
+    /// "Waiting · 11 min. ago": what it is doing and when it was last used, whichever are known.
+    private var standing: String? {
+        let when = result.date.map { $0.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)) }
+        let parts = [state, when].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// One exchange that holds the words: who said it and which exchange, then its text around the words.
+    private func hitRow(_ hit: SessionBlurb.Hit) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("\(hit.speaker.label) #\(hit.exchange)")
+                .font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
+                .frame(width: 60, alignment: .leading)
+            Text(Self.emphasised(hit.text, terms: terms))
+                .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                .lineLimit(SessionRowLayout.hitLinesMax)
+        }
+        .frame(height: CGFloat(SessionRowLayout.lines(hit.text, limit: SessionRowLayout.hitLinesMax)) * SessionRowLayout.textLine, alignment: .top)
+        .padding(.leading, 8)
+        .overlay(alignment: .leading) { Theme.hairline.frame(width: 2) }
+        .padding(.top, SessionRowLayout.hitGap)
+    }
+
+    /// How many exchanges held the words beyond those listed, and the key.
+    private var foot: some View {
+        HStack {
+            if hitTotal > 0 {
+                Text(hitTotal > hits.count ? "+\(hitTotal - hits.count) more" : hitTotal == 1 ? "1 match" : "\(hitTotal) matches")
+                    .font(.system(size: 11)).foregroundStyle(.tertiary)
+            }
+            Spacer()
+            KeyHint(label: underTab ? "Open tab" : isOpen ? "Open" : "Resume", keys: ["↩"]).font(.system(size: 11))
+        }
+        .frame(height: SessionRowLayout.footLine)
+        .padding(.top, SessionRowLayout.gap)
+    }
+
+    /// The line of the match: the first exchange that holds the words, else the search's own snippet where a keyword matched, else the folder.
+    private var matchLine: AttributedString {
+        if let hit = hits.first { return Self.emphasised(hit.brief, terms: terms) }
+        if result.snippet.contains(FavoritesStore.hlStart) { return ResultRow.highlighted(result.snippet) }
+        return AttributedString(pills.project == nil ? (result.url as NSString).lastPathComponent : "")
+    }
+
+    /// `text` with the words in semibold, as the search's own snippets are (`ResultRow.highlighted`).
+    static func emphasised(_ text: String, terms: [String]) -> AttributedString {
+        var out = AttributedString()
+        for piece in SessionBlurb.segments(text, terms: terms) {
+            var part = AttributedString(piece.text)
+            if piece.isMatch {
+                part.font = .system(size: 11.5, weight: .semibold)
+                part.foregroundColor = .primary
+            }
+            out += part
+        }
+        return out
     }
 }
 
