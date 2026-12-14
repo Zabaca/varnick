@@ -670,17 +670,22 @@ typealias BF = BoardSpaces.Filter
 let boardSpaces = [writing, ops, research]
 // Cards, by the Space of the window their tab is in: two in Writing, one in Ops, none in Research, three in no window.
 let cardSpaces: [UUID?] = [sid(1), sid(1), sid(2), nil, nil, nil]
+let cardPlaces = cardSpaces.map { BoardSpaces.Place(space: $0) }
+func wid(_ n: Int) -> UUID { sid(100 + n) }
+// Windows, in the order they were made: two in Writing (one display name twice), one in Ops, none in Research; wid(9) is in a Space the list does not have, wid(8) in none known.
+let boardWindows = [BoardSpaces.Window(id: wid(1), space: sid(1), display: "Studio Display"), BoardSpaces.Window(id: wid(2), space: sid(2), display: "MacBook Pro"),
+                    BoardSpaces.Window(id: wid(3), space: sid(1), display: "Studio Display"), BoardSpaces.Window(id: wid(9), space: sid(99), display: "Old display")]
 expect("the board opens on the current Space, whichever it is", BoardSpaces.opening(current: sid(2), among: boardSpaces) == .space(sid(2)) && BoardSpaces.opening(current: sid(1), among: boardSpaces) == .space(sid(1)))
 expect("with one Space the board opens on All and shows no list", BoardSpaces.opening(current: sid(1), among: [writing]) == .all && !BoardSpaces.listShows(spaceCount: 1) && !BoardSpaces.listShows(spaceCount: 0) && BoardSpaces.listShows(spaceCount: 2))
 expect("a current Space that is not in the list opens on All", BoardSpaces.opening(current: sid(99), among: boardSpaces) == .all)
-expect("All shows every card", cardSpaces.allSatisfy { BoardSpaces.shows(.all, cardSpace: $0) })
-expect("a Space shows only its cards", BoardSpaces.count(.space(sid(1)), cardSpaces: cardSpaces) == 2 && BoardSpaces.count(.space(sid(2)), cardSpaces: cardSpaces) == 1 && BoardSpaces.count(.space(sid(4)), cardSpaces: cardSpaces) == 0)
-expect("No Space shows the cards whose tab is in no window", BoardSpaces.count(.noSpace, cardSpaces: cardSpaces) == 3 && !BoardSpaces.shows(.noSpace, cardSpace: sid(1)))
-expect("every card is in exactly one row besides All", BoardSpaces.rows(among: boardSpaces).dropFirst().map { BoardSpaces.count($0, cardSpaces: cardSpaces) }.reduce(0, +) == cardSpaces.count
-       && BoardSpaces.count(.all, cardSpaces: cardSpaces) == cardSpaces.count)
+expect("All shows every card", cardPlaces.allSatisfy { BoardSpaces.shows(.all, cardAt: $0) })
+expect("a Space shows only its cards", BoardSpaces.count(.space(sid(1)), cardsAt: cardPlaces) == 2 && BoardSpaces.count(.space(sid(2)), cardsAt: cardPlaces) == 1 && BoardSpaces.count(.space(sid(4)), cardsAt: cardPlaces) == 0)
+expect("No Space shows the cards whose tab is in no window", BoardSpaces.count(.noSpace, cardsAt: cardPlaces) == 3 && !BoardSpaces.shows(.noSpace, cardAt: BoardSpaces.Place(space: sid(1))))
+expect("every card is in exactly one row besides All", BoardSpaces.rows(among: boardSpaces).dropFirst().map { BoardSpaces.count($0, cardsAt: cardPlaces) }.reduce(0, +) == cardPlaces.count
+       && BoardSpaces.count(.all, cardsAt: cardPlaces) == cardPlaces.count)
 expect("the list is All, the Spaces in order, then No Space, whether or not a row has cards", BoardSpaces.rows(among: boardSpaces) == [.all, .space(sid(1)), .space(sid(2)), .space(sid(4)), .noSpace])
-expect("a card's Space is its window's, and none for no window", BoardSpaces.cardSpace(windowSpace: sid(2), among: boardSpaces) == sid(2) && BoardSpaces.cardSpace(windowSpace: nil, among: boardSpaces) == nil)
-expect("a window in a Space that is not listed leaves its card in No Space", BoardSpaces.cardSpace(windowSpace: sid(99), among: boardSpaces) == nil)
+expect("a card's Space is its window's, and none for no window", BoardSpaces.cardPlace(window: wid(2), among: boardWindows, spaces: boardSpaces) == BoardSpaces.Place(space: sid(2), window: wid(2)) && BoardSpaces.cardPlace(window: nil, among: boardWindows, spaces: boardSpaces) == .none)
+expect("a window in a Space that is not listed leaves its card in No Space", BoardSpaces.cardPlace(window: wid(9), among: boardWindows, spaces: boardSpaces) == .none && BoardSpaces.cardPlace(window: wid(8), among: boardWindows, spaces: boardSpaces) == .none)
 expect("⌘] goes down the list and ⌘[ up it", BoardSpaces.step(from: .all, by: 1, among: boardSpaces) == .space(sid(1)) && BoardSpaces.step(from: .space(sid(2)), by: 1, among: boardSpaces) == .space(sid(4))
        && BoardSpaces.step(from: .space(sid(4)), by: 1, among: boardSpaces) == .noSpace && BoardSpaces.step(from: .space(sid(2)), by: -1, among: boardSpaces) == .space(sid(1)) && BoardSpaces.step(from: .space(sid(1)), by: -1, among: boardSpaces) == .all)
 expect("the steps wrap: ⌘] on No Space goes to All, ⌘[ on All to No Space", BoardSpaces.step(from: .noSpace, by: 1, among: boardSpaces) == .all && BoardSpaces.step(from: .all, by: -1, among: boardSpaces) == .noSpace)
@@ -693,6 +698,46 @@ expect("a step from a filter on a deleted Space starts from All", BoardSpaces.st
 expect("a renamed Space is the same row: the filter is by id", BoardSpaces.resolved(.space(sid(2)), among: [writing, Space(id: sid(2), name: "Operations"), research]) == .space(sid(2)))
 expect("a chip shows only under All and only on a card with a Space", BoardSpaces.showsChip(under: .all, cardSpace: sid(1)) && !BoardSpaces.showsChip(under: .all, cardSpace: nil)
        && !BoardSpaces.showsChip(under: .space(sid(1)), cardSpace: sid(1)) && !BoardSpaces.showsChip(under: .noSpace, cardSpace: nil))
+
+// Windows under their Space in the list, and the drop of a card on a Space or a window (2026-12-13).
+let windowCards = [BoardSpaces.Place(space: sid(1), window: wid(1)), BoardSpaces.Place(space: sid(1), window: wid(1)), BoardSpaces.Place(space: sid(1), window: wid(3)),
+                   BoardSpaces.Place(space: sid(2), window: wid(2)), .none]
+expect("the list draws each Space's windows under it, in the order they were made, and none under a Space with none", BoardSpaces.drawnRows(among: boardSpaces, windows: boardWindows)
+       == [.all, .space(sid(1)), .window(wid(1)), .window(wid(3)), .space(sid(2)), .window(wid(2)), .space(sid(4)), .noSpace])
+expect("a window in a Space the list does not have is not drawn", !BoardSpaces.drawnRows(among: boardSpaces, windows: boardWindows).contains(.window(wid(9))))
+expect("with no windows the list is the Spaces' rows", BoardSpaces.drawnRows(among: boardSpaces, windows: []) == BoardSpaces.rows(among: boardSpaces))
+expect("a window row counts the cards of its window, a Space row those of all its windows", BoardSpaces.count(.window(wid(1)), cardsAt: windowCards) == 2 && BoardSpaces.count(.window(wid(3)), cardsAt: windowCards) == 1
+       && BoardSpaces.count(.space(sid(1)), cardsAt: windowCards) == 3 && BoardSpaces.count(.window(wid(5)), cardsAt: windowCards) == 0)
+expect("a window shows only its own cards", windowCards.filter { BoardSpaces.shows(.window(wid(1)), cardAt: $0) }.count == 2 && !BoardSpaces.shows(.window(wid(1)), cardAt: .none))
+expect("a window is named as the move picker names it, a second on the same display numbered", BoardSpaces.windowTitles(in: sid(1), among: boardWindows).map(\.title) == ["Window on Studio Display", "Window on Studio Display 2"]
+       && BoardSpaces.windowTitles(in: sid(2), among: boardWindows).map(\.title) == ["Window on MacBook Pro"] && BoardSpaces.windowTitles(in: sid(4), among: boardWindows).isEmpty)
+expect("a window with no display known is just Window", BoardSpaces.windowTitles(in: sid(1), among: [BoardSpaces.Window(id: wid(7), space: sid(1), display: nil)]).map(\.title) == ["Window"])
+expect("a window filter stands while its window does", BoardSpaces.resolved(.window(wid(2)), among: boardSpaces, windows: boardWindows) == .window(wid(2)))
+expect("a window that closed falls back to All, as does one of a Space that is gone or when one Space is left", BoardSpaces.resolved(.window(wid(5)), among: boardSpaces, windows: boardWindows) == .all
+       && BoardSpaces.resolved(.window(wid(9)), among: boardSpaces, windows: boardWindows) == .all && BoardSpaces.resolved(.window(wid(1)), among: [writing], windows: boardWindows) == .all
+       && BoardSpaces.resolved(.window(wid(1)), among: boardSpaces) == .all)
+expect("⌘] and ⌘[ step from a window's Space and never stop on a window", BoardSpaces.step(from: .window(wid(1)), by: 1, among: boardSpaces, windows: boardWindows) == .space(sid(2))
+       && BoardSpaces.step(from: .window(wid(2)), by: -1, among: boardSpaces, windows: boardWindows) == .space(sid(1)))
+expect("a step from a window that is gone starts from All", BoardSpaces.step(from: .window(wid(5)), by: 1, among: boardSpaces, windows: boardWindows) == .space(sid(1)))
+
+typealias BD = BoardSpaces.Drop
+func dropped(on row: BF, in tabWindow: UUID?, keyed: UUID? = nil, windows: [BoardSpaces.Window] = boardWindows) -> BD {
+    BoardSpaces.drop(on: row, dropped: .tab(inWindow: tabWindow), windows: windows, keyed: keyed, among: boardSpaces)
+}
+expect("a card dropped on a window moves its tab into that window", dropped(on: .window(wid(2)), in: wid(1)) == .move(window: wid(2)) && dropped(on: .window(wid(3)), in: wid(1)) == .move(window: wid(3)))
+expect("a card dropped on the window its tab is in stays where it is", dropped(on: .window(wid(1)), in: wid(1)) == .nothing)
+expect("a card dropped on a window that closed is refused", dropped(on: .window(wid(5)), in: wid(1)) == .refuse("That window is gone"))
+expect("a card dropped on a Space goes to its first window", dropped(on: .space(sid(2)), in: wid(1)) == .move(window: wid(2)) && dropped(on: .space(sid(1)), in: wid(2)) == .move(window: wid(1)))
+expect("a card dropped on a Space goes to the window that last had the keyboard there", dropped(on: .space(sid(1)), in: wid(2), keyed: wid(3)) == .move(window: wid(3)))
+expect("a window kept for a keyboard that is in another Space, or has closed, is not taken", dropped(on: .space(sid(1)), in: wid(2), keyed: wid(2)) == .move(window: wid(1)) && dropped(on: .space(sid(1)), in: wid(2), keyed: wid(5)) == .move(window: wid(1)))
+expect("a card dropped on the Space its tab is in stays where it is, in whichever of its windows", dropped(on: .space(sid(1)), in: wid(3), keyed: wid(1)) == .nothing && dropped(on: .space(sid(2)), in: wid(2)) == .nothing)
+expect("a card dropped on a Space with no window gets a new window there", dropped(on: .space(sid(4)), in: wid(1)) == .moveToNewWindow(inSpace: sid(4)))
+expect("a window in a Space the list does not have is no window of one", dropped(on: .window(wid(9)), in: wid(1)) == .refuse("That window is gone"))
+expect("a card dropped on a Space that is gone is refused", dropped(on: .space(sid(9)), in: wid(1)) == .refuse("That Space is gone"))
+expect("a tab in no window goes where it is dropped", dropped(on: .window(wid(2)), in: nil) == .move(window: wid(2)) && dropped(on: .space(sid(1)), in: nil) == .move(window: wid(1)))
+expect("a card with no tab open here, a paired Mac's, an ended or a Completed one, is refused on any Space or window with the same reason",
+       [BF.space(sid(1)), .window(wid(1)), .space(sid(4))].allSatisfy { BoardSpaces.drop(on: $0, dropped: .noTab, windows: boardWindows, among: boardSpaces) == .refuse("Only a tab open on this Mac can be moved to a window") })
+expect("a tab is never taken out of its Space: All and No Space take no drop", dropped(on: .noSpace, in: wid(1)) == .nothing && dropped(on: .all, in: wid(1)) == .nothing)
 
 // MARK: The order of the board's cards
 

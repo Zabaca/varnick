@@ -185,8 +185,14 @@ final class SessionBoard: ObservableObject {
         var note: String?
         /// A paired Mac's open tab that no tab here shows: opening it shows its card, and Done has its host close it.
         var hasNoPane = false
-        /// The Space of the window the tab sits in; nil for a tab in no window (`BoardSpaces.cardSpace`): a paired Mac's tab that no tab here shows, an ended or Completed one, an unopened run's.
+        /// The Space of the window the tab sits in; nil for a tab in no window (`BoardSpaces.cardPlace`): a paired Mac's tab that no tab here shows, an ended or Completed one, an unopened run's.
         var space: UUID?
+        /// The window the tab sits in, nil under the same conditions.
+        var window: UUID?
+        /// Whether the card is a tab open on this Mac, which a drop on a Space or a window can move.
+        var hasTab = false
+
+        var place: BoardSpaces.Place { BoardSpaces.Place(space: space, window: window) }
 
         /// The session the card sits for: the most urgent, the first in layout order among equals.
         var lead: Line {
@@ -288,6 +294,10 @@ final class SessionBoard: ObservableObject {
     /// The Spaces as the last read found them, and the current one: the list's rows and the chips' names (`refresh`).
     @Published private(set) var spaces: [Space] = []
     @Published private(set) var currentSpace: UUID?
+    /// The tab windows as the last read found them, each with its Space: the list's rows under each Space (`syncSpaces`).
+    @Published private(set) var windows: [BoardSpaces.Window] = []
+    /// Why the last card dropped on the list was refused, for the list to say; it goes after a few seconds or at the next drop.
+    @Published private(set) var dropNote: String?
     /// The list's choice. It is set to the current Space each time the board opens (`startFilter`), never saved; `filter` is what is in force.
     @Published private var chosen = BoardSpaces.Filter.all
     /// The Runs tab: every run of every automation, newest first.
@@ -371,18 +381,18 @@ final class SessionBoard: ObservableObject {
     }
 
     /// What is in force: the list's choice, All while the list is not shown or when the chosen Space has gone (`BoardSpaces.resolved`).
-    var filter: BoardSpaces.Filter { BoardSpaces.resolved(chosen, among: spaces) }
+    var filter: BoardSpaces.Filter { BoardSpaces.resolved(chosen, among: spaces, windows: windows) }
 
     /// The cards the board shows under the filter, in board order (`BoardOrder`); a column is the ones whose `column` it is. `cards` stays whole, for `board_read` and the ids a session sends to.
     var visibleCards: [Card] {
         let filter = filter
-        return filter == .all ? cards : cards.filter { BoardSpaces.shows(filter, cardSpace: $0.space) }
+        return filter == .all ? cards : cards.filter { BoardSpaces.shows(filter, cardAt: $0.place) }
     }
 
     func visibleCards(in column: Column) -> [Card] { visibleCards.filter { $0.column == column } }
 
     /// How many cards a row of the list counts.
-    func count(_ row: BoardSpaces.Filter) -> Int { BoardSpaces.count(row, cardSpaces: cards.map(\.space)) }
+    func count(_ row: BoardSpaces.Filter) -> Int { BoardSpaces.count(row, cardsAt: cards.map(\.place)) }
 
     /// The list shows beside the Sessions tab's columns while there are two or more Spaces.
     var showsSpaceList: Bool { tab == .sessions && BoardSpaces.listShows(spaceCount: spaces.count) }
@@ -393,6 +403,10 @@ final class SessionBoard: ObservableObject {
         switch filter {
         case .all: return "every Space"
         case .space(let id): return "Space " + (name(of: id) ?? "")
+        case .window(let id):
+            guard let window = windows.first(where: { $0.id == id }) else { return "a window" }
+            let title = BoardSpaces.windowTitles(in: window.space, among: windows).first { $0.id == id }?.title ?? "a window"
+            return title + " of Space " + (name(of: window.space) ?? "")
         case .noSpace: return "the tabs in no Space"
         }
     }
@@ -408,6 +422,7 @@ final class SessionBoard: ObservableObject {
     func startFilter(on current: UUID, among spaces: [Space]) {
         self.spaces = spaces
         currentSpace = current
+        syncWindows()
         chosen = BoardSpaces.opening(current: current, among: spaces)
     }
 
@@ -424,7 +439,7 @@ final class SessionBoard: ObservableObject {
     func stepFilter(by step: Int) -> Bool {
         // The Spaces as they are now, not as the last tick read them.
         syncSpaces()
-        guard tab == .sessions, let next = BoardSpaces.step(from: filter, by: step, among: spaces) else { return false }
+        guard tab == .sessions, let next = BoardSpaces.step(from: filter, by: step, among: spaces, windows: windows) else { return false }
         choose(next)
         return true
     }
@@ -433,6 +448,13 @@ final class SessionBoard: ObservableObject {
         guard let model else { return }
         if spaces != model.spaces { spaces = model.spaces }
         if currentSpace != model.currentSpaceID { currentSpace = model.currentSpaceID }
+        syncWindows()
+    }
+
+    private func syncWindows() {
+        guard let model else { return }
+        let now = model.boardWindows
+        if windows != now { windows = now }
     }
 
     private func keepSelectionVisible(from before: [Card]) {
@@ -584,6 +606,7 @@ final class SessionBoard: ObservableObject {
         let claude = tab.claudeSessions
         guard !claude.isEmpty else { return nil }
         let titled = tab.focused.isClaude ? tab.focused : claude[0]
+        let at = place(of: tab, model)
         return Card(id: tab.id,
                     title: tab.name ?? titled.label,
                     pills: model.pills(for: titled.record),
@@ -591,13 +614,12 @@ final class SessionBoard: ObservableObject {
                     folder: titled.record.folderName,
                     lines: claude.map(line(for:)),
                     note: model.hostAsk[tab.id]?.text,
-                    space: space(of: tab, model))
+                    space: at.space, window: at.window, hasTab: true)
     }
 
-    /// The Space of the window a tab sits in; the stage, which is no window of one, and a window that does not resolve are no Space.
-    private func space(of tab: ClaudeTab, _ model: LauncherModel) -> UUID? {
-        let surface = model.surface(of: tab)
-        return BoardSpaces.cardSpace(windowSpace: surface.isStage ? nil : surface.space, among: spaces)
+    /// The window a tab sits in, with its Space; the stage, which is no window of one, and a window that does not resolve are none.
+    private func place(of tab: ClaudeTab, _ model: LauncherModel) -> BoardSpaces.Place {
+        BoardSpaces.cardPlace(window: model.surface(of: tab).id, among: windows, spaces: spaces)
     }
 
     private func line(for pane: ClaudeSession) -> Card.Line {
@@ -778,6 +800,40 @@ final class SessionBoard: ObservableObject {
             done(id)
         }
         return true
+    }
+
+    /// A card dropped on a Space's row or a window's row of the list: its tab goes to that window, or to the Space's first window or a new one (`BoardSpaces.drop`, moved by
+    /// `LauncherModel.moveTabFromBoard`, the move the strip's drag and the move picker make). The card stays in its column, the board stays up, and the list counts the move at once.
+    /// False when the drop was not taken (a refusal says why in `dropNote`).
+    func drop(_ payload: String, on row: BoardSpaces.Filter) -> Bool {
+        guard tab == .sessions, let model, let id = UUID(uuidString: payload), let card = cards.first(where: { $0.id == id }) else { return false }
+        syncSpaces()
+        let dropped: BoardSpaces.Dropped = card.hasTab ? .tab(inWindow: card.window) : .noTab
+        let result = BoardSpaces.drop(on: row, dropped: dropped, windows: windows, keyed: model.keyedWindow(in: row), among: spaces)
+        switch result {
+        case .nothing:
+            return false
+        case .refuse(let why):
+            say(why)
+            NSSound.beep()
+            return false
+        case .move, .moveToNewWindow:
+            guard model.moveTabFromBoard(id, result) else {
+                say("That tab is gone")
+                return false
+            }
+            dropNote = nil
+            refresh()
+            return true
+        }
+    }
+
+    private func say(_ text: String) {
+        dropNote = text
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            if let self, self.dropNote == text { self.dropNote = nil }
+        }
     }
 
     /// Keep: the question on a working card goes away.
@@ -1094,22 +1150,33 @@ private struct BoardCardView: View {
     }
 }
 
-/// The list down the Sessions tab's left side (shown from two Spaces): `BoardSpaces.rows`, so the order drawn is the order checked: All, each Space with its digit key and its count,
-/// then No Space; a dot marks the current Space. A row filters the three columns (`SessionBoard.choose`); ⌘[ and ⌘] step it.
+/// The list down the Sessions tab's left side (shown from two Spaces): `BoardSpaces.drawnRows`, so the order drawn is the order checked: All, each Space with its digit key and its count and
+/// its windows under it (named as the move picker names them, each with its count), then No Space; a dot marks the current Space. A row filters the three columns (`SessionBoard.choose`);
+/// ⌘[ and ⌘] step the Spaces. A card dragged onto a Space or a window moves its tab there (`SessionBoard.drop(_:on:)`); All and No Space take no drop, since a tab is always in a window.
 private struct BoardSpaceList: View {
     @ObservedObject var board: SessionBoard
+    /// The row a card is being dragged over.
+    @State private var targeted: BoardSpaces.Filter?
 
     static let width: CGFloat = 196
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Spaces").font(.system(size: 11.5)).foregroundStyle(.secondary).padding(.leading, 8).padding(.bottom, 4)
-            ForEach(BoardSpaces.rows(among: board.spaces), id: \.self) { row in
-                if row == .noSpace { rule }
-                line(row)
-                if row == .all { rule }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(BoardSpaces.drawnRows(among: board.spaces, windows: board.windows), id: \.self) { row in
+                        if row == .noSpace { rule }
+                        line(row)
+                        if row == .all { rule }
+                    }
+                }
             }
+            .scrollIndicators(.never)
             Spacer(minLength: 0)
+            if let note = board.dropNote {
+                Text(note).font(.system(size: 11)).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true).padding(.leading, 8)
+            }
             HStack(spacing: 6) {
                 Text("Step").foregroundStyle(.secondary)
                 ShortcutHint(label: "", action: .previousSpace)
@@ -1127,32 +1194,51 @@ private struct BoardSpaceList: View {
 
     private func line(_ row: BoardSpaces.Filter) -> some View {
         let on = board.filter == row
+        let isWindow: Bool
         var title = "All"
         var digit: ShortcutAction?
         var current = false
         switch row {
-        case .all: break
-        case .noSpace: title = "No Space"
+        case .all: isWindow = false
+        case .noSpace:
+            isWindow = false
+            title = "No Space"
         case .space(let id):
+            isWindow = false
             title = board.name(of: id) ?? ""
             current = id == board.currentSpace
             digit = board.spaces.firstIndex { $0.id == id }.flatMap { index in ShortcutAction.allCases.first { $0.spaceDigit == index + 1 } }
+        case .window(let id):
+            isWindow = true
+            title = board.windows.first { $0.id == id }.flatMap { window in
+                BoardSpaces.windowTitles(in: window.space, among: board.windows).first { $0.id == id }?.title
+            } ?? "Window"
         }
+        let takesDrop = row != .all && row != .noSpace
+        let over = takesDrop && targeted == row
         return Button { board.choose(row) } label: {
             HStack(spacing: 6) {
-                Circle().fill(current ? Theme.spaceTint : .clear).frame(width: 6, height: 6)
+                if !isWindow { Circle().fill(current ? Theme.spaceTint : .clear).frame(width: 6, height: 6) }
                 Text(title).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 2)
                 if let digit { ShortcutHint(label: "", action: digit) }
                 Text("\(board.count(row))").foregroundStyle(.secondary).monospacedDigit()
             }
-            .font(.system(size: 11.5, weight: on ? .medium : .regular))
+            .font(.system(size: isWindow ? 11 : 11.5, weight: on ? .medium : .regular))
             .foregroundStyle(on ? Color.primary : Color.secondary)
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(on ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .padding(.leading, isWindow ? 26 : 8).padding(.trailing, 8).padding(.vertical, isWindow ? 3 : 5)
+            .background(over ? Theme.sourceColor("claude").opacity(0.18) : on ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Theme.sourceColor("claude").opacity(over ? 0.6 : 0), lineWidth: 1.5)
+                .allowsHitTesting(false))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .dropDestination(for: String.self) { items, _ in
+            takesDrop && items.first.map { board.drop($0, on: row) } == true
+        } isTargeted: { inside in
+            if inside, takesDrop { targeted = row } else if targeted == row { targeted = nil }
+        }
     }
 }
 

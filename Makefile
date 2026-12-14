@@ -382,7 +382,7 @@ check-blurb:
 check-log:
 	@swift run --package-path Packages/VarnickPeer log-check
 
-# The session board's order (`BoardOrder`: newest update first in every column, ties by title) and the pure rules of tab windows (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of tabs-tied-to-one-window,
+# The session board's order (`BoardOrder`: newest update first in every column, ties by title), its Space and window list and what a card dropped on it does (`BoardSpaces`), and the pure rules of tab windows (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of tabs-tied-to-one-window,
 # slice 1) over made-up displays, with no Varnick and no screen: where a window goes when its display is gone and back and where a new one opens, what a tab dropped at a point does, where the launcher's and the board's overlays go, which pointer events a window beneath an overlay is not sent (`PointerShield`), which window and pane a focus key reaches, and which tabs a strip lists, where a new tab lands, which tab a window shows after one goes and whether a window is a new, empty one. Built the same way as check-slots.
 check-windows:
 	@swift run --package-path Packages/VarnickPeer windows-check

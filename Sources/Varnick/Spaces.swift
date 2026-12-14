@@ -258,6 +258,41 @@ extension LauncherModel {
 
     private func clampSpaceSelection() { commandSelection = min(commandSelection, max(spaceRows.count - 1, 0)) }
 
+    // MARK: The board's list of Spaces and windows (2026-12-13)
+
+    /// Every tab window with its Space and the display it is meant for, in the order they were made: the rows the session board's list draws under each Space, and what a drop on it resolves.
+    var boardWindows: [BoardSpaces.Window] {
+        windowSurfaces.compactMap { surface in
+            guard let id = surface.id, let space = surface.space else { return nil }
+            return BoardSpaces.Window(id: id, space: space, display: surface.wanted.displayName ?? surface.window?.screen?.localizedName)
+        }
+    }
+
+    /// The window of a Space's row that last had the keyboard there, which a card dropped on the Space goes to (`BoardSpaces.drop`); nil for any other row.
+    func keyedWindow(in row: BoardSpaces.Filter) -> UUID? {
+        guard case .space(let id) = row else { return nil }
+        return keyedInSpace[id]?.id
+    }
+
+    /// A card dropped on the board's list: the tab goes where `drop` says, by `move(_:to:showing:)`, the move the strip's drag and the move picker make. A Space with no window gets one on the
+    /// display of the window the board is over (`Spaces.displayForNewSpace`). Nothing is shown or brought forward: the board stays up and the keyboard where it was. False when the tab is gone
+    /// or no display can hold a new window.
+    func moveTabFromBoard(_ id: UUID, _ drop: BoardSpaces.Drop) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return false }
+        switch drop {
+        case .move(let window):
+            guard let target = windowSurfaces.first(where: { $0.id == window }) else { return false }
+            move(tab, to: target, showing: false)
+        case .moveToNewWindow(let space):
+            let asked = overlaySurface.flatMap { displayID(of: $0) }
+            guard let display = Spaces.displayForNewSpace(askedFrom: asked, key: displayID(of: keySurface), among: Self.currentDisplays()) else { return false }
+            move(tab, to: openWindow(on: display, in: space, quietly: true), showing: false)
+        case .nothing, .refuse:
+            return false
+        }
+        return true
+    }
+
     // MARK: Panel access
 
     /// The name of the Space that holds the tab a plain `find_open` would bring up, when it is not the one on screen: the conversation's open pane, or the tab the row names.
