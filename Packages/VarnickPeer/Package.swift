@@ -35,6 +35,7 @@ let package = Package(
         .executable(name: "report-check", targets: ["report-check"]),
         .executable(name: "blurb-check", targets: ["blurb-check"]),
         .executable(name: "keys-check", targets: ["keys-check"]),
+        .executable(name: "zoom-check", targets: ["zoom-check"]),
         .executable(name: "update-tool", targets: ["update-tool"]),
     ],
     targets: [
@@ -65,6 +66,7 @@ let package = Package(
         .executableTarget(name: "report-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "blurb-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "keys-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
+        .executableTarget(name: "zoom-check", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
         .executableTarget(name: "update-tool", dependencies: ["VarnickPeer"], swiftSettings: [.swiftLanguageMode(.v5)]),
     ]
 )

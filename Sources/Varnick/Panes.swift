@@ -970,6 +970,13 @@ struct AddressBar: View {
                     .contentShape(Rectangle())
                     .onTapGesture { session.editingAddress = true }
             }
+            // The page's zoom while it isn't 100%; a click puts it back.
+            if let zoom = PageZoom.label(session.pageZoom) {
+                Button { session.zoomPage(.reset) } label: { Text(zoom).font(.system(size: 11.5).monospacedDigit()) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help(Settings.shared.combo(.fontReset).map { "Zoom back to 100% (\($0.label))" } ?? "Zoom back to 100%")
+            }
             Button { session.reload() } label: { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)

@@ -465,6 +465,8 @@ struct Zebkit {
     typealias DownloadFunc = @convention(c) (View?, OpaquePointer?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
     /// A navigation stage: the view, the request to answer, its JSON (borrowed) and the data.
     typealias NavigationFunc = @convention(c) (View?, OpaquePointer?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
+    /// A script's value as JSON, or its error: the view, the value, the error and the data.
+    typealias ResultFunc = @convention(c) (View?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
     /// A download's progress and a context menu's request, each as JSON; a chosen menu item's id has this shape too.
     typealias JSONFunc = @convention(c) (View?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
 
@@ -511,6 +513,8 @@ struct Zebkit {
     let onNavigation: @convention(c) (View, NavigationFunc?, UnsafeMutableRawPointer?) -> Void
     let navigationRespond: @convention(c) (OpaquePointer, Int32, UnsafePointer<CChar>?, ErrorOut) -> Bool
     let automationCall: @convention(c) (View?, UnsafePointer<CChar>, UnsafePointer<CChar>?, AutomationFunc?, UnsafeMutableRawPointer?) -> Void
+    /// `zebkit_view_evaluate`: runs a script in the page's main frame; the result function may be nil.
+    let evaluate: @convention(c) (View, UnsafePointer<CChar>, ResultFunc?, UnsafeMutableRawPointer?) -> Void
 
     init(framework: URL) throws {
         let binary = framework.appendingPathComponent("Zebkit").path
@@ -554,6 +558,7 @@ struct Zebkit {
         onNavigation = try symbol("zebkit_view_on_navigation")
         navigationRespond = try symbol("zebkit_navigation_respond")
         automationCall = try symbol("zebkit_automation_call")
+        evaluate = try symbol("zebkit_view_evaluate")
     }
 
     /// An error string the engine returned, freed, or `fallback` when there was none.
@@ -747,6 +752,36 @@ final class ChromiumPage: NSView {
         kit.reload(view)
     }
 
+    /// How far the page is zoomed, in percent (`PageZoom`): the pane's, kept in its record (`ClaudeSession.zoomPage`).
+    private(set) var zoom = PageZoom.standard
+    private var zoomQueued = false
+
+    /// zebkit has no zoom call, so the level is CSS `zoom` on the document's root element, set by script (ADR 0048's amendment of 2026-12-15). It belongs to the document, so each
+    /// load puts it back (`connect`).
+    func setZoom(_ percent: Int) {
+        guard percent != zoom else { return }
+        zoom = percent
+        applyZoom()
+    }
+
+    /// Sets the level on the document showing now. Queued after the pump under way like every engine call that doesn't wait on one, and once for any number of changes before it runs.
+    private func applyZoom() {
+        guard !zoomQueued else { return }
+        zoomQueued = true
+        ChromiumPump.shared.afterPump { [weak self] in
+            guard let self else { return }
+            self.zoomQueued = false
+            guard !self.closed, let kit = self.kit, let view = self.view else { return }
+            PageZoom.script(percent: self.zoom).withCString { kit.evaluate(view, $0, nil, nil) }
+            ChromiumPump.shared.wake(afterMilliseconds: 0)
+        }
+    }
+
+    /// A new document of the page's own (an http or https one, not the engine's error page) starts at 100 whatever the last one was: its level is set again. At 100 there is nothing to set.
+    private func zoomNewDocument() {
+        if zoom != PageZoom.standard { applyZoom() }
+    }
+
     /// Gives a ⌘ key to the main menu (Edit's six) when a page holds the keyboard, and says whether the menu took it: the engine's view
     /// passes no key it leaves on to the menu, so the menu goes first and the page's keydown never sees those keys (where-it-breaks, Focus and keys).
     static func giveMenuKey(_ event: NSEvent) -> Bool {
@@ -921,6 +956,7 @@ final class ChromiumPage: NSView {
                     page.titleSource = page.titleSource == .errorPage ? .awaited : .page
                     page.onURL(text)
                     page.onLoaded()
+                    page.zoomNewDocument()
                 }
             case Zebkit.loadFinished:
                 guard isPage else { return }
@@ -932,6 +968,8 @@ final class ChromiumPage: NSView {
                         page.onTitle("")
                     }
                     page.onLoaded()
+                    // The backstop for a commit that came before the document had a root element.
+                    page.zoomNewDocument()
                 }
             case Zebkit.loadFailed:
                 ChromiumPage.later(data) {

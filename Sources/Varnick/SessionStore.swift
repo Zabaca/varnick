@@ -18,6 +18,10 @@ struct SessionRecord: Codable, Identifiable, Equatable {
     /// Web pane: the page it shows ("" = not chosen yet). nil for terminals.
     var url: String?
 
+    /// Web pane: how far the page is zoomed, in percent (`PageZoom`); nil is 100. Kept with the pane, not the site, so it comes back after a restart. Never sent to a peer
+    /// (`MacPeerHost` lists a pane field by field). Optional so older saved records still load, and an older build ignores it.
+    var zoom: Int?
+
     /// File pane (opened from the file tree, ⌘⇧F): the file it shows. `directory` is the
     /// tree's folder.
     var file: String?

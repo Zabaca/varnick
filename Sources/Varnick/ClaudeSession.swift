@@ -1828,6 +1828,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         let page = popup ?? ChromiumPage(frame: NSRect(x: 0, y: 0, width: 760, height: 520))
         // An app's server runs whether or not its page can be shown: its address is the way to it from another browser.
         if isApp, record.host == nil { page.unavailableHint = "This app's server is still running: its address is in the address bar (⌘L), and opens in another browser." }
+        page.setZoom(pageZoom)
         page.onTitle = { [weak self] title in self?.webChanged(title: title) }
         page.onURL = { [weak self] text in self?.webChanged(url: URL(string: text)) }
         page.onDownload = { [weak self] download in self?.showDownload(download) }
@@ -1840,6 +1841,26 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             if let self { self.onOpenPageWindow(opened) } else { opened.close() }
         }
         chromiumPage = page
+    }
+
+    /// How far a web pane's page is zoomed, in percent (`PageZoom`). A page a popup opens starts at 100: its record is a new one.
+    var pageZoom: Int { PageZoom.level(from: record.zoom) }
+
+    enum ZoomChange { case bigger, smaller, reset }
+
+    /// ⌘+, ⌘− and ⌘0 in a page pane (`AppDelegate.perform`), and a click on the percent in its bar: one level up or down, or back to 100. Saved with the pane.
+    func zoomPage(_ change: ZoomChange) {
+        let now = pageZoom
+        let level = switch change {
+        case .bigger: PageZoom.bigger(than: now)
+        case .smaller: PageZoom.smaller(than: now)
+        case .reset: PageZoom.standard
+        }
+        guard level != now || record.zoom != PageZoom.saved(level) else { return }
+        objectWillChange.send()
+        record.zoom = PageZoom.saved(level)
+        chromiumPage?.setZoom(level)
+        onRecordChange()
     }
 
     /// A window this Chromium page opened (`target=_blank`, `window.open`, a sign-in popup), to show in a pane beside this one (`LauncherModel.openPageWindow`).
