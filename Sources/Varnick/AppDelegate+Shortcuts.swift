@@ -61,9 +61,10 @@ extension AppDelegate {
         case .maximizePane where inSession: return model.toggleMaximize()
         case .webAddress: return model.webAction { $0.editingAddress = true }
         case .webReload: return model.webAction(includingRemoteFiles: true) { $0.reload() }
-        case .fontBigger: Settings.shared.adjustFont(0.5)
-        case .fontSmaller: Settings.shared.adjustFont(-0.5)
-        case .fontReset: Settings.shared.fontSize = Settings.defaultFontSize
+        // In a page pane this Mac shows the text keys zoom the page (`ClaudeSession.zoomPage`); in any other pane they size the text of terminals and files.
+        case .fontBigger: if !model.webAction({ $0.zoomPage(.bigger) }) { Settings.shared.adjustFont(0.5) }
+        case .fontSmaller: if !model.webAction({ $0.zoomPage(.smaller) }) { Settings.shared.adjustFont(-0.5) }
+        case .fontReset: if !model.webAction({ $0.zoomPage(.reset) }) { Settings.shared.fontSize = Settings.defaultFontSize }
         default: return false
         }
         return true

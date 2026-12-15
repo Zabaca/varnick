@@ -173,9 +173,9 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .movePane: "Move the focused pane to another tab, or into a tab of its own"
         case .webAddress: "Edit address (web pane)"
         case .webReload: "Reload (web pane)"
-        case .fontBigger: "Bigger text"
-        case .fontSmaller: "Smaller text"
-        case .fontReset: "Default text size"
+        case .fontBigger: "Bigger text (zoom in, in a web pane)"
+        case .fontSmaller: "Smaller text (zoom out, in a web pane)"
+        case .fontReset: "Default text size (100% zoom, in a web pane)"
         case .goToSpace1, .goToSpace2, .goToSpace3, .goToSpace4, .goToSpace5, .goToSpace6, .goToSpace7, .goToSpace8, .goToSpace9:
             "Go to Space \(spaceDigit ?? 0) (anywhere; the Spaces in order, while there are two or more)"
         case .goToTab1, .goToTab2, .goToTab3, .goToTab4, .goToTab5, .goToTab6, .goToTab7, .goToTab8, .goToTab9:
@@ -194,7 +194,7 @@ enum ShortcutAction: String, CaseIterable, Codable, Identifiable {
         case .splitSideBySide, .splitStacked, .focusLeft, .focusDown, .focusUp, .focusRight,
              .swapLeft, .swapDown, .swapUp, .swapRight, .maximizePane, .movePane: "Splits"
         case .webAddress, .webReload: "Web"
-        case .fontBigger, .fontSmaller, .fontReset: "Terminal"
+        case .fontBigger, .fontSmaller, .fontReset: "Text and zoom"
         case .goToSpace1, .goToSpace2, .goToSpace3, .goToSpace4, .goToSpace5, .goToSpace6, .goToSpace7, .goToSpace8, .goToSpace9, .previousSpace, .nextSpace: "Spaces"
         }
     }
