@@ -19,7 +19,9 @@ public enum PageZoom {
 
     /// What a saved level is read as: the nearest level, ties going up. A record is a file the user can edit, so any number is read, none is trusted.
     public static func level(from saved: Int?) -> Int {
-        guard let saved else { return standard }
+        guard let given = saved else { return standard }
+        // Clamped first: the differences below would overflow, and trap, for a number near Int.min.
+        let saved = min(max(given, steps[0]), steps[steps.count - 1])
         return steps.min { abs($0 - saved) < abs($1 - saved) || (abs($0 - saved) == abs($1 - saved) && $0 > $1) } ?? standard
     }
 

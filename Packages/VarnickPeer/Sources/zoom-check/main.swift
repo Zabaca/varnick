@@ -40,7 +40,7 @@ expect("no saved level is 100", PageZoom.level(from: nil) == 100)
 expect("a level is itself", PageZoom.steps.allSatisfy { PageZoom.level(from: $0) == $0 })
 expect("a number between levels is the nearest", PageZoom.level(from: 118) == 125 && PageZoom.level(from: 112) == 110 && PageZoom.level(from: 34) == 33)
 expect("a tie goes up", PageZoom.level(from: 105) == 110 && PageZoom.level(from: 29) == 33 && PageZoom.level(from: 85) == 90)
-expect("below the bottom is 25", PageZoom.level(from: 0) == 25 && PageZoom.level(from: -40) == 25)
+expect("below the bottom is 25", PageZoom.level(from: 0) == 25 && PageZoom.level(from: -40) == 25 && PageZoom.level(from: Int.min) == 25)
 expect("past the top is 500", PageZoom.level(from: 501) == 500 && PageZoom.level(from: Int.max) == 500)
 
 // What is saved: nothing at 100.
