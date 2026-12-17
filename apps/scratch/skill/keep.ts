@@ -153,7 +153,7 @@ export function keep(options: KeepOptions): Kept {
     const written = targets.filter(([, text]) => text !== undefined).map(([file]) => file);
     const summary = [
       `Kept ${name} in ${label(layer.name)}: ${written.join(", ")} in ${dir}.`,
-      `Pages use it by \`import { ${name} } from "varnick-kit/v1"\`, in ${reach}; it shows in the gallery.`,
+      `Pages use it by \`import { ${name} } from "varnick-kit/v2"\`, in ${reach}; it shows in the gallery.`,
       ...(staleCss ? [`The old ${name}.css was taken away, since the new piece has no stylesheet of its own.`] : []),
       ...(replaces.length ? [`It replaces ${replaces.join(" and ")}'s ${name} in ${reach}.`] : []),
       ...overruledBy.map((who) => `${who} has a ${name} of its own, which is nearer, so pages that reach it keep getting that one and not this; the gallery shows which wins. Say so, and leave those pages as they are.`),

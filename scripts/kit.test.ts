@@ -77,6 +77,39 @@ describe("the shipped kit", () => {
   });
 });
 
+// The shells' width (ADR 0053 amendment): v2's Page and Dashboard fill the pane, v1's keep the columns pages written against it were made with.
+describe("the shells' width", () => {
+  const read = (version: string) => stripComments(readFileSync(join(shippedKit, version, "kit.css"), "utf8"));
+  const ruleOf = (sheet: string, selector: string) => sheet.split("}").map((block) => block.split("{")).find(([head]) => head?.trim() === selector)?.[1] ?? "";
+
+  test("v1 is unchanged: a page that names it keeps its 44rem reading column and its 76rem dashboard", () => {
+    const v1 = read("v1");
+    expect(ruleOf(v1, ".k-page")).toMatch(/max-width:\s*44rem;\s*margin:\s*0 auto/);
+    expect(ruleOf(v1, ".k-dashboard")).toMatch(/max-width:\s*76rem;\s*margin:\s*0 auto/);
+  });
+
+  test("v2's Page and Dashboard fill the pane: no width cap, no centring", () => {
+    const v2 = read("v2");
+    for (const shell of [".k-page", ".k-dashboard"]) {
+      expect([shell, ruleOf(v2, shell)]).toEqual([shell, expect.not.stringMatching(/max-width|margin:\s*0 auto/)]);
+    }
+  });
+
+  test("v2 keeps a way to ask for the column, and holds paragraphs to a readable line without narrowing a table, card or grid", () => {
+    const v2 = read("v2");
+    expect(ruleOf(v2, ".k-page-column")).toMatch(/max-width:\s*44rem;\s*margin:\s*0 auto/);
+    expect(ruleOf(v2, ".k-dashboard-contained")).toMatch(/max-width:\s*76rem;\s*margin:\s*0 auto/);
+    expect(ruleOf(v2, ".k-page p")).toMatch(/max-width:\s*72ch/);
+    for (const selector of [".k-table", ".k-table-wrap", ".k-card", ".k-grid"]) expect([selector, ruleOf(v2, selector)]).toEqual([selector, expect.not.stringMatching(/max-width:\s*\d+(ch|rem)/)]);
+  });
+
+  test("v2's React shells add the column class only when asked", () => {
+    const jsx = readFileSync(join(shippedKit, "v2/index.jsx"), "utf8");
+    expect(jsx).toMatch(/export const Page = \(\{ column,[^)]*\) => <main className=\{cx\("k-page", column && "k-page-column", className\)\}/);
+    expect(jsx).toMatch(/export const Dashboard = \(\{ contained,[^)]*\) => <main className=\{cx\("k-dashboard", contained && "k-dashboard-contained", className\)\}/);
+  });
+});
+
 // What a hand test of the looks found wrong, held in the stylesheet (checked in a browser by hand: Playwright is no dependency of this repo, so this reads the rules).
 describe("the shipped stylesheet's looks", () => {
   const sheet = stripComments(readFileSync(join(shippedKit, "v1/kit.css"), "utf8"));

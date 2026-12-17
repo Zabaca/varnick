@@ -164,6 +164,14 @@ describe("a plain page that uses the kit", () => {
     expect(await (await get("/kit-plain/index.html")).text()).toContain("/__varnick/kit/v1/kit.css");
   });
 
+  test("v1 and v2 are both served: v1's page is still a reading column, v2's fills the pane", async () => {
+    const width = async (version: string) => (await (await get(`/__varnick/kit/${version}/kit.css`)).text()).match(/\.k-page \{([^}]*)\}/)?.[1] ?? "";
+    expect(await width("v1")).toContain("max-width: 44rem");
+    expect(await width("v2")).not.toContain("max-width");
+    expect((await get("/__varnick/kit/v2/kit.js")).status).toBe(200);
+    expect((await get("/__varnick/kit/v2/markup.css")).status).toBe(200);
+  });
+
   test("a page with the markup hook gets the layer's stylesheet by path, and the script that loads it", async () => {
     const sheet = await get("/__varnick/kit/v1/markup.css");
     expect(sheet.status).toBe(200);
@@ -662,9 +670,9 @@ describe("the gallery: every piece of every layer, drawn by one page the server 
     const code = await gallery();
     expect(code).toContain(`/@fs${join(appDir, "gallery/gallery.jsx")}`);
     expect(code).toContain(`/@fs${join(appDir, "gallery/gallery.css")}`);
-    expect(code).toContain("__x00__varnick-kit-merged/v1");
-    expect(code).toContain(`/@fs${join(appDir, "kit/v1/examples.jsx")}`);
-    for (const path of ["gallery/gallery.jsx", "gallery/gallery.css", "kit/v1/examples.jsx"]) expect((await get(`/@fs${join(appDir, path)}`)).status).toBe(200);
+    expect(code).toContain("__x00__varnick-kit-merged/v2");
+    expect(code).toContain(`/@fs${join(appDir, "kit/v2/examples.jsx")}`);
+    for (const path of ["gallery/gallery.jsx", "gallery/gallery.css", "kit/v2/examples.jsx"]) expect((await get(`/@fs${join(appDir, path)}`)).status).toBe(200);
   });
 
   test("it holds Varnick's pieces and each layer's, which wins, and what is wrong with a piece or an example", async () => {
