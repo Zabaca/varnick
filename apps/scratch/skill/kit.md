@@ -1,14 +1,16 @@
-# Varnick's kit, version v1
+# Varnick's kit, version v2
 
 The pieces a Scratch page is built from. Names and props are shadcn's where shadcn has the piece; only what differs, and the pieces shadcn lacks, are written out. Light and dark follow the Mac; fonts are the Mac's own; nothing is fetched.
 
-**React page:** `import { Card, CardHeader, CardTitle } from "varnick-kit/v1"`. That one import brings the stylesheet and the script.
-**Plain HTML page:** `<link rel="stylesheet" href="/__varnick/kit/v1/kit.css">` and `<script src="/__varnick/kit/v1/kit.js" defer></script>`, then the class names: a piece is `k-` plus its name in lower case, a part adds its name (`k-card`, `k-card-header`), a variant adds its name (`k-badge k-badge-success`, `k-btn k-btn-outline k-btn-sm`, `k-alert k-alert-warning`). Every plain class is written out beside its piece below. Behaviour (tabs, copy, media, checklist, reply form, secret field, deck keys) works from the script with no setup.
+**React page:** `import { Card, CardHeader, CardTitle } from "varnick-kit/v2"`. That one import brings the stylesheet and the script.
+**Plain HTML page:** `<link rel="stylesheet" href="/__varnick/kit/v2/kit.css">` and `<script src="/__varnick/kit/v2/kit.js" defer></script>`, then the class names: a piece is `k-` plus its name in lower case, a part adds its name (`k-card`, `k-card-header`), a variant adds its name (`k-badge k-badge-success`, `k-btn k-btn-outline k-btn-sm`, `k-alert k-alert-warning`). Every plain class is written out beside its piece below. Behaviour (tabs, copy, media, checklist, reply form, secret field, deck keys) works from the script with no setup.
 
 ## Shells
 
-- **Page**: one reading column (`k-page`). Its headings are a real scale, h1 the page's title, then h2 a section, h3 a subsection, h4 a label (set by `--text-heading`, `--text-h2`, `--text-h3`): write `<h1>` once and `<h2>` for each section, never an h2 for the title.
-- **Dashboard** with **DashboardHeader** (`title`, `description`, children on the right): a header and a grid of cards (`k-dashboard`, `k-dash-header`). Its children (the header, a `k-grid` of stats, a card) are spaced down the page for you; the same heading scale applies.
+Version v1 is still served for pages written against it, with the same pieces, props and classes: its Page is one 44rem reading column and its Dashboard stops at 76rem. Everything below is v2; a page that names v1 keeps its look, and a new page names v2.
+
+- **Page** (`column`): a page across the pane's full width (`k-page`), so a wide table or grid gets all of it; paragraphs and lists keep a readable line length of their own, without narrowing a card, table or grid. For a text page that should read as one reading column, write `<Page column>` (plain: `k-page k-page-column`). Its headings are a real scale, h1 the page's title, then h2 a section, h3 a subsection, h4 a label (set by `--text-heading`, `--text-h2`, `--text-h3`): write `<h1>` once and `<h2>` for each section, never an h2 for the title.
+- **Dashboard** (`contained`) with **DashboardHeader** (`title`, `description`, children on the right): a header and a grid of cards across the pane's full width (`k-dashboard`, `k-dash-header`); `<Dashboard contained>` (plain: `k-dashboard k-dashboard-contained`) stops it at 76rem, centred. Its children (the header, a `k-grid` of stats, a card) are spaced down the page for you; the same heading scale applies.
 - **Deck** (`title`) with **Slide** (`kicker`): slides that snap, move with the arrow keys, Page keys, space, Home and End, reflow to one column on a phone, print one per page, and have a dark mode; a counter sits in the bar. Plain: `k-deck` holding `k-slide` > `k-slide-inner`, a `k-deck-bar` with `data-kit-counter`; `k-kicker`, `k-lead` for the small label and the lead sentence. Make every deck from this, never a deck engine of your own.
 
 ## Layout
@@ -58,7 +60,7 @@ SVG, no library, refit to their width. Series colours are `--s1` to `--s5`; **se
 Not a piece: one attribute that lets the user draw and write numbered notes on the page. SKILL.md ("Mark up a page") says when to turn it on and how to read what they mark.
 
 - `data-kit-markup="<name>"` on an element, or on the body for the whole page, makes it markable, the same in a React page (write the attribute in JSX; there is no component) and a plain one. On a deck, or a page that holds one, each slide is marked on its own. `<name>` is the page's own word for these marks, which the page keeps under it.
-- `kit.js` does the rest, and only for a page with the attribute, so a page that keeps its own styling can link `kit.js` alone and is not restyled. The layer adds one element, `k-mk`, under `<html>` and outside the page's own elements (a page may hide it in a print stylesheet of its own), a stylesheet link in `<head>` (`/__varnick/kit/v1/markup.css`), and the page function `window.__varnickMarkup` that the reading script calls. Take the attribute off and all three go.
+- `kit.js` does the rest, and only for a page with the attribute, so a page that keeps its own styling can link `kit.js` alone and is not restyled. The layer adds one element, `k-mk`, under `<html>` and outside the page's own elements (a page may hide it in a print stylesheet of its own), a stylesheet link in `<head>` (`/__varnick/kit/v2/markup.css`), and the page function `window.__varnickMarkup` that the reading script calls. Take the attribute off and all three go.
 
 ## Tokens
 
@@ -73,7 +75,7 @@ Two folders can sit above Varnick's, and for a piece's name the nearest wins: th
 - **Hold nothing private in either.** Scratch serves a layer's files like the page's own, so anyone a page is shared with by a link can read them, the user's included; and the project's goes to git.
 - A folder that is a link is followed only where it stays reasonable: the project's must lead inside the project, and the user's must not lead to the home folder, to a folder that holds it, or to the top of a disk. Otherwise it is ignored.
 
-**Read their catalogs before you build a page,** `catalog.md` in each folder (a line per piece: `- **Name**: what it is for`), and use a piece from there before writing your own. Most users have no folders yet: a missing folder or file is no error. A page uses a layer's pieces by the same import as Varnick's (`import { Timeline } from "varnick-kit/v1"`; Scratch's server merges the layers behind that one name), and its styles are already in the stylesheet a plain page links, so a plain page uses its classes.
+**Read their catalogs before you build a page,** `catalog.md` in each folder (a line per piece: `- **Name**: what it is for`), and use a piece from there before writing your own. Most users have no folders yet: a missing folder or file is no error. A page uses a layer's pieces by the same import as Varnick's (`import { Timeline } from "varnick-kit/v2"`; Scratch's server merges the layers behind that one name), and its styles are already in the stylesheet a plain page links, so a plain page uses its classes.
 
 **A layer is one flat folder** (no sub-folders). It holds:
 
@@ -87,7 +89,7 @@ Two folders can sit above Varnick's, and for a piece's name the nearest wins: th
 
 **Replacing is by exported name, not by file.** A `Card.jsx` that exports only `Card` replaces the Card and leaves Varnick's CardHeader, CardTitle and the rest as they are. To replace a family, export every part from the file (`Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`), or the parts you don't write keep Varnick's styling beside your Card. Any name Varnick doesn't have is a new piece. For a name two files of a layer export, the file named for it wins.
 
-**To build on the piece you replace,** import Varnick's own, which the merged name never gives back: `import { Card as VarnicksCard } from "varnick-kit/v1/varnick"`. Importing `"varnick-kit/v1"` from a piece gives the merged kit, your own piece included, so `Card` there is the one you are writing. Use either only inside functions, never to build a value when the module loads.
+**To build on the piece you replace,** import Varnick's own, which the merged name never gives back: `import { Card as VarnicksCard } from "varnick-kit/v2/varnick"`. Importing `"varnick-kit/v2"` from a piece gives the merged kit, your own piece included, so `Card` there is the one you are writing. Use either only inside functions, never to build a value when the module loads.
 
 **A piece with a syntax error, or one that imports a file beside it that isn't there or a package that isn't installed, is left out** and the server logs it (`.vite.log` in the page's area), so only a page that uses it fails, and the page of a name it replaced gets Varnick's piece meanwhile. Fix it and it returns.
 
