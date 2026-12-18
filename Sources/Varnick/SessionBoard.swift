@@ -789,7 +789,7 @@ final class SessionBoard: ObservableObject {
 
     /// A card dropped on Completed. One that asks before Done only shows its question, however many times it
     /// is dropped, so a drop never ends a working session; any other goes through `done`. Completed cards
-    /// can't be dragged, and the payload is checked against the board's own cards.
+    /// can't be dragged, and the payload is checked against the board's own cards (a dragged Space's `space:` string is no card id, so it is refused).
     func drop(_ payload: String) -> Bool {
         guard let id = UUID(uuidString: payload), let card = cards.first(where: { $0.id == id }),
               card.column != .completed else { return false }
@@ -826,6 +826,24 @@ final class SessionBoard: ObservableObject {
             refresh()
             return true
         }
+    }
+
+    /// A Space's row dropped on another Space's row, or on one of that Space's window rows (the Space it sits in): the dragged Space takes that Space's place in the order
+    /// (`LauncherModel.moveSpace`), and the list and its digits follow at once. False for a payload that is not a Space's (`Spaces.draggedSpace`: a card's bare id is not), and for All and No Space.
+    func dropSpace(_ payload: String, on row: BoardSpaces.Filter) -> Bool {
+        guard tab == .sessions, let model, let dragged = Spaces.draggedSpace(from: payload) else { return false }
+        syncSpaces()
+        let target: UUID
+        switch row {
+        case .space(let id): target = id
+        case .window(let id):
+            guard let space = windows.first(where: { $0.id == id })?.space else { return false }
+            target = space
+        case .all, .noSpace: return false
+        }
+        model.moveSpace(dragged, onto: target)
+        syncSpaces()
+        return true
     }
 
     private func say(_ text: String) {
@@ -1152,7 +1170,7 @@ private struct BoardCardView: View {
 
 /// The list down the Sessions tab's left side (shown from two Spaces): `BoardSpaces.drawnRows`, so the order drawn is the order checked: All, each Space with its digit key and its count and
 /// its windows under it (named as the move picker names them, each with its count), then No Space; a dot marks the current Space. A row filters the three columns (`SessionBoard.choose`);
-/// ⌘[ and ⌘] step the Spaces. A card dragged onto a Space or a window moves its tab there (`SessionBoard.drop(_:on:)`); All and No Space take no drop, since a tab is always in a window.
+/// ⌘[ and ⌘] step the Spaces. A card dragged onto a Space or a window moves its tab there (`SessionBoard.drop(_:on:)`); All and No Space take no drop, since a tab is always in a window. A Space's row dragged onto another's reorders the Spaces (`SessionBoard.dropSpace`).
 private struct BoardSpaceList: View {
     @ObservedObject var board: SessionBoard
     /// The row a card is being dragged over.
@@ -1216,26 +1234,29 @@ private struct BoardSpaceList: View {
         }
         let takesDrop = row != .all && row != .noSpace
         let over = takesDrop && targeted == row
-        return Button { board.choose(row) } label: {
-            HStack(spacing: 6) {
-                if !isWindow { Circle().fill(current ? Theme.spaceTint : .clear).frame(width: 6, height: 6) }
-                Text(title).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 2)
-                if let digit { ShortcutHint(label: "", action: digit) }
-                Text("\(board.count(row))").foregroundStyle(.secondary).monospacedDigit()
-            }
-            .font(.system(size: isWindow ? 11 : 11.5, weight: on ? .medium : .regular))
-            .foregroundStyle(on ? Color.primary : Color.secondary)
-            .padding(.leading, isWindow ? 26 : 8).padding(.trailing, 8).padding(.vertical, isWindow ? 3 : 5)
-            .background(over ? Theme.sourceColor("claude").opacity(0.18) : on ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(Theme.sourceColor("claude").opacity(over ? 0.6 : 0), lineWidth: 1.5)
-                .allowsHitTesting(false))
-            .contentShape(Rectangle())
+        // A tap gesture and `onDrag`, as the cards have them, not a Button, whose own mouse tracking may keep a drag from starting.
+        return HStack(spacing: 6) {
+            if !isWindow { Circle().fill(current ? Theme.spaceTint : .clear).frame(width: 6, height: 6) }
+            Text(title).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 2)
+            if let digit { ShortcutHint(label: "", action: digit) }
+            Text("\(board.count(row))").foregroundStyle(.secondary).monospacedDigit()
         }
-        .buttonStyle(.plain)
+        .font(.system(size: isWindow ? 11 : 11.5, weight: on ? .medium : .regular))
+        .foregroundStyle(on ? Color.primary : Color.secondary)
+        .padding(.leading, isWindow ? 26 : 8).padding(.trailing, 8).padding(.vertical, isWindow ? 3 : 5)
+        .background(over ? Theme.sourceColor("claude").opacity(0.18) : on ? Theme.selection : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .strokeBorder(Theme.sourceColor("claude").opacity(over ? 0.6 : 0), lineWidth: 1.5)
+            .allowsHitTesting(false))
+        .contentShape(Rectangle())
+        .accessibilityAddTraits(.isButton)
+        .onTapGesture { board.choose(row) }
+        .draggableSpace(row)
+        // A Space's row dropped here reorders the Spaces; a card's id moves its tab. The two payloads never read as each other (`Spaces.draggedSpace`).
         .dropDestination(for: String.self) { items, _ in
-            takesDrop && items.first.map { board.drop($0, on: row) } == true
+            guard takesDrop, let item = items.first else { return false }
+            return Spaces.draggedSpace(from: item) != nil ? board.dropSpace(item, on: row) : board.drop(item, on: row)
         } isTargeted: { inside in
             if inside, takesDrop { targeted = row } else if targeted == row { targeted = nil }
         }
@@ -1291,6 +1312,16 @@ struct WorkingSessionQuestion: View {
 }
 
 private extension View {
+    /// A Space's row of the list can be dragged onto another Space's row to reorder the Spaces, carrying `space:` and its id (`Spaces.dragPayload`), which is not a card's bare id; All,
+    /// No Space and a window's row cannot.
+    @ViewBuilder func draggableSpace(_ row: BoardSpaces.Filter) -> some View {
+        if case .space(let id) = row {
+            onDrag { NSItemProvider(object: Spaces.dragPayload(of: id) as NSString) }
+        } else {
+            self
+        }
+    }
+
     /// A card that isn't done can be dragged to Completed, carrying its id; a Completed card can't be dragged.
     /// The drag starts after a few points of movement, so the card's clicks still reach it; `began` is called as the drag begins (`onDrag`'s closure, which runs then), as plain text the
     /// Completed column's `dropDestination(for: String.self)` takes as before.

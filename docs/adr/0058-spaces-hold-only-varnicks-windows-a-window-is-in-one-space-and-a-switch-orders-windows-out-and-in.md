@@ -124,3 +124,11 @@ The user asked: "i wish the space also showed windows, and so that I can drag se
 - **No Space takes no drop:** every tab is in a window and every window in a Space, so a tab cannot leave its Space, only change it.
 - **A card with no tab open on this Mac** (a paired Mac's tab that no tab here shows, an ended or Completed card) is refused, with the reason said under the list. A tab of another Mac (or the phone) that is open here in a window of this Mac moves like any other: which window shows it is this Mac's own arrangement, and the app refuses nothing of the kind in the move picker (only a pane's move into or out of such a tab is refused).
 
+## Amendment, 2026-12-17: the board's list can be reordered by dragging a Space's row
+
+The user asked: "for the Varnick session board, I wish I can reorder by spaces". Decided by the builder from the request, not in the user's words; the user may reverse any of it. The rule is `Spaces.moving` (`Packages/VarnickPeer`, checked by `make check-windows`).
+
+- **A Space's row dragged onto another Space's row takes that row's place,** the ones between shifting by one; dropped on one of another Space's window rows it counts as dropped on that window's Space. All, No Space and a window's row cannot be dragged, and dropping on All or No Space does nothing.
+- **The order is the Spaces' order everywhere:** the list's rows and digit hints, ⌃⌥ digits, ⌘[ and ⌘], the `:` list and the saved list (`LauncherModel.moveSpace` saves at once). Windows, tabs and the current Space do not change.
+- **A dragged Space carries `space:` and its id,** a card its bare id, so a Space dropped on a card's target (a row's tab move, the Completed column) is refused and a card dropped on a row is never read as a Space.
+

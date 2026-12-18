@@ -436,6 +436,22 @@ expect("a new Space from the menu is Space n, with the lowest n not taken", Spac
 // The ⌃⌥ digits.
 expect("a digit past the last Space reaches none, and one in range reaches that Space in creation order", Spaces.space(forDigit: 5, among: spaces) == nil && Spaces.space(forDigit: 1, among: spaces) == sid(1)
        && Spaces.space(forDigit: 4, among: spaces) == sid(4) && Spaces.space(forDigit: 0, among: spaces) == nil && Spaces.space(forDigit: 10, among: spaces) == nil)
+// Reordering the Spaces from the board's list.
+func order(_ list: [Space]) -> [UUID] { list.map(\.id) }
+let movedDown = Spaces.moving(sid(1), onto: sid(3), among: spaces)
+expect("a Space dragged down takes the target's place and the ones between shift up", order(movedDown) == [sid(2), sid(3), sid(1), sid(4)], "\(order(movedDown))")
+let movedUp = Spaces.moving(sid(4), onto: sid(2), among: spaces)
+expect("a Space dragged up takes the target's place and the ones between shift down", order(movedUp) == [sid(1), sid(4), sid(2), sid(3)], "\(order(movedUp))")
+expect("moving to the first and the last place", order(Spaces.moving(sid(3), onto: sid(1), among: spaces)) == [sid(3), sid(1), sid(2), sid(4)] && order(Spaces.moving(sid(1), onto: sid(4), among: spaces)) == [sid(2), sid(3), sid(4), sid(1)])
+expect("a Space dropped on itself changes nothing", Spaces.moving(sid(2), onto: sid(2), among: spaces) == spaces)
+expect("an unknown Space, or an unknown target, changes nothing", Spaces.moving(sid(99), onto: sid(2), among: spaces) == spaces && Spaces.moving(sid(2), onto: sid(99), among: spaces) == spaces && Spaces.moving(sid(1), onto: sid(2), among: []).isEmpty)
+expect("with two Spaces a move swaps them, and onto the other again swaps back", order(Spaces.moving(sid(1), onto: sid(2), among: [writing, ops])) == [sid(2), sid(1)] && Spaces.moving(sid(2), onto: sid(1), among: Spaces.moving(sid(1), onto: sid(2), among: [writing, ops])) == [writing, ops])
+expect("a move keeps every Space with its name", Set(movedDown.map(\.name)) == Set(spaces.map(\.name)) && movedDown.count == spaces.count)
+expect("the digits follow the new order", Spaces.space(forDigit: 1, among: movedDown) == sid(2) && Spaces.space(forDigit: 3, among: movedDown) == sid(1) && Spaces.space(forDigit: 4, among: movedDown) == sid(4) && Spaces.space(forDigit: 5, among: movedDown) == nil)
+expect("⌘] and ⌘[ follow the new order too", Spaces.neighbour(of: sid(2), by: 1, among: movedDown) == sid(3) && Spaces.neighbour(of: sid(2), by: -1, among: movedDown) == sid(4))
+expect("a dragged Space's payload reads back as that Space", Spaces.draggedSpace(from: Spaces.dragPayload(of: sid(3))) == sid(3))
+expect("a card's bare id is not a Space, and a Space's payload is not a card's id", Spaces.draggedSpace(from: sid(3).uuidString) == nil && UUID(uuidString: Spaces.dragPayload(of: sid(3))) == nil
+       && Spaces.draggedSpace(from: "space:") == nil && Spaces.draggedSpace(from: "space:nope") == nil && Spaces.draggedSpace(from: "") == nil)
 expect("only the digits with a Space behind them are registered, up to nine", Spaces.registeredKeys(spaceCount: 2) == [1, 2] && Spaces.registeredKeys(spaceCount: 3) == [1, 2, 3] && Spaces.registeredKeys(spaceCount: 12) == Array(1...9))
 expect("with one Space (or none) no digit is registered, so the keys stay with the apps that have them", Spaces.registeredKeys(spaceCount: 1).isEmpty && Spaces.registeredKeys(spaceCount: 0).isEmpty)
 

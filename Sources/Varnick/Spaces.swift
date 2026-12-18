@@ -194,6 +194,15 @@ extension LauncherModel {
         renamingSpace = space.id
     }
 
+    /// A Space's row of the board's list dragged onto another's (`Spaces.moving`): the Spaces' order changes, and with it the ⌃⌥ digits, ⌘[ and ⌘] and the `:` list. Windows, tabs and the
+    /// current Space stay as they are. Saved at once.
+    func moveSpace(_ id: UUID, onto target: UUID) {
+        let moved = Spaces.moving(id, onto: target, among: spaces)
+        guard moved != spaces else { return }
+        spaces = moved
+        saveSessions()
+    }
+
     /// ↩ in the field: saves the name, or says on the row why not and leaves the field up.
     func commitSpaceRename() {
         guard let id = renamingSpace else { return }
