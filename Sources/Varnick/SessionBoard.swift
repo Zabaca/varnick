@@ -1173,7 +1173,7 @@ private struct BoardCardView: View {
 /// ⌘[ and ⌘] step the Spaces. A card dragged onto a Space or a window moves its tab there (`SessionBoard.drop(_:on:)`); All and No Space take no drop, since a tab is always in a window. A Space's row dragged onto another's reorders the Spaces (`SessionBoard.dropSpace`).
 private struct BoardSpaceList: View {
     @ObservedObject var board: SessionBoard
-    /// The row a card is being dragged over.
+    /// The row a card or a Space is being dragged over.
     @State private var targeted: BoardSpaces.Filter?
 
     static let width: CGFloat = 196
@@ -1250,7 +1250,11 @@ private struct BoardSpaceList: View {
             .strokeBorder(Theme.sourceColor("claude").opacity(over ? 0.6 : 0), lineWidth: 1.5)
             .allowsHitTesting(false))
         .contentShape(Rectangle())
-        .accessibilityAddTraits(.isButton)
+        // One element for VoiceOver, "Work, 3 sessions", pressed by its action.
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), \(board.count(row)) \(board.count(row) == 1 ? "session" : "sessions")")
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { board.choose(row) }
         .onTapGesture { board.choose(row) }
         .draggableSpace(row)
         // A Space's row dropped here reorders the Spaces; a card's id moves its tab. The two payloads never read as each other (`Spaces.draggedSpace`).
