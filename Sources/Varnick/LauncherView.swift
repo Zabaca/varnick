@@ -180,7 +180,7 @@ struct LauncherView: View {
             }
             .scrollIndicators(.never)
             .frame(height: model.sessionListHeight)
-            .onChange(of: model.sessionSelection) { _, i in
+            .onChange(of: model.sessionSelection, initial: true) { _, i in
                 if let id = model.sessionRowID(at: i) { proxy.scrollTo(id) }
             }
         }
