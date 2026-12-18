@@ -244,10 +244,32 @@ public enum Spaces {
     /// the keys are not Varnick's until a second Space exists, and a key with no Space behind it stays with the app that has it.
     public static func registeredKeys(spaceCount: Int) -> [Int] { spaceCount < 2 ? [] : (1...9).filter { $0 <= spaceCount } }
 
-    /// The Space ⌃⌥`digit` (1 to 9) reaches: the nth in creation order, nil past the last.
+    /// The Space ⌃⌥`digit` (1 to 9) reaches: the nth in the Spaces' order (creation order until the user drags one, `moving`), nil past the last.
     public static func space(forDigit digit: Int, among spaces: [Space]) -> UUID? {
         spaces.indices.contains(digit - 1) && (1...9).contains(digit) ? spaces[digit - 1].id : nil
     }
+
+    // MARK: Reordering from the board's list
+
+    /// `spaces` with `id` moved to the position `target` has (the others shift by one), as dragging a row of the board's list onto another does; the order is the one the ⌃⌥ digits,
+    /// ⌘[ and ⌘] and the `:` list follow. Unchanged for an id or target not in the list, or `id` dropped on itself.
+    public static func moving(_ id: UUID, onto target: UUID, among spaces: [Space]) -> [Space] {
+        guard id != target, let from = spaces.firstIndex(where: { $0.id == id }), let to = spaces.firstIndex(where: { $0.id == target }) else { return spaces }
+        var moved = spaces
+        moved.insert(moved.remove(at: from), at: to)
+        return moved
+    }
+
+    /// What a dragged Space row carries. A card carries its bare id, so the prefix keeps the two apart: `draggedSpace` takes only this form, and a card's id read as a UUID never
+    /// matches it.
+    public static func dragPayload(of id: UUID) -> String { dragPrefix + id.uuidString }
+
+    /// The Space a dropped string is, or nil for anything else (a card's bare id included).
+    public static func draggedSpace(from payload: String) -> UUID? {
+        payload.hasPrefix(dragPrefix) ? UUID(uuidString: String(payload.dropFirst(dragPrefix.count))) : nil
+    }
+
+    private static let dragPrefix = "space:"
 
     /// The Space ⌘] (`step` 1) or ⌘[ (-1) goes to: the one after or before `current` in the Spaces' order, wrapping round. Nil with fewer than two Spaces, where the keys do nothing and
     /// are not taken. A `current` not in the list (it should always be) goes to the first Space forward and the last back, as `WindowFocus.cycle` does.
