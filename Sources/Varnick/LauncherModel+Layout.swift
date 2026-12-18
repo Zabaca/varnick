@@ -42,10 +42,15 @@ extension LauncherModel {
         case .sessions:
             if showsWelcome { return Self.searchHeight + 1 + Self.welcomeHeight }
             guard showsSessionList else { return Self.searchHeight + (showsFirstRunHint ? 1 + Self.firstRunHintHeight : 0) }
-            let headers = (shownTabs.isEmpty ? 0 : 1) + Set(peerListTabs.map(\.peer.id)).count + (shownRecent.isEmpty ? 0 : 1)
-            return Self.searchHeight + 1 + CGFloat(headers) * Self.sessionHeaderHeight
-                + CGFloat(sessionListCount) * Self.sessionRowHeight + 8
+            return Self.searchHeight + 1 + sessionListHeight + 8
         }
+    }
+
+    /// The session list's height: its headers and rows together, until it passes `SessionRowLayout.listMax` and scrolls (a paired Mac's tabs can run to dozens).
+    var sessionListHeight: CGFloat {
+        let headers = (shownTabs.isEmpty ? 0 : 1) + Set(peerListTabs.map(\.peer.id)).count + (shownRecent.isEmpty ? 0 : 1)
+        let rows = CGFloat(headers) * Self.sessionHeaderHeight + CGFloat(sessionListCount) * Self.sessionRowHeight
+        return min(rows, CGFloat(SessionRowLayout.listMax))
     }
 
     /// A tab on screen in the key window: what the shortcuts act on.
