@@ -172,7 +172,22 @@ struct LauncherView: View {
         }
     }
 
+    /// The tabs, each paired Mac's open tabs and Recent; the list scrolls past `LauncherModel.sessionListHeight` and keeps the highlight in view.
     private var sessionList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                sessionRows
+            }
+            .scrollIndicators(.never)
+            .frame(height: model.sessionListHeight)
+            .onChange(of: model.sessionSelection) { _, i in
+                if let id = model.sessionRowID(at: i) { proxy.scrollTo(id) }
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    private var sessionRows: some View {
         VStack(alignment: .leading, spacing: 0) {
             let shown = model.shownTabs
             if !shown.isEmpty {
@@ -187,6 +202,7 @@ struct LauncherView: View {
                     ForEach(Array(shown.enumerated()), id: \.element.viewID) { i, t in
                         TabRow(tab: t, selected: i == model.sessionSelection, pills: model.pills(for: t.focused.record),
                                sessions: model.tabSummaries[t.viewID] ?? [], mark: model.tabMarks[t.viewID])
+                            .id(model.sessionRowID(at: i))
                             .onTapGesture { model.tabDrag.tap { model.activate(t) } }
                             .reorderable(t, among: shown, in: model, axis: .vertical, place: { model.fullGap($0, among: shown) })
                     }
@@ -202,6 +218,7 @@ struct LauncherView: View {
                 }
                 PeerOpenTabRow(tab: tab, selected: model.peerRowsStart + i == model.sessionSelection,
                                pills: model.pills(folder: tab.folder, agent: tab.agent, host: tab.peer.id))
+                    .id(model.sessionRowID(at: model.peerRowsStart + i))
                     .onTapGesture { model.openPeerTab(tab) }
             }
             if !model.shownRecent.isEmpty {
@@ -211,11 +228,11 @@ struct LauncherView: View {
                     RecentTabRow(tab: r, selected: model.recentRowsStart + i == model.sessionSelection,
                                  pills: r.leading.map { model.pills(for: $0) } ?? SessionPills(), done: model.isDone(r),
                                  note: model.hostAsk[r.id]?.text)
+                        .id(model.sessionRowID(at: model.recentRowsStart + i))
                         .onTapGesture { model.openRecent(r) }
                 }
             }
         }
-        .padding(.bottom, 8)
     }
 
     /// What is typed, as the session it would start: the Claude tile, the Mac, project and agent its words
