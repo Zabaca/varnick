@@ -530,7 +530,9 @@ main() {
   # --build-system native: Swift Build, the default, leaves Foundation's static libraries out of a static
   # stdlib link (the spike); native is one flag, where naming each library with -Xlinker -l shifts between
   # Swift releases.
-  build() { (cd "$SRC" && PATH="$(dirname "$SWIFT"):$PATH" "$SWIFT" build -c release --static-swift-stdlib --build-system native "$@") >"$LOG" 2>&1; }
+  # --product varnick-peer: the package also holds a dozen `*-check` tools (`make check-peer` runs them on a Mac) that the host never runs. Building them
+  # too took about 10 minutes and 2.3 GB of .build on a 2-CPU sandbox, against 3 minutes and 136 MB for the relay alone (measured 2026-12-20, Swift 6.4.3).
+  build() { (cd "$SRC" && PATH="$(dirname "$SWIFT"):$PATH" "$SWIFT" build -c release --static-swift-stdlib --build-system native --product varnick-peer "$@") >"$LOG" 2>&1; }
   BIN="$SRC/.build/release/varnick-peer"
   # Gone first, so a build that fails can't leave an older one to be taken for the new.
   rm -f "$BIN"
