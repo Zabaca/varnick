@@ -204,20 +204,20 @@ enum ChromiumLogins {
         guard let kit = run?.kit, let params = CookieCarry.params(entries + (sentinel.map { [$0] } ?? [])) else {
             return finish("couldn't encode the cookies, none copied; tried again at the next start", done: false)
         }
-        call(kit, "BrowserContext.addCookies", params) { _, error in
+        ChromiumAutomation.call(kit, "BrowserContext.addCookies", params) { _, error in
             guard run != nil else { return }
             if error == nil { return done(entries, false) }
             let tally = Tally()
             let last: @MainActor () -> Void = {
                 guard let sentinel, let one = CookieCarry.params([sentinel]) else { return done(tally.accepted, true) }
-                call(kit, "BrowserContext.addCookies", one) { _, _ in
+                ChromiumAutomation.call(kit, "BrowserContext.addCookies", one) { _, _ in
                     guard run != nil else { return }
                     done(tally.accepted, true)
                 }
             }
             for entry in entries {
                 guard let one = CookieCarry.params([entry]) else { tally.answered += 1; continue }
-                call(kit, "BrowserContext.addCookies", one) { _, error in
+                ChromiumAutomation.call(kit, "BrowserContext.addCookies", one) { _, error in
                     guard run != nil else { return }
                     tally.answered += 1
                     if error == nil { tally.accepted.append(entry) }
@@ -253,9 +253,9 @@ enum ChromiumLogins {
     private static func end(_ words: String, done: Bool, removingSentinel: Bool = false) {
         guard removingSentinel, let kit = run?.kit, let params = CookieCarry.params([CookieCarry.sentinelRemoval()]) else { return finish(words, done: done) }
         // A cookie given an expiry in the past is deleted; the read says whether it was (it expires in 180 days if not).
-        call(kit, "BrowserContext.addCookies", params) { _, _ in
+        ChromiumAutomation.call(kit, "BrowserContext.addCookies", params) { _, _ in
             guard run != nil else { return }
-            call(kit, "BrowserContext.cookies", #"{"urls":[]}"#) { json, _ in
+            ChromiumAutomation.call(kit, "BrowserContext.cookies", #"{"urls":[]}"#) { json, _ in
                 guard run != nil else { return }
                 let gone = json.flatMap { CookieCarry.keys(inCookiesAnswer: $0) }.map { !$0.contains(CookieCarry.sentinelKey) }
                 finish(words + (gone == true ? "; the check cookie is removed" : gone == false ? "; the check cookie is still in the profile" : "; couldn't tell whether the check cookie is removed"), done: done)
@@ -307,7 +307,7 @@ enum ChromiumLogins {
     }
 
     /// A key as the record keeps it: the first bytes of a salted SHA-256, so the file holds no name or site (the cookie database beside it does).
-    private static func digest(_ key: CookieCarry.Key, salt: String) -> String {
+    static func digest(_ key: CookieCarry.Key, salt: String) -> String {
         SHA256.hash(data: Data([salt, key.name, key.domain, key.path].joined(separator: "\0").utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 
@@ -316,31 +316,12 @@ enum ChromiumLogins {
     /// What Chromium holds, by key; a read that fails ends this start's attempt, with the engine's words (they name no cookie), and tries again at the next.
     private static func readChromium(_ then: @escaping @MainActor (Set<CookieCarry.Key>) -> Void) {
         guard let kit = run?.kit else { return }
-        call(kit, "BrowserContext.cookies", #"{"urls":[]}"#) { json, error in
+        ChromiumAutomation.call(kit, "BrowserContext.cookies", #"{"urls":[]}"#) { json, error in
             guard run != nil else { return }
             guard let json, let keys = CookieCarry.keys(inCookiesAnswer: json) else {
                 return finish("couldn't read the cookies Chromium holds (\(error ?? "an answer that wasn't a list of cookies")), nothing copied; tried again at the next start", done: false)
             }
             then(keys)
-        }
-    }
-
-    /// The reply of one `zebkit_automation_call`, kept until the engine calls back (once).
-    private final class Reply {
-        let done: @MainActor (_ json: String?, _ error: String?) -> Void
-        init(_ done: @escaping @MainActor (String?, String?) -> Void) { self.done = done }
-    }
-
-    /// Runs Playwright's command `method` in the engine on no view (the engine's persistent profile context) once the pump under way has returned; the
-    /// engine calls `done` from a later pump, on the main thread.
-    private static func call(_ kit: Zebkit, _ method: String, _ params: String, _ done: @escaping @MainActor (String?, String?) -> Void) {
-        let reply = Unmanaged.passRetained(Reply(done)).toOpaque()
-        ChromiumPump.shared.afterPump {
-            kit.automationCall(nil, method, params, { _, json, error, data in
-                let reply = Unmanaged<Reply>.fromOpaque(data!).takeRetainedValue()
-                let result = json.map { String(cString: $0) }, failure = error.map { String(cString: $0) }
-                MainActor.assumeIsolated { reply.done(result, failure) }
-            }, reply)
         }
     }
 }

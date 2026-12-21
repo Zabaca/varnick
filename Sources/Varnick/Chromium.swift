@@ -122,6 +122,7 @@ enum ChromiumEngine {
             state = .running(kit)
             NSLog("Varnick: Chromium \(String(cString: kit.engineVersion())) started, no CDP until a session reads a Chromium pane" + (arguments.count > 1 ? ", page accessibility asked for" : ""))
             ChromiumPump.shared.wake(afterMilliseconds: 0)
+            ChromiumSessionLogins.begin(kit)
             // Must stay the last statement of the `do`: it sets the page hold, and `abandon()` below releases nothing, so a line that throws after it would
             // strand every held page.
             ChromiumLogins.carry(kit)
@@ -253,6 +254,7 @@ enum ChromiumEngine {
     /// At quit: closes the views and ends the helpers. A SIGTERM (a restart) skips it, and the helpers end with their parent.
     static func shutdown() {
         guard case .running(let kit) = state else { return }
+        ChromiumSessionLogins.snapshotAtQuit(kit)
         stopCDP("Varnick quit")
         ChromiumPage.discardReservedFiles()
         _ = kit.shutdown()

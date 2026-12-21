@@ -319,7 +319,8 @@ check-load:
 	@swift run --package-path Packages/VarnickPeer load-check
 
 # The pure rule of WebKit's logins carried into Chromium once (`CookieCarry`, Packages/VarnickPeer; option 02 of two-browser-panes, step 4) over made-up cookies:
-# what Chromium is given for a WebKit cookie's fields, which cookies are left out, which wins when Chromium holds one already, and when the copy is done. No
+# what Chromium is given for a WebKit cookie's fields, which cookies are left out, which wins when Chromium holds one already, and when the copy is done; and the rule of
+# session logins kept across a restart (`SessionLogins`, ADR 0048, 2026-12-21): which jar cookies are given an expiry 30 days ahead, which of those are refreshed, the cap. No
 # Varnick, no WebKit and no engine. Built the same way as check-slots.
 check-cookies:
 	@swift run --package-path Packages/VarnickPeer cookie-check
