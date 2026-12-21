@@ -2,7 +2,7 @@
 name: varnick-blogger
 description: Drafts blog posts for human readers, about Varnick, building with agents, or anything else the user wants to write about, into .scratch/blog/. Use when asked to write, draft or edit a blog post.
 tools: Read, Grep, Glob, Bash, Write, Edit, WebFetch, WebSearch
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

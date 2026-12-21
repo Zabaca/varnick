@@ -1,7 +1,7 @@
 ---
 name: varnick-builder
 description: Implements features and fixes in the varnick repo, copying how the nearest existing feature is built, and hands back a clean build. Use when asked to add, change or fix something in Varnick.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
 isolation: worktree
 ---

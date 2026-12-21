@@ -1,7 +1,7 @@
 ---
 name: varnick-orchestrator
 description: Runs a Varnick session as the lead, delegating planning, building, review and research to subagents and keeping its own context for decisions. Use when the user wants a session that coordinates Varnick work rather than doing it all inline.
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: high
 ---
 

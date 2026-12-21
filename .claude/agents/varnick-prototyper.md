@@ -2,7 +2,7 @@
 name: varnick-prototyper
 description: Prototypes a Varnick design question before there's a spec, as a throwaway page in Scratch. Use when asked to prototype a UI or a state model. Not for building the feature.
 tools: Read, Write, Edit, Bash, Glob, Grep, Skill
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: high
 ---
 

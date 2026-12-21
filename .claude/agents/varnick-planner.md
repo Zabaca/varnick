@@ -2,7 +2,7 @@
 name: varnick-planner
 description: Plans Varnick work before code is written, as a problem with options under docs/problems/ or, for small changes, a plan in its reply. Use when asked to plan, scope, break down or design something in the varnick repo. Not for writing the code.
 tools: Read, Grep, Glob, Bash, Write, Skill
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: xhigh
 ---
 
