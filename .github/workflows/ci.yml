@@ -86,7 +86,8 @@ jobs:
       - run: make check-peer
 
   # The headless relay on both architectures it ships for, with the current Swift (what swiftly installs on a host) and the installer's
-  # flags: a static stdlib and the native build system. Every product of the package is built, as the installer does.
+  # flags: a static stdlib and the native build system. Every product of the package is built here on purpose, though a host builds only
+  # varnick-peer: this is the one place a Linux-only break in a check tool shows.
   relay:
     needs: changes
     if: needs.changes.outputs.peer == 'true'
