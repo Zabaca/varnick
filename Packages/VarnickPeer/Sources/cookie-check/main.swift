@@ -3,7 +3,8 @@ import VarnickPeer
 
 // `make check-cookies`: the pure rule of WebKit's logins carried into Chromium once (option 02 of `two-browser-panes`, step 4): what Chromium is given for a
 // WebKit cookie's fields, which cookies are left out, which cookie wins when Chromium holds one already, and when the copy counts as done. Made-up cookies only,
-// no Varnick, no WebKit and no engine. Neither Varnick nor this package has a test target; this is how `check-slots` checks the slot function. One `error:`
+// no Varnick, no WebKit and no engine. It also checks the rule of session logins kept across a restart (`SessionLogins`): which cookies of Chromium's jar are given an
+// expiry 30 days ahead, which of those Varnick refreshes, and the cap per snapshot. Neither Varnick nor this package has a test target; this is how `check-slots` checks the slot function. One `error:`
 // line a failed case, exit 1 if there was any.
 
 var failures = 0
@@ -185,6 +186,96 @@ expect("a record of this build round-trips with its version", {
     let r = record(attempts: 2, carried: [("a", far)])
     return (try? JSONEncoder().encode(r)).flatMap { try? JSONDecoder().decode(CookieCarry.Record.self, from: $0) } == r && r.version == CookieCarry.recordVersion
 }())
+
+// MARK: Session logins kept across a restart (`SessionLogins`, ADR 0048, "Session logins are kept for 30 days")
+
+func jarCookie(_ name: String, domain: String = "example.test", path: String = "/", expires: Double = -1, secure: Bool = false, httpOnly: Bool = false,
+               sameSite: String? = nil, partitioned: Bool = false) -> SessionLogins.JarCookie {
+    SessionLogins.JarCookie(key: CookieCarry.Key(name: name, domain: domain, path: path), value: "v-\(name)", expires: expires, secure: secure, httpOnly: httpOnly,
+                            sameSite: sameSite, partitioned: partitioned)
+}
+func name(_ key: CookieCarry.Key) -> String { "\(key.name)|\(key.domain)|\(key.path)" }
+let nowSeconds = now.timeIntervalSince1970
+let day = 86_400.0
+let thirtyDays = Int(nowSeconds + 30 * day)
+func plan(_ jar: [SessionLogins.JarCookie], held: [String: Int] = [:], at: Date = now) -> SessionLogins.Plan {
+    SessionLogins.plan(jar: jar, record: SessionLogins.Record(salt: "s", held: held), digest: name, now: at)
+}
+
+let sessionPlan = plan([jarCookie("sid", secure: true, httpOnly: true, sameSite: "Strict")])
+let converted = sessionPlan.entries.first
+expect("a session cookie is given again with an expiry 30 days from now", sessionPlan.entries.count == 1 && converted?.expires == thirtyDays && sessionPlan.converted == 1, "\(sessionPlan)")
+expect("its key and value are the jar's", converted?.key == CookieCarry.Key(name: "sid", domain: "example.test", path: "/") && converted?.value == "v-sid")
+expect("Secure, HttpOnly and SameSite are kept as the jar says", converted?.secure == true && converted?.httpOnly == true && converted?.sameSite == "Strict")
+expect("Lax and None are kept too", plan([jarCookie("a", sameSite: "Lax"), jarCookie("b", secure: true, sameSite: "None")]).entries.map(\.sameSite) == ["Lax", "None"])
+expect("no SameSite in the jar's answer leaves it unset", plan([jarCookie("a")]).entries.first?.sameSite == nil)
+expect("a host-only and a domain cookie of one name stay two", plan([jarCookie("a"), jarCookie("a", domain: ".example.test")]).entries.map(\.key.domain) == ["example.test", ".example.test"])
+expect("the expiry is inside Chromium's cap of 400 days", SessionLogins.lifetime < 400 * day && SessionLogins.refreshBelow < SessionLogins.lifetime)
+expect("a persistent cookie the record doesn't hold is the site's and is left alone", plan([jarCookie("p", expires: nowSeconds + 100 * day)]).entries.isEmpty)
+expect("so is one that expires soon", plan([jarCookie("p", expires: nowSeconds + 60)]).entries.isEmpty)
+expect("a cookie expiring this second counts as a session cookie only when the jar says so (-1)", plan([jarCookie("p", expires: nowSeconds + 1)]).entries.isEmpty)
+expect("an expiry of 0 is a session cookie", plan([jarCookie("z", expires: 0)]).converted == 1)
+expect("a partitioned session cookie is left alone and counted", plan([jarCookie("t", partitioned: true)]).entries.isEmpty && plan([jarCookie("t", partitioned: true)]).skipped == 1)
+
+let given = Int(nowSeconds + 30 * day)
+let heldKey = name(CookieCarry.Key(name: "sid", domain: "example.test", path: "/"))
+let unexpired = plan([jarCookie("sid", expires: Double(given))], held: [heldKey: given])
+expect("a kept login with its 30 days left is not given again", unexpired.entries.isEmpty && unexpired.kept == [heldKey: given] && unexpired.released == 0, "\(unexpired)")
+let dayLater = now.addingTimeInterval(day)
+expect("a day on it still has 29 days, not below the bound, so it is not given again", plan([jarCookie("sid", expires: Double(given))], held: [heldKey: given], at: dayLater).entries.isEmpty)
+let refresh = plan([jarCookie("sid", expires: Double(given), secure: true)], held: [heldKey: given], at: dayLater.addingTimeInterval(1))
+expect("a second past that day it is given 30 days again, from then", refresh.entries.first?.expires == Int(nowSeconds + day + 1 + 30 * day) && refresh.refreshed == 1 && refresh.converted == 0, "\(refresh)")
+expect("the refresh keeps the jar's flags", refresh.entries.first?.secure == true)
+expect("the refresh's old entry is not kept: the new expiry replaces it", refresh.kept.isEmpty)
+expect("the expiry is compared to the second, whichever way the engine rounded it", plan([jarCookie("sid", expires: Double(given) + 0.9)], held: [heldKey: given]).kept == [heldKey: given]
+    && plan([jarCookie("sid", expires: Double(given) - 1)], held: [heldKey: given]).kept == [heldKey: given]
+    && plan([jarCookie("sid", expires: Double(given) + 2)], held: [heldKey: given]).kept.isEmpty)
+expect("an expiry the site set itself is let go of and never given again", { let p = plan([jarCookie("sid", expires: nowSeconds + 5 * day)], held: [heldKey: given]); return p.entries.isEmpty && p.kept.isEmpty && p.released == 1 }())
+expect("a kept login gone from the jar is let go of", { let p = plan([], held: [heldKey: given]); return p.entries.isEmpty && p.kept.isEmpty && p.released == 1 }())
+expect("a kept login its site set as a session cookie again is converted as a new one, not let go of", { let p = plan([jarCookie("sid")], held: [heldKey: given]); return p.converted == 1 && p.released == 0 }())
+
+// The cap: sessions go first, the oldest refreshes next, and what waits is still held.
+let many: [SessionLogins.JarCookie] = (0..<150).map { jarCookie("s\($0)") }
+let capped = plan(many)
+expect("no more than the cap is given in one snapshot", capped.entries.count == SessionLogins.maxPerSnapshot && capped.deferred == 50 && capped.converted == 100, "\(capped.entries.count) \(capped.deferred)")
+expect("the first of them are given, in the jar's order", capped.entries.first?.key.name == "s0" && capped.entries.last?.key.name == "s99")
+let soon = nowSeconds + 10 * day, later2 = nowSeconds + 20 * day
+let heldTwo = [name(CookieCarry.Key(name: "late", domain: "example.test", path: "/")): Int(later2), name(CookieCarry.Key(name: "soon", domain: "example.test", path: "/")): Int(soon)]
+let mixed = plan([jarCookie("late", expires: later2), jarCookie("soon", expires: soon), jarCookie("new")], held: heldTwo)
+expect("a session cookie goes before a refresh, and the soonest expiring refresh first", mixed.entries.map(\.key.name) == ["new", "soon", "late"], "\(mixed.entries.map(\.key.name))")
+var overflow: [SessionLogins.JarCookie] = (0..<SessionLogins.maxPerSnapshot).map { jarCookie("n\($0)") }
+overflow.append(jarCookie("soon", expires: soon))
+let waiting = plan(overflow, held: [name(CookieCarry.Key(name: "soon", domain: "example.test", path: "/")): Int(soon)])
+expect("a refresh past the cap waits, still held with its expiry, and is not let go of",
+       waiting.refreshed == 0 && waiting.deferred == 1 && waiting.released == 0 && waiting.kept.values.contains(Int(soon)), "\(waiting.kept) \(waiting.released)")
+
+// The record after the engine's answer.
+let two = plan([jarCookie("a"), jarCookie("b")])
+let afterBoth = SessionLogins.record(after: two, accepted: two.entries, salt: "s", digest: name)
+expect("every cookie the engine took is held with the expiry it was given", afterBoth.held.count == 2 && afterBoth.held.values.allSatisfy { $0 == thirtyDays })
+let afterOne = SessionLogins.record(after: two, accepted: [two.entries[0]], salt: "s", digest: name)
+expect("one the engine refused is not held", afterOne.held.keys.sorted() == [name(two.entries[0].key)])
+expect("none taken keeps only what stood", SessionLogins.record(after: refresh, accepted: [], salt: "s", digest: name).held.isEmpty)
+expect("the record round-trips and holds no name or site", {
+    let r = afterBoth
+    let data = (try? JSONEncoder().encode(r)) ?? Data()
+    return (try? JSONDecoder().decode(SessionLogins.Record.self, from: data)) == r
+}())
+expect("what the plan gives is what the engine's call takes", {
+    let sent = (try? JSONSerialization.jsonObject(with: Data((CookieCarry.params(converted.map { [$0] } ?? []) ?? "").utf8))) as? [String: Any]
+    let c = (sent?["cookies"] as? [[String: Any]])?.first
+    return c?["expires"] as? Int == thirtyDays && c?["name"] as? String == "sid" && c?["sameSite"] as? String == "Strict" && c?["secure"] as? Bool == true
+}())
+
+// Reading the jar.
+let jarAnswer = #"{"cookies":[{"name":"sid","value":"x","domain":"Example.test","path":"/","expires":-1.0,"httpOnly":true,"secure":false,"sameSite":"Lax"},{"name":"t","value":"y","domain":".example.test","path":"/a","expires":1900000000.5,"httpOnly":false,"secure":true,"sameSite":"None"},{"name":"p","value":"z","domain":"a.test","path":"/","expires":-1,"httpOnly":false,"secure":true,"sameSite":"None","partitionKey":"https://top.test","_crHasCrossSiteAncestor":true}]}"#
+let read = SessionLogins.jar(inCookiesAnswer: jarAnswer)
+expect("the jar's answer is read cookie by cookie", read?.count == 3 && read?[0].isSession == true && read?[0].key.domain == "example.test" && read?[0].httpOnly == true, "\(String(describing: read))")
+expect("a persistent expiry keeps its fraction and a partition key is noticed", read?[1].expires == 1_900_000_000.5 && read?[1].isSession == false && read?[1].secure == true && read?[2].partitioned == true && read?[1].partitioned == false)
+expect("an empty jar is no cookies", SessionLogins.jar(inCookiesAnswer: #"{"cookies":[]}"#)?.isEmpty == true)
+expect("an answer that isn't a list of cookies is not known", SessionLogins.jar(inCookiesAnswer: "{}") == nil && SessionLogins.jar(inCookiesAnswer: "nope") == nil
+    && SessionLogins.jar(inCookiesAnswer: #"{"cookies":[{"name":"a"}]}"#) == nil)
+expect("a cookie with no expiry in the answer is a session cookie", SessionLogins.jar(inCookiesAnswer: #"{"cookies":[{"name":"a","domain":"d.test"}]}"#)?.first?.isSession == true)
 
 print("check-cookies: \(cases) cases, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
