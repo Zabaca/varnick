@@ -521,7 +521,7 @@ main() {
   fi
 
   # 4. Build. The package replaces Package.swift and Sources. Files take the time of the unpacking (-m),
-  # not the commit's, so an older commit still rebuilds: every install builds the whole package.
+  # not the commit's, so an older commit still rebuilds: every install builds the whole relay.
   mkdir -p "$SRC"
   rm -rf "$SRC/Sources" "$SRC/Package.swift"
   if ! tar -xzmf "$INCOMING" -C "$SRC" --strip-components=2; then echo "BUILT=failed"; echo "the package didn't unpack"; return 0; fi
@@ -530,7 +530,7 @@ main() {
   # --build-system native: Swift Build, the default, leaves Foundation's static libraries out of a static
   # stdlib link (the spike); native is one flag, where naming each library with -Xlinker -l shifts between
   # Swift releases.
-  # --product varnick-peer: the package also holds a dozen `*-check` tools (`make check-peer` runs them on a Mac) that the host never runs. Building them
+  # --product varnick-peer: the package also holds 26 `*-check` tools and update-tool (`make check-peer` runs them on a Mac) that the host never runs. Building them
   # too took about 10 minutes and 2.3 GB of .build on a 2-CPU sandbox, against 3 minutes and 136 MB for the relay alone (measured 2026-12-20, Swift 6.4.3).
   build() { (cd "$SRC" && PATH="$(dirname "$SWIFT"):$PATH" "$SWIFT" build -c release --static-swift-stdlib --build-system native --product varnick-peer "$@") >"$LOG" 2>&1; }
   BIN="$SRC/.build/release/varnick-peer"
