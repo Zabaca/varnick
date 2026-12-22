@@ -224,7 +224,7 @@ struct PanePanelView: PanelAccessView {
         // The pane shows its own card over the page while a local address's server isn't up (or a host's proxy isn't): the page under it is Chromium's error page.
         if let card = page.cardText { lines.append("The pane shows a card over the page, which has not loaded: \"\(card)\" It is tried again by itself, and the page appears once it loads.") }
         if let dialog = page.openDialog {
-            lines.append("The page is stopped on its own \(dialog.kind.rawValue) dialog: \"\(dialog.message.prefix(500))\" The user can answer it in the pane. A CDP client can only if it sent Page.enable before the dialog opened (then Page.handleJavaScriptDialog); one connecting now can't, and Page.reload or Page.navigate drops the dialog unanswered.")
+            lines.append("The page is stopped on its own \(dialog.kind.rawValue) dialog: \"\(dialog.message.prefix(500).split(whereSeparator: \.isNewline).joined(separator: " "))\" The user can answer it in the pane. A CDP client can only if it sent Page.enable before the dialog opened (then Page.handleJavaScriptDialog); one connecting now can't, and Page.reload or Page.navigate drops the dialog unanswered.")
         }
         if let told = ChromiumEngine.sessionNote {
             lines.append(told)

@@ -36,7 +36,7 @@ struct PageDialogRequest {
 /// pump, and a sheet would block the whole window. No button has a key equivalent, which the window would fire while the user types in another
 /// pane: Return and Esc are read only while the keyboard is in here.
 @MainActor
-final class PageDialog: NSView {
+final class PageDialog: NSView, NSTextFieldDelegate {
     let request: PageDialogRequest
     private let answer: (Bool, String) -> Void
     private let scrim = NSBox()
@@ -71,6 +71,8 @@ final class PageDialog: NSView {
         message.textColor = .labelColor
         message.drawsBackground = false
         message.isEditable = false
+        // A click on the text is the dialog's: a selectable view would take the keyboard and keep Return.
+        message.isSelectable = false
         message.textContainerInset = .zero
         message.textContainer?.lineFragmentPadding = 0
         message.autoresizingMask = .width
@@ -82,6 +84,7 @@ final class PageDialog: NSView {
         field.isHidden = request.kind != .prompt
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
+        field.delegate = self
         ok.target = self
         ok.action = #selector(accept)
         ok.bezelColor = .controlAccentColor
@@ -137,20 +140,29 @@ final class PageDialog: NSView {
         place(cancel, 30, x: width - 20 - 168, width: 80)
     }
 
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard holdsKeys, event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-              // Return that commits a Japanese or Chinese composition is the field's.
-              (window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return super.performKeyEquivalent(with: event) }
+    /// Return and Esc at an alert or a confirm, which has the keyboard itself: AppKit sends neither as a key equivalent. Every other key goes
+    /// nowhere, without the beep, so Tab leaves the keyboard here.
+    override func keyDown(with event: NSEvent) {
+        guard !event.isARepeat, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return }
         switch event.keyCode {
-        case 36, 76: if !event.isARepeat { accept() }
-        case 53: if !event.isARepeat { dismiss() }
-        default: return super.performKeyEquivalent(with: event)
+        case 36, 76: accept()
+        case 53: dismiss()
+        default: break
+        }
+    }
+
+    /// A prompt's keys, as its field's editor reads them (a Return that commits a composition never gets here). Tab would take the keyboard to
+    /// the next pane, so it stays.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        let held = NSApp.currentEvent.map { $0.type == .keyDown && $0.isARepeat } == true
+        switch command {
+        case #selector(NSResponder.insertNewline(_:)): if !held { accept() }
+        case #selector(NSResponder.cancelOperation(_:)): if !held { dismiss() }
+        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)): break
+        default: return false
         }
         return true
     }
-
-    /// Keys typed at the dialog itself go nowhere, without the beep.
-    override func keyDown(with event: NSEvent) {}
 
     @objc private func accept() { answer(true, field.stringValue) }
     /// Cancel, or an alert's Esc, which is its OK.

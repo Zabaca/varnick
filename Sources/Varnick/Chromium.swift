@@ -1085,7 +1085,8 @@ final class ChromiumPage: NSView {
             dialogView = nil
             if held, !closed {
                 window?.makeFirstResponder(self)
-                if dialogs.isEmpty { focusPage() }
+                // The engine's focus brings its window forward: never from a window the user is not in.
+                if dialogs.isEmpty, window?.isKeyWindow == true { focusPage() }
             }
         }
         guard !closed, dialogView == nil, let request = dialogs.first else { return }
