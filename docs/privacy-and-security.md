@@ -528,7 +528,10 @@ review, not a restriction. A project's `.varnick/custom-apps/` is read from any 
 cloned repository's apps appear in the picker, and picking one runs its code. An app can also send text to the
 session it was opened beside, as you or not, depending on the door and on whether it speaks for you (Scratch from the
 catalog does with no switch; any other app once you marked it **Speaks for me** in Settings › Apps; see Anthropic,
-through Messages between sessions, above); nothing else of Varnick is open to it.
+through Messages between sessions, above). From its own pane on this Mac, and from nowhere else, an app's page can also
+bring up a Claude session of yours by its pane, at most ten a minute: that switches Space, moves the keyboard there and
+reopens a closed tab, which resumes its session on your plan. It is meant for your click, but a page's own script can do
+it too. The page is told only whether a tab came up. Nothing else of Varnick is open to an app.
 
 ### Secret fields in Scratch
 

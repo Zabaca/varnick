@@ -18,6 +18,6 @@ Adds a third call to the two an app has ([ADR 0049](0049-an-apps-message-is-the-
 
 ## Consequences
 
-- The engine's connection says the request came from the pane, not that a finger did: a page's script can ask too. An app already runs with the user's rights, and the rate bounds the nuisance.
+- The engine's connection says the request came from the pane, not that a finger did: a page's script can ask too, and so can a session driving the page (ADR 0048), which `show` would refuse the keyboard. An app already runs with the user's rights, and the rate bounds the nuisance.
 - An app that shows pages it did not write keeps them from its own routes, as it must for a route that sends (the `custom-apps` skill).
 - An app server started before this has no `VARNICK_APP_SHOW` until its pane is closed and the app picked again.

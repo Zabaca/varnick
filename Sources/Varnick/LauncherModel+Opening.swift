@@ -106,19 +106,32 @@ extension LauncherModel {
             showPane(id)
             return .broughtUp
         }
-        func held(_ tab: TabRecord) -> Bool { tab.host == nil && tab.claudeRecords.contains { $0.id == id && !$0.isVoice } }
-        if let tab = completed.first(where: held) {
-            openCompleted(tab.id)
-        } else if let tab = ended.first(where: held) {
-            openEnded(tab.id)
-        } else if let tab = allRecent.first(where: held) {
-            openRecent(tab)
-        } else {
-            guard let row = store.sessionRow(conversation: id.uuidString.lowercased()), row.host == nil else { return .nothing }
-            return openMatch(groupedByTab([row]).first { $0.isSession } ?? row)
+        // The pane, or the one its conversation is on now: true only when it is on screen, since a reopened tab leaves out a pane that won't restore or is open elsewhere.
+        func shown(_ conversation: String?) -> Bool {
+            guard let pane = tabs.lazy.flatMap(\.claudeSessions).first(where: { $0.id == id || $0.record.conversationID == conversation }) else { return false }
+            showPane(pane.id)
+            return true
         }
-        showPane(id)
-        return .reopened
+        func held(_ tab: TabRecord) -> Bool { tab.host == nil && tab.claudeRecords.contains { $0.id == id && !$0.isVoice } }
+        guard let closed = completed.first(where: held) ?? ended.first(where: held) ?? allRecent.first(where: held) else {
+            // The voice session is no tab of the user's, closed as open.
+            guard !(completed + ended + allRecent).contains(where: { $0.records.contains { $0.id == id && $0.isVoice } }),
+                  let row = store.sessionRow(conversation: id.uuidString.lowercased()), row.host == nil else { return .nothing }
+            let how = openMatch(groupedByTab([row]).first { $0.isSession } ?? row)
+            // A pane closed on its own leaves its tab open without it: search would show that tab, and the user asked for the session.
+            if how == .broughtUp, !shown(row.sessionID) { return resumeSession(row) }
+            return how
+        }
+        let conversation = closed.claudeRecords.first { $0.id == id }?.conversationID
+        if shown(conversation) { return .broughtUp }
+        if completed.contains(where: { $0.id == closed.id }) {
+            openCompleted(closed.id)
+        } else if ended.contains(where: { $0.id == closed.id }) {
+            openEnded(closed.id)
+        } else {
+            openRecent(closed)
+        }
+        return shown(conversation) ? .reopened : .nothing
     }
 
     /// The tab that holds a match: shown if it is open here, opened as a paired Mac's if it is open there, else reopened from Completed,
