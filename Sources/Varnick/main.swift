@@ -49,6 +49,13 @@ if CommandLine.arguments.contains("--app-secret") {
     exit(AppSecretCommand.run(arguments: CommandLine.arguments))
 }
 
+// `$VARNICK_APP_SHOW --app-show --session <pane id> --port <n> --address <a>` is the call an app's server makes when the user clicks a session's name on its page (ADR 0062;
+// `AppShow`): the running Varnick brings up that session's tab. Like `--mcp` it runs before anything of the app starts. Exit 0: brought up; 1: refused; 2: Varnick isn't answering.
+if CommandLine.arguments.contains("--app-show") {
+    exit(AppShow.command(arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment, ask: { PeerSocket.request($0, timeout: 5) },
+                         isAnswering: PeerSocket.isAnswering, write: { print($0) }))
+}
+
 // `Varnick --sync` runs one History sync into the database (VARNICK_DB, else the support folder's) and exits (to build a test database
 // for --search). Without VARNICK_DB it refuses while the default database doesn't exist, as `--search`, `--ask` and `--search-eval` do.
 // With `--peers` it also reads the paired Macs' session rows and one reply of their pages (the next run

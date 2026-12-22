@@ -423,7 +423,7 @@ final class AppMessageAccess {
     }
 
     /// A folder with links resolved, as the kernel reports a process's path (the same reading Resources makes for the engine's helpers).
-    private static func resolved(_ url: URL) -> String {
+    static func resolved(_ url: URL) -> String {
         guard let real = realpath(url.path, nil) else { return url.standardizedFileURL.path }
         defer { free(real) }
         return String(cString: real)

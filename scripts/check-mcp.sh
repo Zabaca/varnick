@@ -691,6 +691,22 @@ def app_message_check():
 
 app_message_check()
 
+# The app-show command (ADR 0062): the built binary runs it and not the app. Its every branch is `make check-messages`'s.
+def app_show_check():
+    home = tempfile.mkdtemp(prefix="cw-", dir="/tmp")
+    try:
+        env = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home, VARNICK_PANE_ID="22222222-3333-4444-8555-666666666666")
+        flags = ["--session", "33333333-3333-4444-8555-666666666666", "--port", "50123", "--address", "127.0.0.1"]
+        for arguments, code, words in ((flags, 2, "isn't running"), (flags[:2], 1, "--port and --address")):
+            out = subprocess.run([binary, "--app-show"] + arguments, stdin=subprocess.DEVNULL, capture_output=True, timeout=20, env=env)
+            if out.returncode != code or words not in out.stdout.decode():
+                fail("the app-show command exited %s and said %r, not %d and %r" % (out.returncode, out.stdout.decode().strip(), code, words))
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+app_show_check()
+
+
 # The app-secret command (ADR 0060): `Varnick --app-secret --dest <name> [--describe] [--port n --address a] [--guest]`, run the same way against a scratch home folder with a
 # stand-in for the running Varnick. The value is on standard input and must be in no line the command sends to Varnick and no line it prints; it reaches only the
 # destination the stand-in names, which here is always a script in the scratch folder and NEVER the Keychain (a Keychain go would write the login keychain of whoever
