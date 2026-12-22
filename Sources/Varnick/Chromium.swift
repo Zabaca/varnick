@@ -459,8 +459,10 @@ struct Zebkit {
     typealias LoadFunc = @convention(c) (View?, Int32, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
     typealias TitleFunc = @convention(c) (View?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
     typealias ViewFunc = @convention(c) (View?, UnsafeMutableRawPointer?) -> Void
-    /// Gets the `zebkit_dialog`, whose fields are read at their offsets (`ChromiumPage.connect`).
+    /// Gets the `zebkit_dialog`, whose fields are read at their offsets (`PageDialogRequest`, `ChromiumPage.connect`).
     typealias DialogFunc = @convention(c) (View?, UnsafeRawPointer?, UnsafeMutableRawPointer?) -> Void
+    /// A dialog that closed, however it was answered: the view, its id, whether accepted, a prompt's text and the data.
+    typealias DialogClosedFunc = @convention(c) (View?, UInt64, Bool, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
     typealias WindowFunc = @convention(c) (View?, View?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
     /// A command's result as JSON, or an error, both the engine's for the call.
     typealias AutomationFunc = @convention(c) (View?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
@@ -504,6 +506,7 @@ struct Zebkit {
     let onClose: @convention(c) (View, ViewFunc?, UnsafeMutableRawPointer?) -> Void
     let onDialog: @convention(c) (View, DialogFunc?, UnsafeMutableRawPointer?) -> Void
     let dialogRespond: @convention(c) (View, UInt64, Bool, UnsafePointer<CChar>?) -> Bool
+    let onDialogClosed: @convention(c) (View, DialogClosedFunc?, UnsafeMutableRawPointer?) -> Void
     let onWindowOpen: @convention(c) (View, WindowFunc?, UnsafeMutableRawPointer?) -> Void
     let onDownload: @convention(c) (View, DownloadFunc?, UnsafeMutableRawPointer?) -> Void
     let downloadRespond: @convention(c) (OpaquePointer, Int32, UnsafePointer<CChar>?, ErrorOut) -> Bool
@@ -550,6 +553,7 @@ struct Zebkit {
         onClose = try symbol("zebkit_view_on_close")
         onDialog = try symbol("zebkit_view_on_dialog")
         dialogRespond = try symbol("zebkit_view_dialog_respond")
+        onDialogClosed = try symbol("zebkit_view_on_dialog_closed")
         onWindowOpen = try symbol("zebkit_view_on_window_open")
         onDownload = try symbol("zebkit_view_on_download")
         downloadRespond = try symbol("zebkit_download_respond")
@@ -670,6 +674,11 @@ final class ChromiumPage: NSView {
     private let cardLabel = NSTextField(wrappingLabelWithString: "")
     /// What the card says now, nil while it is hidden.
     var cardText: String? { card.isHidden ? nil : cardLabel.stringValue }
+    /// The page's dialogs still waiting for an answer, oldest first, and the one drawn. A page waits on its dialog, so there is rarely a second.
+    private var dialogs: [PageDialogRequest] = []
+    private var dialogView: PageDialog?
+    /// The dialog the page waits on, for `pane_read`.
+    var openDialog: PageDialogRequest? { dialogs.first }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -803,6 +812,7 @@ final class ChromiumPage: NSView {
     }
 
     func focusPage() {
+        if let dialogView { return dialogView.takeKeys() }
         guard let kit, let view, card.isHidden else { window?.makeFirstResponder(self); return }
         kit.focus(view)
     }
@@ -824,6 +834,10 @@ final class ChromiumPage: NSView {
         kit.onTitle(view, nil, nil)
         kit.onClose(view, nil, nil)
         kit.onDialog(view, nil, nil)
+        kit.onDialogClosed(view, nil, nil)
+        for dialog in dialogs { _ = kit.dialogRespond(view, dialog.id, false, nil) }
+        dialogs = []
+        showDialog()
         kit.onWindowOpen(view, nil, nil)
         kit.onDownload(view, nil, nil)
         kit.onDownloadProgress(view, nil, nil)
@@ -874,6 +888,7 @@ final class ChromiumPage: NSView {
         super.setFrameSize(newSize)
         note.frame = bounds.insetBy(dx: 20, dy: max(0, bounds.height / 2 - 60))
         layoutCard()
+        dialogView?.frame = bounds
         guard let kit, let view, newSize.width >= 1, newSize.height >= 1 else { return makePage() }
         kit.setBounds(view, 0, 0, Int32(newSize.width), Int32(newSize.height))
     }
@@ -1003,20 +1018,39 @@ final class ChromiumPage: NSView {
                 ChromiumPage.watchForWrites(page.saving, origin: page.wanted, told: page.onDownload)
                 page.saving = [:]
                 page.progressTold = [:]
+                page.dialogs = []
             }
             ChromiumPage.later(data) { page in
+                page.showDialog()
                 if let leave = page.onClosedItself { leave() } else { page.show("The page closed itself. Reload to open it again.") }
             }
         }, me)
-        // Answered silently: alert returns, confirm is false, prompt is null, "leave this page?" leaves.
-        // The engine's own alert would run a loop of its own inside the pump.
+        // alert, confirm and prompt are held, which leaves the pump running, and asked in the pane (`PageDialog`); "leave this page?" leaves at once.
         kit.onDialog(view, { view, dialog, data in
             guard let view, let dialog, let data else { return }
-            // zebkit_dialog: the id at byte 0, the type at 8, and at 41 whether the engine holds the page for an answer.
+            // At 41 of zebkit_dialog, whether the engine holds the page for an answer.
             guard dialog.load(fromByteOffset: 41, as: Bool.self) else { return }
             let id = dialog.load(as: UInt64.self)
             let leaves = dialog.load(fromByteOffset: 8, as: Int32.self) == Zebkit.beforeUnloadDialog
-            ChromiumPage.now(data) { _ = $0.kit?.dialogRespond(view, id, leaves, nil) }
+            let request = PageDialogRequest(dialog)
+            nonisolated(unsafe) let from = view
+            ChromiumPage.now(data) { page in
+                // A popup is decided for by its opener's handler until it has its own: that one is cancelled, having no pane to be asked in yet.
+                guard let request, page.owns(from) else {
+                    _ = page.kit?.dialogRespond(from, id, leaves, nil)
+                    return
+                }
+                page.dialogs.append(request)
+                ChromiumPump.shared.afterPump { [weak page] in page?.showDialog() }
+            }
+        }, me)
+        // Answered here, by a session over CDP, or gone with its page: it leaves the pane.
+        kit.onDialogClosed(view, { _, id, _, _, data in
+            guard let data else { return }
+            ChromiumPage.now(data) { page in
+                page.dialogs.removeAll { $0.id == id }
+                ChromiumPump.shared.afterPump { [weak page] in page?.showDialog() }
+            }
         }, me)
         kit.onWindowOpen(view, { _, opened, url, data in
             guard let opened, let data else { return }
@@ -1040,6 +1074,35 @@ final class ChromiumPage: NSView {
                 ChromiumPump.shared.afterPump { [weak page] in page?.showMenu(id) }
             }
         }, me)
+    }
+
+    /// Draws the oldest waiting dialog over the page, or takes down one that is answered. It takes the keyboard only from its own page, never from
+    /// another pane, and gives it back.
+    private func showDialog() {
+        if let shown = dialogView, shown.request.id != dialogs.first?.id {
+            let held = shown.holdsKeys
+            shown.removeFromSuperview()
+            dialogView = nil
+            if held, !closed {
+                window?.makeFirstResponder(self)
+                if dialogs.isEmpty { focusPage() }
+            }
+        }
+        guard !closed, dialogView == nil, let request = dialogs.first else { return }
+        let hadKeys = pageHoldsKeys || window?.firstResponder === self
+        let dialog = PageDialog(request) { [weak self] accept, text in self?.answerDialog(request.id, accept, text) }
+        dialog.frame = bounds
+        addSubview(dialog, positioned: .above, relativeTo: nil)
+        dialogView = dialog
+        if hadKeys { dialog.takeKeys() }
+    }
+
+    private func answerDialog(_ id: UInt64, _ accept: Bool, _ text: String) {
+        guard let kit, let view else { return }
+        _ = text.withCString { kit.dialogRespond(view, id, accept, $0) }
+        dialogs.removeAll { $0.id == id }
+        showDialog()
+        ChromiumPump.shared.wake(afterMilliseconds: 0)
     }
 
     /// The engine's menu for what was right-clicked, with its own items (Inspect Element isn't among them). Shown by zebkit as the system's menu,
