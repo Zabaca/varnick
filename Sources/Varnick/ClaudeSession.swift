@@ -656,6 +656,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             // The call for a secret field (ADR 0060): the same link, run with `--app-secret`. Named apart, so a server started by a Varnick without it has none and never
             // hands that Varnick a value on standard input.
             "VARNICK_APP_SECRET=\(PeerLink.mcpCommand)",
+            // The call that brings up a session from a click on the app's page (ADR 0062): the same link, run with `--app-show`.
+            "VARNICK_APP_SHOW=\(PeerLink.mcpCommand)",
         ]
         if let from = record.splitFrom { env.append("VARNICK_SPLIT_FROM=\(from.uuidString.lowercased())") }
         // A project's app is never Varnick's copy, whatever a marker in it says.

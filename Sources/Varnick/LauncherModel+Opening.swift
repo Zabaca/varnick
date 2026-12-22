@@ -98,6 +98,29 @@ extension LauncherModel {
         }
     }
 
+    /// The Claude session of a pane of this Mac, for an app's page (ADR 0062): its tab is shown if it is open, else the closed tab that held the pane is reopened whole,
+    /// else the conversation the pane began with is opened as search opens it.
+    func openSession(ofPane id: UUID) -> FoundOpening {
+        if let pane = tabs.lazy.flatMap(\.sessions).first(where: { $0.id == id }) {
+            guard pane.isClaude, !pane.record.isVoice else { return .nothing }
+            showPane(id)
+            return .broughtUp
+        }
+        func held(_ tab: TabRecord) -> Bool { tab.host == nil && tab.claudeRecords.contains { $0.id == id && !$0.isVoice } }
+        if let tab = completed.first(where: held) {
+            openCompleted(tab.id)
+        } else if let tab = ended.first(where: held) {
+            openEnded(tab.id)
+        } else if let tab = allRecent.first(where: held) {
+            openRecent(tab)
+        } else {
+            guard let row = store.sessionRow(conversation: id.uuidString.lowercased()), row.host == nil else { return .nothing }
+            return openMatch(groupedByTab([row]).first { $0.isSession } ?? row)
+        }
+        showPane(id)
+        return .reopened
+    }
+
     /// The tab that holds a match: shown if it is open here, opened as a paired Mac's if it is open there, else reopened from Completed,
     /// Recent or the ended cards. One with no record left resumes the matching session alone, in a new tab.
     private func openTab(_ ref: TabRef, matching result: SearchResult?) -> FoundOpening {

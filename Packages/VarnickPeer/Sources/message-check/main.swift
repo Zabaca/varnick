@@ -1401,5 +1401,32 @@ SentHosts.add(openerMac, pane: markedPane)
 expect("once the mark is written at the open, the host's message is taken", HostMessages.macDecision(paneOpen: true, sentToHost: SentHosts.contains(openerMac, pane: markedPane)) == nil)
 expect("a pane that closed after the open is gone to the host's session", HostMessages.macDecision(paneOpen: false, sentToHost: SentHosts.contains(openerMac, pane: markedPane)) == .gone)
 
+// What an app's page may bring up (ADR 0062): the door first, then the rate, and the command between the app's server and Varnick.
+expect("a click in the app's pane on this Mac brings a session up", AppShow.decide(holder: .engine, rateAllowed: true) == nil)
+expect("the phone or a paired Mac is told it works only on this Mac, whatever the rate", AppShow.decide(holder: .phonePageServer, rateAllowed: false) == .elsewhere)
+expect("a tunnel, a browser outside Varnick, a script or no connection brings nothing up",
+       [AppMessage.Holder.other, .nothingFound, .noConnection].allSatisfy { AppShow.decide(holder: $0, rateAllowed: true) == .notOwnScreen })
+expect("past the rate nothing comes up", AppShow.decide(holder: .engine, rateAllowed: false) == .tooMany)
+let showApp = UUID(), showTarget = UUID()
+func appShow(_ arguments: [String], pane: String? = showApp.uuidString, reply: String? = PeerJSON.line(AppShow.Reply(text: "Brought up\nits tab.", isError: false)),
+             answering: Bool = true) -> (code: Int32, asked: [String], said: [String]) {
+    var asked: [String] = [], said: [String] = []
+    let code = AppShow.command(arguments: ["Varnick", "--app-show"] + arguments, environment: pane.map { ["VARNICK_PANE_ID": $0] } ?? [:],
+                               ask: { asked.append($0); return reply }, isAnswering: { answering }, write: { said.append($0) })
+    return (code, asked, said)
+}
+let showFlags = ["--session", showTarget.uuidString, "--port", "50123", "--address", "127.0.0.1"]
+let shown = appShow(showFlags)
+expect("the command sends the pane, the session and the connection, and says one line", shown.code == 0 && shown.said == ["Brought up its tab."]
+           && shown.asked.first.flatMap { PeerJSON.decode(AppShow.Request.self, from: $0) }
+               == AppShow.Request(pane: showApp.uuidString.lowercased(), session: showTarget.uuidString.lowercased(), port: 50123, address: "127.0.0.1"))
+expect("its request is told apart by its own key and has no op", shown.asked.first.map { PeerJSON.decode(AppShow.RequestHead.self, from: $0)?.appShow == 1 && !$0.contains("\"op\"") } == true)
+expect("with no pane, no session, a session that is no id, no connection or a bad port nothing is asked",
+       [appShow(showFlags, pane: nil), appShow(Array(showFlags.dropFirst(2))), appShow(["--session", "s12"] + showFlags.dropFirst(2)), appShow(Array(showFlags.prefix(2))),
+        appShow(["--session", showTarget.uuidString, "--port", "0", "--address", "::1"])].allSatisfy { $0.code == 1 && $0.asked.isEmpty && $0.said.count == 1 })
+expect("a refusal exits 1, and a Varnick that is not there or not readable exits 2",
+       appShow(showFlags, reply: PeerJSON.line(AppShow.Reply(text: AppShow.Refusal.elsewhere.message, isError: true))).code == 1
+           && appShow(showFlags, reply: nil, answering: false).code == 2 && appShow(showFlags, reply: "?").code == 2)
+
 print("check-messages: \(cases) cases, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
