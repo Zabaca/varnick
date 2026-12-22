@@ -4,5 +4,5 @@ description: An app that lists things several Claude sessions made (an inbox of 
 impact: The user reads an item, wants the session behind it, and has to find its tab by hand among many, across windows and Spaces, or in Completed when it was closed.
 severity: low
 evidence: The user's request of 2026-12-22.
-status: open
+status: closed
 ---

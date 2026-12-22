@@ -118,8 +118,8 @@ extension LauncherModel {
             guard !(completed + ended + allRecent).contains(where: { $0.records.contains { $0.id == id && $0.isVoice } }),
                   let row = store.sessionRow(conversation: id.uuidString.lowercased()), row.host == nil else { return .nothing }
             let how = openMatch(groupedByTab([row]).first { $0.isSession } ?? row)
-            // A pane closed on its own leaves its tab open without it: search would show that tab, and the user asked for the session.
-            if how == .broughtUp, !shown(row.sessionID) { return resumeSession(row) }
+            // A pane closed on its own is no longer in its tab, open or closed since: search would show that tab, and the user asked for the session.
+            if how == .broughtUp || how == .reopened, !shown(row.sessionID) { return resumeSession(row) }
             return how
         }
         let conversation = closed.claudeRecords.first { $0.id == id }?.conversationID

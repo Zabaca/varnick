@@ -2,7 +2,7 @@
 problem: an-app-cant-bring-up-a-session
 title: A click in the app's own pane shows the session
 summary: A third call for an app's server, `--app-show`, that brings up the tab of a Claude pane it names, taken only when the click came in through Varnick's browser engine on this Mac.
-status: in-progress
+status: shipped
 ---
 
 ## Solution
