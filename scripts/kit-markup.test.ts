@@ -232,7 +232,7 @@ function load(options: { storage?: Storage; session?: Storage; frozen?: boolean;
     clearInterval: () => {},
     addEventListener: () => {},
     removeEventListener: () => {},
-    // The pane answers every confirm() no, so the layer must never ask.
+    // A confirm() stops the page for whoever is on it, so the layer must never ask.
     confirm: () => {
       throw new Error("confirm() was called");
     },
