@@ -24,12 +24,23 @@ const hourMs = 3_600_000;
 const summaryEveryMs = 60_000;
 
 /**
- * The dates (unix ms, on this host's disk) of a pane's turn file and message file, 0 for one it lacks. The turn file is written when the pane's
- * word changes, and at each prompt, so its date is when that turn began.
+ * A Stop hook's input saved no longer than this before the turn file's word was saved with it (Swift's `PaneFolder.staleWindow`); one saved
+ * after the word is always its own or a later turn's.
+ */
+export const stopBesideMs = 5000;
+/** A "waiting" just written is waited on this long for its Stop input: the hooks run together, and one has been found dated 4 s after its word. */
+const stopWaitMs = 10_000;
+
+/**
+ * The dates (unix ms, on this host's disk) of a pane's turn file, message file and saved Stop input, 0 for one it lacks. A hook writes the turn
+ * file when the pane's word changes, and at each prompt, so its date is when that turn began. Two writes are not a turn's: a session's start (a
+ * restart too) writes it again whatever it held, saving no Stop input, and an answered permission dialog puts the word it replaced back with the
+ * date it had, which can be older than the last one read (any other dialog's answer writes working anew).
  */
 export interface PaneDates {
   turn: number;
   message: number;
+  stop: number;
 }
 
 export interface PushWorld {
@@ -112,6 +123,8 @@ export class PushWatcher {
   private lastMessagePush = new Map<string, number>();
   private sent = new Map<string, number[]>();
   private dates = new Map<string, PaneDates>();
+  /** The panes whose turn the last look couldn't tell (`observe`). */
+  private unread = new Set<string>();
   private stamp = "";
   private lastAsk = -Infinity;
   private asking: Promise<void> | null = null;
@@ -192,6 +205,7 @@ export class PushWatcher {
     this.facts.clear();
     this.standing.clear();
     this.dates.clear();
+    this.unread.clear();
     this.lastAsk = -Infinity;
   }
 
@@ -218,6 +232,7 @@ export class PushWatcher {
         // and the next look must see it as one. The answer must also begin after the newest of those writes, or a shared answer from before it
         // would stand for it (the ask the port proxy made a second ago).
         const before = { dates: this.world.turnDates([...this.facts.keys()]), stamp: this.world.tabsStamp() };
+        this.unread.clear();
         const result = await this.world.askTabs(Math.max(0, ...[...before.dates.values()].flatMap(({ turn, message }) => [turn, message])));
         this.lastAsk = this.world.now();
         if (result.ok) {
@@ -251,10 +266,9 @@ export class PushWatcher {
         if (pane.kind !== "claude" || pane.running !== true || typeof pane.id !== "string") continue;
         const id = pane.id.toLowerCase();
         seen.add(id);
-        const after = this.world.turnDates([id]).get(id) ?? { turn: 0, message: 0 };
-        // The date from before the ask is kept, so that a write made since is one the next look sees; a pane the ask found new has none.
+        const after = this.world.turnDates([id]).get(id) ?? { turn: 0, message: 0, stop: 0 };
+        // The dates from before the ask are kept, so that a write made since is one the next look sees; a pane the ask found new has none.
         const held = files.dates.get(id);
-        dates.set(id, held ?? after);
         facts.set(id, {
           tab: tab.tab.toLowerCase(),
           control: typeof pane.control === "string" && pane.control !== "" ? pane.control.toLowerCase() : null,
@@ -264,24 +278,34 @@ export class PushWatcher {
         this.observeMessage(id, tab.tab.toLowerCase(), isObject(pane.message) && typeof pane.message.title === "string" && typeof pane.message.id === "number"
           ? pane.message.id : null, now);
         // A word this watcher doesn't know is a newer host's: the pane stays as it was.
-        if (!isTurnWord(pane.turn)) continue;
+        if (!isTurnWord(pane.turn)) {
+          dates.set(id, held ?? after);
+          continue;
+        }
         if (pane.turn === "background") this.busy = true;
         const before = this.readings.get(id);
-        // A file written while the lookup ran can't be matched to the answer's word, which may be from either side of the write. An unchanged word
-        // keeps its date, so the next look still sees the write; a new word takes the newer one, so that write isn't counted again.
-        const unmatched = held !== undefined && held.turn !== after.turn;
-        const began = unmatched && before?.turn === pane.turn ? before.began : after.turn;
-        const written = before !== undefined && before.began > 0 && began > before.began;
-        // Written again with the same word, or failed after waiting: a turn ran and ended between two looks (a short turn, a look that came
-        // late), so the pane was working. Without this a turn that is over before the next ask raises nothing.
-        const between = written && (before.turn === pane.turn || (before.turn === "waiting" && pane.turn === "failed"));
-        if (between) this.world.log(`push watch: a turn ran between two looks (${pane.turn}, ${Math.round((began - before.began) / 1000)} s later)`);
+        const written = before !== undefined && before.began > 0 && after.turn > before.began;
+        // A "waiting" with no Stop input beside it ended no turn: a session's start (a restart), /clear or idle_prompt wrote it, or an Esc made it.
+        const stopless = pane.turn === "waiting" && after.stop < after.turn - stopBesideMs;
+        // This look can't tell the pane's turn: the file was written while the lookup ran, so the answer's word may be from either side of the
+        // write, or a word just written may still be waiting for its Stop input. Left out of `dates`, the pane is asked about at the next tick.
+        if ((held !== undefined && held.turn !== after.turn) || (written && stopless && pane.esc !== true && now - after.turn < stopWaitMs)) {
+          this.unread.add(id);
+          continue;
+        }
+        dates.set(id, held ?? after);
+        // Written by a turn since the last look, and the same word again or one that ends a turn after a word that wasn't running: a turn ran
+        // between the two (a short turn, a look that came late, a dialog answered or a retry after an error), so the pane was working. Without
+        // this a turn over before the next ask raises nothing.
+        const between = written && !stopless && (before.turn === pane.turn
+          || ((pane.turn === "waiting" || pane.turn === "failed") && before.turn !== "working" && before.turn !== "background"));
+        if (between) this.world.log(`push watch: a turn ran between two looks (${pane.turn}, ${Math.round((after.turn - before.began) / 1000)} s later)`);
         // A standing message folds a Done into itself, and an error or Needs you replaces it; otherwise the turn's decision alone.
         const decided = decide({
           old: between ? "working" : before?.turn ?? null,
           next: pane.turn,
           failure: pane.turn === "failed" && typeof pane.failure === "string" ? failureWord(pane.failure) : null,
-          interrupted: pane.esc === true,
+          interrupted: pane.esc === true || stopless,
           sameTurn: before !== undefined && !written,
         });
         // A quiet Done clears what stood, as the switch-off row of the table does, so a message folds no Done for anyone.
@@ -305,7 +329,7 @@ export class PushWatcher {
           if (gone) this.world.log(`push notice ${noticeLabel(gone.notice)} cleared`);
           this.standing.delete(id);
         }
-        this.readings.set(id, { turn: pane.turn, began });
+        this.readings.set(id, { turn: pane.turn, began: after.turn });
       }
     }
     // A pane that is gone from the listing takes what it had with it.
@@ -407,7 +431,9 @@ export class PushWatcher {
     if (!standing.confirmed) {
       standing.confirmed = true;
       await this.refresh();
-      if (this.standing.get(id) === standing) return this.deliver(id);
+      // A look that couldn't tell the pane's turn confirms nothing: it is read again at the next tick.
+      if (this.unread.has(id)) standing.confirmed = false;
+      else if (this.standing.get(id) === standing) return this.deliver(id);
       return;
     }
     for (const [kind, group] of groups) {

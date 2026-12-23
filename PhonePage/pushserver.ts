@@ -18,6 +18,7 @@ type PushConfig = NonNullable<Config["push"]>;
 export const keyFileName = "push-key.json";
 export const subscriptionsFileName = "push-subscriptions.json";
 export const turnFileName = ".varnick-turn";
+export const stopFileName = ".varnick-stop";
 /** The file the PostToolUse hook saves a `notify` or PushNotification call to (`PaneFolder.messageFileName` in Swift). */
 export const messageFileName = ".varnick-message";
 /** The marker Claude Code's client-presence check looks for (`CLAUDE_CLIENT_PRESENCE_FILE`, `ClaudeCommand.presenceMarkerName` in Swift): in the push folder. */
@@ -88,14 +89,14 @@ export function readPresence(folder: string, id: string): PresenceReport | null 
 }
 
 /**
- * The dates of each pane's turn file and message file in ms, 0 for one it lacks: a hook writing either is a change that asks the host's `tabs`
- * at once, and the turn file's date is the turn the watcher reads (`PaneDates`).
+ * The dates of each pane's turn file, message file and saved Stop input in ms, 0 for one it lacks (`PaneDates`): a hook writing the turn or
+ * message file is a change that asks the host's `tabs` at once.
  */
 export function readTurnDates(panes: string, ids: string[]): Map<string, PaneDates> {
   const date = (path: string): number => {
     try { return statSync(path).mtimeMs; } catch { return 0; }
   };
-  return new Map(ids.map((id) => [id, { turn: date(join(panes, id, turnFileName)), message: date(join(panes, id, messageFileName)) }] as const));
+  return new Map(ids.map((id) => [id, { turn: date(join(panes, id, turnFileName)), message: date(join(panes, id, messageFileName)), stop: date(join(panes, id, stopFileName)) }] as const));
 }
 
 /**

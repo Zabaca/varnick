@@ -35,6 +35,8 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
     asks: 0,
     /** Each pane's turn file: the word and the file's date. */
     began: new Map<string, { word: string; at: number }>(),
+    /** Each pane's saved Stop input's date: saved when a turn ends, not by a start, /clear, idle_prompt, Esc or Deny. */
+    stops: new Map<string, number>(),
     ok: true,
     /** Each pane's message file date. */
     dates: new Map<string, number>(),
@@ -57,11 +59,15 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
     /** The tab's run mark (protocol 29), when it is a run nobody opened. */
     run: null as Record<string, unknown> | null,
   };
-  /** The pane's turn file as its hooks have left it: written, and so dated, only when the word changes, never by a lookup. */
+  /**
+   * The pane's turn file as its hooks have left it: written, and so dated, only when the word changes, never by a lookup. A word changed to
+   * one that ends a turn is the Stop hooks', which save their input with it; one made from an Esc or Deny (`esc`) is no hook's.
+   */
   const turnFile = (p: FakePane): number => {
     const known = state.began.get(p.id);
     const at = known && (known.word === p.turn || p.keepBegan) ? known.at : now;
     state.began.set(p.id, { word: p.turn ?? "", at });
+    if (known?.word !== p.turn && !p.keepBegan && !p.esc && (p.turn === "waiting" || p.turn === "failed")) state.stops.set(p.id, at);
     return at;
   };
   const world: PushWorld = {
@@ -87,7 +93,7 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
     },
     turnDates: (ids) => new Map(ids.map((id) => {
       const found = state.panes.find((p) => p.id === id);
-      return [id, { turn: found ? turnFile(found) : 0, message: state.dates.get(id) ?? 0 }];
+      return [id, { turn: found ? turnFile(found) : 0, message: state.dates.get(id) ?? 0, stop: state.stops.get(id) ?? 0 }];
     })),
     newPaneFolder: () => { const seen = state.folder; state.folder = false; return seen; },
     tabsStamp: () => state.stamp,
@@ -115,9 +121,16 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
   const present = (id: string, extra: Partial<PresenceReport> = {}) => state.presence.set(id, { idle: 5, away: false, at: Math.floor(now / 1000), ...extra });
   /** A report kept fresh, as the Mac's 5 s status requests and the host's 10 s writes keep it. */
   const keep = (id: string, extra: Partial<PresenceReport> = {}) => present(id, extra);
+  /** A turn that ran and ended at `at` with no look at it: the word it left, and the Stop input saved with it. */
+  const ran = (at = now, id = pane, word = "waiting") => {
+    state.began.set(id, { word, at });
+    state.stops.set(id, at);
+  };
+  /** The word written with no turn ending: a session's start, /clear or idle_prompt. A Mac's restart removes the saved Stop input too. */
+  const written = (word = "waiting", id = pane) => { state.began.set(id, { word, at: now }); };
   /** The page server starts again: a new watcher over the same host and subscriptions, with nothing read yet. */
   const restart = () => { watcher = new PushWatcher(world, store); };
-  return { get watcher() { return watcher; }, store, state, advance, present, keep, restart, now: () => now, setNow: (value: number) => { now = value; } };
+  return { get watcher() { return watcher; }, store, state, advance, present, keep, restart, ran, written, now: () => now, setNow: (value: number) => { now = value; } };
 }
 
 /** The pane's turn goes from working to waiting: a Done stands from the next ask. */
@@ -562,7 +575,7 @@ describe("a turn that is over before it is seen", () => {
     expect(r.watcher.noticeFor(pane)).toBeUndefined();
     await r.advance(idleAskMs - tickMs * 3);
     // A turn ran and ended since the last look, and no look saw it working: the word is the same, its start is not.
-    r.state.began.set(pane, { word: "waiting", at: r.now() - 3000 });
+    r.ran(r.now() - 3000);
     await r.advance(tickMs * 4);
     expect(r.watcher.noticeFor(pane)).toEqual({ kind: "done" });
     expect(r.state.logs.some((line) => line.startsWith("push watch: a turn ran between two looks"))).toBe(true);
@@ -766,7 +779,7 @@ describe("a lookup's speed says nothing about a turn", () => {
       await r.watcher.tick();
       // The turn runs and ends before the next look, a few seconds after the last turn ended.
       r.state.latency = second;
-      r.state.began.set(pane, { word: "waiting", at: r.now() + 2000 });
+      r.ran(r.now() + 2000);
       r.state.dates.set(pane, 1);
       await r.advance(idleAskMs * 2);
       expect(kinds(r)).toEqual(["done"]);
@@ -799,7 +812,7 @@ describe("a lookup's speed says nothing about a turn", () => {
       r.state.latency = 12_000;
       r.state[when] = () => {
         r.state[when] = null;
-        r.state.began.set(pane, { word: "waiting", at: r.now() });
+        r.ran();
       };
       await r.advance(idleAskMs * 4);
       expect(kinds(r)).toEqual(["done", "done"]);
@@ -842,8 +855,9 @@ describe("a lookup's speed says nothing about a turn", () => {
   test("a turn that ran and failed between two looks is one error", async () => {
     const r = idle();
     await r.watcher.tick();
+    await r.advance(idleAskMs - tickMs * 5);
     r.state.panes[0] = { ...r.state.panes[0], turn: "failed", failure: "rate_limit" };
-    r.state.began.set(pane, { word: "failed", at: r.now() + 1000 });
+    r.ran(r.now(), pane, "failed");
     await r.advance(idleAskMs * 2);
     expect(kinds(r)).toEqual(["failed"]);
   });
@@ -855,7 +869,7 @@ describe("a lookup's speed says nothing about a turn", () => {
       r.state.ok = false;
       r.state.latency = 15_000;
       await r.advance(idleAskMs * 3);
-      if (turned) r.state.began.set(pane, { word: "waiting", at: r.now() });
+      if (turned) r.ran();
       await r.advance(idleAskMs);
       r.state.ok = true;
       r.state.latency = 100;
@@ -872,9 +886,149 @@ describe("a lookup's speed says nothing about a turn", () => {
     await r.advance(idleAskMs * 2);
     expect(r.state.sends).toEqual([]);
     r.state.latency = 0;
-    r.state.began.set(pane, { word: "waiting", at: r.now() });
+    r.ran();
     await r.advance(idleAskMs * 2);
     expect(kinds(r)).toEqual(["done"]);
+  });
+});
+
+describe("a write of the word that ends no turn", () => {
+  const idle = () => {
+    const r = rig();
+    r.state.panes[0] = { id: pane, turn: "waiting", control: phone, clients: 1 };
+    return r;
+  };
+
+  test("a restart of an idle session is no push, whether it removes the saved Stop input (a Mac) or leaves it (a headless host)", async () => {
+    for (const removes of [true, false]) {
+      const r = idle();
+      await r.watcher.tick();
+      await r.advance(30_000);
+      if (removes) r.state.stops.delete(pane);
+      r.written();
+      await r.advance(idleAskMs * 2);
+      expect(r.state.sends).toEqual([]);
+      expect(r.watcher.noticeFor(pane)).toBeUndefined();
+    }
+  });
+
+  test("every idle pane restarted at once pushes none", async () => {
+    const r = idle();
+    r.state.panes = [{ id: pane, turn: "waiting", control: phone, clients: 1 }, { id: other, turn: "waiting", control: phone, clients: 1 }];
+    await r.watcher.tick();
+    await r.advance(30_000);
+    for (const id of [pane, other]) { r.state.stops.delete(id); r.written("waiting", id); }
+    const asks = r.state.asks;
+    await r.advance(idleAskMs * 2);
+    expect(r.state.sends).toEqual([]);
+    // The wait for a Stop input that never comes ends: the host is not asked at every tick for good.
+    expect(r.state.asks - asks).toBeLessThanOrEqual(8);
+  });
+
+  test("a restart of a working session, or of one at a dialog, is no push", async () => {
+    for (const word of ["working", "permission"]) {
+      const r = rig();
+      r.state.panes[0] = { id: pane, turn: word, control: phone, clients: 1 };
+      await r.watcher.tick();
+      await r.advance(30_000);
+      r.state.stops.delete(pane);
+      r.state.panes[0] = { ...r.state.panes[0], turn: "waiting", keepBegan: true };
+      r.written();
+      await r.advance(idleAskMs * 2);
+      expect(r.state.sends.map((s) => s.payload.kind).filter((kind) => kind === "done")).toEqual([]);
+      expect(r.watcher.noticeFor(pane)).toBeUndefined();
+    }
+  });
+
+  test("after an Esc or a Deny, a /clear or idle_prompt that writes waiting is no push", async () => {
+    for (const before of ["working", "permission", "question"]) {
+      const r = rig();
+      r.state.panes[0] = { id: pane, turn: before, control: phone, clients: 1 };
+      await r.watcher.tick();
+      // The interrupt: no hook fires, and the host reads waiting from the transcript.
+      r.state.panes[0] = { ...r.state.panes[0], turn: "waiting", esc: true, keepBegan: true };
+      await r.advance(idleAskMs);
+      r.state.panes[0] = { ...r.state.panes[0], esc: false };
+      r.written();
+      await r.advance(idleAskMs * 2);
+      expect(r.state.sends.map((s) => s.payload.kind).filter((kind) => kind === "done")).toEqual([]);
+      expect(r.watcher.noticeFor(pane)).toBeUndefined();
+    }
+  });
+
+  test("a restart leaves a finish that had not been pushed yet, to be pushed once", async () => {
+    const r = rig();
+    r.state.panes[0].control = phone;
+    await finishTurn(r);
+    r.state.stops.delete(pane);
+    r.written();
+    await r.advance(idleAskMs * 2);
+    expect(r.state.sends.map((s) => s.payload.kind)).toEqual(["done"]);
+  });
+});
+
+describe("a turn that ends out of sight", () => {
+  const kinds = (r: ReturnType<typeof rig>) => r.state.sends.map((s) => s.payload.kind);
+  /** A pane last seen at `word`, its dialog or error already told or cleared. */
+  async function seenAt(word: string) {
+    const r = rig();
+    r.state.panes[0] = { id: pane, turn: word, control: phone, clients: 1 };
+    await r.watcher.tick();
+    await r.advance(idleAskMs - tickMs * 5);
+    expect(r.state.sends).toEqual([]);
+    return r;
+  }
+
+  test("a dialog answered and its turn finished before the next look, or a retry after an error, is one Done", async () => {
+    for (const word of ["permission", "question", "plan", "input", "failed"]) {
+      const r = await seenAt(word);
+      r.state.panes[0] = { ...r.state.panes[0], turn: "waiting" };
+      r.ran();
+      await r.advance(idleAskMs * 2);
+      expect([word, kinds(r)]).toEqual([word, ["done"]]);
+    }
+  });
+
+  test("the same during a slow lookup", async () => {
+    for (const word of ["permission", "failed"]) {
+      for (const when of ["duringAsk", "beforeRead"] as const) {
+        const r = await seenAt(word);
+        r.state.latency = 12_000;
+        r.state[when] = () => {
+          r.state[when] = null;
+          r.state.panes[0] = { ...r.state.panes[0], turn: "waiting" };
+          r.ran();
+        };
+        await r.advance(idleAskMs * 4);
+        expect([word, when, kinds(r)]).toEqual([word, when, ["done"]]);
+      }
+    }
+  });
+
+  test("a Stop input saved a few seconds after the word is still that turn's, from working or from a dialog", async () => {
+    for (const word of ["working", "permission", "waiting"]) {
+      const r = await seenAt(word);
+      await r.advance(tickMs * 5);
+      r.state.panes[0] = { ...r.state.panes[0], turn: "waiting", keepBegan: true };
+      r.written();
+      await r.advance(tickMs * 2);
+      r.state.stops.set(pane, r.now());
+      await r.advance(idleAskMs * 2);
+      expect([word, kinds(r)]).toEqual([word, ["done"]]);
+    }
+  });
+
+  test("a turn file written while the last read before a push runs holds the push until it is read", async () => {
+    const r = rig();
+    r.state.panes[0].control = phone;
+    await finishTurn(r);
+    // The user sends the next prompt just as the Done is read again.
+    r.state.duringAsk = () => {
+      r.state.duringAsk = null;
+      r.state.panes[0] = { ...r.state.panes[0], turn: "working" };
+    };
+    await r.advance(doneSettleMs * 3);
+    expect(r.state.sends).toEqual([]);
   });
 });
 
