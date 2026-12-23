@@ -26,11 +26,16 @@ def main():
     parser.add_argument("name")
     parser.add_argument("--app", default=str(bed.ROOT / ".build" / "app" / "Varnick.app"))
     args = parser.parse_args()
-    # A TERM unwinds as ^C does, so the machine is deleted.
-    signal.signal(signal.SIGTERM, interrupt)
+    # A TERM or a hangup unwinds as ^C does, so the machine is deleted.
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, interrupt)
     # The scenario imports what it shares with the smoke one before its module takes that name, which `bed.smoke` imports.
     sys.modules["smoke"] = importlib.import_module(args.name)
-    return bed.smoke(args)
+    try:
+        return bed.smoke(args)
+    except bed.BedError as error:  # what `bed.py`'s own `main` answers: an app that isn't there says nothing about the build
+        print(f"error: bed: {error}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":
