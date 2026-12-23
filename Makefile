@@ -131,7 +131,10 @@ build:
 	  exit 1; }
 	@rm -f $(GOOD_COPY)
 
+# SwiftPM's saved plan watches Sources/Varnick, Package.swift and Package.resolved, not the folders of a package under Packages/: a file added
+# there is left out of every build in a checkout that has built before ("has no member"). A newer Package.swift makes it plan again.
 build-steps:
+	@[ ! -f .build/release.yaml ] || [ -z "$$(find Packages -name .build -prune -o -type d -path '*/Sources/*' -newer .build/release.yaml -print)" ] || touch Package.swift
 	swift build -c release
 	@test -f $(METAL_STAMP) || $(MAKE) $(METAL_STAMP)
 	@id=$$(scripts/signing-identity.sh) || exit 1; \
