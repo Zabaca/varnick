@@ -32,11 +32,10 @@ public enum ChannelServer {
 
     private static let output = NSLock()
 
-    private static func write(_ object: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]) else { return }
+    private static func write(_ object: [String: Any]) -> Bool {
         output.lock()
         defer { output.unlock() }
-        FileHandle.standardOutput.write(data + Data("\n".utf8))
+        return MCPServer.write(object)
     }
 
     /// How often the queue is looked at.
@@ -45,9 +44,10 @@ public enum ChannelServer {
     nonisolated(unsafe) private static var initialized = false
     private static let state = NSLock()
 
-    /// Runs until standard input ends; the exit status is 0. The server's mark is written at once and dated again every `MessageQueue.beat`
-    /// (`MessageQueue.refreshMark`), and removed at the end.
+    /// Runs until standard input ends or Claude Code stops reading; the exit status is 0 either way. The server's mark is written at once and dated again
+    /// every `MessageQueue.beat` (`MessageQueue.refreshMark`), and removed at the end.
     public static func run(pane: UUID) -> Int32 {
+        MCPServer.ignoreBrokenPipe()
         MessageQueue.writeMark(for: pane)
         let pusher = Thread {
             var lastBeat = Date()
@@ -69,7 +69,7 @@ public enum ChannelServer {
                 state.unlock()
                 push(pane)
             }
-            if let reply = answer(line) { write(reply) }
+            if let reply = answer(line), !write(reply) { break }
         }
         pusher.cancel()
         MessageQueue.removeMark(for: pane)
@@ -78,7 +78,8 @@ public enum ChannelServer {
 
     private static let pushing = NSLock()
 
-    /// Hands each waiting message to Claude Code in order and removes it after the line is written. A push waits until the client is initialized.
+    /// Hands each waiting message to Claude Code in order and removes it after the line is written. A push waits until the client is initialized. A line
+    /// that can't be written ends the process with its message still queued, for the pane's next channel server.
     private static func push(_ pane: UUID) {
         state.lock()
         let ready = initialized
@@ -87,7 +88,10 @@ public enum ChannelServer {
         pushing.lock()
         defer { pushing.unlock() }
         for (file, message) in MessageQueue.pending(for: pane) {
-            write(notification(for: message))
+            guard write(notification(for: message)) else {
+                MessageQueue.removeMark(for: pane)
+                exit(0)
+            }
             try? FileManager.default.removeItem(at: file)
         }
     }

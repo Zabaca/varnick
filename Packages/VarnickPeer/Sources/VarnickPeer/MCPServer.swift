@@ -61,11 +61,17 @@ public enum MCPServer {
 
     /// Runs until standard input ends; the exit status is 0.
     public static func run(_ answer: (String) -> [String: Any]?) -> Int32 {
+        ignoreBrokenPipe()
         while let line = readLine(strippingNewline: true) {
             guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
-            if let reply = answer(line) { write(reply) }
+            if let reply = answer(line), !write(reply) { break }
         }
         return 0
+    }
+
+    /// Makes a write to a client that has stopped reading fail (`write`) instead of the signal ending the process.
+    static func ignoreBrokenPipe() {
+        signal(SIGPIPE, SIG_IGN)
     }
 
     /// The name of the one server in a pane's MCP configuration, which makes a tool's name in Claude Code `mcp__varnick__<tool>`.
@@ -87,8 +93,15 @@ public enum MCPServer {
         ["jsonrpc": "2.0", "id": id, "error": ["code": code, "message": message]]
     }
 
-    private static func write(_ reply: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: reply, options: [.withoutEscapingSlashes]) else { return }
-        FileHandle.standardOutput.write(data + Data("\n".utf8))
+    /// Writes one line of the protocol to standard output. False when the client's end is gone, which the server ends quietly on: `FileHandle.write(_:)`
+    /// would raise an exception there, which Swift cannot catch and which aborts with a crash report.
+    static func write(_ object: [String: Any]) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]) else { return true }
+        do {
+            try FileHandle.standardOutput.write(contentsOf: data + Data("\n".utf8))
+            return true
+        } catch {
+            return false
+        }
     }
 }
