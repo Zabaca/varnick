@@ -762,7 +762,7 @@ app-assemble:
 # with none of its macOS permissions.
 bed-app:
 	@! pgrep -a -f '$(VARNICK_PROCESS)' >/dev/null || { echo "error: bed-app: a Varnick is running from this checkout; build the bed from a worktree" >&2; exit 1; }
-	@SIGN_IDENTITY=- $(MAKE) --no-print-directory build
+	@$(MAKE) --no-print-directory SIGN_IDENTITY=- build
 	@$(MAKE) --no-print-directory $(SPARKLE_STAMP)
 	@$(MAKE) --no-print-directory app-assemble
 	plutil -insert VarnickCheckBuild -bool YES $(APP)/Contents/Info.plist
