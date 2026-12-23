@@ -13,7 +13,8 @@ import importlib
 import signal
 import sys
 
-import bed
+sys.dont_write_bytecode = True  # no __pycache__ beside the scripts
+import bed  # noqa: E402
 
 
 def interrupt(*_):
@@ -27,7 +28,6 @@ def main():
     args = parser.parse_args()
     # A TERM unwinds as ^C does, so the machine is deleted.
     signal.signal(signal.SIGTERM, interrupt)
-    sys.dont_write_bytecode = True
     # The scenario imports what it shares with the smoke one before its module takes that name, which `bed.smoke` imports.
     sys.modules["smoke"] = importlib.import_module(args.name)
     return bed.smoke(args)
