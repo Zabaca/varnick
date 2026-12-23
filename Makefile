@@ -687,7 +687,7 @@ APP_COMMIT_TIME = $(shell git show -s --format=%ct HEAD)
 APP_SHORT_VERSION = $(shell date -u -r $(APP_COMMIT_TIME) +%Y.%m.%d | sed 's/\.0*\([0-9]\)/.\1/g')
 APP_BUILD_VERSION = $(shell date -u -r $(APP_COMMIT_TIME) +%Y%m%d.%H%M)
 
-.PHONY: app app-bundle app-guard app-image app-appcast sparkle-codesign
+.PHONY: app app-bundle app-assemble bed-app bed app-guard app-image app-appcast sparkle-codesign
 
 # Every refusal is one `error:` line, and none reaches the build. The identity's script says its own reasons.
 app-guard:
@@ -717,16 +717,9 @@ app-guard:
 	  if [ "$$(git branch --show-current)" != main ] || ! git merge-base --is-ancestor HEAD origin/main 2>/dev/null; then \
 	    echo "error: app: a published build comes from main, with HEAD in origin/main as last fetched; CHECK_BUILD=1 builds anything else, without the zip" >&2; exit 1; fi; fi
 
-# Signing is inside out, never --deep: zmx, bun and the framework (`zebkit-codesign`) first, then the bundle with its entitlements and
-# identifier. All carry the secure timestamp that only notarization needs. Lines that name the identity start with @.
-app-bundle: app-guard
-	@$(MAKE) --no-print-directory build
-	@$(MAKE) --no-print-directory $(SPARKLE_STAMP)
-	@if [ "$(CHECK_BUILD)" != 1 ]; then \
-	  signature=$$($(SPARKLE_DIR)/bin/sign_update --ed-key-file "$(SPARKLE_KEY_FILE)" -p Info.plist) && \
-	  $(UPDATE_TOOL) verify --archive Info.plist --signature "$$signature" --public-key "$$(plutil -extract SUPublicEDKey raw -o - Info.plist)" \
-	    || { echo "error: app: SPARKLE_KEY_FILE doesn't hold the private half of SUPublicEDKey in Info.plist; found now, not after the notary service has waited (docs/releasing.md, \"The key\")" >&2; exit 1; }; fi
-	rm -f $(APP_ZIP) $(APP_ZIP).sha256 $(APP_APPCAST)
+# The files of Varnick.app, unsigned, from what `make build` left and the Sparkle framework: one recipe for the release (`app-bundle`) and the test
+# bed (`bed-app`), so what the bed runs is laid out as what ships. It builds and signs nothing.
+app-assemble:
 	rm -rf $(APP) $(APP_DIR)/Varnick.iconset
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp -c .build/release/Varnick $(APP)/Contents/MacOS/Varnick
@@ -763,6 +756,35 @@ app-bundle: app-guard
 	plutil -insert SUEnableSystemProfiling -bool NO $(APP)/Contents/Info.plist
 	plutil -insert SUVerifyUpdateBeforeExtraction -bool YES $(APP)/Contents/Info.plist
 	plutil -insert SUAllowsAutomaticUpdates -bool NO $(APP)/Contents/Info.plist
+
+# The bundle the test bed runs in a virtual machine (scripts/bed): the release's own layout, signed ad hoc so it needs no identity, and marked a check
+# build so it never starts its updater. It builds ad hoc, so it refuses in a checkout a Varnick is running from, whose next restart would start a build
+# with none of its macOS permissions.
+bed-app:
+	@! pgrep -a -f '$(VARNICK_PROCESS)' >/dev/null || { echo "error: bed-app: a Varnick is running from this checkout; build the bed from a worktree" >&2; exit 1; }
+	@SIGN_IDENTITY=- $(MAKE) --no-print-directory build
+	@$(MAKE) --no-print-directory $(SPARKLE_STAMP)
+	@$(MAKE) --no-print-directory app-assemble
+	plutil -insert VarnickCheckBuild -bool YES $(APP)/Contents/Info.plist
+	@$(MAKE) --no-print-directory zebkit-codesign ZEBKIT_DIR=$(APP)/Contents/Frameworks/Zebkit.framework SIGN_ID=-
+	codesign -f -s - -i $(LABEL) $(APP)
+	codesign --verify --strict --deep $(APP)
+
+# This checkout's build, run and driven in a throwaway virtual machine (docs/test-bed.md): it touches no Varnick of this Mac's.
+bed: bed-app
+	uv run scripts/bed/bed.py smoke
+
+# Signing is inside out, never --deep: zmx, bun and the framework (`zebkit-codesign`) first, then the bundle with its entitlements and
+# identifier. All carry the secure timestamp that only notarization needs. Lines that name the identity start with @.
+app-bundle: app-guard
+	@$(MAKE) --no-print-directory build
+	@$(MAKE) --no-print-directory $(SPARKLE_STAMP)
+	@if [ "$(CHECK_BUILD)" != 1 ]; then \
+	  signature=$$($(SPARKLE_DIR)/bin/sign_update --ed-key-file "$(SPARKLE_KEY_FILE)" -p Info.plist) && \
+	  $(UPDATE_TOOL) verify --archive Info.plist --signature "$$signature" --public-key "$$(plutil -extract SUPublicEDKey raw -o - Info.plist)" \
+	    || { echo "error: app: SPARKLE_KEY_FILE doesn't hold the private half of SUPublicEDKey in Info.plist; found now, not after the notary service has waited (docs/releasing.md, \"The key\")" >&2; exit 1; }; fi
+	rm -f $(APP_ZIP) $(APP_ZIP).sha256 $(APP_APPCAST)
+	@$(MAKE) --no-print-directory app-assemble
 	@if [ "$(CHECK_BUILD)" = 1 ]; then \
 	  plutil -insert VarnickCheckBuild -bool YES $(APP)/Contents/Info.plist; \
 	  if [ -n "$(SPARKLE_PUBLIC_KEY)" ]; then \
