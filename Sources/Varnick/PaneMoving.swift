@@ -77,9 +77,17 @@ extension LauncherModel {
         }
         // A pane of another machine's tab is that machine's to move: it makes the move, and this Mac's view takes it once the machine has answered.
         if source.host != nil {
-            // Worked out once, for what the host is asked and what shows here.
-            let place = PaneMove.hostPlace(place, of: moved.id.uuidString.lowercased(), into: other.root.layout.idLayout, openers: other.hereOnlyOpeners)
-            moveOnHost(moved, from: source, into: other, at: place) { [self] _, quietly in join(moved, from: source, into: other, at: place, askedBy: nil, quietly: quietly) == nil }
+            // Worked out together: what the host is asked, and what shows here once it has made the move.
+            let (sent, here) = PaneMove.hostPlace(place, of: moved.id.uuidString.lowercased(), into: other.root.layout.idLayout, openers: other.hereOnlyOpeners)
+            moveOnHost(moved, from: source, into: other, at: sent) { [self] _, quietly in
+                // Shown where it was dropped: the host takes the dividers as they are here, or its next listing would put its own back.
+                if here != sent, join(moved, from: source, into: other, at: here, askedBy: nil, quietly: quietly) == nil {
+                    arrangeOnHost(other)
+                    return true
+                }
+                // The host's place, also when the pane `here` names closed while the host answered: a refused join changes nothing.
+                return join(moved, from: source, into: other, at: sent, askedBy: nil, quietly: quietly) == nil
+            }
             return nil
         }
         return join(moved, from: source, into: other, at: place, askedBy: peer)

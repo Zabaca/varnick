@@ -126,20 +126,25 @@ public enum PaneMove {
         }
     }
 
-    /// `place`, where `moved` is dropped into `layout`, as the host of another machine's tab can be told it. Beside a here-only pane (`openers`' keys) is a place it has no word
-    /// for, so the one that leaves `moved` nearest the drop is named, else beside that pane's opener. It is shown here as sent, so the next listing moves nothing.
-    public static func hostPlace(_ place: Place, of moved: String, into layout: PeerLayout, openers: [String: String]) -> Place {
-        guard case .beside(let pane, let axis, let first) = place, let opener = openers[pane.lowercased()] else { return place }
+    /// Where `moved`, dropped at `place` into the `layout` of another machine's tab, is put: `sent` is what its host is told and `here` what shows on this Mac. Beside a here-only pane
+    /// (`openers`' keys) is a place the host has no word for, so it is told the one that leaves `moved` nearest the drop, else beside that pane's opener. The drop shows here as made
+    /// when a rebuild from the host's layout would leave it there, else as sent.
+    public static func hostPlace(_ place: Place, of moved: String, into layout: PeerLayout, openers: [String: String]) -> (sent: Place, here: Place) {
+        guard case .beside(let pane, let axis, let first) = place, let opener = openers[pane.lowercased()] else { return (place, place) }
         let moved = moved.lowercased()
         guard let listed = layout.pruned(keeping: Set(layout.panes.filter { openers[$0] == nil })),
-              let dropped = layout.adding(moved, beside: pane.lowercased(), axis: axis, first: first)?.pruned(keeping: Set(listed.panes + [moved])) else { return place }
-        for side in [axis, axis == PeerLayout.sideBySide ? PeerLayout.stacked : PeerLayout.sideBySide] {
-            for order in [first, !first] {
-                let named = listed.panes.map { Place.beside($0, axis: side, first: order) } + [.band(axis: side, first: order)]
-                if let found = named.first(where: { arrange(moved, from: .leaf(moved), into: listed, at: $0)?.target.sameArrangement(as: dropped) == true }) { return found }
-            }
+              let made = layout.adding(moved, beside: pane.lowercased(), axis: axis, first: first),
+              let dropped = made.pruned(keeping: Set(listed.panes + [moved])) else { return (place, place) }
+        func hosted(_ named: Place) -> PeerLayout? { arrange(moved, from: .leaf(moved), into: listed, at: named)?.target }
+        let other = axis == PeerLayout.sideBySide ? PeerLayout.stacked : PeerLayout.sideBySide
+        let named = [axis, other].flatMap { side in
+            [first, !first].flatMap { order in listed.panes.map { Place.beside($0, axis: side, first: order) } + [.band(axis: side, first: order)] }
         }
-        return .beside(listed.panes.contains(opener) ? opener : listed.panes[listed.panes.count - 1], axis: axis, first: first)
+        let sent = named.first { hosted($0)?.sameArrangement(as: dropped) == true }
+            ?? .beside(listed.panes.contains(opener) ? opener : listed.panes[listed.panes.count - 1], axis: axis, first: first)
+        // Sides only: shown as made, this Mac sends the host its dividers once the move is there (`arrange`).
+        let stays = hosted(sent)?.grafting(openers, from: made).sameArrangement(as: made) == true
+        return (sent, stays ? place : sent)
     }
 
     // MARK: What a pane dragged out of its tab is over
