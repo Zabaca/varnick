@@ -628,7 +628,9 @@ def main():
 
     # A TERM or a hangup unwinds as ^C does, so the machine is deleted.
     for number in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+        # One the caller set to be ignored stays ignored: `nohup` keeps a held machine up past its terminal.
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
         if args.command == "setup":
             setup(args.again)

@@ -6,7 +6,7 @@ A check reads the guest's own facts (processes, zmx's listing, files the typed c
 import re
 import time
 
-from bed import GUEST_APP, GUEST_ZMX, menu_icon
+from bed import GUEST_APP, GUEST_ZMX, BedError, menu_icon, wait_for
 
 TICKS = "/tmp/bed-ticks"
 
@@ -39,7 +39,7 @@ def run(bed):
 
     # ---- launch
     # The leftmost of the system's own items: an app's goes left of them.
-    systems = menu_icon(machine)
+    systems = wait_for("the system's menu bar items", lambda: menu_icon(machine), 30, error=BedError)
     started = time.monotonic()
     opened = machine.judged(f"open {GUEST_APP}")
     bed.check("macOS opens the app", opened.returncode == 0, opened.stderr.strip())
@@ -53,7 +53,7 @@ def run(bed):
     bed.timed("launch_to_welcome", started)
     pids = app_pids(machine)
     bed.check("exactly one Varnick runs", len(pids) == 1, f"pids {pids}")
-    icon = bed.expect("its menu bar icon is there", lambda: (at := menu_icon(machine)) and (not systems or at[0] < systems[0] - 10) and at, timeout=20)
+    icon = bed.expect("its menu bar icon is there", lambda: (at := menu_icon(machine)) and at[0] < systems[0] - 10 and at, timeout=20)
     bed.numbers["menu_bar_icon_x"] = icon[0]
 
     # ---- a terminal pane. A fresh Mac has no Claude Code, and the search alone takes no ⌘⇧T, so the first tab is today's transcript.
