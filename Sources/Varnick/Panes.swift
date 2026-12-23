@@ -450,6 +450,24 @@ final class ClaudeTab: ObservableObject {
     /// this Mac shows in the host's layout (ADR 0034).
     var host: String? { sessions.lazy.compactMap(\.record.host).first }
 
+    /// The panes only this Mac has in another machine's tab (`ClaudeSession.isHereOnly`).
+    var hereOnlyPanes: [ClaudeSession] { sessions.filter(\.isHereOnly) }
+    /// Each of them by pane id with the host pane it came from, as a layout names both.
+    var hereOnlyOpeners: [String: String] {
+        sessionsByID.compactMapValues { $0.hereOnlyOpener?.uuidString.lowercased() }
+    }
+    /// How many panes the tab has on its machine: what a move counts.
+    var hostPaneCount: Int { sessions.count - hereOnlyPanes.count }
+    /// `pane`, or when the host never heard of it, one it has: the one it came from while that is in the tab, else another. What a request to the host names.
+    func hostKnown(_ pane: ClaudeSession) -> ClaudeSession {
+        guard let opener = pane.hereOnlyOpener else { return pane }
+        return sessions.first { $0.id == opener } ?? sessions.first { !$0.isHereOnly } ?? pane
+    }
+    /// `pane` is the host's last in a tab with panes of this Mac's own, which go when it does: left alone they would be a tab of this Mac's.
+    func isLastOnHost(_ pane: ClaudeSession) -> Bool {
+        !pane.isHereOnly && !hereOnlyPanes.isEmpty && sessions.allSatisfy { $0 === pane || $0.isHereOnly }
+    }
+
     /// Whether this Mac is in control of the tab on its host: every running Claude and terminal pane names it, as the host's listing last said
     /// or a take over or a start just made it. Saved, and corrected by the next listing.
     var inControl = false
@@ -474,7 +492,9 @@ final class ClaudeTab: ObservableObject {
 
     /// The tab as it is saved.
     var saved: SessionStore.SavedTab {
-        SessionStore.SavedTab(id: id, layout: root.layout, focused: focused.id, name: name, showsFiles: showsFiles ? true : nil,
+        // Not this Mac's own panes in another machine's tab: a restart, and a card of the closed tab, have the host's alone.
+        let here = Set(hereOnlyPanes.map(\.id)), layout = root.layout
+        return SessionStore.SavedTab(id: id, layout: layout.pruned { !here.contains($0.id) } ?? layout, focused: focused.id, name: name, showsFiles: showsFiles ? true : nil,
                               history: history.isEmpty ? nil : history, inControl: inControl && host != nil ? true : nil, window: windowID)
     }
 

@@ -1860,6 +1860,11 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         onRecordChange()
     }
 
+    /// Set for a window a page opened in another machine's tab: the pane of the host's whose page it came from, through any windows between. The pane is this Mac's alone (`isHereOnly`).
+    var hereOnlyOpener: UUID?
+    /// A pane in another machine's tab that only this Mac has: the host never hears of it, its listing neither closes nor places it, and it isn't saved.
+    var isHereOnly: Bool { hereOnlyOpener != nil }
+
     /// A window this Chromium page opened (`target=_blank`, `window.open`, a sign-in popup), to show in a pane beside this one (`LauncherModel.openPageWindow`).
     var onOpenPageWindow: (ChromiumPage) -> Void = { $0.close() }
 

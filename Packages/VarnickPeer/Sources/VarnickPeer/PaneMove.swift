@@ -126,6 +126,22 @@ public enum PaneMove {
         }
     }
 
+    /// `place`, where `moved` is dropped into `layout`, as the host of another machine's tab can be told it. Beside a here-only pane (`openers`' keys) is a place it has no word
+    /// for, so the one that leaves `moved` nearest the drop is named, else beside that pane's opener. It is shown here as sent, so the next listing moves nothing.
+    public static func hostPlace(_ place: Place, of moved: String, into layout: PeerLayout, openers: [String: String]) -> Place {
+        guard case .beside(let pane, let axis, let first) = place, let opener = openers[pane.lowercased()] else { return place }
+        let moved = moved.lowercased()
+        guard let listed = layout.pruned(keeping: Set(layout.panes.filter { openers[$0] == nil })),
+              let dropped = layout.adding(moved, beside: pane.lowercased(), axis: axis, first: first)?.pruned(keeping: Set(listed.panes + [moved])) else { return place }
+        for side in [axis, axis == PeerLayout.sideBySide ? PeerLayout.stacked : PeerLayout.sideBySide] {
+            for order in [first, !first] {
+                let named = listed.panes.map { Place.beside($0, axis: side, first: order) } + [.band(axis: side, first: order)]
+                if let found = named.first(where: { arrange(moved, from: .leaf(moved), into: listed, at: $0)?.target.sameArrangement(as: dropped) == true }) { return found }
+            }
+        }
+        return .beside(listed.panes.contains(opener) ? opener : listed.panes[listed.panes.count - 1], axis: axis, first: first)
+    }
+
     // MARK: What a pane dragged out of its tab is over
 
     /// A window a dragged pane can be let go over, as the pointer finds it (AppKit's screen space, the origin bottom left).
