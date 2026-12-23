@@ -287,27 +287,51 @@ for result in [added, splitOpener, movedAcross, openerGone, wider, apart, undern
 
 // MARK: A drop beside one of them, moved there by the host
 
-/// c dropped into `layout` at `place`: what the host is told, after checking that what shows here and what the host then lists agree.
-func dropped(_ layout: Layout, _ place: PaneMove.Place, _ name: String) -> PaneMove.Place {
-    let named = PaneMove.hostPlace(place, of: c, into: layout, openers: openers)
-    let here = PaneMove.arrange(c, from: leaf(c), into: layout, at: named)?.target
-    let there = sent(layout).flatMap { PaneMove.arrange(c, from: leaf(c), into: $0, at: named)?.target }
-    let agree = here.flatMap(sent).flatMap { shown in there.map { shown.sameShape(as: $0) && rebuilt($0, here!) == here } }
-    expect("\(name): what shows here is what the host then lists", agree == true, "\(named) \(String(describing: here)) \(String(describing: there))")
-    return named
+/// c dropped into `layout` at `place`: what the host is told and what shows here, after checking that a rebuild onto what the host then lists leaves that unchanged.
+func dropped(_ layout: Layout, _ place: PaneMove.Place, _ name: String) -> (told: PaneMove.Place, here: Layout?) {
+    let places = PaneMove.hostPlace(place, of: c, into: layout, openers: openers)
+    let here = PaneMove.arrange(c, from: leaf(c), into: layout, at: places.here)?.target
+    let there = sent(layout).flatMap { PaneMove.arrange(c, from: leaf(c), into: $0, at: places.sent)?.target }
+    let unchanged = here.flatMap { here in there.map { rebuilt($0, here) == here && sent(here)?.sameShape(as: $0) == true } }
+    expect("\(name): the next listing moves nothing", unchanged == true, "\(places) \(String(describing: here)) \(String(describing: there))")
+    return (places.sent, here)
+}
+func expectDrop(_ layout: Layout, _ place: PaneMove.Place, _ name: String, told: PaneMove.Place, here: Layout) {
+    let result = dropped(layout, place, name)
+    expect("\(name): the host is told the nearest place it has", result.told == told, "\(result.told)")
+    expect("\(name): it shows here where it lands", result.here == here, "\(String(describing: result.here))")
 }
 let pairWithWindow = split(row, 0.5, leaf(a), leaf(d))
-let between = dropped(pairWithWindow, .beside(d, axis: row, first: true), "on the window's left half")
-expect("a drop between the opener and its window lands there", between == .beside(a, axis: row, first: false), "\(between)")
-expect("so does the picker's place beside a focused window", dropped(pairWithWindow, .besideFocused(d, below: false), "beside the focused window") == .beside(a, axis: row, first: false))
-expect("one above the window, a place the host can't name, goes where the window's side is", dropped(pairWithWindow, .beside(d, axis: col, first: true), "on the window's top half") == .beside(a, axis: row, first: false))
-let wholeSide = split(row, 0.7, split(col, 0.5, leaf(a), leaf(b)), leaf(d))
-expect("beside a window along a whole side is the host's band", dropped(wholeSide, .beside(d, axis: row, first: true), "beside a window along a side") == .band(axis: row, first: false))
+let rightOfOpener = PaneMove.Place.beside(a, axis: row, first: false)
+for (name, axis, first, landed) in [("on the window's left half", row, true, split(row, 0.5, leaf(c), leaf(d))),
+                                    ("on the window's right half", row, false, split(row, 0.5, leaf(d), leaf(c))),
+                                    ("on the window's top half", col, true, split(col, 0.5, leaf(c), leaf(d))),
+                                    ("on the window's bottom half", col, false, split(col, 0.5, leaf(d), leaf(c)))] {
+    expectDrop(pairWithWindow, .beside(d, axis: axis, first: first), name, told: rightOfOpener, here: split(row, 0.5, leaf(a), landed))
+}
+// (a / b) | d, the window along a whole side: the host's place for a drop on either half of it is its band.
+let column = split(col, 0.5, leaf(a), leaf(b))
+let wholeSide = split(row, 0.5, column, leaf(d))
+let band = PaneMove.Place.band(axis: row, first: false)
+expectDrop(wholeSide, .beside(d, axis: row, first: true), "left of a window along a side", told: band, here: split(row, 0.5, column, split(row, 0.5, leaf(c), leaf(d))))
+expectDrop(wholeSide, .beside(d, axis: row, first: false), "right of a window along a side", told: band, here: split(row, 0.5, column, split(row, 0.5, leaf(d), leaf(c))))
+expectDrop(split(row, 0.5, leaf(a), split(col, 0.5, leaf(d), leaf(e))), .beside(e, axis: row, first: false), "beside a window opened by a window",
+           told: rightOfOpener, here: split(row, 0.5, leaf(a), split(col, 0.5, leaf(d), split(row, 0.5, leaf(e), leaf(c)))))
+expectDrop(pairWithWindow, .besideFocused(d, below: false), "the picker's place beside a focused window",
+           told: rightOfOpener, here: split(row, 0.5, leaf(a), split(row, 0.5, leaf(d), leaf(c))))
+// A divider the user dragged doesn't move the drop: the host's share arrives with its listing.
+let dragged = split(row, 0.7, leaf(a), leaf(d))
+expect("a drop past a window whose divider was dragged still lands past it",
+       PaneMove.hostPlace(.beside(d, axis: row, first: false), of: c, into: dragged, openers: openers).here == .beside(d, axis: row, first: false))
 let deep = split(col, 0.5, wholeSide, leaf(f))
-expect("one the host has no place for goes beside the opener", dropped(deep, .beside(d, axis: row, first: true), "beside a window deep in the tab") == .beside(a, axis: row, first: true))
-expect("a place beside a host pane or along a side is named as it is",
-       PaneMove.hostPlace(.beside(a, axis: col, first: true), of: c, into: pairWithWindow, openers: openers) == .beside(a, axis: col, first: true)
-       && PaneMove.hostPlace(.band(axis: row, first: true), of: c, into: pairWithWindow, openers: openers) == .band(axis: row, first: true))
+let jumped = dropped(deep, .beside(d, axis: row, first: true), "beside a window deep in the tab")
+expect("a drop that would jump at the next listing shows where the host is told: beside the opener",
+       jumped.told == .beside(a, axis: row, first: true) && jumped.here == split(col, 0.5, split(row, 0.5, split(col, 0.5, split(row, 0.5, leaf(c), leaf(a)), leaf(b)), leaf(d)), leaf(f)),
+       "\(jumped)")
+for place in [PaneMove.Place.beside(a, axis: col, first: true), .band(axis: row, first: true)] {
+    let places = PaneMove.hostPlace(place, of: c, into: pairWithWindow, openers: openers)
+    expect("a place beside a host pane or along a side is told and shown as it is", places.sent == place && places.here == place, "\(places)")
+}
 
 // MARK: What a viewing Mac asks a host
 
