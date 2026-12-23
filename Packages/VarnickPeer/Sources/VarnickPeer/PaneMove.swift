@@ -142,7 +142,7 @@ public enum PaneMove {
         }
         let sent = named.first { hosted($0)?.sameArrangement(as: dropped) == true }
             ?? .beside(listed.panes.contains(opener) ? opener : listed.panes[listed.panes.count - 1], axis: axis, first: first)
-        // Sides only: a divider's share is the host's, and arrives with its listing whichever is shown.
+        // Sides only: shown as made, this Mac sends the host its dividers once the move is there (`arrange`).
         let stays = hosted(sent)?.grafting(openers, from: made).sameArrangement(as: made) == true
         return (sent, stays ? place : sent)
     }
