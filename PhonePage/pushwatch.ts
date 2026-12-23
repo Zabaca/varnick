@@ -1,6 +1,7 @@
 // Watching the host's Claude panes for notices worth a push (option 02 of phone-page-is-only-a-browser-tab). The rules are pushrule.ts's; this is
 // what carries them out against a clock, the host's own `tabs` listing, the presence files and the subscriptions. All of it is behind `PushWorld`,
-// so `bun test` runs it on a fake clock. Nothing here is logged but a device's name, a kind, a status and a time.
+// so `bun test` runs it on a fake clock. Nothing here is logged but a device's name, a kind, a status and a time,
+// and the id of a pane whose Done was dropped for want of a Stop input.
 
 import { isObject, objects } from "./json";
 import type { RelayResult } from "./home";
@@ -50,6 +51,8 @@ export interface PushWorld {
   /** `tabs` asked as the host itself; one ask serves this and the port proxy when both want one. `notBefore` is as `Shared.get` takes it. */
   askTabs(notBefore: number): Promise<RelayResult>;
   turnDates(panes: string[]): Map<string, PaneDates>;
+  /** Whether the pane's saved Stop input is of a conversation the pane has left (`stopOfAnotherConversation`, pushserver.ts). */
+  stopOfAnotherConversation(pane: string): boolean;
   /** Whether a pane folder has appeared since the last call (a pane started that the listing may not have). */
   newPaneFolder(): boolean;
   /** A string that changes when the saved tabs change; "none" where the host gives no file. */
@@ -285,8 +288,12 @@ export class PushWatcher {
         if (pane.turn === "background") this.busy = true;
         const before = this.readings.get(id);
         const written = before !== undefined && before.began > 0 && after.turn > before.began;
-        // A "waiting" with no Stop input beside it ended no turn: a session's start (a restart), /clear or idle_prompt wrote it, or an Esc made it.
-        const stopless = pane.turn === "waiting" && after.stop < after.turn - stopBesideMs;
+        const wasRunning = before?.turn === "working" || before?.turn === "background";
+        // Background work's end writes nothing, and neither does leaving it with /clear or /resume, where the Stop input that listed it is
+        // the conversation left behind: the host reads "waiting" for both.
+        const left = pane.turn === "waiting" && before?.turn === "background" && this.world.stopOfAnotherConversation(id);
+        // A "waiting" with no Stop input of its own ended no turn: a session's start (a restart), /clear or idle_prompt wrote it, or an Esc made it.
+        const stopless = pane.turn === "waiting" && (left || after.stop < after.turn - stopBesideMs);
         // This look can't tell the pane's turn: the file was written while the lookup ran, so the answer's word may be from either side of the
         // write, or a word just written may still be waiting for its Stop input. Left out of `dates`, the pane is asked about at the next tick.
         if ((held !== undefined && held.turn !== after.turn) || (written && stopless && pane.esc !== true && now - after.turn < stopWaitMs)) {
@@ -297,9 +304,13 @@ export class PushWatcher {
         // Written by a turn since the last look, and the same word again or one that ends a turn after a word that wasn't running: a turn ran
         // between the two (a short turn, a look that came late, a dialog answered or a retry after an error), so the pane was working. Without
         // this a turn over before the next ask raises nothing.
-        const between = written && !stopless && (before.turn === pane.turn
-          || ((pane.turn === "waiting" || pane.turn === "failed") && before.turn !== "working" && before.turn !== "background"));
+        const between = written && !stopless && (before.turn === pane.turn || ((pane.turn === "waiting" || pane.turn === "failed") && !wasRunning));
         if (between) this.world.log(`push watch: a turn ran between two looks (${pane.turn}, ${Math.round((after.turn - before.began) / 1000)} s later)`);
+        // Where a Done would have been raised but for the Stop input, once: the reading taken below is of this write.
+        if (stopless && pane.esc !== true && (written || wasRunning)) {
+          const why = left ? "its saved Stop input is another conversation's (/clear or /resume)" : `no Stop input was saved with its "waiting" (a session start, /clear or idle_prompt)`;
+          this.world.log(`push watch: no Done for ${id}: ${why}`);
+        }
         // A standing message folds a Done into itself, and an error or Needs you replaces it; otherwise the turn's decision alone.
         const decided = decide({
           old: between ? "working" : before?.turn ?? null,

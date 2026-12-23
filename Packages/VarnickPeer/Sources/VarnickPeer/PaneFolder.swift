@@ -65,8 +65,9 @@ public enum PaneFolder {
         return (data, saved)
     }
 
-    /// Removed when a pane starts claude again in a running Varnick (a restart): its tasks died with the last run, but a start within
-    /// `staleWindow` of that run's last `Stop` would still read them as this run's.
+    /// Removed when a pane starts claude again in a running Varnick (a restart), and at every start on a headless host: the last run's tasks
+    /// died with it, but a start within `staleWindow` of that run's last `Stop` would still read them as this run's, and the phone's push would
+    /// take the start for that turn's end (`PhonePage/pushwatch.ts`).
     public static func clearStop(for id: UUID) {
         try? FileManager.default.removeItem(at: stopFile(for: id))
     }

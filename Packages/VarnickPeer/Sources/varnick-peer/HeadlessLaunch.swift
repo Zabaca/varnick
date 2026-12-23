@@ -45,6 +45,9 @@ extension HeadlessPeerHost {
             do {
                 try FileManager.default.createDirectory(at: PaneFolder.url(for: uuid), withIntermediateDirectories: true)
                 try? FileManager.default.removeItem(at: PaneFolder.sessionFile(for: uuid))
+                // Every start here is a new claude: the last run's tasks died with it, and its Stop input would be read as this start's. Removed first,
+                // so the new word is never beside it.
+                PaneFolder.clearStop(for: uuid)
                 PaneFolder.writeTurn(ClaudeCommand.firstTurn(resuming: conversation, prompt: prompt), for: uuid)
                 PaneFolder.clearMessage(for: uuid)
                 // Nothing sent to an earlier run of the pane reaches this one, and the old run's channel mark goes.
