@@ -16,7 +16,6 @@ extension AppDelegate {
         Settings.storeSkipPermissionsIfAbsent()
         Settings.storeTextGenerationIfAbsent()
         Settings.storeKeepSessionsOn()
-        Settings.shared.forgetAppsSpeakingByDefault()
         makeModel(atLaunch: true)
         spoken = SpokenRequests(model: model)
         // Claude Code's login shell is read once per launch, off the main thread, so a first request doesn't wait for it. With Hey

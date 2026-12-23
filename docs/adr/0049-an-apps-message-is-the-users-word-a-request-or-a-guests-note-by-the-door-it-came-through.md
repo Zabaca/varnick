@@ -2,6 +2,8 @@
 
 Amends [ADR 0005](0005-custom-apps-are-local-web-servers.md) (apps get no Varnick API: they get this one call) and [ADR 0031](0031-sessions-read-and-act-on-varnick-through-its-own-model-on-the-varnick-server-with-no-grant.md)'s amendment of 2026-11-07 (a message to a session comes from another session: now also from an app). Builds on [ADR 0035](0035-remote-web-and-app-panes-go-through-a-port-proxy-in-each-hosts-phone-page-server.md) (the port proxy admits only the user's own devices and Macs) and [ADR 0048](0048-a-chromium-pane-embeds-zebkit-and-serves-cdp-so-a-session-can-drive-the-page-the-user-sees.md) (the engine runs as helper processes of Varnick). Option 02 of `apps-cant-message-their-session` is the spec, accepted by the user on 2026-11-24 over option 01.
 
+**Superseded in part by [ADR 0063](0063-an-apps-text-from-the-users-own-screens-is-the-users-word-with-no-switch.md), 2026-12-23:** there is no request kind, no Speaks for me and no mark; every app's text from the user's door is the user's word. The door, the call, the delivery and the limits below stand.
+
 A custom app's server can hand Varnick a text for the Claude session its pane was split from. Whose word the text is does not depend on the app or on a header it adds: it depends on the door the text came in by, which Varnick finds out from macOS. This ADR is the one place the rules are written; the other docs and skills point here.
 
 ## Considered options
@@ -63,6 +65,8 @@ The door check rests on one finding, which process macOS reports for a connectio
 - Amended by ADR 0059: Scratch from Varnick's catalog speaks for the user with no switch, so its text from the user's door is the user's word whether or not anything is marked; every other app keeps Speaks for me as written here. Scratch's route also passes a text on as a guest's when the request doesn't say it is the page's own (`Sec-Fetch-Site: same-origin`, or with no such header an `Origin` that is the server's), and keeps its pages to frames of their own origin and the Phone page's; any app's sending route should do the same.
 
 ## Amendment, 2026-12-23: a marked app may name the session
+
+Superseded the same day in what concerns the mark by [ADR 0063](0063-an-apps-text-from-the-users-own-screens-is-the-users-word-with-no-switch.md): every app may name a session. The flag, the script and the version stand.
 
 The user keeps one custom app open, an inbox where their sessions post decisions, and answers there. The app could hand text only to the session beside it, so an answer reached the session that had asked by a watch, as an event, which is never their approval. At their word, their answer in that app now counts as their own word in the session that posted the item.
 

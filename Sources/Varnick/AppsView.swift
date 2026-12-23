@@ -71,7 +71,7 @@ struct AppsSettingsView: View {
                 CatalogAppRow(row: row, note: notes(for: row), busy: busy.contains(row.id),
                               isOn: Binding(get: { row.state == .on }, set: { change(row, to: $0) }))
             }
-            MessengersSection()
+            AppMessagesSection()
             SecretDestinationsSection()
             HStack(spacing: 12) {
                 Text("To make an app of your own, ask Claude in a session to make a custom app.")
@@ -174,46 +174,15 @@ private struct CatalogAppRow: View {
     }
 }
 
-/// Apps that message sessions (option 02 of `apps-cant-message-their-session`): every app that has sent a message on this Mac, each with the one switch that makes what is
-/// typed in it the user's own words. Only this switch sets the mark: no manifest key, request or tool can. Scratch from Varnick's catalog has no row: it speaks for the
-/// user with no switch (ADR 0059), which the section's text says, so the list holds only the other apps and is often empty.
-private struct MessengersSection: View {
-    @ObservedObject private var settings = Settings.shared
-
+/// What an app can send to a session (ADR 0063): words only, with no switch and no list. Messages between sessions, in Settings › Claude, is the one switch.
+private struct AppMessagesSection: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Apps that message sessions").font(.system(size: 13, weight: .medium))
-                Text("What an app that speaks for you sends, from this Mac, your phone or your Macs, arrives as your own words, approvals included, so a session may act on it without asking; Scratch, Varnick's own app, speaks with no switch, to the session beside it alone. Any other app is listed here once it has tried to send, and its text is a request until you turn Speaks for me on, which lets the app, or a session driving its page, speak as you to any session on this Mac, not only the one beside it. Anything through a share link is never yours, and all of it goes to Anthropic with the session (docs/privacy-and-security.md, Anthropic, through Messages between sessions).")
-                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
-            if settings.appsThatMessaged.isEmpty {
-                Text("No other app has tried to send a message yet.")
-                    .font(.system(size: 11.5)).foregroundStyle(.tertiary)
-                    .padding(.horizontal, 14).padding(.bottom, 8)
-            }
-            ForEach(settings.appsThatMessaged.sorted { $0.lastSend > $1.lastSend }) { entry in
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.name).font(.system(size: 13, weight: .medium))
-                        Text("\(entry.whereText). Last tried \(entry.lastSend.formatted(.relative(presentation: .named))).")
-                            .font(.system(size: 11.5)).foregroundStyle(.secondary)
-                        if settings.appsSpeakingForMe.contains(entry.folder), !settings.appsSpeakingToAnySession.contains(entry.folder) {
-                            Text("Marked before an app could name a session, so it speaks for you only to the session beside it: turn this off and on to let it reach any.")
-                                .font(.system(size: 11.5)).foregroundStyle(Color.orange)
-                        }
-                    }
-                    Spacer(minLength: 16)
-                    Toggle("Speaks for me", isOn: Binding(get: { settings.appsSpeakingForMe.contains(entry.folder) },
-                                                          set: { settings.setSpeaksForMe($0, folder: entry.folder) }))
-                        .toggleStyle(.switch).controlSize(.small)
-                    Button("Remove") { settings.forgetMessenger(folder: entry.folder) }
-                        .help("Takes this app off the list, and its mark with it. It is listed again the next time it sends.")
-                }
-                .padding(.horizontal, 14).padding(.vertical, 6)
-            }
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Apps that message sessions").font(.system(size: 13, weight: .medium))
+            Text("With Messages between sessions on (Settings › Claude), what any app sends from this Mac, your phone or your Macs arrives as your own words, approvals included, and the app, or a session driving its page, can send it to any session on this Mac, a cloned project's app too. Turning that switch off stops all of it. Anything through a share link is never yours, and all of it goes to Anthropic with the session (docs/privacy-and-security.md, Anthropic, through Messages between sessions).")
+                .font(.system(size: 11.5)).foregroundStyle(.secondary)
         }
+        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
     }
 }
 

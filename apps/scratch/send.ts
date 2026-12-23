@@ -1,10 +1,11 @@
 // Scratch's Send: the one route Scratch has of its own. A page posts the text a user typed to `/__varnick/send`, and it goes to the Claude session this Scratch was
-// split from, by the command Varnick names in `VARNICK_APP_MESSAGE`. Varnick decides what the text is (the user's word, a request or a guest's note) from the door it
+// split from, by the command Varnick names in `VARNICK_APP_MESSAGE`. Varnick decides what the text is (the user's word or a guest's note) from the door it
 // came in by, never from anything here; this file only refuses what must not reach the command at all, and tells Varnick the connection and the two things it can know
 // about a request that is not this page's own: that it came through Cloudflare, which a share link's tunnel does and its sender can't undo, and that it doesn't say it
-// is this page's (`isPagesOwn`). Scratch from Varnick's catalog speaks for the user with no switch (ADR 0059), so a press on a Scratch page is an approval: the page is
-// also kept out of other sites' frames (`ownFramesOnly`). None of this tells a browser from a program that writes a browser's headers: that is the door's part on this
-// Mac, and nobody's on the user's other devices (ADR 0059, "What this gives up"). The guards apply to any route of any app that sends (the `custom-apps` skill says so).
+// is this page's (`isPagesOwn`). What comes from the user's screens is the user's word, whichever app sends it (ADR 0063), so a press on a Scratch page is an approval:
+// the page is also kept out of other sites' frames (`ownFramesOnly`). None of this tells a browser from a program that writes a browser's headers: that is the door's
+// part on this Mac, and nobody's on the user's other devices (ADR 0059, "What this gives up"). The guards apply to any route of any app that sends (the `custom-apps`
+// skill says so).
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { spawn } from "node:child_process";
 
