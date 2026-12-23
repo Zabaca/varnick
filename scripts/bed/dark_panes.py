@@ -1,6 +1,6 @@
 """The cards a pane shows in place of its terminal, read in the light appearance and the dark one: an app pane with no Bun, a paired Mac's host that
 isn't reachable, a pane that stays on its host, and a session another Mac controls. Every line must be 4.5:1 or more against its ground, measured from
-the screenshot's pixels, and the app pane must say what to install.
+the screenshot's pixels, and the app pane, like Settings › Apps before it, must say what to install.
 
     uv run scripts/bed/scenario.py dark_panes
 
@@ -62,6 +62,7 @@ def turn_scratch_on(bed):
         return next(((x, y) for text, x, y in machine.read(machine.shot("apps")) if text.strip() == "Scratch"), None)
 
     _, y = bed.expect("Try Scratch opens Settings at Scratch's switch", title, timeout=30)
+    bed.expect("Settings says where to get Bun", lambda: machine.find("Install it from bun.sh", label="apps")[0], timeout=10)
     machine.click(1040, y)
     time.sleep(2)
     machine.key("esc")

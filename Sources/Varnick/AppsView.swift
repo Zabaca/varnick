@@ -58,7 +58,7 @@ struct AppsSettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("These apps come from Varnick's catalog: reviewed in its repository and shipped with this release. Turning one on copies it into your custom apps, so it shows in the split picker in every project.")
-                Text("An app runs with your rights, and its panes have Varnick's macOS permissions. Apps need Bun.")
+                Text("An app runs with your rights, and its panes have Varnick's macOS permissions. Apps need Bun. Install it from bun.sh first.")
             }
             .font(.system(size: 11.5)).foregroundStyle(.secondary)
             .padding(.horizontal, 14).padding(.bottom, 6)
