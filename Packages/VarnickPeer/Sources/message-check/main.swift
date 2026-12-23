@@ -1401,12 +1401,75 @@ SentHosts.add(openerMac, pane: markedPane)
 expect("once the mark is written at the open, the host's message is taken", HostMessages.macDecision(paneOpen: true, sentToHost: SentHosts.contains(openerMac, pane: markedPane)) == nil)
 expect("a pane that closed after the open is gone to the host's session", HostMessages.macDecision(paneOpen: false, sentToHost: SentHosts.contains(openerMac, pane: markedPane)) == .gone)
 
-// What an app's page may bring up (ADR 0062): the door first, then the rate, and the command between the app's server and Varnick.
-expect("a click in the app's pane on this Mac brings a session up", AppShow.decide(holder: .engine, rateAllowed: true) == nil)
-expect("the phone or a paired Mac is told it works only on this Mac, whatever the rate", AppShow.decide(holder: .phonePageServer, rateAllowed: false) == .elsewhere)
-expect("a tunnel, a browser outside Varnick, a script or no connection brings nothing up",
-       [AppMessage.Holder.other, .nothingFound, .noConnection].allSatisfy { AppShow.decide(holder: $0, rateAllowed: true) == .notOwnScreen })
-expect("past the rate nothing comes up", AppShow.decide(holder: .engine, rateAllowed: false) == .tooMany)
+// What an app's page may bring up (ADR 0062): the door, then which device the port proxy carried, then the rate; what a viewing Mac checks for itself; and the command
+// between the app's server and Varnick.
+let studio = "aaaaaaaa-0000-4000-8000-0000000000a1"
+expect("a click in the app's pane on this Mac brings a session up", AppShow.route(holder: .engine, rateAllowed: true) == .here)
+expect("a click the proxy carried from a paired Mac comes up on that Mac, never here", AppShow.route(holder: .phonePageServer, caller: .mac(studio), rateAllowed: true) == .onMac(studio))
+expect("the phone or another browser brings nothing up, whatever the rate", AppShow.route(holder: .phonePageServer, caller: .notAPairedMac, rateAllowed: false) == .refused(.elsewhere))
+expect("a connection the proxy has no record of brings nothing up", AppShow.route(holder: .phonePageServer, caller: .unrecorded, rateAllowed: true) == .refused(.unknownDevice))
+expect("a tunnel, a browser outside Varnick, a script or no connection brings nothing up, whatever a record says",
+       [AppMessage.Holder.other, .nothingFound, .noConnection].allSatisfy { AppShow.route(holder: $0, caller: .mac(studio), rateAllowed: true) == .refused(.notOwnScreen) })
+expect("past the rate nothing comes up, here or there", AppShow.route(holder: .engine, rateAllowed: false) == .refused(.tooMany)
+           && AppShow.route(holder: .phonePageServer, caller: .mac(studio), rateAllowed: false) == .refused(.tooMany))
+expect("the phone's words are true for it: they name Varnick and a Mac, and say nothing opened",
+       ["Varnick", "Mac", "phone", "Nothing was opened."].allSatisfy(AppShow.Refusal.elsewhere.message.contains))
+
+let tailnet = [PeerProxyAddress.Node(dnsName: "studio.example.ts.net", addresses: ["100.64.0.2"]), PeerProxyAddress.Node(dnsName: "phone-1.example.ts.net")]
+let pairedMacs = [(id: studio, address: "alex@studio")]
+expect("a recorded name is the paired Mac whose address names that node",
+       AppShow.caller(node: "Studio.example.ts.net", peers: pairedMacs, nodes: tailnet) == .mac(studio))
+expect("a node no paired Mac is at, or no name, is no paired Mac",
+       [AppShow.caller(node: "phone-1.example.ts.net", peers: pairedMacs, nodes: tailnet), AppShow.caller(node: nil, peers: pairedMacs, nodes: tailnet)].allSatisfy { $0 == .notAPairedMac })
+expect("with the tailnet not read no device is told apart, so a Mac is never told it is a phone", AppShow.caller(node: "studio.example.ts.net", peers: pairedMacs, nodes: []) == .unrecorded)
+
+let callersFile = FileManager.default.temporaryDirectory.appendingPathComponent("callers-\(UUID().uuidString).json")
+// The shape the port proxy writes (portproxy.ts), a caller with no name included.
+try? Data(#"{"connections":[{"port":5197,"from":50123,"address":"127.0.0.1","node":"studio.example.ts.net"},{"port":5197,"from":50124,"address":"::1","node":null}]}"#.utf8).write(to: callersFile)
+func recorded(_ port: Int, _ from: Int, _ family: AppMessage.Family) -> PeerProxyCallers.Connection? { PeerProxyCallers.connection(toPort: port, from: from, family: family, in: callersFile) }
+expect("the record of a connection is found by both of its ports and its family", recorded(5197, 50123, .v4)?.node == "studio.example.ts.net" && recorded(5197, 50124, .v6) != nil
+           && recorded(5197, 50124, .v6)?.node == nil)
+expect("another port, another app, the other family or no file is no record", recorded(5197, 50125, .v4) == nil && recorded(5198, 50123, .v4) == nil && recorded(5197, 50123, .v6) == nil
+           && PeerProxyCallers.connection(toPort: 5197, from: 50123, family: .v4, in: callersFile.appendingPathExtension("none")) == nil)
+// A port the system gave out again while the first connection's record still stood: the proxy lists them in the order it made them.
+try? Data(#"{"connections":[{"port":5197,"from":50123,"address":"127.0.0.1","node":"old.example.ts.net"},{"port":5197,"from":50123,"address":"127.0.0.1","node":"new.example.ts.net"}]}"#.utf8).write(to: callersFile)
+expect("a port used again is the newest connection's", recorded(5197, 50123, .v4)?.node == "new.example.ts.net")
+try? FileManager.default.removeItem(at: callersFile)
+
+expect("a viewing Mac checks the app's pane, that it is on screen, the click, then the rate",
+       AppShow.viewerRefusal(appPaneOpen: false, onScreen: false, clicked: false, rateAllowed: false) == .noAppPane
+           && AppShow.viewerRefusal(appPaneOpen: true, onScreen: false, clicked: false, rateAllowed: false) == .offScreen
+           && AppShow.viewerRefusal(appPaneOpen: true, onScreen: true, clicked: false, rateAllowed: false) == .noClick
+           && AppShow.viewerRefusal(appPaneOpen: true, onScreen: true, clicked: true, rateAllowed: false) == .tooMany
+           && AppShow.viewerRefusal(appPaneOpen: true, onScreen: true, clicked: true, rateAllowed: true) == nil)
+var clicks = AppShow.Clicks()
+let clickedPane = UUID(), clickedAt = Date()
+expect("with no click a host's ask moves nothing", !clicks.has(clickedPane, at: clickedAt))
+clicks.note(clickedPane, at: clickedAt)
+expect("a click counts for its own pane for a few seconds, and not before it", clicks.has(clickedPane, at: clickedAt + AppShow.Clicks.window) && !clicks.has(UUID(), at: clickedAt)
+           && !clicks.has(clickedPane, at: clickedAt + AppShow.Clicks.window + 1) && !clicks.has(clickedPane, at: clickedAt - 1))
+clicks.use(clickedPane)
+expect("one click moves the screen once", !clicks.has(clickedPane, at: clickedAt + 1))
+
+func viewerAnswered(_ shown: String?) -> AppShow.Reply {
+    var reply = PeerReply(v: PeerProtocol.version, ok: true)
+    reply.shown = shown
+    return AppShow.answer(of: reply, mac: "Studio")
+}
+expect("the line says it came up only when the viewing Mac says so", AppShow.Shown.allCases.allSatisfy { !viewerAnswered($0.rawValue).isError && viewerAnswered($0.rawValue).text.contains("Studio") }
+           && viewerAnswered(nil).isError && viewerAnswered("opened").isError)
+expect("an older build there is told as one to update", AppShow.failure("Unknown request", mac: "Studio").isError && AppShow.failure("Unknown request", mac: "Studio").text.contains("update it"))
+expect("no answer in time is not told as nothing opened", !AppShow.failure(AppShow.timedOutMessage, mac: "Studio").text.contains("Nothing was opened"))
+var refusedThere = PeerReply(v: PeerProtocol.version, ok: true)
+refusedThere.error = AppShow.ViewerRefusal.noClick.message
+expect("the viewing Mac's own refusal is passed on as it is", AppShow.answer(of: refusedThere, mac: "Studio") == AppShow.Reply(text: AppShow.ViewerRefusal.noClick.message, isError: true))
+expect("any other failure names the Mac", AppShow.failure("Can't reach it", mac: "Studio") == AppShow.Reply(text: "Studio didn't confirm it opened the session: Can't reach it", isError: true))
+expect("each wait is longer than the one inside it", AppShow.viewerWait < AppShow.relayWait && AppShow.relayWait < AppShow.askWait && AppShow.askWait < AppShow.commandWait)
+expect("the request is a listed Mac's, never a device's, and an older build has no such request", PeerProtocol.isMacsOnly(.showSession) && !PeerProtocol.isDeviceOnly(.showSession)
+           && !PeerProtocol.answersAnyVersion(.showSession) && PeerOp.showSession.rawValue == "showSession")
+var showRequest = PeerRequest(.showSession)
+showRequest.show = PeerShowAsk(app: studio, session: studio, conversation: studio, closedTab: studio)
+expect("the ask goes there whole", PeerJSON.decode(PeerRequest.self, from: PeerJSON.line(showRequest))?.show == showRequest.show)
 let showApp = UUID(), showTarget = UUID()
 func appShow(_ arguments: [String], pane: String? = showApp.uuidString, reply: String? = PeerJSON.line(AppShow.Reply(text: "Brought up\nits tab.", isError: false)),
              answering: Bool = true) -> (code: Int32, asked: [String], said: [String]) {

@@ -124,5 +124,6 @@ extension LauncherModel {
         guard let tab = surface.shown, let session = tab.sessions.first(where: { $0.content === view }) else { return }
         tab.focus(session, clicked: true)
         userTook(session)
+        if session.isApp { AppShowAccess.shared.noteClick(session.id) }
     }
 }

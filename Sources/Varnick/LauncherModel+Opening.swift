@@ -98,11 +98,39 @@ extension LauncherModel {
         }
     }
 
-    /// The Claude session of a pane of this Mac, for an app's page (ADR 0062): its tab is shown if it is open, else the closed tab that held the pane is reopened whole,
-    /// else the conversation the pane began with is opened as search opens it.
-    func openSession(ofPane id: UUID) -> FoundOpening {
+    /// Where the session of a pane this Mac knows is, for an app's page (ADR 0062), found without showing anything: its open pane, else the closed tab of this Mac that
+    /// held it, else the search row of the conversation the pane began with.
+    struct PaneHome {
+        var conversation: String
+        var pane: ClaudeSession?
+        var closed: TabRecord?
+        var row: SearchResult?
+        /// False for a pane here that views another machine's session.
+        @MainActor var runsHere: Bool { pane?.record.host == nil }
+    }
+
+    /// Nil for a pane that is no Claude session of the user's (the voice session is none) or one Varnick no longer knows.
+    func paneHome(_ id: UUID) -> PaneHome? {
         if let pane = tabs.lazy.flatMap(\.sessions).first(where: { $0.id == id }) {
-            guard pane.isClaude, !pane.record.isVoice else { return .nothing }
+            guard pane.isClaude, !pane.record.isVoice else { return nil }
+            return PaneHome(conversation: pane.record.conversationID, pane: pane)
+        }
+        func held(_ tab: TabRecord) -> Bool { tab.host == nil && tab.claudeRecords.contains { $0.id == id && !$0.isVoice } }
+        if let closed = completed.first(where: held) ?? ended.first(where: held) ?? allRecent.first(where: held),
+           let record = closed.claudeRecords.first(where: { $0.id == id }) {
+            return PaneHome(conversation: record.conversationID, closed: closed)
+        }
+        // The voice session is no tab of the user's, closed as open.
+        guard !(completed + ended + allRecent).contains(where: { $0.records.contains { $0.id == id && $0.isVoice } }),
+              let row = store.sessionRow(conversation: id.uuidString.lowercased()), row.host == nil else { return nil }
+        return PaneHome(conversation: row.sessionID, row: row)
+    }
+
+    /// The Claude session of a pane of this Mac, for a click in an app's pane here (ADR 0062): its tab is shown if it is open, else the closed tab that held the pane is
+    /// reopened whole, else the conversation the pane began with is opened as search opens it.
+    func openSession(ofPane id: UUID) -> FoundOpening {
+        guard let home = paneHome(id) else { return .nothing }
+        if home.pane != nil {
             showPane(id)
             return .broughtUp
         }
@@ -112,18 +140,14 @@ extension LauncherModel {
             showPane(pane.id)
             return true
         }
-        func held(_ tab: TabRecord) -> Bool { tab.host == nil && tab.claudeRecords.contains { $0.id == id && !$0.isVoice } }
-        guard let closed = completed.first(where: held) ?? ended.first(where: held) ?? allRecent.first(where: held) else {
-            // The voice session is no tab of the user's, closed as open.
-            guard !(completed + ended + allRecent).contains(where: { $0.records.contains { $0.id == id && $0.isVoice } }),
-                  let row = store.sessionRow(conversation: id.uuidString.lowercased()), row.host == nil else { return .nothing }
+        if let row = home.row {
             let how = openMatch(groupedByTab([row]).first { $0.isSession } ?? row)
             // A pane closed on its own is no longer in its tab, open or closed since: search would show that tab, and the user asked for the session.
             if how == .broughtUp || how == .reopened, !shown(row.sessionID) { return resumeSession(row) }
             return how
         }
-        let conversation = closed.claudeRecords.first { $0.id == id }?.conversationID
-        if shown(conversation) { return .broughtUp }
+        guard let closed = home.closed else { return .nothing }
+        if shown(home.conversation) { return .broughtUp }
         if completed.contains(where: { $0.id == closed.id }) {
             openCompleted(closed.id)
         } else if ended.contains(where: { $0.id == closed.id }) {
@@ -131,7 +155,98 @@ extension LauncherModel {
         } else {
             openRecent(closed)
         }
-        return shown(conversation) ? .reopened : .nothing
+        return shown(home.conversation) ? .reopened : .nothing
+    }
+
+    enum HostShow {
+        case shown(AppShow.Shown)
+        /// Not on screen, or not known to be: the line for the page.
+        case not(String)
+    }
+
+    /// Brings up here a session of a paired Mac that its app's page asked for with a click made on this Mac (ADR 0062's amendment; the checks are
+    /// `AppShowAccess`'s). Only that Mac's sessions, as its tab on the board opens: a pane here, else its open tab, else the closed tab that held it, which that
+    /// Mac reopens, else its conversation resumed as search resumes it. A conversation with a pane here or open there is never resumed again. It answers within
+    /// `AppShow.viewerWait`, and says it came up only when it did.
+    func showSession(_ ask: PeerShowAsk, of host: String) async -> HostShow {
+        guard let peer = PeerManager.shared.peers.first(where: { Zmx.sameID($0.id, host) }) else { return .not("That Mac isn't paired with this one. Nothing was opened.") }
+        let deadline = Date().addingTimeInterval(AppShow.viewerWait)
+        let conversation = ask.conversation.lowercased()
+        func isWanted(_ id: String, _ on: String) -> Bool { Zmx.sameID(id, ask.session) || on.lowercased() == conversation }
+        func here() -> ClaudeSession? {
+            tabs.lazy.flatMap(\.claudeSessions).first { pane in
+                pane.record.host.map { Zmx.sameID($0, peer.id) } == true && isWanted(pane.id.uuidString, pane.record.conversationID)
+            }
+        }
+        // Shows the pane that is here for it, nil when none is. A pane can stand on a card for a session its Mac couldn't resume, or is still
+        // resuming: that one is shown and not called brought up.
+        func bringUp(_ shown: AppShow.Shown) async -> HostShow? {
+            guard let first = here() else { return nil }
+            showPane(first.id)
+            while let pane = here() {
+                switch pane.away {
+                case .resumeFailed(let why): return .not("Its tab is on screen here, but \(peer.name) couldn't resume the session: \(why)")
+                case .resuming:
+                    if Date() > deadline { return .not("Its tab is on screen here, but \(peer.name) hasn't resumed the session yet.") }
+                    try? await Task.sleep(for: .milliseconds(100))
+                default: return .shown(shown)
+                }
+            }
+            return .not("The session was closed here before it came up.")
+        }
+        if let done = await bringUp(.up) { return done }
+
+        let sentAt = Date()
+        guard let found = await PeerManager.shared.tabs(on: peer.id, timeout: 6) else {
+            return .not("Varnick on this Mac couldn't read the tabs of \(peer.name). Nothing was opened.")
+        }
+        updatePeerTabs(found, for: peer.id, sentAt: sentAt)
+        if let done = await bringUp(.up) { return done }
+        if let listing = found.first(where: { tab in tab.panes.contains { $0.kind == .claude && isWanted($0.id, $0.conversation ?? $0.id) } }) {
+            openHostTab(listing, on: peer)
+            return await bringUp(.up) ?? .not("Its tab is open on \(peer.name), but the session couldn't be shown here.")
+        }
+
+        if let id = ask.closedTab.flatMap(UUID.init(uuidString:)) {
+            let askedAt = Date()
+            takeInPeerRecent(await PeerManager.shared.recentTabs(on: peer.id, timeout: 4), from: peer.id, sentAt: askedAt)
+            func theirs(_ tab: TabRecord) -> Bool { tab.id == id && tab.host.map { Zmx.sameID($0, peer.id) } == true }
+            var reopening = true
+            if completed.contains(where: theirs) {
+                openCompleted(id)
+            } else if ended.contains(where: theirs) {
+                openEnded(id)
+            } else if let closed = allRecent.first(where: theirs) {
+                openRecent(closed)
+            } else {
+                reopening = false
+            }
+            while reopening {
+                if let done = await bringUp(.reopened) { return done }
+                if case .failed(let why) = hostAsk[id] { return .not(why) }
+                if hostAsk[id] == nil {
+                    return .not(tabs.contains { $0.id == id } ? "Its tab was reopened, but the session isn't in it." : "Its tab couldn't be reopened on \(peer.name). Nothing was opened.")
+                }
+                if Date() > deadline { return .not("Reopening it is taking longer than usual: it may still come up here.") }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+
+        guard let row = store.sessionRow(conversation: conversation), row.host.map({ Zmx.sameID($0, peer.id) }) == true else {
+            return .not("Varnick on this Mac has no record of that session yet. Open it on \(peer.name), or try again in a minute. Nothing was opened.")
+        }
+        resumeOnPeer(conversation: row.sessionID, on: peer.id, folder: row.url, title: row.title, agent: store.agent(ofSession: row.sessionID, host: peer.id))
+        while let pane = here() {
+            // The pane asks the host as it shows, and drops the mark once the host has answered.
+            if !pane.resumesOnPeer {
+                if case .resumeFailed(let why) = pane.away { return .not("A tab opened here, but \(peer.name) couldn't resume the session: \(why)") }
+                showPane(pane.id)
+                return .shown(.resumed)
+            }
+            if Date() > deadline { return .not("A tab opened here, but \(peer.name) hasn't resumed the session yet.") }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return .not("The session couldn't be opened here.")
     }
 
     /// The tab that holds a match: shown if it is open here, opened as a paired Mac's if it is open there, else reopened from Completed,

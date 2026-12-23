@@ -56,6 +56,42 @@ public struct PeerProxyStatus: Codable, Equatable, Sendable {
     public static let unseenNote = "The Phone page server hasn't looked at this pane yet."
 }
 
+/// What the port proxy records while it forwards a request that changes something to a custom app's server (`proxy-callers.json` in `SupportFolder`, ADR 0062's amendment):
+/// the connection the server sees it on, and the caller's tailnet name from `tailscale whois`. The proxy opens that connection itself and writes the record before any of
+/// the request goes through, so nothing an app or a page sends is in it.
+public struct PeerProxyCallers: Codable, Equatable, Sendable {
+    public struct Connection: Codable, Equatable, Sendable {
+        /// The app's port, and the near port and address of the connection to it.
+        public var port: Int
+        public var from: Int
+        public var address: String
+        /// Nil when whois gave the caller no name.
+        public var node: String?
+
+        public init(port: Int, from: Int, address: String, node: String?) {
+            self.port = port
+            self.from = from
+            self.address = address
+            self.node = node
+        }
+    }
+
+    public var connections: [Connection]
+
+    public init(connections: [Connection]) {
+        self.connections = connections
+    }
+
+    public static var file: URL { SupportFolder.url.appendingPathComponent("proxy-callers.json") }
+
+    /// The record of the connection from `from` to `port` over `family`, or nil when the proxy has none, or the file can't be read. The newest of them:
+    /// a port can be given out again while an older record of it still stands, and the proxy lists them in the order it made them.
+    public static func connection(toPort port: Int, from: Int, family: AppMessage.Family, in file: URL = file) -> Connection? {
+        guard let data = try? Data(contentsOf: file), let record = try? JSONDecoder().decode(PeerProxyCallers.self, from: data) else { return nil }
+        return record.connections.last { $0.port == port && $0.from == from && ($0.address == "::1") == (family == .v6) }
+    }
+}
+
 public extension PeerPane {
     /// Whether this is a web or app pane at an address only its host can reach: the ones the proxy is for. A page at an outside address loads
     /// from where it is, and one with no address yet has nothing to proxy.

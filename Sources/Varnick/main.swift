@@ -50,9 +50,9 @@ if CommandLine.arguments.contains("--app-secret") {
 }
 
 // `$VARNICK_APP_SHOW --app-show --session <pane id> --port <n> --address <a>` is the call an app's server makes when the user clicks a session's name on its page (ADR 0062;
-// `AppShow`): the running Varnick brings up that session's tab. Like `--mcp` it runs before anything of the app starts. Exit 0: brought up; 1: refused; 2: Varnick isn't answering.
+// `AppShow`): the running Varnick brings up that session's tab, or asks the paired Mac the click was made on to. Like `--mcp` it runs before anything of the app starts. Exit 0: brought up; 1: refused or not confirmed; 2: Varnick isn't answering.
 if CommandLine.arguments.contains("--app-show") {
-    exit(AppShow.command(arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment, ask: { PeerSocket.request($0, timeout: 5) },
+    exit(AppShow.command(arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment, ask: { PeerSocket.request($0, timeout: AppShow.commandWait) },
                          isAnswering: PeerSocket.isAnswering, write: { print($0) }))
 }
 

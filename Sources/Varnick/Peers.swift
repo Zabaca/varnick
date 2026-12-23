@@ -167,12 +167,22 @@ final class TailnetNodes {
         guard !reading, Date().timeIntervalSince(readAt) > 60 else { return }
         reading = true
         Task {
-            let outcome = await Tailscale.status()
+            await read()
             reading = false
-            readAt = Date()
-            if case .ok(let status) = outcome {
-                nodes = status.nodes.map { PeerProxyAddress.Node(dnsName: $0.dnsName, addresses: $0.addresses) }
-            }
+        }
+    }
+
+    /// The nodes for a caller that can't use them unread: read now when the last read is stale or gave none.
+    func current() async -> [PeerProxyAddress.Node] {
+        if nodes.isEmpty || Date().timeIntervalSince(readAt) > 60 { await read() }
+        return nodes
+    }
+
+    private func read() async {
+        let outcome = await Tailscale.status()
+        readAt = Date()
+        if case .ok(let status) = outcome {
+            nodes = status.nodes.map { PeerProxyAddress.Node(dnsName: $0.dnsName, addresses: $0.addresses) }
         }
     }
 }
@@ -254,7 +264,7 @@ enum PeerClient {
         }
     }
 
-    static let timedOutMessage = "Didn't answer in time"
+    static let timedOutMessage = AppShow.timedOutMessage
 
     static func failure(_ result: ProcessResult) -> String {
         if result.cancelled { return "Cancelled" }
@@ -760,10 +770,10 @@ final class PeerManager: ObservableObject {
     }
 
     /// The closed tabs a peer's Recent holds, nil when it couldn't be asked.
-    func recentTabs(on id: String) async -> [PeerRecentTab]? {
+    func recentTabs(on id: String, timeout: TimeInterval = 15) async -> [PeerRecentTab]? {
         var request = PeerRequest(.recent)
         request.by = PeerIdentity.id
-        guard case .success(let reply) = await send(request, to: id) else { return nil }
+        guard case .success(let reply) = await send(request, to: id, timeout: timeout) else { return nil }
         return reply.recent ?? []
     }
 
@@ -1141,6 +1151,13 @@ final class PeerManager: ObservableObject {
             }
             guard let model else { return starting }
             return PeerJSON.line(await model.hostOpenTab(request, by: by))
+        case .showSession:
+            // A click made on this Mac in the pane of a paired Mac's app (ADR 0062's amendment): for a Mac in the list alone; a device is refused here and in the relay.
+            guard let by = request.by, UUID(uuidString: by) != nil, peers.contains(where: { Zmx.sameID($0.id, by) }) else {
+                return PeerJSON.line(PeerReply.unlisted("\(PeerIdentity.name ?? "That Mac") doesn't list the Mac that asked"))
+            }
+            guard let model else { return starting }
+            return PeerJSON.line(await AppShowAccess.shared.answer(request, from: by, model: model))
         case .start, .resume, .end, .arrange, .movePane, .reopen, .restartPane, .done:
             guard let model else { return starting }
             // These change what runs here, so only for a Mac in the list, or a device (read from the file the relay reads, so a hand edit

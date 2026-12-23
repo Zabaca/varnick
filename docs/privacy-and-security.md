@@ -528,10 +528,17 @@ review, not a restriction. A project's `.varnick/custom-apps/` is read from any 
 cloned repository's apps appear in the picker, and picking one runs its code. An app can also send text to the
 session it was opened beside, as you or not, depending on the door and on whether it speaks for you (Scratch from the
 catalog does with no switch; any other app once you marked it **Speaks for me** in Settings › Apps; see Anthropic,
-through Messages between sessions, above). From its own pane on this Mac, and from nowhere else, an app's page can also
-bring up a Claude session of yours by its pane, at most ten a minute: that switches Space, moves the keyboard there and
-reopens a closed tab, which resumes its session on your plan. It is meant for your click, but a page's own script can do
-it too. The page is told only whether a tab came up. Nothing else of Varnick is open to an app.
+through Messages between sessions, above). From its own pane on this Mac, or on a paired Mac showing that pane, and
+from nowhere else (never from your phone or another browser), an app's page can also bring up a Claude session of yours
+by its pane, at most ten a minute: that switches Space, moves the keyboard there and reopens a closed tab, which resumes
+its session on your plan. It comes up for the screen the request came from: a paired Mac's never brings a window forward
+or takes the keyboard here, though a tab it has this Mac reopen or resume shows in a window that had none. On this Mac it
+is meant for your click, but a page's own script can do it too. A paired Mac decides for itself: it acts only with the pane on its
+screen and within ten seconds of your mouse click in it, once a click, and a session it resumes starts with that Mac's
+Skip permissions setting. To tell which Mac clicked, the Phone page server, as it forwards a request that changes
+something to an app, writes the caller's tailnet name and that connection's two port numbers to `proxy-callers.json` in
+Varnick's support folder, readable by your account alone, and removes it once the request is answered. The page is told
+only whether a tab came up, and on which Mac. Nothing else of Varnick is open to an app.
 
 ### Secret fields in Scratch
 

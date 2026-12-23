@@ -95,7 +95,7 @@ extension LauncherModel {
     /// on a paired Mac is found.
     func refreshPeerRecentForBoard() { refreshPeerRecent(minInterval: Self.peerFollowInterval) }
 
-    private func takeInPeerRecent(_ found: [PeerRecentTab]?, from id: String, sentAt: Date) {
+    func takeInPeerRecent(_ found: [PeerRecentTab]?, from id: String, sentAt: Date) {
         guard let found else { return }
         peerRecentSentAt[id] = sentAt
         if found != peerRecent[id] {
