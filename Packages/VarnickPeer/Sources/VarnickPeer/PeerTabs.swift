@@ -92,6 +92,36 @@ public struct PeerLayout: Codable, Equatable, Sendable {
         return layout
     }
 
+    /// This layout, a host's, with the panes in `local` (a viewing Mac's own, which no listing names) put in from `current`, the tab as it is on that Mac. Each split of `current` with one side all
+    /// local goes around the largest part of this layout that holds the same other panes as its other side, with its axis, order and share. Where the host has put those apart it goes around the
+    /// nearest of them, and with none of them left around the last pane.
+    public func grafting(_ local: Set<String>, from current: PeerLayout) -> PeerLayout {
+        guard let parts = current.parts, parts.count == 2, let axis = current.axis, let fraction = current.fraction else { return self }
+        let others = parts.map { $0.panes.filter { !local.contains($0) } }
+        // The splits inside come first, so one around them finds them together.
+        var result = self
+        for (part, kept) in zip(parts, others) where !kept.isEmpty { result = result.grafting(local, from: part) }
+        guard others[0].isEmpty != others[1].isEmpty else { return result }
+        let first = others[0].isEmpty
+        let carried = parts[first ? 0 : 1], beside = others[first ? 1 : 0].filter(result.panes.contains)
+        func around(_ there: PeerLayout) -> PeerLayout { .split(axis: axis, fraction: fraction, first ? carried : there, first ? there : carried) }
+        if let wrapped = result.wrapping(Set(beside), ignoring: local, with: around) { return wrapped }
+        guard let nearest = (first ? beside.first : beside.last) ?? result.panes.last(where: { !local.contains($0) }) else { return result }
+        return result.replacing(nearest, with: around)
+    }
+
+    /// The outermost part whose panes other than `local` are exactly `others`, replaced by `make` of it; nil when no part is.
+    private func wrapping(_ others: Set<String>, ignoring local: Set<String>, with make: (PeerLayout) -> PeerLayout) -> PeerLayout? {
+        if !others.isEmpty, Set(panes).subtracting(local) == others { return make(self) }
+        for (index, part) in (parts ?? []).enumerated() {
+            guard let wrapped = part.wrapping(others, ignoring: local, with: make) else { continue }
+            var whole = self
+            whole.parts?[index] = wrapped
+            return whole
+        }
+        return nil
+    }
+
     /// The layout with `new` split off `target` along `axis`, `new` second and the two sharing the space equally. Nil when `target` isn't in it.
     public func splitting(_ target: String, adding new: String, axis: String) -> PeerLayout? {
         if let pane {

@@ -235,6 +235,41 @@ expect("a tab that gives its only pane to a tab not open here and takes one stay
        PaneMove.hostEmptied(open: [(tab: "T1", panes: [a], others: 0), (tab: "T2", panes: [c], others: 0)], moves: toUnopenedSwap) == ["T2"])
 expect("a tab no move leaves is never emptied", PaneMove.hostEmptied(open: [(tab: "T2", panes: [], others: 0)], moves: oneWay).isEmpty)
 
+// MARK: A viewing Mac's own panes in a host's layout
+
+// a, b and c are the host's; d and e are windows pages opened on the viewing Mac.
+let mine: Set<String> = [d, e]
+/// What the viewing Mac sends the host, and what it rebuilds from the host's `listed` layout.
+func sent(_ current: Layout) -> Layout? { current.pruned(keeping: Set(current.panes).subtracting(mine)) }
+func rebuilt(_ listed: Layout, _ current: Layout) -> Layout { listed.grafting(mine, from: current) }
+
+let opened = split(row, 0.7, split(row, 0.4, leaf(a), leaf(d)), leaf(b))
+expect("a page's window is left out of what is sent, and the host's split keeps its share", sent(opened) == split(row, 0.7, leaf(a), leaf(b)), "\(String(describing: sent(opened)))")
+expect("so a listing without it is no change of shape", sent(opened).map { $0.sameShape(as: split(row, 0.7, leaf(a), leaf(b))) } == true)
+expect("a rebuild from the same layout puts it back where it was, its divider kept", rebuilt(sent(opened)!, opened) == opened, "\(rebuilt(sent(opened)!, opened))")
+let added = rebuilt(split(row, 0.7, leaf(a), split(col, 0.5, leaf(b), leaf(c))), opened)
+expect("a pane the host adds elsewhere leaves it beside its opener", added == split(row, 0.7, split(row, 0.4, leaf(a), leaf(d)), split(col, 0.5, leaf(b), leaf(c))), "\(added)")
+let splitOpener = rebuilt(split(row, 0.7, split(col, 0.5, leaf(a), leaf(c)), leaf(b)), opened)
+expect("a split of its opener leaves it beside the opener, not beside the new pane", splitOpener == split(row, 0.7, split(col, 0.5, split(row, 0.4, leaf(a), leaf(d)), leaf(c)), leaf(b)), "\(splitOpener)")
+let movedAcross = rebuilt(split(row, 0.5, leaf(b), leaf(a)), opened)
+expect("it follows its opener where the host moves it", movedAcross == split(row, 0.5, leaf(b), split(row, 0.4, leaf(a), leaf(d))), "\(movedAcross)")
+let openerGone = rebuilt(split(col, 0.6, leaf(b), leaf(c)), opened)
+expect("with its opener gone it goes beside the last pane", openerGone == split(col, 0.6, leaf(b), split(row, 0.4, leaf(c), leaf(d))), "\(openerGone)")
+let chain = split(row, 0.5, split(col, 0.3, leaf(a), split(row, 0.6, leaf(d), leaf(e))), leaf(b))
+expect("a window opened by a window stays with it", rebuilt(sent(chain)!, chain) == chain, "\(rebuilt(sent(chain)!, chain))")
+let twice = split(row, 0.5, split(col, 0.3, split(row, 0.6, leaf(a), leaf(d)), leaf(e)), leaf(b))
+expect("two around one pane come back in their places", rebuilt(sent(twice)!, twice) == twice, "\(rebuilt(sent(twice)!, twice))")
+let ahead = split(col, 0.25, leaf(d), split(row, 0.5, leaf(a), leaf(b)))
+expect("one put first along a side of the tab stays there", rebuilt(sent(ahead)!, ahead) == ahead, "\(rebuilt(sent(ahead)!, ahead))")
+let wider = rebuilt(split(row, 0.5, split(row, 0.5, leaf(a), leaf(b)), leaf(c)), ahead)
+expect("and around the panes it was along when the host adds one", wider == split(row, 0.5, split(col, 0.25, leaf(d), split(row, 0.5, leaf(a), leaf(b))), leaf(c)), "\(wider)")
+let apart = rebuilt(split(row, 0.5, split(row, 0.5, leaf(a), leaf(c)), leaf(b)), ahead)
+expect("panes the host has put apart: it goes beside the nearest", apart.panes.filter { $0 == d }.count == 1 && apart.isWellFormed && sent(apart) == split(row, 0.5, split(row, 0.5, leaf(a), leaf(c)), leaf(b)), "\(apart)")
+expect("with none of this Mac's own panes the host's layout is as it listed it", split(row, 0.5, leaf(b), leaf(c)).grafting([], from: pair) == split(row, 0.5, leaf(b), leaf(c)))
+for result in [added, splitOpener, movedAcross, openerGone, wider, apart] {
+    expect("every rebuilt layout is well formed, each pane once", result.isWellFormed && Set(result.panes).count == result.panes.count, "\(result)")
+}
+
 // MARK: What a viewing Mac asks a host
 
 let hostTab = "11111111-0000-0000-0000-000000000001"
