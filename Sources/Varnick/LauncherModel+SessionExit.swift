@@ -124,10 +124,10 @@ extension LauncherModel {
         // (`searchTarget`). Not while a card is asked or from a window the person isn't in.
         if place(lastPane: true) == .prompt, home.window?.isKeyWindow == true, isInCurrentSpace(home), !cardIsUp {
             openSearchOverlay(over: home)
-            // On the prompt the line stays until something else takes its place, so the shell's answer changes it only while it still shows.
+            // The prompt goes in first: an edit of the field takes the line away. So the shell's answer changes the line only while it still shows.
+            query = prompt
             sayQuickExit(of: session, code: code, show: { [weak self] in self?.claudeError = $0 },
                          followsAnswer: { [weak self] first in self?.claudeError == first })
-            query = prompt
             focusSearchField()
             return
         }

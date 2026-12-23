@@ -7,7 +7,12 @@ import SwiftUI
 final class LauncherModel: ObservableObject {
     enum SemanticStatus { case off, pending, ok, failed }
 
-    @Published var query = "" { didSet { runSearch() } }
+    @Published var query = "" {
+        didSet {
+            if query != oldValue { dropErrorOfTheLastQuery() }
+            runSearch()
+        }
+    }
 
     /// Session matches first, then page matches.
     @Published var results: [SearchResult] = []
@@ -243,8 +248,8 @@ final class LauncherModel: ObservableObject {
 
     @Published var promptError: PromptError?
 
-    /// Shown on the prompt line when the last session died right after starting, or a start was refused. A plain
-    /// write belongs to no peer; `setClaudeError(_:from:)` ties one to a peer, so it goes when the prompt
+    /// Shown on the prompt line when the last session died right after starting, or a start was refused. An edit of
+    /// the field takes it away (`dropErrorOfTheLastQuery`). A plain write belongs to no peer; `setClaudeError(_:from:)` ties one to a peer, so it goes when the prompt
     /// stops naming that peer (`runSearch`) and a plain write can never leave a peer's tag behind.
     var claudeError: String? {
         get { promptError?.message }
@@ -257,6 +262,13 @@ final class LauncherModel: ObservableObject {
 
     func setClaudeError(_ message: String, from peer: Peer) {
         promptError = PromptError(message: message, peer: peer.id)
+    }
+
+    /// A refusal or a failed start is about what the field held then, so it must not stay over what is there now. Two stay: a peer's, which goes with
+    /// the peer's name (`runSearch`), and the "wasn't found" line, which is about this Mac and true whatever is typed.
+    private func dropErrorOfTheLastQuery() {
+        guard let error = promptError, error.peer == nil, error.message != ClaudeCodeState.notFoundLine else { return }
+        promptError = nil
     }
 
     /// Agents for `@name` in the folder the session would start in, read from disk each
