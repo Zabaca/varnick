@@ -157,6 +157,8 @@ class Machine:
             return all(self.find("Finder", "Help", label="desktop"))
 
         wait_for("the menu bar", menu_bar, 120, every=3, error=BedError)
+        # `open -a Finder` brings a window with it.
+        self.key("alt-w")
 
     def screen(self):
         if not self.client:
@@ -188,13 +190,14 @@ class Machine:
 
     def click(self, x, y):
         screen = self.screen()
-        # A click where the pointer already rests is not taken as one: move away and back.
-        screen.mouseMove(x - 7, y)
-        time.sleep(0.2)
         screen.mouseMove(x, y)
         time.sleep(0.2)
         screen.mousePress(1)
         time.sleep(0.3)
+        # Parked out of the way: a pointer resting on a button hides its word from `read`, and a click where the pointer already rests is not
+        # taken as one. A menu just opened stays open.
+        screen.mouseMove(1436, 450)
+        time.sleep(0.2)
 
     def shot(self, label="shot"):
         self.shots += 1
@@ -208,7 +211,10 @@ class Machine:
         for line in run([str(ocr_tool()), str(path)]).stdout.splitlines():
             box, text = line.split("\t", 1)
             x, y, w, h = map(int, box.split())
-            lines.append((text, x + w // 2, y + h // 2))
+            x, y = x + w // 2, y + h // 2
+            # The reader's quarters read a line again, sometimes only a part of it.
+            if not any(abs(y - b) <= 6 and abs(x - a) <= 200 and text in seen for seen, a, b in lines):
+                lines.append((text, x, y))
         return lines
 
     def find(self, *wanted, label="find"):
