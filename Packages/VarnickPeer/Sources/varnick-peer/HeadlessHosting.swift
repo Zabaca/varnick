@@ -42,6 +42,7 @@ extension HeadlessPeerHost {
         case .hostChecklist: return .reply(hostChecklist(request))
         case .collectMessages: return .reply(collectMessages(request, by: by))
         case .openTab: return .reply(openTab(request, by: by))
+        case .showSession: return .reply(.failure("\(name) is a headless host: it shows no sessions"))
         case .messageAsk: return .reply(.failure("\(name) is a headless host: it can't be asked to join. Its checklist is on a Mac, in Settings › Claude"))
         default: return .reply(.failure("The request isn't one a host answers"))
         }

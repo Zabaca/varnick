@@ -68,6 +68,15 @@ export function aimOf(pane: Json): PaneAim | null {
 
 export const aimsOf = (tabs: unknown): PaneAim[] => objects(tabs).flatMap((tab) => objects(tab.panes).flatMap((pane) => aimOf(pane) ?? []));
 
+/** The ports of the custom apps among the listed panes: the ones whose servers can ask Varnick which device a click came from (ADR 0062). */
+export const appPortsOf = (tabs: unknown): Set<number> => new Set(objects(tabs).flatMap((tab) => objects(tab.panes).flatMap((pane) => {
+  const aim = pane.kind === "app" ? aimOf(pane) : null;
+  return aim && aim.port !== null ? [aim.port] : [];
+})));
+
+/** Whether a request of this method can carry a click that does something, so the proxy opens a connection of its own for it that it can name. */
+export const changesSomething = (method: string): boolean => method !== "GET" && method !== "HEAD" && method !== "OPTIONS";
+
 /** What the proxy looked at to decide a port. */
 export interface PortFacts {
   /** The ports it never opens: the page's own. */

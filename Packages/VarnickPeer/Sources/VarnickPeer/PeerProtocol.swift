@@ -16,9 +16,9 @@ public enum PeerProtocol {
     public static func answersAnyVersion(_ op: PeerOp) -> Bool { op == .upgrade || op == .restart }
 
     /// The requests a listed device is refused, whatever else it may ask: the search sync's `rows` and `pages`, `transcripts`, `arrange`, the five automation requests a Mac
-    /// sends a headless host, `openTab` (option 07 of `sessions-cant-start-sessions-in-other-projects`: a device does not start sessions this way), `movePane` (a device does not rearrange a host's panes), and the two frozen maintenance requests (ADR 0011). Every other request is a device's to send, and `PeerRelay` lets it.
+    /// sends a headless host, `openTab` (option 07 of `sessions-cant-start-sessions-in-other-projects`: a device does not start sessions this way), `movePane` (a device does not rearrange a host's panes), `showSession` (a device moves no Mac's screen), and the two frozen maintenance requests (ADR 0011). Every other request is a device's to send, and `PeerRelay` lets it.
     public static func isMacsOnly(_ op: PeerOp) -> Bool {
-        op == .rows || op == .pages || op == .transcripts || op == .arrange || op == .openTab || op == .movePane || isAutomationRequest(op) || isMessageRequest(op) || isHostMessageRequest(op) || answersAnyVersion(op)
+        op == .rows || op == .pages || op == .transcripts || op == .arrange || op == .openTab || op == .movePane || op == .showSession || isAutomationRequest(op) || isMessageRequest(op) || isHostMessageRequest(op) || answersAnyVersion(op)
     }
 
     /// The two requests of messages to a headless host (option 07 of `sessions-cant-reach-each-other-reliably`, no protocol bump), for a listed Mac only: the host's
@@ -107,6 +107,24 @@ public struct PresenceFile: Codable, Equatable, Sendable {
                                   at: Int(now.timeIntervalSince1970))
         guard let data = try? JSONEncoder().encode(record) else { return false }
         return (try? OwnerOnlyFile.replace(folder.appendingPathComponent("\(id.lowercased()).json"), with: data)) != nil
+    }
+}
+
+/// What a host asks of the paired Mac a click was made on (`showSession`, ADR 0062's amendment): ids of the host's own, never words.
+public struct PeerShowAsk: Codable, Equatable, Sendable {
+    /// The app pane the click was in: a pane of the host's tab, which the viewing Mac holds under the same id.
+    public var app: String
+    /// The pane asked for, and the conversation it is on (was on, when closed).
+    public var session: String
+    public var conversation: String
+    /// The host's closed tab that held the pane, when it is closed with its tab.
+    public var closedTab: String?
+
+    public init(app: String, session: String, conversation: String, closedTab: String? = nil) {
+        self.app = app
+        self.session = session
+        self.conversation = conversation
+        self.closedTab = closedTab
     }
 }
 
@@ -226,6 +244,10 @@ public enum PeerOp: String, Codable, Sendable, CaseIterable {
     /// A pane of a tab of the host moves to another tab of the host, or into a tab of its own (`tab`, `pane`, `move`; option 01 of `panes-cant-leave-their-tab`, slice 3, no protocol bump): the machine
     /// in control of both tabs asks, and the host makes the move as its own user's would (`PaneMove`). For a listed Mac only, never a device; a build that does not know it answers "Unknown request".
     case movePane
+    /// A click in the pane of a host's custom app, shown on the receiving Mac through the host's port proxy, asks for a session (`PeerRequest.show`; ADR 0062's amendment, no protocol bump):
+    /// the Mac brings the session up in its own Varnick, after its own checks. The host asks only the Mac its port proxy found the click's connection to be. For a listed Mac
+    /// only, never a device; a build that does not know it answers "Unknown request".
+    case showSession
 }
 
 /// What kind of machine answers an `upgrade`.
@@ -872,6 +894,8 @@ public struct PeerRequest: Codable, Sendable {
     /// Done: refuse unless every running pane of the tab names the asker and no Claude session in it is mid-turn (option 07 of `sessions-cant-start-sessions-in-other-projects`),
     /// which a session's `tab_done` on a tab hosted elsewhere sets. Nil or false is the Done of ADR 0045, which a host carries out without asking.
     public var unlessBusy: Bool?
+    /// ShowSession: the app pane the click was in and the session asked for, on the asking host.
+    public var show: PeerShowAsk?
 
     public init(_ op: PeerOp) {
         v = PeerProtocol.version
@@ -971,6 +995,9 @@ public struct PeerReply: Codable, Sendable {
 
     /// OpenTab: the opened project's folder name, for the opener's answer.
     public var project: String?
+
+    /// ShowSession: what the Mac did to bring the session up (`AppShow.Shown`'s word). Absent from a refusal; a reply with none is not taken as done.
+    public var shown: String?
 
     /// Set when the receiving Mac doesn't list the sender as a peer, so the sender stops asking it for
     /// anything (its prompts above all) until it is added again.

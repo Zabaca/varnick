@@ -27,6 +27,11 @@ const openssl = Bun.spawnSync(["openssl", "version"]).exitCode === 0;
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const clean of cleanups.splice(0).reverse()) await clean(); });
 
+/** The proxy's record of who is on which connection, empty when it has written none. */
+const callers = (folder: string): { port: number; from: number; address: string; node: string | null }[] => {
+  try { return JSON.parse(readFileSync(join(folder, "proxy-callers.json"), "utf8")).connections; } catch { return []; }
+};
+
 interface Rig { dir: string; port: number; proxy: PortProxy; status: () => ProxyStatus; tabs: { value: Record<string, unknown> }; backend: Bun.Server<unknown>; logs: string[]; world: ProxyWorld; url: (path: string) => string; host: string }
 
 /** A server on 127.0.0.1 that echoes what it was asked, a proxy on ::1 in front of it, and a tabs answer naming its port. */
@@ -44,6 +49,8 @@ async function rig(change: {
         const wanted = (request.headers.get("sec-websocket-protocol") ?? "").split(",")[0].trim();
         return server.upgrade(request, wanted ? { headers: { "sec-websocket-protocol": wanted } } : undefined) ? undefined : new Response("no", { status: 400 });
       }
+      // What the server knows of a request while it handles it: the connection it came in on, and what the proxy has recorded by then.
+      if (url.pathname === "/who") return Response.json({ from: server.requestIP(request), host: request.headers.get("host"), body: await request.text(), recorded: callers(folder) });
       if (url.pathname === "/own-frames") return new Response("page", { headers: { "content-security-policy": "frame-ancestors 'self'", "x-frame-options": "SAMEORIGIN" } });
       if (url.pathname === "/redirect") return new Response(null, { status: 302, headers: { location: `http://localhost:${backend.port}/landing?x=1` } });
       if (url.pathname === "/forever") return new Response(new ReadableStream({ start(c) { const tick = setInterval(() => { try { c.enqueue(new TextEncoder().encode("tick\n")); } catch { clearInterval(tick); } }, 30); } }), { headers: { "content-type": "text/event-stream" } });
@@ -487,5 +494,58 @@ describe.skipIf(!ipv6 || !openssl)("the certificate", () => {
     expect(r.proxy.heldPorts()).toEqual([]);
     expect(r.status().note).toBe("No certificate: because.");
     expect(r.status().panes.a).toEqual({ note: "No certificate: because." });
+  });
+});
+
+// ADR 0062: Varnick learns which device a click came from by the connection the app's server saw it on, so the proxy records that connection with the
+// caller's tailnet name before a byte of the request reaches the server.
+describe.skipIf(!ipv6)("a request that changes something on an app's port says who made it", () => {
+  const MAC: WhoisNode = { ...PHONE, stableID: "nMAC", label: "other-mac", dnsName: "other-mac.example.ts.net" };
+  const paired = { whois: MAC, peers: ["other-mac.example.ts.net"] };
+  interface Who { from: { address: string; port: number }; host: string; body: string; recorded: { port: number; from: number; address: string; node: string | null }[] }
+  const who = async (r: Rig, init: Parameters<typeof ask>[2] = { method: "POST", body: "go" }) => JSON.parse((await ask(r, "/who", init)).text) as Who;
+
+  test("while the server handles it, the record holds the connection it sees and the caller's tailnet name", async () => {
+    const r = await rig(paired);
+    await r.proxy.look();
+    const seen = await who(r);
+    expect(seen.recorded).toEqual([{ port: r.port, from: seen.from.port, address: "127.0.0.1", node: MAC.dnsName }]);
+    expect(seen.body).toBe("go");
+    expect(seen.host).toBe(`localhost:${r.port}`);
+  });
+
+  test("a listed device's request is recorded under its own name, whatever a header of the caller's says", async () => {
+    const r = await rig();
+    await r.proxy.look();
+    const seen = await who(r, { method: "POST", headers: { "x-varnick-caller": "other-mac.example.ts.net", "x-forwarded-for": "100.64.0.1" } });
+    expect(seen.recorded.map((entry) => entry.node)).toEqual([PHONE.dnsName]);
+  });
+
+  test("the record goes once the request is answered", async () => {
+    const r = await rig(paired);
+    await r.proxy.look();
+    await who(r);
+    for (let i = 0; i < 50 && callers(r.dir).length > 0; i += 1) await Bun.sleep(10);
+    expect(callers(r.dir)).toEqual([]);
+  });
+
+  test("a read is forwarded as before and recorded nowhere", async () => {
+    const r = await rig(paired);
+    await r.proxy.look();
+    expect((await who(r, {})).recorded).toEqual([]);
+  });
+
+  test("a web page's port is not an app's: nothing is recorded", async () => {
+    const r = await rig(paired);
+    r.tabs.value = { tabs: [{ panes: [{ id: "w", kind: "web", url: `http://127.0.0.1:${r.port}/` }] }] };
+    await r.proxy.look();
+    expect((await who(r)).recorded).toEqual([]);
+  });
+
+  test("a large body arrives whole", async () => {
+    const r = await rig(paired);
+    await r.proxy.look();
+    const body = "x".repeat(4 << 20);
+    expect((await who(r, { method: "PUT", body })).body.length).toBe(body.length);
   });
 });

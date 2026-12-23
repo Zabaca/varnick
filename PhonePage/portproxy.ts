@@ -7,10 +7,11 @@
 // closes when that stops. Logs hold the port, the code and the time: never a path, a query or a body.
 
 import { renameSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
+import { dirname, join } from "node:path";
 import type { Device, WhoisNode } from "./checks";
 import {
-  aimsOf, buildStatus, checkProxyFetch, checkProxyHost, decideProxyCaller, downstreamHeaders, notes, openFailure, planPorts, proxiedOrigin, upstreamHeaders, withLocalNoProxy,
+  aimsOf, appPortsOf, buildStatus, changesSomething, checkProxyFetch, checkProxyHost, decideProxyCaller, downstreamHeaders, notes, openFailure, planPorts, proxiedOrigin, upstreamHeaders, withLocalNoProxy,
   type Admission, type PaneAim, type PortFacts, type PortPlan,
 } from "./proxy";
 import { Slots } from "./relay";
@@ -104,6 +105,25 @@ interface Stream {
   abort: () => void;
 }
 
+/** One connection to an app's server that carries a request of a named caller: `from` is the port the server sees it come from. */
+interface Caller {
+  port: number;
+  from: number;
+  address: string;
+  /** The caller's full tailnet name, from `tailscale whois`; null when it has none. */
+  node: string | null;
+}
+
+/** A connection to the server that one forward goes through, and nothing else. */
+interface Pipe {
+  /** Where the forward connects instead of the server. */
+  port: number;
+  /** The near end of the connection the server sees. */
+  from: number;
+  address: string;
+  close(): void;
+}
+
 interface ProxiedSocket {
   upstream: WebSocket;
   release: () => void;
@@ -128,6 +148,9 @@ export class PortProxy {
   private certificateAskedAt = 0;
   private certificateOKAt = 0;
   private aims: PaneAim[] = [];
+  private appPorts = new Set<number>();
+  /** The requests being forwarded now whose caller Varnick may ask about (`writeCallers`). */
+  private callers = new Set<Caller>();
   private plan: PortPlan = emptyPlan();
   private stamp: string | null = null;
   private relayAt = 0;
@@ -152,6 +175,13 @@ export class PortProxy {
     const exempt = withLocalNoProxy([process.env.NO_PROXY, process.env.no_proxy].filter(Boolean).join(","));
     process.env.NO_PROXY = exempt;
     process.env.no_proxy = exempt;
+    // What a run that was stopped by force left names connections that are gone.
+    rmSync(this.callersPath, { force: true });
+  }
+
+  /** The record Varnick reads beside the status file (`PeerProxyCallers` in the Swift package). */
+  private get callersPath(): string {
+    return join(dirname(this.options.statusPath), "proxy-callers.json");
   }
 
   /** The ports held now. */
@@ -180,6 +210,7 @@ export class PortProxy {
     clearTimeout(this.timer);
     for (const port of this.heldPorts()) this.close(port, "stopped");
     rmSync(this.options.statusPath, { force: true });
+    rmSync(this.callersPath, { force: true });
   }
 
   /** One look, at most one at a time: a look asked for while one runs is run once more when it ends. */
@@ -257,12 +288,14 @@ export class PortProxy {
     this.relayWasOK = tabs.ok;
     if (tabs.ok) {
       this.aims = aimsOf(tabs.reply.tabs);
+      this.appPorts = appPortsOf(tabs.reply.tabs);
       this.stamp = stamp;
       this.relayOKAt = now;
     } else if (now - this.relayOKAt > (this.options.relayGraceMs ?? relayFailureMs)) {
       // Nothing vouches for the ports any more: a pane closed meanwhile would keep its port open for good.
       if (this.aims.length > 0) this.world.log("proxy: the relay has not answered for a minute, so every port closes");
       this.aims = [];
+      this.appPorts = new Set();
       this.stamp = null;
     }
   }
@@ -464,15 +497,37 @@ export class PortProxy {
     const cut = new AbortController();
     const stream: Stream = { address, abort: () => cut.abort() };
     listener.streams.add(stream);
-    const done = () => { listener.streams.delete(stream); };
+    let pipe: Pipe | null = null;
+    let caller: Caller | null = null;
+    const unpipe = () => {
+      pipe?.close();
+      pipe = null;
+      if (caller && this.callers.delete(caller)) this.writeCallers();
+      caller = null;
+    };
+    const done = () => { listener.streams.delete(stream); unpipe(); };
     const signal = AbortSignal.any([request.signal, cut.signal]);
+    // Read before anything of the request goes on: the server may ask Varnick about its connection as soon as it has it.
+    const named = this.appPorts.has(port) && changesSomething(request.method) ? { node: (await this.world.whois(address))?.dnsName ?? null } : null;
     let handedOver = false;
     try {
       // A body can be sent once: a request that has one tries the first address only.
       for (const host of hasBody ? this.upstreams.slice(0, 1) : this.upstreams) {
         try {
-          const upstream = await fetch(`http://${host}:${port}${target}`, {
+          unpipe();
+          if (named) {
+            // With no pipe the request still goes, and Varnick can't tell who sent it.
+            pipe = await openPipe(host.replace(/^\[|\]$/g, ""), port);
+            if (pipe) {
+              caller = { port, from: pipe.from, address: pipe.address, node: named.node };
+              this.callers.add(caller);
+              this.writeCallers();
+            }
+          }
+          const upstream = await fetch(`http://${pipe ? "127.0.0.1" : host}:${pipe ? pipe.port : port}${target}`, {
             method: request.method, headers, body: hasBody ? request.body : undefined, redirect: "manual", decompress: false, signal,
+            // A pipe is one request's: a connection kept for the next would carry it under this caller's name.
+            ...(pipe ? { keepalive: false } : {}),
           } as RequestInit);
           const body = request.method === "HEAD" || upstream.status === 204 || upstream.status === 304 ? null : upstream.body;
           handedOver = body !== null;
@@ -519,6 +574,20 @@ export class PortProxy {
   }
 
   // -------------------------------------------------------------------------------------------------------------
+  // Who is on which connection (ADR 0062)
+
+  private writeCallers(): void {
+    const temp = `${this.callersPath}.${process.pid}.tmp`;
+    try {
+      writeFileSync(temp, JSON.stringify({ connections: [...this.callers] }), { mode: 0o600 });
+      renameSync(temp, this.callersPath);
+    } catch {
+      rmSync(temp, { force: true });
+      this.world.log("proxy callers: couldn't be written");
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
   // The status file
 
   /** What the relay reads into `tabs`: written each look, so a file older than a minute means this server is not running. */
@@ -537,6 +606,34 @@ export class PortProxy {
       this.world.log("proxy status: couldn't be written");
     }
   }
+}
+
+/**
+ * A connection to the server, made first so its near port is known, behind a listener on localhost that takes one connection and passes bytes both
+ * ways. `fetch` doesn't say which port it connects from, and the port is what the server can name a request's caller by. Null when it can't be made.
+ */
+function openPipe(hostname: string, port: number): Promise<Pipe | null> {
+  return new Promise((resolve) => {
+    const far = connect({ host: hostname, port });
+    let near: Socket | null = null;
+    const listener = createServer({ pauseOnConnect: true }, (socket) => {
+      near = socket;
+      listener.close();
+      socket.on("error", () => far.destroy());
+      socket.on("close", () => far.end());
+      socket.pipe(far);
+      far.pipe(socket);
+    });
+    const close = () => { listener.close(); near?.destroy(); far.destroy(); };
+    const fail = () => { close(); resolve(null); };
+    far.on("error", () => { near?.destroy(); fail(); });
+    listener.on("error", fail);
+    far.once("connect", () => {
+      const from = far.localPort;
+      if (!from) return fail();
+      listener.listen(0, "127.0.0.1", () => resolve({ port: (listener.address() as AddressInfo).port, from, address: hostname, close }));
+    });
+  });
 }
 
 /** The same body, with `done` called once it has ended, failed or been given up on. */
