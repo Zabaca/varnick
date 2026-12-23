@@ -488,6 +488,11 @@ final class FavoritesStore {
                                  -1, &stmt, nil) == SQLITE_OK else { return }
         defer { sqlite3_finalize(stmt) }
 
+        // Room for every row at once: grown a row at a time, the array left the buffers it outgrew in the process (76 MB more at
+        // 12,000 vectors, measured). Counted high (every entry); a page of the room that no row is written to costs no memory.
+        let most = Self.int(db, "SELECT (SELECT count(*) FROM favorites) + (SELECT count(*) FROM entries)")
+        matrix.reserveCapacity(Int(most) * dims)
+
         let rowBytes = dims * MemoryLayout<Float>.size
         while sqlite3_step(stmt) == SQLITE_ROW {
             guard sqlite3_column_bytes(stmt, 1) == rowBytes,
