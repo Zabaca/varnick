@@ -164,6 +164,20 @@ expect("an unknown destination is refused", AppSecret.decide(guestFlag: false, h
 expect("a project's destination not yet allowed is refused", AppSecret.decide(guestFlag: false, holder: .engine, destination: theirs, allowed: false, rateAllowed: true) == .needsAllowance)
 expect("a project's destination the user allowed is a go", AppSecret.decide(guestFlag: false, holder: .engine, destination: theirs, allowed: true, rateAllowed: true) == nil)
 expect("past the rate is refused", AppSecret.decide(guestFlag: false, holder: .engine, destination: chain, allowed: false, rateAllowed: false) == .rateCap)
+// The page, asked of a store alone: the field's own, on the port Varnick keeps for the pane.
+func atTheDoor(_ step: AppSecret.Request.Step = .begin, holder: Holder = .engine, guest: Bool = false, origin: String? = "http://127.0.0.1:5197") -> AppSecret.Refusal? {
+    AppSecret.doorRefusal(guestFlag: guest, holder: holder, step: step, origin: origin, appPort: 5197)
+}
+expect("a store from the app's own page passes the door, from the pane and from a paired device", atTheDoor() == nil && atTheDoor(origin: "http://localhost:5197") == nil
+       && atTheDoor(holder: .phonePageServer, origin: "http://localhost:5197") == nil)
+for origin in [nil, "", "null", "https://example.com", "http://localhost:5198", "https://localhost:5197", "http://[::1]:5197"] as [String?] {
+    expect("a store from another page, or one that says none, stores nothing: \(origin ?? "no Origin")", atTheDoor(origin: origin) == .notOwnPage
+           && atTheDoor(holder: .phonePageServer, origin: origin) == .notOwnPage)
+}
+expect("another door or the guest flag is told before the page", atTheDoor(holder: .other, origin: nil) == .notOwnScreen && atTheDoor(guest: true, origin: nil) == .notOwnScreen
+       && atTheDoor(.describe, holder: .noConnection) == .notOwnScreen)
+expect("describe, a frame's load with no Origin, asks no page and stores nothing", atTheDoor(.describe, origin: nil) == nil)
+expect("the page's refusal tells an app what to pass and the user to reopen it", ["--origin", "Origin header", "open the app again"].allSatisfy { AppSecret.Refusal.notOwnPage.message.contains($0) })
 expect("every refusal says nothing was stored", AppSecret.Refusal.allCases.allSatisfy { $0.message.contains("Nothing was stored") && !$0.word.isEmpty })
 
 var rate = AppSecret.Rate()
@@ -301,6 +315,13 @@ expect("the go is asked with the connection, and the end carries the ticket and 
 expect("a store prints stored and the destination's line", printed(ranStore) == AppSecret.Printed(stored: true, line: "kept"))
 expect("the value is in no line sent to Varnick and none printed, in any spelling",
        (ranStore.askedLines + ranStore.printed).allSatisfy { !$0.contains(value) && !$0.contains("tok en") && !$0.contains(Data(value.utf8).base64EncodedString()) })
+let originStore = command(["--dest", "theirs", "--port", "50123", "--address", "127.0.0.1", "--origin", "http://localhost:5197"], answers: [go, done])
+expect("--origin goes with the go's request exactly as given", originStore.asked.first?.origin == "http://localhost:5197" && originStore.status == 0)
+expect("without it the request has none, and an empty one stays empty", ranStore.asked.first?.origin == nil
+       && command(["--dest", "theirs", "--origin", ""], answers: [go, done]).asked.first?.origin == "")
+let dangling = command(["--dest", "theirs", "--origin"], answers: [go, done])
+expect("--origin with no value after it is refused before anything is asked", dangling.asked.isEmpty && dangling.handed.isEmpty && dangling.status == 1
+       && printed(dangling)?.line.contains("--origin") == true)
 expect("the app's guest flag goes with the request", command(["--dest", "theirs", "--guest"], answers: [AppSecret.Reply.refused(.notOwnScreen)]).asked.first?.guest == true)
 
 let realStore = command(["--dest", "theirs"], answers: [go, done], store: AppSecret.store)
@@ -333,8 +354,8 @@ expect("no destination named, a port that is none, or a port without its address
        && command(["--dest", "theirs", "--port", "50123"], answers: [go]).asked.isEmpty && command(["--dest", "theirs", "--address", "127.0.0.1"], answers: [go]).asked.isEmpty)
 let requestLine = PeerJSON.line(AppSecret.Request(pane: "p", step: .begin, dest: "theirs"))
 expect("a request is told apart by its own key and has no op", PeerJSON.decode(AppSecret.RequestHead.self, from: requestLine)?.appSecret == AppSecret.Request.version && !requestLine.contains("\"op\""))
-expect("no request has a field a value could be in", Set(((try? JSONSerialization.jsonObject(with: Data(PeerJSON.line(AppSecret.Request(pane: "p", step: .end, dest: "d", port: 1, address: "a", guest: true, ticket: "t", stored: true)).utf8))) as? [String: Any] ?? [:]).keys)
-    == ["appSecret", "pane", "step", "dest", "port", "address", "guest", "ticket", "stored"])
+expect("no request has a field a value could be in", Set(((try? JSONSerialization.jsonObject(with: Data(PeerJSON.line(AppSecret.Request(pane: "p", step: .end, dest: "d", port: 1, address: "a", guest: true, ticket: "t", stored: true, origin: "o")).utf8))) as? [String: Any] ?? [:]).keys)
+    == ["appSecret", "pane", "step", "dest", "port", "address", "guest", "ticket", "stored", "origin"])
 
 // MARK: The Keychain, against a throwaway keychain file
 

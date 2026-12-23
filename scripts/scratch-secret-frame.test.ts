@@ -45,6 +45,7 @@ writeFileSync(
 case " $* " in
   *" --describe "*) cat "${written}.describe-answer"; exit "$(cat "${written}.describe-exit")" ;;
 esac
+printf '%s' "$*" > "${written}.args"
 cat > "${written}.stdin"
 printf '%s\\n' '${JSON.stringify({ stored: true, line: storedLine })}'
 `,
@@ -245,6 +246,8 @@ describe.skipIf(!browser)("the secret field in a real browser", () => {
     await tab.inFrame(`(document.getElementById("value").value = ${JSON.stringify(secret)}, document.getElementById("store").click(), true)`);
     expect(await tab.until(() => tab.inFrame(`document.getElementById("status").className === "status ok" && document.getElementById("status").textContent`), "the stored line")).toBe(storedLine);
     expect(readFileSync(`${written}.stdin`, "utf8")).toBe(secret);
+    // A real browser writes the page's Origin on the post, and the command is given it as it came: without it Varnick stores nothing.
+    expect(readFileSync(`${written}.args`, "utf8")).toEndWith(` --origin http://127.0.0.1:${port}`);
     expect(await tab.inFrame(`document.getElementById("value").value`)).toBe("");
     expect(await tab.inFrame(`document.getElementById("row").hidden`)).toBe(true);
 

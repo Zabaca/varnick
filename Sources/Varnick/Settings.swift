@@ -588,7 +588,7 @@ final class Settings: ObservableObject {
         // The retired Problems board switch (read by builds up to 2026-11-13): dropped, never carried over.
         defaults.removeObject(forKey: "problemsBoard")
         // The retired Speaks for me switch (read by builds up to 2026-12-23: the apps that had messaged, and the two lists of those marked): dropped, never carried over.
-        // Every app's text from the user's own screens is the user's word (ADR 0063), so there is nothing to mark.
+        // Every app's text from its own page on the user's screens is the user's word (ADR 0063), so there is nothing to mark.
         defaults.removeObject(forKey: "appsThatMessaged")
         defaults.removeObject(forKey: "appsSpeakingForMe")
         defaults.removeObject(forKey: "appsSpeakingToAnySession")

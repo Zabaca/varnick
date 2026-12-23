@@ -83,7 +83,9 @@ function ask(method: string, path: string, headers: Record<string, string>, body
   });
 }
 
-const own = () => ({ host: `127.0.0.1:${port}`, "content-type": "application/json", "sec-fetch-site": "same-origin" });
+const own = () => ({ host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, "content-type": "application/json", "sec-fetch-site": "same-origin" });
+/** The command's arguments for a post that came in on `clientPort` with `origin`. */
+const passed = (clientPort: number, origin = `http://127.0.0.1:${port}`) => `--app-message --port ${clientPort} --address 127.0.0.1 --origin ${origin}`;
 const args = () => readFileSync(`${written}.args`, "utf8");
 const stdin = () => readFileSync(`${written}.stdin`, "utf8");
 const forgetWritten = () => {
@@ -146,21 +148,22 @@ describe("the route", () => {
     expect(reply.status).toBe(200);
     expect(JSON.parse(reply.body)).toEqual({ sent: true, text: "Sent as your words." });
     expect(stdin()).toBe("go ahead\nand push");
-    expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1`);
+    expect(args()).toBe(passed(reply.clientPort));
     expect(reply.clientPort).toBeGreaterThan(0);
   });
 
-  test("the proxy's rewritten host, localhost, passes too", async () => {
+  test("the proxy's rewritten host and Origin, localhost, pass too, the Origin as received", async () => {
     forgetWritten();
-    const reply = await ask("POST", sendPath, { ...own(), host: `localhost:${port}` }, JSON.stringify({ text: "x" }));
+    const reply = await ask("POST", sendPath, { ...own(), host: `localhost:${port}`, origin: `http://localhost:${port}` }, JSON.stringify({ text: "x" }));
     expect(reply.status).toBe(200);
+    expect(args()).toBe(passed(reply.clientPort, `http://localhost:${port}`));
   });
 
   test("a request with a cf- header is passed on as a guest's", async () => {
     forgetWritten();
     const reply = await ask("POST", sendPath, { ...own(), "cf-connecting-ip": "203.0.113.9" }, JSON.stringify({ text: "hello from outside" }));
     expect(reply.status).toBe(200);
-    expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1 --guest`);
+    expect(args()).toBe(`${passed(reply.clientPort)} --guest`);
   });
 
   test("a request that names another host is refused and the command doesn't run", async () => {
@@ -178,13 +181,14 @@ describe("the route", () => {
     expect(() => args()).toThrow();
   });
 
-  test("a request with no fetch-site header and no Origin (a script that says nothing of itself) is passed on as a guest's", async () => {
+  test("a request with no fetch-site header and no Origin (a script that says nothing of itself) is passed on as a guest's, with an empty Origin", async () => {
     forgetWritten();
     const headers: Record<string, string> = { ...own() };
     delete headers["sec-fetch-site"];
+    delete headers.origin;
     const reply = await ask("POST", sendPath, headers, JSON.stringify({ text: "x" }));
     expect(reply.status).toBe(200);
-    expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1 --guest`);
+    expect(args()).toBe(`${passed(reply.clientPort, "")} --guest`);
   });
 
   test("with no fetch-site header, an Origin that is this server's (a browser too old to send one; the proxy writes localhost) is the page's own, and any other is a guest's", async () => {
@@ -193,12 +197,12 @@ describe("the route", () => {
     for (const origin of [`http://127.0.0.1:${port}`, `http://localhost:${port}`]) {
       forgetWritten();
       const reply = await ask("POST", sendPath, { ...bare, origin }, JSON.stringify({ text: "yes" }));
-      expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1`);
+      expect(args()).toBe(passed(reply.clientPort, origin));
     }
     for (const origin of ["https://evil.example", `http://localhost:${port + 1}`, "null"]) {
       forgetWritten();
       const reply = await ask("POST", sendPath, { ...bare, origin }, JSON.stringify({ text: "yes" }));
-      expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1 --guest`);
+      expect(args()).toBe(`${passed(reply.clientPort, origin)} --guest`);
     }
   });
 
@@ -206,7 +210,7 @@ describe("the route", () => {
     for (const host of [`127.0.0.1:${port}`, `localhost:${port}`]) {
       forgetWritten();
       const reply = await ask("POST", sendPath, { ...own(), host }, JSON.stringify({ text: "yes" }));
-      expect(args()).toBe(`--app-message --port ${reply.clientPort} --address 127.0.0.1`);
+      expect(args()).toBe(passed(reply.clientPort));
     }
   });
 

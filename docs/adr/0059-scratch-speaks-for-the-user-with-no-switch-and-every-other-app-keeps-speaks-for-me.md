@@ -1,6 +1,6 @@
 # Scratch speaks for the user with no switch, and every other app keeps Speaks for me
 
-**Superseded by [ADR 0063](0063-an-apps-text-from-the-users-own-screens-is-the-users-word-with-no-switch.md), 2026-12-23:** every app speaks for the user with no switch. Scratch's route, its guest flag and its frame headers below stand.
+**Superseded by [ADR 0063](0063-an-apps-text-from-the-users-own-screens-is-the-users-word-with-no-switch.md), 2026-12-23:** every app speaks for the user with no switch, from its own page. Scratch's route, its guest flag and its frame headers below stand.
 
 Amends [ADR 0049](0049-an-apps-message-is-the-users-word-a-request-or-a-guests-note-by-the-door-it-came-through.md) (the mark was the only thing that turned a request into the user's word, for every app). Option 03 of `apps-cant-message-their-session` is the spec, asked for by the user on 2026-12-13.
 

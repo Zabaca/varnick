@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Device, WhoisNode } from "./checks";
 import {
   aimOf, aimsOf, buildStatus, checkProxyFetch, checkProxyHost, decideProxyCaller, downstreamHeaders, notes, parseSelfAddresses, parseServePorts,
-  certificateFailure, operatorCommand, planPorts, proxiedAddress, rewriteLocation, upstreamHeaders, withPageAsAncestor, type PortFacts,
+  certificateFailure, operatorCommand, planPorts, proxiedAddress, proxiedOrigin, rewriteLocation, upstreamHeaders, withPageAsAncestor, type PortFacts,
 } from "./proxy";
 
 const ID = "5f0f3a4e-2b6e-4c0a-9d58-0a2f6f8d1c11";
@@ -272,6 +272,18 @@ describe("what is rewritten", () => {
   test("Origin is rewritten only when it is the proxied address itself", () => {
     expect(upstreamHeaders([["Origin", ORIGIN]], 5173, ORIGIN).get("origin")).toBe("http://localhost:5173");
     expect(upstreamHeaders([["Origin", "https://elsewhere.example"]], 5173, ORIGIN).get("origin")).toBe("https://elsewhere.example");
+  });
+
+  test("a page's post from the phone or a paired Mac reaches the app with the Origin http://localhost:<port>, which is what Varnick takes an app's own page by", () => {
+    const proxied = proxiedOrigin("mac-mini.example.ts.net", 5173);
+    const post: [string, string][] = [["Origin", proxied], ["Sec-Fetch-Site", "same-origin"], ["Sec-Fetch-Mode", "cors"], ["Sec-Fetch-Dest", "empty"]];
+    expect(checkProxyFetch("POST", new Headers(post), proxied)).toBe(true);
+    expect(upstreamHeaders(post, 5173, proxied).get("origin")).toBe("http://localhost:5173");
+    // Another site's post is refused here, and no other Origin is ever rewritten into the app's own: not another port of this host, nor `null`.
+    expect(checkProxyFetch("POST", new Headers([["Origin", "https://example.com"], ["Sec-Fetch-Site", "cross-site"]]), proxied)).toBe(false);
+    for (const origin of ["https://example.com", proxiedOrigin("mac-mini.example.ts.net", 5174), "null"]) {
+      expect(upstreamHeaders([["Origin", origin]], 5173, proxied).get("origin")).toBe(origin);
+    }
   });
 
   test("a websocket's handshake headers are left to the client that opens the upstream", () => {

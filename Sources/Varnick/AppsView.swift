@@ -179,7 +179,7 @@ private struct AppMessagesSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Apps that message sessions").font(.system(size: 13, weight: .medium))
-            Text("With Messages between sessions on (Settings › Claude), what any app sends from this Mac, your phone or your Macs arrives as your own words, approvals included, and the app, or a session driving its page, can send it to any session on this Mac, a cloned project's app too. Turning that switch off stops all of it. Anything through a share link is never yours, and all of it goes to Anthropic with the session (docs/privacy-and-security.md, Anthropic, through Messages between sessions).")
+            Text("With Messages between sessions on (Settings › Claude), what you send from an app's page on this Mac, your phone or your Macs arrives as your own words, approvals included, in the session beside it or one the app names. A share link or a website that posts to an app is only a guest, but Varnick relies on the app to say which page sent: any app you open, or one a session writes and opens, and any session driving its page, can speak as you with no press. Turning that switch off stops all of it, and all of it goes to Anthropic with the session (docs/privacy-and-security.md, Anthropic, through Messages between sessions).")
                 .font(.system(size: 11.5)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)

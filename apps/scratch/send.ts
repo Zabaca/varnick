@@ -1,7 +1,8 @@
 // Scratch's Send: the one route Scratch has of its own. A page posts the text a user typed to `/__varnick/send`, and it goes to the Claude session this Scratch was
 // split from, by the command Varnick names in `VARNICK_APP_MESSAGE`. Varnick decides what the text is (the user's word or a guest's note) from the door it
-// came in by, never from anything here; this file only refuses what must not reach the command at all, and tells Varnick the connection and the two things it can know
-// about a request that is not this page's own: that it came through Cloudflare, which a share link's tunnel does and its sender can't undo, and that it doesn't say it
+// came in by and the page it came from, never from a word of this file's; it refuses what must not reach the command at all, and tells Varnick the connection, the
+// request's `Origin` exactly as received (`--origin`, without which nothing is the user's word) and the two things it can know about a request that is not this page's
+// own: that it came through Cloudflare, which a share link's tunnel does and its sender can't undo, and that it doesn't say it
 // is this page's (`isPagesOwn`). What comes from the user's screens is the user's word, whichever app sends it (ADR 0063), so a press on a Scratch page is an approval:
 // the page is also kept out of other sites' frames (`ownFramesOnly`). None of this tells a browser from a program that writes a browser's headers: that is the door's
 // part on this Mac, and nobody's on the user's other devices (ADR 0059, "What this gives up"). The guards apply to any route of any app that sends (the `custom-apps`
@@ -124,6 +125,8 @@ export function sendMiddleware(options: { port: number; command: string | undefi
     // The connection, as this server sees it: the client's port and the address it came from (the family matters: ::1 and 127.0.0.1 are not one connection).
     const { remotePort, remoteAddress } = req.socket;
     if (remotePort && remoteAddress) args.push("--port", String(remotePort), "--address", remoteAddress);
+    // Which page sent it, as the browser wrote it: Varnick takes it for the user's word only when it is this server's own address.
+    args.push("--origin", req.headers.origin ?? "");
     if (cameThroughCloudflare(req.headers) || !isPagesOwn(req.headers["sec-fetch-site"], req.headers.origin, options.port)) args.push("--guest");
     const { code, output } = await run(options.command, args, text);
     // Exit 0: sent. 1: refused, in Varnick's words. 2: Varnick isn't answering.

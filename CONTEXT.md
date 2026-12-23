@@ -109,11 +109,11 @@ Ending the Claude process in a pane and starting it again in the same pane, resu
 _Avoid_: Reload, relaunch
 
 **App message**:
-Text a **Custom app**'s server hands Varnick, with the one command its environment names (`VARNICK_APP_MESSAGE`), for the Claude **Session** its pane was split from, or for one it names by pane id (`--to`), which is delivered only as the user's own words (option 02 of `apps-cant-message-their-session`; ADR 0049 and ADR 0063). It travels a **Session message**'s queue and channel, under the same switch and limits, but is not one: the receiver sees `from_app` and `as`, which say whether it is the user's own words (the text came in at the user's **Door**, whichever app sent it) or a **Guest's note** (any other door). No app has a switch, a mark or a list of its own.
+Text a **Custom app**'s server hands Varnick, with the one command its environment names (`VARNICK_APP_MESSAGE`), for the Claude **Session** its pane was split from, or for one it names by pane id (`--to`), which is delivered only as the user's own words (option 02 of `apps-cant-message-their-session`; ADR 0049 and ADR 0063). It travels a **Session message**'s queue and channel, under the same switch and limits, but is not one: the receiver sees `from_app` and `as`, which say whether it is the user's own words (the text came in at the user's **Door** from the app's own page, the request's `Origin` being the app's address on its pane's port, whichever app sent it) or a **Guest's note** (anything else). No app has a switch, a mark or a list of its own.
 _Avoid_: Message (that is the notice), session message, API call
 
 **Guest's note**:
-An **App message** that did not come in at the user's **Door**: a share link's tunnel, a browser outside Varnick, a script, or an app's own unprompted send; and one the app itself passed on as a guest's, as Scratch does for a request through Cloudflare or one that doesn't say it is the page's own. The receiver reads it and may tell the user about it; it is never the user's word and never a request, whatever it claims. Guests are not told apart from each other (`shared-page-cant-tell-guests-apart`).
+An **App message** that did not come in at the user's **Door** from the app's own page: a share link's tunnel, a browser outside Varnick, a script, an app's own unprompted send, a website's post, or an app that passes no `Origin`; and one the app itself passed on as a guest's, as Scratch does for a request through Cloudflare or one that doesn't say it is the page's own. The receiver reads it and may tell the user about it; it is never the user's word and never a request, whatever it claims. Guests are not told apart from each other (`shared-page-cant-tell-guests-apart`).
 _Avoid_: Visitor, stranger, request
 
 **Door**:
@@ -121,7 +121,7 @@ Where an **App message** came in: the process that holds the other end of the co
 _Avoid_: Origin, channel, source
 
 **Secret field**:
-The field a Scratch page shows to take a secret (a key, a token) from the user for a **Secret destination**, with the value never in the **Session**, its transcript, a log or an address (ADR 0060). The page names the destination and nothing more: the field is a frame Scratch's server draws, of no origin, so the page's script can read neither what is typed nor the label, which is Varnick's words for the destination. It stores only from the user's **Door**, and the session is told the destination's name and stored or refused. The kit's `SecretField` is how a page asks.
+The field a Scratch page shows to take a secret (a key, a token) from the user for a **Secret destination**, with the value never in the **Session**, its transcript, a log or an address (ADR 0060). The page names the destination and nothing more: the field is a frame Scratch's server draws, of no origin, so the page's script can read neither what is typed nor the label, which is Varnick's words for the destination. It stores only from the user's **Door** and the field's own page, and the session is told the destination's name and stored or refused. The kit's `SecretField` is how a page asks.
 _Avoid_: Password field, secret input, secret form
 
 **Secret destination**:

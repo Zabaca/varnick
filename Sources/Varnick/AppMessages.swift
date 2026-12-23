@@ -4,8 +4,8 @@ import VarnickPeer
 
 // App messages (option 02 of `apps-cant-message-their-session`), the running Varnick's half: a custom app's server hands Varnick a text for the Claude session its
 // pane was split from, or for one it names, by the command `VARNICK_APP_MESSAGE` names, and Varnick queues it as `send` does. What the text is, the user's word or a
-// guest's note, is Varnick's finding from the door it came in by (which process holds the other end of the connection the page's request used), never the app's: from
-// the user's door it is the user's word, whichever app sent it (ADR 0063). The rules and the page's words are `AppMessage` (Packages/VarnickPeer), checked by
+// guest's note, is Varnick's finding, the same for every app (ADR 0063): the user's word only from the user's door (which process holds the other end of the
+// connection the page's request used) and from the app's own page (the request's `Origin`, which the app passes on). The rules and the page's words are `AppMessage` (Packages/VarnickPeer), checked by
 // `make check-messages`; the rules are in docs/agents/where-it-breaks.md, Messages between sessions.
 
 // MARK: The door
@@ -209,7 +209,9 @@ final class AppMessageAccess {
         }
         // The app pane may have closed while the look ran.
         guard model.tabs.contains(where: { $0.sessions.contains { $0.id == appID } }) else { throw AppMessageFailure.noAppPane }
-        let kind = AppMessage.kind(guestFlag: request.guest == true, holder: holder)
+        // The page against the port Varnick keeps for the pane, never one the app states.
+        let kind = AppMessage.kind(guestFlag: request.guest == true, holder: holder, origin: request.origin, appPort: appSession.record.appPort)
+        let page = AppMessage.pageProblem(guestFlag: request.guest == true, holder: holder, origin: request.origin, appPort: appSession.record.appPort)
 
         let splitFrom = appSession.record.splitFrom
         let receiverSession = (named ?? splitFrom).flatMap { id in
@@ -225,7 +227,7 @@ final class AppMessageAccess {
         if named == nil {
             refusal = AppMessage.decide(switchOn: on, text: request.text, rateAllowed: rate.canSend(kind, at: now), hasSplitFrom: splitFrom != nil, receiver: receiver)
         } else {
-            let sender = AppMessage.namedSender(guestFlag: request.guest == true, holder: holder)
+            let sender = AppMessage.namedSender(guestFlag: request.guest == true, holder: holder, origin: request.origin, appPort: appSession.record.appPort)
             refusal = AppMessage.decideNamed(switchOn: on, text: request.text, rateAllowed: rate.canSend(kind, at: now), sender: sender, receiver: receiver)
         }
         if let refusal { throw RefusedWithKind(refusal: refusal, kind: on ? kind : nil, named: named != nil) }
@@ -240,7 +242,7 @@ final class AppMessageAccess {
                                            fromApp: SessionMessage.appWord(app.name), kind: kind)
         let delivered: PanelAccess.Delivered
         do { delivered = try await access.deliver(queued, to: receiverSession) } catch { throw AppMessageFailure.couldNotQueue }
-        let text = AppMessage.answer(kind, delivery: delivered.delivery, started: delivered.started, taken: delivered.taken)
+        let text = AppMessage.answer(kind, page: page, delivery: delivered.delivery, started: delivered.started, taken: delivered.taken)
         return Sent(text: text, kind: kind, turn: PanelAccess.turnWord(delivered.delivery) + (delivered.started ? " started" : ""))
     }
 

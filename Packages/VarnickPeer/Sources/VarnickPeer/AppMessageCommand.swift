@@ -18,6 +18,8 @@ extension AppMessage {
         public var address: String?
         /// The app says the text is a guest's. It can lower a message, never raise it.
         public var guest: Bool?
+        /// The `Origin` header of the page's request, exactly as the app's server received it (`--origin`). Without the app's own, the text is never the user's word.
+        public var origin: String?
         /// The pane id of the session the text is for (`--to`); nil for the session the app was split from.
         public var to: String?
 
@@ -27,7 +29,7 @@ extension AppMessage {
         /// field and sending to the session the app was split from.
         public static let namedVersion = 2
 
-        public init(pane: String, text: String, port: Int? = nil, address: String? = nil, guest: Bool? = nil, to: String? = nil) {
+        public init(pane: String, text: String, port: Int? = nil, address: String? = nil, guest: Bool? = nil, to: String? = nil, origin: String? = nil) {
             appMessage = to == nil ? Self.version : Self.namedVersion
             self.pane = pane
             self.text = text
@@ -35,6 +37,7 @@ extension AppMessage {
             self.address = address
             self.guest = guest
             self.to = to
+            self.origin = origin
         }
     }
 
@@ -81,7 +84,7 @@ extension AppMessage {
     /// What `script` asks a command before it hands it a `--to`.
     public static let probeArgument = "--knows-to"
 
-    /// `$VARNICK_APP_MESSAGE --app-message [--to <pane id>] [--port <n> --address <a>] [--guest]`: the call an app's server has. The text is on standard input, the
+    /// `$VARNICK_APP_MESSAGE --app-message [--to <pane id>] [--port <n> --address <a>] [--origin <value>] [--guest]`: the call an app's server has. The text is on standard input, the
     /// app's own pane id is `VARNICK_PANE_ID`. One line on standard output; exit 0 when the text was sent, 1 when it was refused, 2 when Varnick isn't answering.
     /// It runs on the machine the app runs on, which is the tab's host, so nothing crosses machines.
     public static func command(arguments: [String], environment: [String: String], input: () -> Data, ask: (String) -> String?, isAnswering: () -> Bool,
@@ -113,6 +116,14 @@ extension AppMessage {
             write("--port and --address go together: the connection is its port and the address it came from. Nothing was sent.")
             return 1
         }
+        var origin: String?
+        if let at = arguments.firstIndex(of: "--origin") {
+            guard at + 1 < arguments.count else {
+                write("--origin needs the Origin header of the page's request, as the app's server received it, empty when there was none. Nothing was sent.")
+                return 1
+            }
+            origin = arguments[at + 1]
+        }
         let guest = arguments.contains("--guest")
         var to: String?
         // A `--to` that isn't read is refused, never passed over: passed over, the text would go to the session beside the app.
@@ -132,7 +143,7 @@ extension AppMessage {
             }
         }
         let text = String(decoding: input(), as: UTF8.self)
-        let request = Request(pane: pane.uuidString.lowercased(), text: text, port: port, address: address, guest: guest ? true : nil, to: to)
+        let request = Request(pane: pane.uuidString.lowercased(), text: text, port: port, address: address, guest: guest ? true : nil, to: to, origin: origin)
         guard let answer = ask(PeerJSON.line(request)) else {
             write(isAnswering() ? "Varnick didn't answer within \(Int(commandTimeout)) seconds. Check whether the session has it before sending again."
                                 : "Varnick isn't running. Nothing was sent.")
