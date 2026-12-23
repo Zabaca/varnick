@@ -4,27 +4,12 @@ import re
 import time
 from collections import Counter
 
-from bed import GUEST_APP, ocr_tool, run as host
+from bed import GUEST_APP, menu_icon, ocr_tool, run as host
 
 # The least contrast a line of text may have against its ground (WCAG's for text of this size).
 LEAST = 4.5
 # Control Centre's icon, one of the system's own, on the bed's 1440 by 900 screen.
 CONTROL_CENTRE = (1261, 14)
-
-
-def menu_icon(machine):
-    """Where Varnick's menu bar icon is: the leftmost thing drawn among the status items. Read from one screenshot: comparing with one from before the launch
-    (the smoke scenario's way) reads the whole bar as changed when the wallpaper was drawn in between."""
-    from PIL import Image
-
-    left = 1000
-    bar = Image.open(machine.shot("menu-bar")).convert("L").crop((left, 4, 1270, 24))
-    ground = Counter(bar.getdata()).most_common(1)[0][0]
-    drawn = [x for x in range(bar.width) if any(abs(bar.getpixel((x, y)) - ground) > 60 for y in range(bar.height))]
-    if not drawn:
-        return None
-    end = next((a for a, b in zip(drawn, drawn[1:]) if b - a > 8), drawn[-1])
-    return (left + (drawn[0] + end) // 2, 14)
 
 
 def launch(bed):
