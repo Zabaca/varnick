@@ -178,22 +178,33 @@ extension LauncherModel {
                 pane.record.host.map { Zmx.sameID($0, peer.id) } == true && isWanted(pane.id.uuidString, pane.record.conversationID)
             }
         }
-        func bringUp() -> Bool {
-            guard let pane = here() else { return false }
-            showPane(pane.id)
-            return true
+        // Shows the pane that is here for it, nil when none is. A pane can stand on a card for a session its Mac couldn't resume, or is still
+        // resuming: that one is shown and not called brought up.
+        func bringUp(_ shown: AppShow.Shown) async -> HostShow? {
+            guard let first = here() else { return nil }
+            showPane(first.id)
+            while let pane = here() {
+                switch pane.away {
+                case .resumeFailed(let why): return .not("Its tab is on screen here, but \(peer.name) couldn't resume the session: \(why)")
+                case .resuming:
+                    if Date() > deadline { return .not("Its tab is on screen here, but \(peer.name) hasn't resumed the session yet.") }
+                    try? await Task.sleep(for: .milliseconds(100))
+                default: return .shown(shown)
+                }
+            }
+            return .not("The session was closed here before it came up.")
         }
-        if bringUp() { return .shown(.up) }
+        if let done = await bringUp(.up) { return done }
 
         let sentAt = Date()
         guard let found = await PeerManager.shared.tabs(on: peer.id, timeout: 6) else {
             return .not("Varnick on this Mac couldn't read the tabs of \(peer.name). Nothing was opened.")
         }
         updatePeerTabs(found, for: peer.id, sentAt: sentAt)
-        if bringUp() { return .shown(.up) }
+        if let done = await bringUp(.up) { return done }
         if let listing = found.first(where: { tab in tab.panes.contains { $0.kind == .claude && isWanted($0.id, $0.conversation ?? $0.id) } }) {
             openHostTab(listing, on: peer)
-            return bringUp() ? .shown(.up) : .not("Its tab is open on \(peer.name), but the session couldn't be shown here.")
+            return await bringUp(.up) ?? .not("Its tab is open on \(peer.name), but the session couldn't be shown here.")
         }
 
         if let id = ask.closedTab.flatMap(UUID.init(uuidString:)) {
@@ -211,7 +222,7 @@ extension LauncherModel {
                 reopening = false
             }
             while reopening {
-                if bringUp() { return .shown(.reopened) }
+                if let done = await bringUp(.reopened) { return done }
                 if case .failed(let why) = hostAsk[id] { return .not(why) }
                 if hostAsk[id] == nil {
                     return .not(tabs.contains { $0.id == id } ? "Its tab was reopened, but the session isn't in it." : "Its tab couldn't be reopened on \(peer.name). Nothing was opened.")

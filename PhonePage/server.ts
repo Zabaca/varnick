@@ -330,7 +330,7 @@ async function main(): Promise<void> {
       },
       log,
     };
-    proxy = new PortProxy(world, { dnsName: self.dnsName, userID: self.userID, reserved: [config.port, ...(config.mode === "loopback" ? [config.loopbackPort] : [])], pageOrigin: wantOrigin, statusPath: status });
+    proxy = new PortProxy(world, { dnsName: self.dnsName, userID: self.userID, reserved: [config.port, ...(config.mode === "loopback" ? [config.loopbackPort] : [])], pageOrigin: wantOrigin, statusPath: status, folder });
   }
   // Push notifications, where the environment gives the folders and the host has a key (pushserver.ts).
   const push: Push | null = config.push && ownID && hostTabs

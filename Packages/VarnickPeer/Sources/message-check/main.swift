@@ -1431,6 +1431,9 @@ expect("the record of a connection is found by both of its ports and its family"
            && recorded(5197, 50124, .v6)?.node == nil)
 expect("another port, another app, the other family or no file is no record", recorded(5197, 50125, .v4) == nil && recorded(5198, 50123, .v4) == nil && recorded(5197, 50123, .v6) == nil
            && PeerProxyCallers.connection(toPort: 5197, from: 50123, family: .v4, in: callersFile.appendingPathExtension("none")) == nil)
+// A port the system gave out again while the first connection's record still stood: the proxy lists them in the order it made them.
+try? Data(#"{"connections":[{"port":5197,"from":50123,"address":"127.0.0.1","node":"old.example.ts.net"},{"port":5197,"from":50123,"address":"127.0.0.1","node":"new.example.ts.net"}]}"#.utf8).write(to: callersFile)
+expect("a port used again is the newest connection's", recorded(5197, 50123, .v4)?.node == "new.example.ts.net")
 try? FileManager.default.removeItem(at: callersFile)
 
 expect("a viewing Mac checks the app's pane, that it is on screen, the click, then the rate",

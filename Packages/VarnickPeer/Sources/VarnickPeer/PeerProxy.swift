@@ -84,10 +84,11 @@ public struct PeerProxyCallers: Codable, Equatable, Sendable {
 
     public static var file: URL { SupportFolder.url.appendingPathComponent("proxy-callers.json") }
 
-    /// The record of the connection from `from` to `port` over `family`, or nil when the proxy has none, or the file can't be read.
+    /// The record of the connection from `from` to `port` over `family`, or nil when the proxy has none, or the file can't be read. The newest of them:
+    /// a port can be given out again while an older record of it still stands, and the proxy lists them in the order it made them.
     public static func connection(toPort port: Int, from: Int, family: AppMessage.Family, in file: URL = file) -> Connection? {
         guard let data = try? Data(contentsOf: file), let record = try? JSONDecoder().decode(PeerProxyCallers.self, from: data) else { return nil }
-        return record.connections.first { $0.port == port && $0.from == from && ($0.address == "::1") == (family == .v6) }
+        return record.connections.last { $0.port == port && $0.from == from && ($0.address == "::1") == (family == .v6) }
     }
 }
 

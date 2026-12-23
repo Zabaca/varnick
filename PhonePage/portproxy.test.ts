@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { X509Certificate } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { connect } from "node:tls";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Device, WhoisNode } from "./checks";
 import { notes, type ProxyStatus } from "./proxy";
-import { answers, PortProxy, type CertificateResult, type ProxyWorld } from "./portproxy";
+import { answers, openPipe, PortProxy, type CertificateResult, type ProxyWorld } from "./portproxy";
 
 // The proxy on throwaway ports and a copy of its code, never the running page. The "tailnet address" is ::1 and the server is on 127.0.0.1,
 // the same port on two addresses as on a real host. Nothing here listens on a tailnet address. It passes with
@@ -37,9 +37,13 @@ interface Rig { dir: string; port: number; proxy: PortProxy; status: () => Proxy
 /** A server on 127.0.0.1 that echoes what it was asked, a proxy on ::1 in front of it, and a tabs answer naming its port. */
 async function rig(change: {
   certificate?: () => Promise<CertificateResult>; tls?: boolean; serve?: number[]; whois?: WhoisNode | null; peers?: string[]; relayGraceMs?: number; stamp?: () => string;
+  /** A folder inside the rig's own, for the proxy's files. */
+  folderName?: string;
 } = {}): Promise<Rig> {
-  const folder = mkdtempSync(join(tmpdir(), "portproxy-"));
-  cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+  const root = mkdtempSync(join(tmpdir(), "portproxy-"));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  const folder = change.folderName ? join(root, change.folderName) : root;
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
   const backend = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -78,7 +82,7 @@ async function rig(change: {
     ...(change.stamp ? { tabsStamp: change.stamp } : {}),
   };
   const statusPath = join(folder, "status.json");
-  const proxy = new PortProxy(world, { dnsName: NAME, userID: "1", reserved: [], pageOrigin: PAGE_ORIGIN, statusPath, tls: change.tls ?? false, upstreams: ["127.0.0.1"], relayGraceMs: change.relayGraceMs });
+  const proxy = new PortProxy(world, { dnsName: NAME, userID: "1", reserved: [], pageOrigin: PAGE_ORIGIN, statusPath, folder, tls: change.tls ?? false, upstreams: ["127.0.0.1"], relayGraceMs: change.relayGraceMs });
   cleanups.push(() => proxy.stop());
   const host = `${NAME}:${port}`;
   return { dir: folder, port, proxy, tabs, backend, logs, world, host, status: () => JSON.parse(readFileSync(statusPath, "utf8")), url: (path) => `http://[::1]:${port}${path}` };
@@ -547,5 +551,120 @@ describe.skipIf(!ipv6)("a request that changes something on an app's port says w
     await r.proxy.look();
     const body = "x".repeat(4 << 20);
     expect((await who(r, { method: "PUT", body })).body.length).toBe(body.length);
+  });
+});
+
+/** The TCP ports this process listens on: what a sweep of local ports could reach of it. Only its own, so a run knocks on nothing else of the machine's. */
+function ownListeningPorts(): number[] {
+  if (process.platform === "linux") {
+    const inodes = new Set(readdirSync("/proc/self/fd").flatMap((fd) => {
+      try { return /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/self/fd/${fd}`))?.[1] ?? []; } catch { return []; }
+    }));
+    return ["/proc/net/tcp", "/proc/net/tcp6"].flatMap((table) => readFileSync(table, "utf8").split("\n").slice(1).flatMap((line) => {
+      const fields = line.trim().split(/\s+/);
+      return fields[3] === "0A" && inodes.has(fields[9]!) ? [parseInt(fields[1]!.split(":")[1]!, 16)] : [];
+    }));
+  }
+  const listed = Bun.spawnSync(["/usr/sbin/lsof", "-nP", "-a", "-p", String(process.pid), "-iTCP", "-sTCP:LISTEN", "-Fn"]).stdout.toString();
+  return [...listed.matchAll(/^n.*:(\d+)$/gm)].map((match) => Number(match[1]));
+}
+
+/** A request of a stranger's at a local port: written, then whatever comes back is waited for. */
+const knock = (port: number) => new Promise<void>((resolve) => {
+  const done = () => { clearTimeout(timer); resolve(); };
+  const timer = setTimeout(done, 500);
+  Bun.connect({ hostname: "127.0.0.1", port, socket: {
+    open(socket) { socket.write("POST /swept HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); },
+    data(socket) { socket.end(); done(); }, close: done, error: done, connectError: done,
+  } }).catch(done);
+});
+
+describe("the pipe a request with a named caller goes through", () => {
+  /** A server that notes each request's path and the port it came from, and a pipe to it. */
+  async function piped(limitMs = 5000) {
+    const folder = mkdtempSync(join(tmpdir(), "pipe-"));
+    cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+    const seen: { path: string; from: number }[] = [];
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request, self) {
+      seen.push({ path: new URL(request.url).pathname, from: self.requestIP(request)!.port });
+      return new Response("ok");
+    } });
+    cleanups.push(() => { void server.stop(true); });
+    const pipe = (await openPipe(folder, "127.0.0.1", server.port!, limitMs))!;
+    cleanups.push(() => pipe.close());
+    const forward = () => fetch(`http://127.0.0.1:${server.port}/forward`, { method: "POST", body: "go", unix: pipe.path, keepalive: false } as RequestInit);
+    return { folder, seen, pipe, forward };
+  }
+
+  test("a sweep of local ports can't reach it: it is a socket of the folder's, the user's alone, gone once taken", async () => {
+    const r = await piped();
+    expect(r.pipe.path.startsWith(`${r.folder}/`)).toBe(true);
+    expect(statSync(r.pipe.path).isSocket()).toBe(true);
+    expect(statSync(r.pipe.path).mode & 0o777).toBe(0o600);
+    const ports = ownListeningPorts();
+    expect(ports.length).toBeGreaterThan(0);
+    for (const port of ports) await knock(port);
+    expect(r.seen.filter((request) => request.from === r.pipe.from)).toEqual([]);
+    expect(await (await r.forward()).text()).toBe("ok");
+    expect(r.seen.filter((request) => request.from === r.pipe.from).map((request) => request.path)).toEqual(["/forward"]);
+    expect(existsSync(r.pipe.path)).toBe(false);
+    await expect(r.forward()).rejects.toThrow();
+  });
+
+  test("one nothing connects to is given up after its limit, so a forward never waits on it", async () => {
+    const r = await piped(50);
+    expect(r.pipe.lost.aborted).toBe(false);
+    await Bun.sleep(150);
+    expect(r.pipe.lost.aborted).toBe(true);
+    expect(existsSync(r.pipe.path)).toBe(false);
+    await expect(r.forward()).rejects.toThrow();
+    expect(r.seen).toEqual([]);
+  });
+
+  test("one that was used is not given up, however long its answer takes", async () => {
+    const r = await piped(200);
+    await (await r.forward()).text();
+    await Bun.sleep(300);
+    expect(r.pipe.lost.aborted).toBe(false);
+  });
+});
+
+describe.skipIf(!ipv6)("a request through the pipe streams and ends as any other", () => {
+  const MAC: WhoisNode = { ...PHONE, stableID: "nMAC", label: "other-mac", dnsName: "other-mac.example.ts.net" };
+  const paired = { whois: MAC, peers: ["other-mac.example.ts.net"] };
+  const sockets = (r: Rig) => readdirSync(r.dir).filter((name) => /^c-/.test(name));
+
+  test("an answer arrives as it is written, and a caller who leaves ends it, its record and its socket", async () => {
+    const r = await rig(paired);
+    await r.proxy.look();
+    const sent = httpRequest({ host: "::1", port: r.port, path: "/forever", method: "POST", headers: { host: r.host, ...SAME_ORIGIN } });
+    sent.on("error", () => {});
+    const first = await new Promise<string>((resolve) => {
+      sent.on("response", (response) => response.once("data", (chunk) => resolve(String(chunk))));
+      sent.end("go");
+    });
+    expect(first).toStartWith("tick");
+    expect(callers(r.dir).map((entry) => entry.node)).toEqual([MAC.dnsName]);
+    sent.destroy();
+    for (let i = 0; i < 200 && callers(r.dir).length > 0; i += 1) await Bun.sleep(10);
+    expect(callers(r.dir)).toEqual([]);
+    expect(sockets(r)).toEqual([]);
+  });
+
+  test("with a folder too long for a socket's path the request still goes, unrecorded", async () => {
+    const r = await rig({ ...paired, folderName: "f".repeat(100) });
+    await r.proxy.look();
+    const seen = JSON.parse((await ask(r, "/who", { method: "POST", body: "go" })).text);
+    expect(seen.body).toBe("go");
+    expect(seen.recorded).toEqual([]);
+  });
+
+  test("a socket a stopped run left is removed at the next start, and nothing else of the folder is", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "pipe-"));
+    cleanups.push(() => rmSync(folder, { recursive: true, force: true }));
+    for (const name of ["c-0123456789ab", "page.sock", "proxy.crt"]) writeFileSync(join(folder, name), "");
+    const r = await rig();
+    new PortProxy(r.world, { dnsName: NAME, userID: "1", reserved: [], statusPath: join(folder, "status.json"), folder });
+    expect(readdirSync(folder).sort()).toEqual(["page.sock", "proxy.crt"]);
   });
 });

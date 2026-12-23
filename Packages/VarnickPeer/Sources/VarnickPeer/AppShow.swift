@@ -201,7 +201,7 @@ public enum AppShow {
     public static let timedOutMessage = "Didn't answer in time"
 
     /// The command between an app's server and Varnick, `--app-show --session <pane id> --port <n> --address <a>`: one line for the page, exit 0 when the session was
-    /// brought up, 1 when it was refused, 2 when Varnick isn't answering.
+    /// brought up, 1 when it was refused or not confirmed, 2 when Varnick isn't answering.
     public static func command(arguments: [String], environment: [String: String], ask: (String) -> String?, isAnswering: () -> Bool, write: (String) -> Void) -> Int32 {
         func value(_ flag: String) -> String? {
             arguments.firstIndex(of: flag).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
