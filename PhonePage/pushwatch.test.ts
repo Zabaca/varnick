@@ -37,6 +37,8 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
     began: new Map<string, { word: string; at: number }>(),
     /** Each pane's saved Stop input's date: saved when a turn ends, not by a start, /clear, idle_prompt, Esc or Deny. */
     stops: new Map<string, number>(),
+    /** The panes whose saved Stop input is of a conversation they have left (/clear, /resume). */
+    elsewhere: new Set<string>(),
     ok: true,
     /** Each pane's message file date. */
     dates: new Map<string, number>(),
@@ -67,7 +69,7 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
     const known = state.began.get(p.id);
     const at = known && (known.word === p.turn || p.keepBegan) ? known.at : now;
     state.began.set(p.id, { word: p.turn ?? "", at });
-    if (known?.word !== p.turn && !p.keepBegan && !p.esc && (p.turn === "waiting" || p.turn === "failed")) state.stops.set(p.id, at);
+    if (known?.word !== p.turn && !p.keepBegan && !p.esc && (p.turn === "waiting" || p.turn === "failed")) (state.stops.set(p.id, at), state.elsewhere.delete(p.id));
     return at;
   };
   const world: PushWorld = {
@@ -91,6 +93,7 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
       state.duringAsk?.();
       return answer;
     },
+    stopOfAnotherConversation: (id) => state.elsewhere.has(id),
     turnDates: (ids) => new Map(ids.map((id) => {
       const found = state.panes.find((p) => p.id === id);
       return [id, { turn: found ? turnFile(found) : 0, message: state.dates.get(id) ?? 0, stop: state.stops.get(id) ?? 0 }];
@@ -125,6 +128,7 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
   const ran = (at = now, id = pane, word = "waiting") => {
     state.began.set(id, { word, at });
     state.stops.set(id, at);
+    state.elsewhere.delete(id);
   };
   /** The word written with no turn ending: a session's start, /clear or idle_prompt. A Mac's restart removes the saved Stop input too. */
   const written = (word = "waiting", id = pane) => { state.began.set(id, { word, at: now }); };
@@ -1029,6 +1033,94 @@ describe("a turn that ends out of sight", () => {
     };
     await r.advance(doneSettleMs * 3);
     expect(r.state.sends).toEqual([]);
+  });
+});
+
+describe("background work left behind by /clear", () => {
+  const kinds = (r: ReturnType<typeof rig>) => r.state.sends.map((s) => s.payload.kind);
+  /** A turn that ended with a background shell running: the Stop hooks wrote "waiting" and saved their input, and the host reads background. */
+  async function inBackground() {
+    const r = rig();
+    r.state.panes[0].control = phone;
+    await r.watcher.tick();
+    await r.advance(tickMs * 5);
+    r.ran();
+    r.state.panes[0] = { ...r.state.panes[0], turn: "background", keepBegan: true };
+    await r.advance(busyAskMs * 2);
+    expect(r.state.sends).toEqual([]);
+    expect(r.state.logs.some((line) => line.includes("background=1"))).toBe(true);
+    return r;
+  }
+
+  test("/clear or /resume turns background into waiting with nothing written: no push", async () => {
+    const r = await inBackground();
+    r.state.elsewhere.add(pane);
+    r.state.panes[0] = { ...r.state.panes[0], turn: "waiting", keepBegan: true };
+    await r.advance(busyAskMs * 4);
+    expect(r.state.sends).toEqual([]);
+    expect(r.watcher.noticeFor(pane)).toBeUndefined();
+  });
+
+  test("background work that really ends is one Done", async () => {
+    const r = await inBackground();
+    r.state.panes[0] = { ...r.state.panes[0], turn: "waiting", keepBegan: true };
+    await r.advance(busyAskMs * 4);
+    expect(kinds(r)).toEqual(["done"]);
+  });
+
+  test("a turn after the /clear that leaves work running is one Done when it ends", async () => {
+    const r = await inBackground();
+    r.state.elsewhere.add(pane);
+    r.state.panes[0] = { ...r.state.panes[0], turn: "waiting", keepBegan: true };
+    await r.advance(busyAskMs);
+    r.ran();
+    r.state.panes[0] = { ...r.state.panes[0], turn: "background", keepBegan: true };
+    await r.advance(busyAskMs * 2);
+    r.state.panes[0] = { ...r.state.panes[0], turn: "waiting", keepBegan: true };
+    await r.advance(busyAskMs * 4);
+    expect(kinds(r)).toEqual(["done"]);
+  });
+});
+
+describe("a Done dropped for want of a Stop input is logged", () => {
+  const dropped = (r: ReturnType<typeof rig>) => r.state.logs.filter((line) => line.startsWith("push watch: no Done"));
+
+  test("once for a restart, saying what it was, how old and why, and naming no pane or tab", async () => {
+    const r = rig();
+    r.state.panes[0] = { id: pane, turn: "waiting", control: phone, clients: 1 };
+    await r.watcher.tick();
+    await r.advance(30_000);
+    expect(dropped(r)).toEqual([]);
+    r.state.stops.delete(pane);
+    r.written();
+    await r.advance(idleAskMs * 5);
+    // Judged once the wait for a Stop input is over.
+    expect(dropped(r)).toEqual([`push watch: no Done (waiting to waiting, turn file 10 s old): no Stop input was saved with it (a session start, /clear or idle_prompt)`]);
+    expect(r.state.logs.some((line) => line.includes(pane) || line.includes(tab))).toBe(false);
+  });
+
+  test("once for background work left behind", async () => {
+    const r = rig();
+    r.state.panes[0] = { id: pane, turn: "background", control: phone, clients: 1 };
+    await r.watcher.tick();
+    r.state.elsewhere.add(pane);
+    r.state.panes[0] = { ...r.state.panes[0], turn: "waiting", keepBegan: true };
+    await r.advance(busyAskMs * 6);
+    expect(dropped(r)).toHaveLength(1);
+    expect(dropped(r)[0]).toMatch(/^push watch: no Done \(background to waiting, turn file \d+ s old\): the saved Stop input is another conversation's \(\/clear or \/resume\)$/);
+    expect(r.state.logs.some((line) => line.includes(pane) || line.includes(tab))).toBe(false);
+  });
+
+  test("never for a finish, an Esc, or a pane that stays as it was", async () => {
+    const r = rig();
+    r.state.panes[0].control = phone;
+    await finishTurn(r);
+    await r.advance(idleAskMs * 3);
+    r.state.panes[0] = { ...r.state.panes[0], turn: "working" };
+    await r.advance(busyAskMs * 2);
+    r.state.panes[0] = { ...r.state.panes[0], turn: "waiting", esc: true, keepBegan: true };
+    await r.advance(idleAskMs * 3);
+    expect(dropped(r)).toEqual([]);
   });
 });
 

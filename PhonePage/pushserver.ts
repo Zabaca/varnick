@@ -3,7 +3,7 @@
 // functions so `bun test` can run them in a temporary folder.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Config, Device } from "./checks";
 import { isObject, uuidPattern } from "./json";
 import type { RelayResult } from "./home";
@@ -19,6 +19,7 @@ export const keyFileName = "push-key.json";
 export const subscriptionsFileName = "push-subscriptions.json";
 export const turnFileName = ".varnick-turn";
 export const stopFileName = ".varnick-stop";
+export const sessionFileName = ".varnick-session.json";
 /** The file the PostToolUse hook saves a `notify` or PushNotification call to (`PaneFolder.messageFileName` in Swift). */
 export const messageFileName = ".varnick-message";
 /** The marker Claude Code's client-presence check looks for (`CLAUDE_CLIENT_PRESENCE_FILE`, `ClaudeCommand.presenceMarkerName` in Swift): in the push folder. */
@@ -117,6 +118,25 @@ export function presenceMarker(folder: string): (on: boolean) => void {
 }
 
 /** Whether a folder has appeared in the panes folder since the last call. The first call only learns what is there. */
+/**
+ * Whether the pane's saved Stop input is of another conversation than the one its session file names, which is what /clear and /resume leave behind:
+ * the host's reader drops such an input, and the background work it lists with it (`PaneFolder.stopInput`). A compaction rewrites the session file
+ * and keeps the conversation, so the file's date says nothing. Only the two ids are taken; a file that can't be read says nothing either.
+ */
+export function stopOfAnotherConversation(panes: string, id: string): boolean {
+  const field = (name: string, key: string): string | null => {
+    try {
+      const json: unknown = JSON.parse(readFileSync(join(panes, id, name), "utf8"));
+      const value = isObject(json) ? json[key] : null;
+      return typeof value === "string" ? value : null;
+    } catch {
+      return null;
+    }
+  };
+  const transcript = field(sessionFileName, "transcript_path"), stopped = field(stopFileName, "session_id");
+  return transcript !== null && stopped !== null && basename(transcript, ".jsonl") !== stopped;
+}
+
 export function folderWatch(panes: string): () => boolean {
   let known: Set<string> | null = null;
   return () => {
@@ -187,6 +207,7 @@ export async function setupPush(inputs: PushInputs): Promise<Push | null> {
     ownID: inputs.ownID,
     askTabs: (notBefore) => inputs.hostTabs.get(notBefore),
     turnDates: (ids) => readTurnDates(push.panes, ids),
+    stopOfAnotherConversation: (pane) => stopOfAnotherConversation(push.panes, pane),
     newPaneFolder,
     tabsStamp: inputs.tabsStamp,
     devices: names,

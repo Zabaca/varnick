@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readConfig, type Config, type Device } from "./checks";
 import {
-  folderWatch, keyFileName, loadKey, messageFileName, presenceMarker, presenceMarkerName, pushRoute, pushStatus, readPresence, readTurnDates, setupPush, subscriptionsFileName, takeKeyFile, testEveryMs, writePrivate, stopFileName, turnFileName } from "./pushserver";
+  folderWatch, keyFileName, loadKey, messageFileName, presenceMarker, presenceMarkerName, pushRoute, pushStatus, readPresence, readTurnDates, setupPush, subscriptionsFileName, takeKeyFile, testEveryMs, writePrivate, sessionFileName, stopFileName, stopOfAnotherConversation, turnFileName } from "./pushserver";
 import { Shared, stopBesideMs } from "./pushwatch";
 import { b64u, fingerprint, generatePushKey, parsePushKey } from "./webpush";
 
@@ -126,6 +126,29 @@ describe("the files it reads", () => {
     expect(readTurnDates(dir, [bare]).get(bare)).toEqual({ turn: 0, message: 4_000_000, stop: 0 });
   });
 
+  test("a saved Stop input is another conversation's after /clear or /resume, not after a compaction, and never when a file can't say", () => {
+    const dir = folder();
+    const pane = "44444444-4444-4444-8444-444444444444";
+    mkdirSync(join(dir, pane));
+    const session = (conversation: string, source: string) => writeFileSync(join(dir, pane, sessionFileName), JSON.stringify({ session_id: conversation, transcript_path: `/t/${conversation}.jsonl`, source }));
+    expect(stopOfAnotherConversation(dir, pane)).toBe(false);
+    session("first", "startup");
+    expect(stopOfAnotherConversation(dir, pane)).toBe(false);
+    writeFileSync(join(dir, pane, stopFileName), JSON.stringify({ session_id: "first", background_tasks: [] }));
+    expect(stopOfAnotherConversation(dir, pane)).toBe(false);
+    session("first", "compact");
+    expect(stopOfAnotherConversation(dir, pane)).toBe(false);
+    session("second", "clear");
+    expect(stopOfAnotherConversation(dir, pane)).toBe(true);
+    writeFileSync(join(dir, pane, stopFileName), "not json");
+    expect(stopOfAnotherConversation(dir, pane)).toBe(false);
+  });
+
+  test("a headless host starts claude with no Stop input of the run before, as a Mac's restart does", () => {
+    const launch = readFileSync(new URL("../Packages/VarnickPeer/Sources/varnick-peer/HeadlessLaunch.swift", import.meta.url), "utf8");
+    expect(launch).toContain("PaneFolder.clearStop(for: uuid)");
+  });
+
   test("the file names and the marker's name are Swift's, and so is how long before a word its Stop input still counts", () => {
     const swiftFolder = "../Packages/VarnickPeer/Sources/VarnickPeer/";
     const paneFolder = readFileSync(new URL(`${swiftFolder}PaneMessage.swift`, import.meta.url), "utf8");
@@ -133,6 +156,7 @@ describe("the files it reads", () => {
     const turns = readFileSync(new URL(`${swiftFolder}PaneFolder.swift`, import.meta.url), "utf8");
     expect(turns).toContain(`static let turnFileName = "${turnFileName}"`);
     expect(turns).toContain(`static let stopFileName = "${stopFileName}"`);
+    expect(turns).toContain(`appendingPathComponent("${sessionFileName}")`);
     expect(turns).toContain(`static let staleWindow: TimeInterval = ${stopBesideMs / 1000}`);
     const command = readFileSync(new URL(`${swiftFolder}ClaudeCommand.swift`, import.meta.url), "utf8");
     expect(command).toContain(`static let presenceMarkerName = "${presenceMarkerName}"`);
