@@ -66,7 +66,7 @@ public enum HostMessages {
     public static let receiptWait: TimeInterval = 15
     /// How long the host holds a collecting request open before it answers empty.
     public static let hold: TimeInterval = 20
-    /// The Mac's deadline for that request (a request past it closes the shared SSH connection, so the host must always answer first).
+    /// The Mac's deadline for that request (an answer past it is lost, so the host must always answer first).
     public static let collectDeadline: TimeInterval = 35
     /// How long the Mac waits after a failed request before it asks again.
     public static let retryAfterFailure: TimeInterval = 10
