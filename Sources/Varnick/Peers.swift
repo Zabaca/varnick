@@ -1088,8 +1088,8 @@ final class PeerManager: ObservableObject {
         if head.op == nil, PeerJSON.decode(AutomationRequestHead.self, from: line)?.automation != nil {
             return AutomationAccess.shared.answer(line)
         }
-        // An app's message for the session it was opened beside (option 02 of `apps-cant-message-their-session`) is told apart the same way, by its own key.
-        if head.op == nil, PeerJSON.decode(AppMessageRequestHead.self, from: line)?.appMessage != nil {
+        // An app's message for the session it was opened beside or names (option 02 of `apps-cant-message-their-session`) is told apart the same way, by its own key.
+        if head.op == nil, PeerJSON.decode(AppMessage.RequestHead.self, from: line)?.appMessage != nil {
             return await AppMessageAccess.shared.answer(line)
         }
         // An app's ask about a secret field's destination (ADR 0060) is told apart the same way, by its own key. No value is ever in it.

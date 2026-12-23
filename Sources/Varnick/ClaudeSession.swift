@@ -650,15 +650,15 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             paneIDVariable,
             "VARNICK_PROJECT=\(CustomApp.projectRoot(of: record.directory))",
             "VARNICK_APP_DATA=\(app.dataDirectory.path)",
-            // The one call an app has (option 02 of `apps-cant-message-their-session`): the link, run with `--app-message`. An app server that outlives a restart keeps this, and the link
-            // always names the build that is running.
-            "VARNICK_APP_MESSAGE=\(PeerLink.mcpCommand)",
             // The call for a secret field (ADR 0060): the same link, run with `--app-secret`. Named apart, so a server started by a Varnick without it has none and never
             // hands that Varnick a value on standard input.
             "VARNICK_APP_SECRET=\(PeerLink.mcpCommand)",
             // The call that brings up a session from a click on the app's page (ADR 0062): the same link, run with `--app-show`.
             "VARNICK_APP_SHOW=\(PeerLink.mcpCommand)",
         ]
+        // The call that sends a session a text (option 02 of `apps-cant-message-their-session`): a script over the link, run with `--app-message`, and, when the link
+        // is this build, the word that it takes `--to`. An app server that outlives a restart keeps both, and the link always names the build that is running.
+        env += AppMessage.environment(command: PeerLink.mcpCommand, ownBinary: PeerLink.ownBinary)
         if let from = record.splitFrom { env.append("VARNICK_SPLIT_FROM=\(from.uuidString.lowercased())") }
         // A project's app is never Varnick's copy, whatever a marker in it says.
         let frozen = app.projectPath == nil && AppCatalog.isInstalledCopy(app.directory, folderName: app.folderName)

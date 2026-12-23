@@ -3,107 +3,11 @@ import Foundation
 import VarnickPeer
 
 // App messages (option 02 of `apps-cant-message-their-session`), the running Varnick's half: a custom app's server hands Varnick a text for the Claude session its
-// pane was split from, by the command `VARNICK_APP_MESSAGE` names, and Varnick queues it as `send` does. What the text is, the user's word, a request or a guest's
-// note, is Varnick's finding from the door it came in by (which process holds the other end of the connection the page's request used), never the app's; from the
+// pane was split from, or for one it names once the user marked it, by the command `VARNICK_APP_MESSAGE` names, and Varnick queues it as `send` does.
+// What the text is, the user's word, a request or a guest's note, is Varnick's finding from the door it came in by (which process holds the other end of the connection the page's request used), never the app's; from the
 // user's door it is the user's word for Scratch from Varnick's catalog with no switch, and for any other app only once the user marked it (ADR 0059). The rules
 // and the page's words are `AppMessage` (Packages/VarnickPeer), checked by `make check-messages`; the rules are in docs/agents/where-it-breaks.md, Messages between
 // sessions.
-
-/// One request line on the user-only socket. It has no `op`, like a screen, panel or automation request, so the peer relay refuses it and no paired Mac
-/// or device can send one; its own `appMessage` key is how the app tells it from the others.
-struct AppMessageRequest: Codable {
-    /// The version of this request: a command from another launch is told to run again.
-    var appMessage: Int
-    /// The app's own pane, from its environment.
-    var pane: String
-    var text: String
-    /// The client port of the connection the text came in on, as the app's server saw it. Optional: none, or a connection nobody can be found to hold, is a guest's note.
-    var port: Int?
-    /// The address that connection came from, as the app's server saw it (`127.0.0.1`, `::1`): the near end of the connection is looked for by its family too, so a
-    /// connection to the app's port over IPv6 is never taken for one over IPv4. Without it the connection is not looked for.
-    var address: String?
-    /// The app says the text is a guest's. It can lower a message, never raise it.
-    var guest: Bool?
-
-    static let version = 1
-}
-
-/// Just the version of an app-message request, read before the rest.
-struct AppMessageRequestHead: Decodable {
-    var appMessage: Int?
-}
-
-enum AppMessageMCP {
-    static func requestLine(pane: String, text: String, port: Int?, address: String? = nil, guest: Bool) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let request = AppMessageRequest(appMessage: AppMessageRequest.version, pane: pane, text: text, port: port, address: address, guest: guest ? true : nil)
-        return (try? encoder.encode(request)).map { String(decoding: $0, as: UTF8.self) } ?? ""
-    }
-}
-
-// MARK: The command
-
-/// `$VARNICK_APP_MESSAGE --app-message [--port <n> --address <a>] [--guest]`: the one call an app's server has. The text is on standard input, the app's own pane id is
-/// `VARNICK_PANE_ID`. One line on standard output; exit 0 when the text was sent, 1 when it was refused, 2 when Varnick isn't answering. It runs on the machine the app
-/// runs on, which is the tab's host, where the session the app was split from runs too, so nothing crosses machines.
-enum AppMessageCommand {
-    /// How long it waits for the running Varnick: delivery waits up to `SessionMessage.turnWait` for a waiting session's turn to start.
-    static let timeout: TimeInterval = 15
-
-    static func run(arguments: [String], environment: [String: String] = ProcessInfo.processInfo.environment,
-                    input: () -> Data = readInput, ask: (String) -> String? = { PeerSocket.request($0, timeout: timeout) },
-                    isAnswering: () -> Bool = PeerSocket.isAnswering, write: (String) -> Void = { print($0) }) -> Int32 {
-        guard let pane = environment["VARNICK_PANE_ID"].flatMap({ UUID(uuidString: $0) }) else {
-            write("VARNICK_PANE_ID isn't set: this is for a custom app's server that Varnick started. Nothing was sent.")
-            return 1
-        }
-        var port: Int?
-        if let at = arguments.firstIndex(of: "--port") {
-            guard at + 1 < arguments.count, let given = Int(arguments[at + 1]), (1...65535).contains(given) else {
-                write("--port needs the client port of the connection, as the app's server saw it. Nothing was sent.")
-                return 1
-            }
-            port = given
-        }
-        var address: String?
-        if let at = arguments.firstIndex(of: "--address") {
-            guard at + 1 < arguments.count else {
-                write("--address needs the address the connection came from, as the app's server saw it. Nothing was sent.")
-                return 1
-            }
-            address = arguments[at + 1]
-        }
-        guard (port == nil) == (address == nil) else {
-            write("--port and --address go together: the connection is its port and the address it came from. Nothing was sent.")
-            return 1
-        }
-        let text = String(decoding: input(), as: UTF8.self)
-        let line = AppMessageMCP.requestLine(pane: pane.uuidString.lowercased(), text: text, port: port, address: address, guest: arguments.contains("--guest"))
-        guard let answer = ask(line) else {
-            write(isAnswering() ? "Varnick didn't answer within \(Int(timeout)) seconds. Check whether the session has it before sending again."
-                                : "Varnick isn't running. Nothing was sent.")
-            return 2
-        }
-        guard let reply = PeerJSON.decode(ScreenReply.self, from: answer) else {
-            write("Varnick's answer wasn't readable.")
-            return 2
-        }
-        write(reply.text.replacingOccurrences(of: "\n", with: " "))
-        return reply.isError ? 1 : 0
-    }
-
-    /// At most one byte over the longest text: the rest is never read, and Varnick refuses the text as too long.
-    static func readInput() -> Data {
-        var data = Data()
-        while data.count <= AppMessage.longestText {
-            let chunk = FileHandle.standardInput.readData(ofLength: AppMessage.longestText + 1 - data.count)
-            if chunk.isEmpty { break }
-            data.append(chunk)
-        }
-        return data
-    }
-}
 
 // MARK: The marks
 
@@ -170,17 +74,23 @@ extension Settings {
         }
     }
 
-    /// The switch in Settings › Apps. A folder the list doesn't hold can't be marked.
+    /// The switch in Settings › Apps. A folder the list doesn't hold can't be marked. Turning it on grants naming any session too (`appsSpeakingToAnySession`).
     func setSpeaksForMe(_ on: Bool, folder: String) {
         guard appsThatMessaged.contains(where: { $0.folder == folder }) else { return }
-        if on, !appsSpeakingForMe.contains(folder) { appsSpeakingForMe.append(folder) }
-        if !on { appsSpeakingForMe.removeAll { $0 == folder } }
+        if on {
+            if !appsSpeakingForMe.contains(folder) { appsSpeakingForMe.append(folder) }
+            if !appsSpeakingToAnySession.contains(folder) { appsSpeakingToAnySession.append(folder) }
+        } else {
+            appsSpeakingForMe.removeAll { $0 == folder }
+            appsSpeakingToAnySession.removeAll { $0 == folder }
+        }
     }
 
     /// Removes an app from the list, its mark with it: a mark nobody can see would be one nobody can take back.
     func forgetMessenger(folder: String) {
         appsThatMessaged.removeAll { $0.folder == folder }
         appsSpeakingForMe.removeAll { $0 == folder }
+        appsSpeakingToAnySession.removeAll { $0 == folder }
     }
 
     /// Launch: drops the row and the mark a build before ADR 0059 stored for an app that now speaks with no switch (Scratch). Nothing is written when there is none.
@@ -297,7 +207,7 @@ private enum AppMessageFailure: Error {
     var message: String {
         switch self {
         case .unreadable: "Varnick couldn't read the request. Nothing was sent."
-        case .versionDiffers: "This app's command is from another launch of Varnick: run the app again from its pane. Nothing was sent."
+        case .versionDiffers: AppMessage.versionDiffersMessage
         case .starting: "Varnick is still starting. Nothing was sent."
         case .noAppPane: "No app pane of this Mac has this pane id. Nothing was sent."
         case .couldNotQueue: "Varnick couldn't queue the message for that session. Nothing was sent."
@@ -327,24 +237,27 @@ final class AppMessageAccess {
         let arrived = ContinuousClock.now
         var outcome = "ok"
         var detail = ""
-        var reply: ScreenReply
+        var reply: AppMessage.Reply
         do {
-            guard let head = PeerJSON.decode(AppMessageRequestHead.self, from: line) else { throw AppMessageFailure.unreadable }
-            guard head.appMessage == AppMessageRequest.version else { throw AppMessageFailure.versionDiffers }
-            guard let request = PeerJSON.decode(AppMessageRequest.self, from: line) else { throw AppMessageFailure.unreadable }
+            let request: AppMessage.Request
+            switch AppMessage.read(line) {
+            case .success(let read): request = read
+            case .failure(.versionDiffers): throw AppMessageFailure.versionDiffers
+            case .failure(.unreadable): throw AppMessageFailure.unreadable
+            }
             let sent = try await run(request)
             detail = " \(sent.kind.rawValue) \(sent.turn) (\(request.text.utf8.count) bytes)"
-            reply = ScreenReply(text: sent.text, isError: false)
+            reply = AppMessage.Reply(text: sent.text, isError: false)
         } catch let refusal as RefusedWithKind {
             outcome = "refused " + refusal.refusal.word
             detail = refusal.kind.map { " " + $0.rawValue } ?? ""
-            reply = ScreenReply(text: refusal.refusal.message, isError: true)
+            reply = AppMessage.Reply(text: refusal.refusal.message(named: refusal.named), isError: true)
         } catch let failure as AppMessageFailure {
             outcome = failure.logKind
-            reply = ScreenReply(text: failure.message, isError: true)
+            reply = AppMessage.Reply(text: failure.message, isError: true)
         } catch {
             outcome = "failed"
-            reply = ScreenReply(text: "The call failed inside Varnick. Nothing was sent.", isError: true)
+            reply = AppMessage.Reply(text: "The call failed inside Varnick. Nothing was sent.", isError: true)
         }
         // Only the outcome, the message's kind, the receiver's turn, the byte count and the duration: never the text, an id, an app's name, a project or a port.
         NSLog("Varnick: app message %@%@ [%.2f s]", outcome, detail, arrived.duration(to: .now).seconds)
@@ -354,6 +267,8 @@ final class AppMessageAccess {
     private struct RefusedWithKind: Error {
         var refusal: AppMessage.Refusal
         var kind: AppMessage.Kind?
+        /// The send named its session.
+        var named: Bool
     }
 
     private struct Sent {
@@ -363,7 +278,7 @@ final class AppMessageAccess {
     }
 
     /// In order: Varnick starting, the app pane, the door, the rules, then the queue. The send is counted right after the rules pass, with no await since `canSend`.
-    private func run(_ request: AppMessageRequest) async throws -> Sent {
+    private func run(_ request: AppMessage.Request) async throws -> Sent {
         guard let model = PeerManager.shared.model else { throw AppMessageFailure.starting }
         guard let appID = UUID(uuidString: request.pane),
               let (tab, appSession) = model.tabs.lazy.compactMap({ tab in tab.sessions.first { $0.id == appID }.map { (tab, $0) } }).first,
@@ -377,8 +292,7 @@ final class AppMessageAccess {
         // or can be listed and marked. A restored pane can find another app of the same folder name than the one whose server it reconnected to.
         let messenger = AppMessenger(app: app, at: Date())
         let resolvedFolder = messenger.folder
-        // Listed from the first attempt on, whether or not the switch is on, so the user can mark an app that was refused for a reason they can fix.
-        if appSession.record.appFolder == resolvedFolder { Settings.shared.noteAppMessaged(messenger) }
+        let named = request.to.flatMap { UUID(uuidString: $0) }
 
         // The door, off the main actor, only when there is a text to place.
         var holder = AppMessage.Holder.noConnection
@@ -387,15 +301,20 @@ final class AppMessageAccess {
             holder = await Task.detached(priority: .userInitiated) {
                 ConnectionHolder.find(clientPort: port, family: family, appPort: appPort, engineHelpersFolder: helpers)
             }.value
-            // The app pane may have closed while the look ran.
-            guard model.tabs.contains(where: { $0.sessions.contains { $0.id == appID } }) else { throw AppMessageFailure.noAppPane }
         }
+        // Listed from the first attempt on, whether or not the switch is on, so the user can mark an app that was refused for a reason they can fix (one that names a
+        // session, from the user's own screens only).
+        if appSession.record.appFolder == resolvedFolder, AppMessage.lists(named: named != nil, guestFlag: request.guest == true, holder: holder) {
+            Settings.shared.noteAppMessaged(messenger)
+        }
+        // The app pane may have closed while the look ran.
+        guard model.tabs.contains(where: { $0.sessions.contains { $0.id == appID } }) else { throw AppMessageFailure.noAppPane }
         let speaks = AppMessage.speaksForUser(savedFolder: appSession.record.appFolder, resolvedFolder: resolvedFolder, byDefault: messenger.speaksByDefault,
                                               markedFolders: Settings.shared.appsSpeakingForMe)
         let kind = AppMessage.kind(speaksForUser: speaks, guestFlag: request.guest == true, holder: holder)
 
         let splitFrom = appSession.record.splitFrom
-        let receiverSession = splitFrom.flatMap { id in
+        let receiverSession = (named ?? splitFrom).flatMap { id in
             model.tabs.lazy.compactMap { tab in tab.sessions.first { $0.id == id }.map { (tab, $0) } }.first { $0.0.host == nil && !$0.1.isOnPeer }?.1
         }
         let receiver = receiverSession.map {
@@ -404,10 +323,17 @@ final class AppMessageAccess {
         }
         var rate = rates[appID] ?? AppMessage.Rate()
         let now = Date()
-        if let refusal = AppMessage.decide(switchOn: on, text: request.text, rateAllowed: rate.canSend(kind, at: now), hasSplitFrom: splitFrom != nil, receiver: receiver) {
-            throw RefusedWithKind(refusal: refusal, kind: on ? kind : nil)
+        let refusal: AppMessage.Refusal?
+        if named == nil {
+            refusal = AppMessage.decide(switchOn: on, text: request.text, rateAllowed: rate.canSend(kind, at: now), hasSplitFrom: splitFrom != nil, receiver: receiver)
+        } else {
+            let sender = AppMessage.namedSender(guestFlag: request.guest == true, holder: holder, savedFolder: appSession.record.appFolder, resolvedFolder: resolvedFolder,
+                                                byDefault: messenger.speaksByDefault, markedFolders: Settings.shared.appsSpeakingForMe,
+                                                anySessionFolders: Settings.shared.appsSpeakingToAnySession)
+            refusal = AppMessage.decideNamed(switchOn: on, text: request.text, rateAllowed: rate.canSend(kind, at: now), sender: sender, receiver: receiver)
         }
-        guard let receiverSession else { throw RefusedWithKind(refusal: .splitFromGone, kind: kind) }
+        if let refusal { throw RefusedWithKind(refusal: refusal, kind: on ? kind : nil, named: named != nil) }
+        guard let receiverSession else { throw RefusedWithKind(refusal: named == nil ? .splitFromGone : .namedGone, kind: kind, named: named != nil) }
         // Counted now, with no await since the check above: a send that then fails to queue stays counted, which is the safe side.
         rate.record(kind, at: now)
         rates[appID] = rate

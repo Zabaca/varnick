@@ -1,9 +1,10 @@
 import Foundation
 
 // App messages (option 02 of `apps-cant-message-their-session`): the parts with no Varnick in them, so `make check-messages` runs them over a table of
-// cases. A custom app hands Varnick a text for the Claude session it was opened beside; Varnick decides what the text is from the door it came in by (never
-// the app's word), applies the rules below and queues it as `send` does. The running Varnick's half is `AppMessages.swift`; the rules are in
-// docs/agents/where-it-breaks.md, Messages between sessions.
+// cases. A custom app hands Varnick a text for the Claude session it was opened beside, or, once the user marked it, for a session it names (`--to`); Varnick
+// decides what the text is from the door it came in by (never the app's word), applies the rules below and queues it as `send` does. The command and the
+// request are `AppMessageCommand.swift`, the running Varnick's half is `AppMessages.swift`; the rules are in docs/agents/where-it-breaks.md, Messages between
+// sessions.
 
 public enum AppMessage {
     /// The same limits as a session's message, kept apart per app pane and per door (`Rate`).
@@ -77,6 +78,29 @@ public enum AppMessage {
     public static func speaksForUser(savedFolder: String?, resolvedFolder: String, byDefault: Bool, markedFolders: [String]) -> Bool {
         guard let savedFolder, savedFolder == resolvedFolder else { return false }
         return byDefault || markedFolders.contains(savedFolder)
+    }
+
+    // MARK: Naming a session
+
+    /// Why a send that names its session (`--to`) is refused for what the sender is, or nil. It passes only as the user's own word by a mark the user made for
+    /// this: from the user's door, from an app whose running server is the app the mark is against, marked, and marked since a mark reaches any session
+    /// (`anySessionFolders`). An app that speaks with no switch (Scratch) never passes: that default reaches only the session beside it.
+    public static func namedSender(guestFlag: Bool, holder: Holder, savedFolder: String?, resolvedFolder: String, byDefault: Bool,
+                                   markedFolders: [String], anySessionFolders: [String]) -> Refusal? {
+        if guestFlag { return .guestNamed }
+        if holder == .noConnection { return .noConnection }
+        if !isUsersDoor(holder) { return .notOwnScreen }
+        if byDefault { return .defaultOnly }
+        if savedFolder != resolvedFolder { return .appChanged }
+        if !markedFolders.contains(resolvedFolder) { return .notMarked }
+        if !anySessionFolders.contains(resolvedFolder) { return .markedBefore }
+        return nil
+    }
+
+    /// Whether an attempt puts the app on Settings › Apps' list, where its switch is. A send that names a session lists it only from the user's own screens: a
+    /// guest or a connection nobody knows must not put up a row that asks to be marked.
+    public static func lists(named: Bool, guestFlag: Bool, holder: Holder) -> Bool {
+        !named || (!guestFlag && isUsersDoor(holder))
     }
 
     /// The loopback address a text came in from, as the app's server saw it, which is the near end of the page's connection.
@@ -181,6 +205,15 @@ public enum AppMessage {
         case notRunning
         case cannotReceive
         case cannotReceiveApp
+        // A send that names its session (`--to`):
+        case guestNamed
+        case noConnection
+        case notOwnScreen
+        case defaultOnly
+        case appChanged
+        case notMarked
+        case markedBefore
+        case namedGone
 
         /// The log's word, never an id, an app's name, a project or a text.
         public var word: String {
@@ -196,6 +229,31 @@ public enum AppMessage {
             case .notRunning: "not running"
             case .cannotReceive: "cannot receive"
             case .cannotReceiveApp: "needs restart"
+            case .guestNamed: "guest names"
+            case .noConnection: "no connection"
+            case .notOwnScreen: "not own screen"
+            case .defaultOnly: "default only"
+            case .appChanged: "app changed"
+            case .notMarked: "not marked"
+            case .markedBefore: "marked before"
+            case .namedGone: "named gone"
+            }
+        }
+
+        /// The words for a send that named its session, where "opened beside" would not be true.
+        public func message(named: Bool) -> String {
+            guard named else { return message }
+            return switch self {
+            case .cannotReceiveEver:
+                "That session doesn't take messages (the voice session and a run don't). Nothing was sent."
+            case .notRunning:
+                "That session isn't running (it ended, or is restarting). Nothing was sent."
+            case .cannotReceive:
+                "That session can't receive messages: it was started before Messages between sessions was ready on this Mac, or while it was off. Restart its pane, then send again. Nothing was sent."
+            case .cannotReceiveApp:
+                "That session was started before Varnick could give it app messages. Restart its pane, then send again. Nothing was sent."
+            default:
+                message
             }
         }
 
@@ -223,6 +281,22 @@ public enum AppMessage {
                 "The session this app was opened beside can't receive messages: it was started before Messages between sessions was ready on this Mac, or while it was off. Restart its pane, then send again. Nothing was sent."
             case .cannotReceiveApp:
                 "The session this app was opened beside was started before Varnick could give it app messages. Restart its pane, then send again. Nothing was sent."
+            case .guestNamed:
+                "A guest's text can't name a session. Nothing was sent."
+            case .noConnection:
+                "Naming a session needs the connection the text came in on (--port and --address). Nothing was sent."
+            case .notOwnScreen:
+                "Only what you send from your own screens can name a session: Varnick's pane on this Mac, or your phone or a paired Mac. Nothing was sent."
+            case .defaultOnly:
+                "This app speaks for you with no switch, which reaches only the session beside it, so it can't name one. Nothing was sent."
+            case .appChanged:
+                "Varnick can't tell that this pane's server is the app it would list. Close the app's pane, open the app again, then send. Nothing was sent."
+            case .notMarked:
+                "This app can name a session only once Speaks for me is on for it: on the Mac it runs on, in Varnick's Settings, Apps, under Apps that message sessions. Nothing was sent."
+            case .markedBefore:
+                "This app was marked before an app could name a session. On the Mac it runs on, in Varnick's Settings, Apps, turn its Speaks for me off and on, then send again. Nothing was sent."
+            case .namedGone:
+                "That session has closed: no Claude pane open on this Mac has its id. Nothing was sent."
             }
         }
     }
@@ -232,13 +306,30 @@ public enum AppMessage {
     /// receiving, running, receiving, knowing app messages. There is no skip rule: an app already runs with the user's rights, so it borrows nothing from a
     /// session that skips permission checks, and a guest's note asks for nothing.
     public static func decide(switchOn: Bool, text: String, rateAllowed: Bool, hasSplitFrom: Bool, receiver: Receiver?) -> Refusal? {
-        if !switchOn { return .switchOff }
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .empty }
-        if text.utf8.count > longestText { return .tooLong }
-        if !rateAllowed { return .rateCap }
+        if let refusal = refusal(switchOn: switchOn, text: text, rateAllowed: rateAllowed) { return refusal }
         guard hasSplitFrom else { return .noSplitFrom }
         guard let receiver else { return .splitFromGone }
         if receiver.kind != .claude { return .notClaude }
+        return refusal(receiver: receiver)
+    }
+
+    /// `decide` for a send that names its session: the same first checks, then the sender (`namedSender`), then the same checks of the receiver. `receiver` is
+    /// nil when no pane of this Mac has the id; one that isn't Claude's is told as closed too.
+    public static func decideNamed(switchOn: Bool, text: String, rateAllowed: Bool, sender: Refusal?, receiver: Receiver?) -> Refusal? {
+        if let refusal = refusal(switchOn: switchOn, text: text, rateAllowed: rateAllowed) { return refusal }
+        if let sender { return sender }
+        guard let receiver, receiver.kind == .claude else { return .namedGone }
+        return refusal(receiver: receiver)
+    }
+
+    private static func refusal(switchOn: Bool, text: String, rateAllowed: Bool) -> Refusal? {
+        if !switchOn { return .switchOff }
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .empty }
+        if text.utf8.count > longestText { return .tooLong }
+        return rateAllowed ? nil : .rateCap
+    }
+
+    private static func refusal(receiver: Receiver) -> Refusal? {
         if receiver.neverReceives { return .cannotReceiveEver }
         if !receiver.running { return .notRunning }
         if !receiver.receives { return .cannotReceive }

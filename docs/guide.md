@@ -605,7 +605,9 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
   app's is a request, and your own words once you switch **Speaks for me** on for that app in Settings › Apps (the
   list there fills when such an app first tries to send). Through a share link, or from a browser outside Varnick, it
   is a guest's note: the session reads it and may tell you about it, and never acts on it. A session started before
-  app messages were added needs its pane restarted once.
+  app messages were added needs its pane restarted once. An app you marked can also send your words to a session it
+  names, not only the one beside it: an inbox that every session posts to can answer each of them. Turn the switch off
+  and on for an app you marked before Varnick could do that, and close and reopen the app's pane.
 - **Giving a session a secret.** When a session needs a key or a token from you, it puts a secret field on its
   Scratch page instead of asking you to paste it into the conversation
   ([ADR 0060](adr/0060-a-pages-secret-field-hands-the-value-to-a-destination-the-user-owns-and-the-session-hears-only-its-name.md)).
