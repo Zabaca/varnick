@@ -23,8 +23,10 @@ is, and [`docs/guide.md`](docs/guide.md) what it needs.
 - **`make check-kit`** checks that Scratch's kit only grows (nothing a page may use is removed or renamed) and freezing, offline; `make app` runs it too. **`make check-scratch-kit`** starts Scratch's server against a temporary project and asks it for the kit over HTTP; it fetches Vite and React, so it is a local check.
 - **`make check-mcp`** checks, after `make build`, what `Varnick --mcp` lists for each set of tools and what it refuses,
   with no running Varnick.
-- **There is no Swift test target.** Swift changes are checked by `make build` and then by hand in a running
-  Varnick; say in your change what you checked and what you didn't.
+- **`make bed`** builds the app, runs it in a throwaway macOS virtual machine and checks the basics: launch,
+  terminal panes, and zmx sessions that survive a restart ([`docs/test-bed.md`](docs/test-bed.md); it needs tart and uv).
+- **There is no Swift test target.** Swift changes are checked by `make build`, by `make bed` for what it covers,
+  and otherwise by hand in a running Varnick; say in your change what you checked and what you didn't.
 
 How code here is wired and styled is in [`CODING_STANDARDS.md`](CODING_STANDARDS.md). What a change can
 break even when it follows them is in [`docs/agents/where-it-breaks.md`](docs/agents/where-it-breaks.md).

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["vncdotool==2.0.0"]
+# dependencies = ["vncdotool==2.0.0", "pillow==13.0.0"]
+# [tool.uv]
+# exclude-newer = "2026-12-23T00:00:00Z"
 # ///
 """The test bed: a build of Varnick, run and driven in a throwaway macOS virtual machine (docs/test-bed.md).
 
@@ -17,6 +19,7 @@ import argparse
 import datetime
 import json
 import os
+import plistlib
 import re
 import secrets
 import shlex
@@ -36,6 +39,10 @@ IMAGE = "ghcr.io/cirruslabs/macos-tahoe-vanilla@sha256:eeec54bfe1f076e27786c5d92
 BASE = os.environ.get("BED_BASE", "varnick-bed-base")
 # The key is made by `setup` for these machines only and lives outside the checkout, so every worktree shares one base machine and one key.
 KEY = Path(os.environ.get("BED_KEY", Path.home() / ".tart" / "varnick-bed" / "key"))
+# A clone with little disk free would otherwise make room by deleting other images tart keeps for this account.
+os.environ.setdefault("TART_NO_AUTO_PRUNE", "1")
+# The guest's display, which the coordinates of a parked pointer and of the menu bar are read against.
+SCREEN = (1440, 900)
 CPUS = os.environ.get("BED_CPUS", "4")
 MEMORY = os.environ.get("BED_MEMORY", "8192")
 # How long to wait for one of macOS's two guest slots (Apple's limit on one Mac).
@@ -83,9 +90,25 @@ def vms():
     return {vm["Name"]: vm for vm in json.loads(run(["tart", "list", "--source", "local", "--format", "json"]).stdout)}
 
 
-def delete_vm(name):
-    run(["tart", "stop", name], check=False, timeout=60)
-    run(["tart", "delete", name], check=False, timeout=120)
+def tart(*args, limit):
+    """A tart command whose failure must not cut a clean-up short: None when it ran over `limit` seconds."""
+    try:
+        return run(["tart", *args], check=False, timeout=limit)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def delete_vm(name, process=None):
+    """Stops and deletes a machine, waiting for `process` (its `tart run`) in between. Says so when the machine is still there."""
+    tart("stop", name, limit=60)
+    if process:
+        try:
+            process.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            process.kill()
+    deleted = tart("delete", name, limit=120)
+    if (deleted is None or deleted.returncode != 0) and name in vms():
+        print(f"bed: could not delete the machine {name}, which holds a guest slot while it runs: tart delete {name}", flush=True)
 
 
 def sweep_stale():
@@ -196,7 +219,7 @@ class Machine:
         time.sleep(0.3)
         # Parked out of the way: a pointer resting on a button hides its word from `read`, and a click where the pointer already rests is not
         # taken as one. A menu just opened stays open.
-        screen.mouseMove(1436, 450)
+        screen.mouseMove(SCREEN[0] - 4, SCREEN[1] // 2)
         time.sleep(0.2)
 
     def shot(self, label="shot"):
@@ -228,14 +251,6 @@ class Machine:
             found.append(next(((x, y) for line, x, y in lines if squeeze(text) in squeeze(line)), None))
         return found
 
-    def see(self, *wanted, timeout=30, label="see"):
-        """Waits until every wanted text is on the screen at once; returns where."""
-        def all_there():
-            found = self.find(*wanted, label=label)
-            return found if all(found) else None
-
-        return wait_for(f"on screen: {', '.join(map(repr, wanted))}", all_there, timeout, every=1.0)
-
     def stop(self):
         if self.client:
             try:
@@ -245,13 +260,7 @@ class Machine:
             except Exception:
                 pass
             self.client = None
-        run(["tart", "stop", self.name], check=False, timeout=60)
-        if self.process:
-            try:
-                self.process.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-        run(["tart", "delete", self.name], check=False, timeout=120)
+        delete_vm(self.name, self.process)
 
 
 def ocr_tool():
@@ -262,7 +271,9 @@ def ocr_tool():
     return binary
 
 
-# ---- the host: proof that the Varnick in use was left alone -----------------------------------------------------------------------------
+# ---- the host: what `ps` showed of the Varnick in use, before and after ------------------------------------------------------------------
+# Reported, never part of the result: the user may restart their Varnick or end a pane while a run goes on, and a pid and start time say
+# nothing of what a process holds.
 
 def host_snapshot():
     """This Mac's Varnick processes and zmx session daemons, by pid and start time. Reads `ps` only: nothing of them is touched or asked."""
@@ -339,7 +350,7 @@ def setup(again=False):
     name = f"varnick-bed-building-{os.getpid()}"
     print(f"bed: making the base machine {BASE} (the first time on a Mac, tart downloads about 28 GB)")
     run(["tart", "clone", IMAGE, name], timeout=7200)
-    run(["tart", "set", name, "--cpu", CPUS, "--memory", MEMORY, "--display", "1440x900"])
+    run(["tart", "set", name, "--cpu", CPUS, "--memory", MEMORY, "--display", f"{SCREEN[0]}x{SCREEN[1]}"])
     with tempfile.TemporaryDirectory() as folder:
         machine = Machine(name, folder)
         try:
@@ -423,7 +434,9 @@ class Bed:
             # ditto: a plain zip breaks the signature.
             run(["ditto", "-c", "-k", "--keepParent", str(self.app), str(archive)])
             self.machine.copy_in(archive, "Varnick.zip")
-        self.machine.ssh(f"ditto -x -k Varnick.zip /Applications/ && rm Varnick.zip && codesign --verify --strict --deep {GUEST_APP}", timeout=300)
+        self.machine.ssh("ditto -x -k Varnick.zip /Applications/ && rm Varnick.zip", timeout=300)
+        signed = self.machine.ssh(f"codesign --verify --strict --deep {GUEST_APP}", check=False, timeout=300)
+        self.check("its signature verifies", signed.returncode == 0, signed.stderr.strip()[-300:])
         self.timed("install", started)
         started = time.monotonic()
         self.machine.settle()
@@ -448,6 +461,24 @@ class Bed:
         machine.stop()
 
 
+def built_from(app):
+    """The commit the bundle says it was built from, and what in this checkout is newer than it: `smoke` runs whatever build is there."""
+    info = app / "Contents" / "Info.plist"
+    commit = plistlib.loads(info.read_bytes()).get("VarnickCommit", "")
+    head = run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]).stdout.strip()
+    built = info.stat().st_mtime
+    # -z: a path with a space or a quote comes as it is. A rename's old path follows its own entry and names no file.
+    status = run(["git", "-C", str(ROOT), "status", "--porcelain", "-z", "--untracked-files=all", "--",
+                  "Sources", "Packages", "PhonePage", "TextHelper", "apps", "Package.swift", "Info.plist", "Makefile"]).stdout
+    edited = [path for path in (entry[3:] for entry in status.split("\0") if len(entry) > 3) if (ROOT / path).exists() and (ROOT / path).stat().st_mtime > built]
+    stale = []
+    if commit != head:
+        stale.append(f"this checkout is at {head[:9]}")
+    if edited:
+        stale.append(f"changed since the build: {', '.join(edited[:3])}" + (f" and {len(edited) - 3} more" if len(edited) > 3 else ""))
+    return {"commit": commit, "built": datetime.datetime.fromtimestamp(built).isoformat(timespec="seconds"), "not_this_checkout": "; ".join(stale)}
+
+
 def smoke(args):
     sys.dont_write_bytecode = True  # no __pycache__ beside the scripts
     import smoke as scenario
@@ -455,6 +486,13 @@ def smoke(args):
     before, started = host_snapshot(), time.monotonic()
     load = os.getloadavg()[0]
     bed = Bed(args.app)
+    build = built_from(bed.app)
+
+    def say_build():
+        print(f"app: built {build['built']} from {build['commit'][:9] or 'an unknown commit'}"
+              + (f". NOT this checkout as it is ({build['not_this_checkout']}): `make bed` builds first" if build["not_this_checkout"] else ""))
+
+    say_build()
     status, reason = 0, ""
     try:
         bed.start()
@@ -469,15 +507,17 @@ def smoke(args):
     host = host_report(before, host_snapshot())
     bed.times["total"] = round(time.monotonic() - started, 1)
     report = {
-        "result": ["pass", "fail", "bed error"][status], "reason": reason, "app": str(bed.app), "checks": bed.checks, "seconds": bed.times,
+        "result": ["pass", "fail", "bed error"][status], "reason": reason, "app": str(bed.app), "build": build, "checks": bed.checks, "seconds": bed.times,
         "numbers": {**bed.numbers, "guest_cpus": int(CPUS), "guest_memory_mb": int(MEMORY), "host_load_before": round(load, 1)}, "host": host,
     }
     (bed.folder / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"\n{report['result'].upper()}  in {bed.times['total']} s; screenshots, logs and report.json in {bed.folder}")
+    say_build()
     print(f"seconds: {json.dumps(bed.times)}")
     print(f"numbers: {json.dumps(report['numbers'])}")
-    print(f"host: Varnick {'same process' if host['varnick_same_process'] else 'CHANGED'} {json.dumps(host['varnick_before'])}; "
-          f"zmx sessions {host['sessions_before']} before, {host['sessions_after']} after, gone: {host['sessions_gone'] or 'none'}")
+    varnick = ("none was running" if not host["varnick_before"] else "the same process" if host["varnick_same_process"] else "NOT the same process")
+    print(f"host (from ps, not part of the result): Varnick {varnick} {json.dumps(host['varnick_before'])}; "
+          f"zmx session daemons {host['sessions_before']} before, {host['sessions_after']} after, not there any more: {host['sessions_gone'] or 'none'}")
     return status
 
 
@@ -488,7 +528,13 @@ UP = OUT / "up.json"
 
 def up(args):
     if UP.exists():
-        raise BedError(f"a machine is already held ({UP}); `do down` ends it")
+        owner = int(json.loads(UP.read_text())["name"].rsplit("-", 1)[1])
+        try:
+            os.kill(owner, 0)
+        except ProcessLookupError:
+            UP.unlink()  # its holder died without cleaning up; `setup` deletes its machine
+        else:
+            raise BedError(f"a machine is already held ({UP}); `do down` ends it")
     bed = Bed(args.app)
     try:
         bed.start()
@@ -549,8 +595,9 @@ def main():
     acting.add_argument("words", nargs=argparse.REMAINDER)
     args = parser.parse_args()
 
-    # A TERM unwinds as ^C does, so the machine is deleted.
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    # A TERM or a hangup unwinds as ^C does, so the machine is deleted.
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
         if args.command == "setup":
             setup(args.again)
@@ -563,6 +610,8 @@ def main():
     except BedError as error:
         print(f"error: bed: {error}", file=sys.stderr)
         return 2
+    except CheckFailed:
+        return 1  # the check has printed itself
     return 0
 
 
