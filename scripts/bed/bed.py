@@ -17,6 +17,7 @@ import argparse
 import datetime
 import json
 import os
+import plistlib
 import re
 import secrets
 import shlex
@@ -262,7 +263,9 @@ def ocr_tool():
     return binary
 
 
-# ---- the host: proof that the Varnick in use was left alone -----------------------------------------------------------------------------
+# ---- the host: what `ps` showed of the Varnick in use, before and after ------------------------------------------------------------------
+# Reported, never part of the result: the user may restart their Varnick or end a pane while a run goes on, and a pid and start time say
+# nothing of what a process holds.
 
 def host_snapshot():
     """This Mac's Varnick processes and zmx session daemons, by pid and start time. Reads `ps` only: nothing of them is touched or asked."""
@@ -448,6 +451,24 @@ class Bed:
         machine.stop()
 
 
+def built_from(app):
+    """The commit the bundle says it was built from, and what in this checkout is newer than it: `smoke` runs whatever build is there."""
+    info = app / "Contents" / "Info.plist"
+    commit = plistlib.loads(info.read_bytes()).get("VarnickCommit", "")
+    head = run(["git", "-C", str(ROOT), "rev-parse", "HEAD"]).stdout.strip()
+    built = info.stat().st_mtime
+    # -z: a path with a space or a quote comes as it is. A rename's old path follows its own entry and names no file.
+    status = run(["git", "-C", str(ROOT), "status", "--porcelain", "-z", "--untracked-files=all", "--",
+                  "Sources", "Packages", "PhonePage", "TextHelper", "apps", "Package.swift", "Info.plist", "Makefile"]).stdout
+    edited = [path for path in (entry[3:] for entry in status.split("\0") if len(entry) > 3) if (ROOT / path).exists() and (ROOT / path).stat().st_mtime > built]
+    stale = []
+    if commit != head:
+        stale.append(f"this checkout is at {head[:9]}")
+    if edited:
+        stale.append(f"changed since the build: {', '.join(edited[:3])}" + (f" and {len(edited) - 3} more" if len(edited) > 3 else ""))
+    return {"commit": commit, "built": datetime.datetime.fromtimestamp(built).isoformat(timespec="seconds"), "not_this_checkout": "; ".join(stale)}
+
+
 def smoke(args):
     sys.dont_write_bytecode = True  # no __pycache__ beside the scripts
     import smoke as scenario
@@ -455,6 +476,13 @@ def smoke(args):
     before, started = host_snapshot(), time.monotonic()
     load = os.getloadavg()[0]
     bed = Bed(args.app)
+    build = built_from(bed.app)
+
+    def say_build():
+        print(f"app: built {build['built']} from {build['commit'][:9] or 'an unknown commit'}"
+              + (f". NOT this checkout as it is ({build['not_this_checkout']}): `make bed` builds first" if build["not_this_checkout"] else ""))
+
+    say_build()
     status, reason = 0, ""
     try:
         bed.start()
@@ -469,15 +497,17 @@ def smoke(args):
     host = host_report(before, host_snapshot())
     bed.times["total"] = round(time.monotonic() - started, 1)
     report = {
-        "result": ["pass", "fail", "bed error"][status], "reason": reason, "app": str(bed.app), "checks": bed.checks, "seconds": bed.times,
+        "result": ["pass", "fail", "bed error"][status], "reason": reason, "app": str(bed.app), "build": build, "checks": bed.checks, "seconds": bed.times,
         "numbers": {**bed.numbers, "guest_cpus": int(CPUS), "guest_memory_mb": int(MEMORY), "host_load_before": round(load, 1)}, "host": host,
     }
     (bed.folder / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"\n{report['result'].upper()}  in {bed.times['total']} s; screenshots, logs and report.json in {bed.folder}")
+    say_build()
     print(f"seconds: {json.dumps(bed.times)}")
     print(f"numbers: {json.dumps(report['numbers'])}")
-    print(f"host: Varnick {'same process' if host['varnick_same_process'] else 'CHANGED'} {json.dumps(host['varnick_before'])}; "
-          f"zmx sessions {host['sessions_before']} before, {host['sessions_after']} after, gone: {host['sessions_gone'] or 'none'}")
+    varnick = ("none was running" if not host["varnick_before"] else "the same process" if host["varnick_same_process"] else "NOT the same process")
+    print(f"host (from ps, not part of the result): Varnick {varnick} {json.dumps(host['varnick_before'])}; "
+          f"zmx session daemons {host['sessions_before']} before, {host['sessions_after']} after, not there any more: {host['sessions_gone'] or 'none'}")
     return status
 
 

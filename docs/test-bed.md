@@ -6,15 +6,20 @@ keyboard.
 
 ```sh
 make bed                                                   # build, run the smoke scenario, delete the machine
-uv run scripts/bed/bed.py smoke --app <Varnick.app>        # the scenario on a build already made (about 2 minutes)
+uv run scripts/bed/bed.py smoke --app <Varnick.app>        # the scenario on a build already made (about 90 s)
 ```
 
 Run it from a worktree: `make bed-app` refuses in a checkout a Varnick is running from. It needs tart (`brew install openai/tools/tart`) and uv; the
 first run downloads the pinned macOS image (about 28 GB) and makes `varnick-bed-base` and the bed's own SSH key (`~/.tart/varnick-bed/`).
 
-`bed.py smoke` exits 0 (pass), 1 (a check failed: the build) or 2 (the bed failed: says nothing about the build); `make` flattens the last two. Each
-run leaves its screenshots, the guest's `Varnick.log`, any crash report and `report.json` (checks, seconds, memory, whether the host's Varnick and zmx
-sessions were left as they were) in `.build/bed/runs/`. Read the last screenshot of a failed run before anything else.
+`bed.py smoke` exits 0 (pass), 1 (a check failed: the build) or 2 (the bed failed: says nothing about the build); `make` flattens the last two. It
+builds nothing: it says which commit the app came from, and when this checkout is no longer that. Each run leaves its screenshots, the guest's
+`Varnick.log`, any crash report and `report.json` (the build, checks, seconds, memory, and what `ps` showed of the host's Varnick and zmx daemons
+before and after, which is reported and not judged) in `.build/bed/runs/`. Read the last screenshot of a failed run before anything else.
+
+The bed's app is laid out as the release is and signed otherwise: Varnick, zmx and the Chromium helper are ad hoc with no hardened runtime and none
+of the release's entitlements, and bun keeps its publisher's signature. A fault that only the hardened runtime or an entitlement causes does not
+show here.
 
 ## Explore, or write a scenario
 

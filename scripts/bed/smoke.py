@@ -51,9 +51,15 @@ def run(bed):
     # ---- launch
     bare = machine.shot("before-launch")
     started = time.monotonic()
-    machine.ssh(f"open {GUEST_APP}")
-    got_it, = bed.expect("launches, and a first run shows the welcome", lambda: machine.find("Got it", label="welcome") if machine.find("Welcome to Varnick")[0] else None,
-                         timeout=90)
+    opened = machine.ssh(f"open {GUEST_APP}", check=False)
+    bed.check("macOS opens the app", opened.returncode == 0, opened.stderr.strip())
+
+    def all_shown(*wanted, label="find"):
+        """Where the texts show, or None until all do: `find` answers a list, which counts as true with nothing found."""
+        found = machine.find(*wanted, label=label)
+        return found if all(found) else None
+
+    got_it, _ = bed.expect("launches, and a first run shows the welcome", lambda: all_shown("Got it", "Welcome to Varnick", label="welcome"), timeout=90)
     bed.timed("launch_to_welcome", started)
     pids = app_pids(machine)
     bed.check("exactly one Varnick runs", len(pids) == 1, f"pids {pids}")
@@ -95,9 +101,17 @@ def run(bed):
     # ---- Restart Varnick, from its menu, as a person does it
     shells = {name: row["pid"] for name, row in sessions(machine).items()}
     old = app_pids(machine)
+    bed.check("Varnick is still running", len(old) == 1, f"pids {old}")
     bed.numbers["varnick_footprint_mb_before_restart"] = footprint_mb(machine, old[0])
+    def menu():
+        # On a loaded Mac a click is now and then not taken (seen once, at load 57): clicked again until the menu is there.
+        found = all_shown("Restart Varnick", "Quit")
+        if not found:
+            machine.click(*icon)
+        return found
+
     machine.click(*icon)
-    entry, = bed.expect("the menu offers Restart Varnick", lambda: machine.find("Restart Varnick") if machine.find("Quit")[0] else None, timeout=20)
+    entry, _ = bed.expect("the menu offers Restart Varnick", menu, timeout=60)
     machine.click(*entry)
     bed.expect("the Restart card asks", lambda: all(machine.find("Restart Varnick", "Cancel")), timeout=20)
     started = time.monotonic()
