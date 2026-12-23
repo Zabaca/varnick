@@ -427,13 +427,30 @@ enum SSHRunner {
                                                  attributes: [.posixPermissions: 0o700])
         let result = await Subprocess.run(executable, options(for: address) + ["--", address, command],
                                           environment: environment, timeout: timeout)
-        // A shared connection whose network went away holds later calls until its keep-alives
-        // give up; asking its master to exit lets the next call start a fresh one.
-        if result.timedOut, controlPath(for: address) != nil {
-            _ = await Subprocess.run(executable, options(for: address) + ["-O", "exit", "--", address],
-                                     environment: environment, timeout: 3)
-        }
+        if result.timedOut { checkConnection(to: address) }
         return result
+    }
+
+    /// The addresses whose shared connection is being checked now, so calls that time out together check it once.
+    private static let checking = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    /// After a call timed out: asks the shared connection's master to exit when its network went away, so later calls don't
+    /// wait for its keep-alives. A host that is only slow still answers a bare `true` and keeps it: every pane there is on it.
+    private static func checkConnection(to address: String) {
+        guard controlPath(for: address) != nil, checking.withLock({ $0.insert(address).inserted }) else { return }
+        Task.detached {
+            // With no master, or one whose host refuses another channel, ssh would connect by itself and test that instead:
+            // the proxy makes that fail at once, which keeps the connection. ssh takes the first value given for an option.
+            let alone = ["-o", "ControlMaster=no", "-o", "ProxyCommand=/usr/bin/false"]
+            let answer = await Subprocess.run(executable, alone + options(for: address) + ["--", address, "true"],
+                                              environment: environment, timeout: 10)
+            if answer.timedOut {
+                NSLog("Varnick: closing the shared connection to %@: a call timed out and it didn't answer a check", address)
+                _ = await Subprocess.run(executable, options(for: address) + ["-O", "exit", "--", address],
+                                         environment: environment, timeout: 3)
+            }
+            checking.withLock { _ = $0.remove(address) }
+        }
     }
 
     /// Runs `command` on `address` with `input` as its standard input (a file sent to the host), on the shared connection, and returns what it

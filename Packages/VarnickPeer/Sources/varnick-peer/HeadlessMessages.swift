@@ -90,7 +90,7 @@ extension HeadlessPeerHost {
     // MARK: A Mac collecting
 
     /// `collectMessages`: writes the receipts the Mac brings, marks that it is collecting, and answers with the messages waiting for it, as soon as there are any or empty
-    /// after `HostMessages.hold` seconds, never later (a request past the Mac's deadline closes the shared connection).
+    /// after `HostMessages.hold` seconds, never later (past the Mac's deadline its answer is lost).
     ///
     /// A blank line goes out every half second while it holds, which the asking side skips (it reads the last line that decodes): a connection that has dropped (the Mac
     /// quit, switched the setting off or slept) fails that write, and the request ends without claiming anything, so a message is never claimed for a Mac that is not there.
