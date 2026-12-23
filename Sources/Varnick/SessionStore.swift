@@ -212,9 +212,12 @@ struct SessionRecord: Codable, Identifiable, Equatable {
     /// can leave an empty file for one that has none, which it can't resume: such a pane starts fresh.
     var transcriptExists: Bool { TranscriptReader.hasConversation(directory: directory, conversation: conversationID) }
 
-    /// The name Claude Code last gave the conversation (its `ai-title` entries), for a
-    /// conversation that is no longer on screen to take its terminal title from.
-    var transcriptTitle: String? { TranscriptReader.title(directory: directory, conversation: conversationID) }
+    /// The name Claude Code last gave the conversation (its `ai-title` entries), for a conversation that is no longer on screen to take its
+    /// terminal title from. Read off the caller's thread.
+    func transcriptTitle() async -> String? {
+        let directory = directory, conversation = conversationID
+        return await Task.detached(priority: .userInitiated) { TranscriptReader.title(directory: directory, conversation: conversation) }.value
+    }
 }
 
 /// What a pane keeps of a conversation's /rename name (`SessionRecord.titleRecord`), so the card shows it before the

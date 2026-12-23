@@ -33,6 +33,8 @@ def run(bed):
     box_is_back(bed)
     machine.type("x")
     machine.key("bsp")
+    # The first line gone and the second not yet there: the answer is still out, or what follows proves nothing.
+    bed.expect("the field emptied, the first line goes before the answer", lambda: (f := machine.find("commands", "exited immediately", "wasn't found"))[0] and not any(f[1:]), timeout=3)
     bed.expect("a letter typed and taken back before the answer still gets \"wasn't found\"", lambda: machine.find("Claude Code wasn't found")[0], timeout=20)
 
     close_all(machine)

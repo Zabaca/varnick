@@ -12,6 +12,9 @@
 #   spin        prints until ctrl-c
 #   clear [S]   /clear (S seconds later): a new conversation in the same pane
 #   die         exits 1
+#   renew       /clear, with a message already in the new conversation's transcript
+#   twice       /clear, a title for the new conversation, and /clear again
+#   back NAME   /clear, /resume of the conversation just left, /rename NAME, and /clear again
 #   tool S NAME JSON   S seconds later, calls Varnick's MCP tool NAME with those arguments, in the background
 #   anything    works 2 s, replies "reply to: <text>"
 #
@@ -127,6 +130,29 @@ turn() {
     session="$(uuidgen | tr 'A-Z' 'a-z')"; transcript="$folder/$session.jsonl"
     print "\e[2J\e[H(conversation cleared)"
     hook SessionStart clear 'source="clear"'
+    return
+  fi
+  if [[ "$text" == renew ]]; then
+    turn clear
+    user_entry "after the clear"
+    return
+  fi
+  if [[ "$text" == twice ]]; then
+    turn clear
+    entry "$(jq -cn --arg s "$session" '{type:"ai-title", aiTitle:"Bed title between", sessionId:$s}')"
+    sleep 0.8
+    turn clear
+    return
+  fi
+  if [[ "${words[1]}" == back ]]; then
+    local left="$session"
+    turn clear
+    sleep 0.8
+    session="$left"; transcript="$folder/$session.jsonl"
+    hook SessionStart resume 'source="resume"'
+    entry "$(jq -cn --arg s "$session" --arg n "${words[2,-1]}" '{type:"custom-title", customTitle:$n, sessionId:$s}')"
+    sleep 1.2
+    turn clear
     return
   fi
   [[ "$text" == die ]] && exit 1
