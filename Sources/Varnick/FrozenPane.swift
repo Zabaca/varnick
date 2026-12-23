@@ -347,6 +347,8 @@ struct FrozenPane: View {
         .frame(height: Self.barHeight)
         .background(Theme.tileFill)
         .overlay(alignment: .bottom) { Theme.hairline.frame(height: 1) }
+        // The bar is on the pane's ground, dark in both appearances, so it is drawn as in the dark one, as the cards are (`AppExitedView`).
+        .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
         .onTapGesture(perform: onClick)
     }

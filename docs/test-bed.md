@@ -30,7 +30,8 @@ uv run scripts/bed/bed.py do read                          # screenshot, and eve
 uv run scripts/bed/bed.py do key alt-shift-t               # also: type <text>, click <x> <y>, ssh <command>, shot, down
 ```
 
-A scenario is a module like `scripts/bed/smoke.py`: act through keys and clicks as a person would, check the guest's own facts (processes, `zmx list`,
+A scenario is a module like `scripts/bed/smoke.py`, and one beside it runs as `uv run scripts/bed/scenario.py <name> [--app <Varnick.app>]`, with the same
+machine, report and exit status (`make bed` runs only the smoke one). In it, act through keys and clicks as a person would, check the guest's own facts (processes, `zmx list`,
 files the typed commands write) and the screen's text, and put what you measured in `bed.times` and `bed.numbers`. A check earns its place by failing:
 break the behaviour in a build and watch it go red. (A restart that lost every zmx session recreated them under the same names; only comparing the shells'
 pids caught it.)
@@ -38,7 +39,6 @@ pids caught it.)
 ## Gotchas
 
 - Command is `alt` to the VNC server.
-- The search, with no tab, takes no ⌘⇧T: open any tab first (`!transcript`, ↩).
 - The guest has no Claude Code and no login. Nothing of the host's goes in: no Claude credentials, no key, no clipboard.
 - A screenshot is not the truth of a pane: the text reader can miss or misread a line, so prove input and output by a file, and the screen as well.
 - macOS runs two guests at once (Apple's limit); a third run waits for a slot (`BED_WAIT` seconds, 900).

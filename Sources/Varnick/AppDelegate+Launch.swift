@@ -78,7 +78,7 @@ extension AppDelegate {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             guard let surface = self.model.surface(for: event.window) else {
-                // The launcher's overlay is no surface: it takes none of the shortcuts, which act on the tab beneath it. The one that brought it up only keeps it up.
+                // The launcher's overlay is no surface: it takes none of the shortcuts that act on the tab beneath it. The one that brought it up only keeps it up.
                 guard event.window is SearchOverlayWindow else { return event }
                 // Typing in it is typing in Varnick to Panel access (`refuseWhileBusy`).
                 PanelAccess.shared.noteKey(event)
@@ -119,6 +119,10 @@ extension AppDelegate {
                 case .backToSearch:
                     // ⌘N over the board, Settings or Resources swaps it for the launcher; over the launcher it only keeps it up.
                     if !self.model.overlayLauncher, let over = self.model.overlaySurface { self.model.askForNewTab(in: over) } else { self.model.focusToken += 1 }
+                    return nil
+                // A terminal tab from the launcher lands in the window it is over, as a session started there does: with no tab open it is the direct way to a plain shell.
+                case .newTerminalTab where self.model.overlayLauncher:
+                    self.model.newTerminalTab()
                     return nil
                 case .sessionBoard:
                     if let over = self.model.overlaySurface { self.model.toggleBoard(from: over) }

@@ -56,7 +56,7 @@ def run(bed):
     icon = bed.expect("its menu bar icon is there", lambda: (at := menu_icon(machine)) and at[0] < systems[0] - 10 and at, timeout=20)
     bed.numbers["menu_bar_icon_x"] = icon[0]
 
-    # ---- a terminal pane. A fresh Mac has no Claude Code, and the search alone takes no ⌘⇧T, so the first tab is today's transcript.
+    # ---- a terminal pane. A fresh Mac has no Claude Code, so the first tab is today's transcript.
     machine.click(*got_it)
     time.sleep(1)
     machine.type("!transcript")

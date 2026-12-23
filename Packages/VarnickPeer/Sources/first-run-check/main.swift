@@ -71,6 +71,13 @@ expect("an installed copy with no paired Mac has no row", FirstRun.originRowDeta
 let installedRow = FirstRun.originRowDetail(installed: true, hasPairedMacs: true) ?? ""
 expect("an installed copy with a paired Mac has a row that speaks of the paired Macs and hosts, not of itself", installedRow.hasPrefix("A paired Mac or host that runs from a checkout") && !installedRow.contains("Each Mac"), installedRow)
 
+// MARK: An app pane with no Bun
+
+expect("the app script's shell saying it found no bun is Bun missing", FirstRun.bunIsMissing(appOutput: "zsh:1: command not found: bun\n"))
+expect("whatever the shell printed first", FirstRun.bunIsMissing(appOutput: "compinit: insecure directories\r\nzsh:1: command not found: bun\r\n"))
+expect("another command not found is not", !FirstRun.bunIsMissing(appOutput: "zsh:1: command not found: bunx\n") && !FirstRun.bunIsMissing(appOutput: "zsh:1: command not found: node\n"))
+expect("an app that only prints the words is not", !FirstRun.bunIsMissing(appOutput: "error: command not found: bun\n") && !FirstRun.bunIsMissing(appOutput: ""))
+
 if failures > 0 {
     FileHandle.standardError.write(Data("check-first-run: \(failures) of \(cases) cases failed\n".utf8))
     exit(1)

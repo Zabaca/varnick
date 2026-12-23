@@ -80,6 +80,15 @@ public enum FirstRun {
         }
     }
 
+    // MARK: An app pane with no Bun
+
+    /// Whether an app pane's server never started because the login shell found no `bun` (`AppExitedView`): what the app script's zsh prints then, a whole line.
+    public static func bunIsMissing(appOutput: String) -> Bool {
+        appOutput.split(whereSeparator: \.isNewline).contains { $0.hasPrefix("zsh:") && $0.hasSuffix(": command not found: bun") }
+    }
+
+    public static let bunNotFoundLine = "Bun wasn't found on your login shell's PATH. Install it from bun.sh first."
+
     // MARK: Open at login
 
     /// What Open at login says beside its switch (`SMAppService.mainApp.status`, as words), or nil for nothing. A copy that was never registered can read
