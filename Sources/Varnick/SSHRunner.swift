@@ -434,17 +434,18 @@ enum SSHRunner {
     /// The addresses whose shared connection is being checked now, so calls that time out together check it once.
     private static let checking = OSAllocatedUnfairLock(initialState: Set<String>())
 
-    /// After a call timed out: a shared connection whose network went away holds later calls until its keep-alives
-    /// give up, so its master is asked to exit and the next call starts a fresh one. A host that is only slow still
-    /// answers a bare `true`, and its connection is kept, since every pane on that host is on it. Doesn't hold up the caller.
+    /// After a call timed out: asks the shared connection's master to exit when its network went away, so later calls don't
+    /// wait for its keep-alives. A host that is only slow still answers a bare `true` and keeps it: every pane there is on it.
     private static func checkConnection(to address: String) {
         guard controlPath(for: address) != nil, checking.withLock({ $0.insert(address).inserted }) else { return }
         Task.detached {
-            // No connection of its own when there is no master: ssh takes the first value given for an option.
-            let answer = await Subprocess.run(executable, ["-o", "ControlMaster=no"] + options(for: address) + ["--", address, "true"],
+            // With no master, or one whose host refuses another channel, ssh would connect by itself and test that instead:
+            // the proxy makes that fail at once, which keeps the connection. ssh takes the first value given for an option.
+            let alone = ["-o", "ControlMaster=no", "-o", "ProxyCommand=/usr/bin/false"]
+            let answer = await Subprocess.run(executable, alone + options(for: address) + ["--", address, "true"],
                                               environment: environment, timeout: 10)
             if answer.timedOut {
-                NSLog("Varnick: closed the shared connection to %@: a call timed out and it didn't answer a check", address)
+                NSLog("Varnick: closing the shared connection to %@: a call timed out and it didn't answer a check", address)
                 _ = await Subprocess.run(executable, options(for: address) + ["-O", "exit", "--", address],
                                          environment: environment, timeout: 3)
             }
