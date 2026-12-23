@@ -415,6 +415,8 @@ struct RemotePaneCard: View {
             .overlay(alignment: .topTrailing) {
                 CloseButton(help: CloseButton.paneHelp) { session.end() }.padding(6)
             }
+            // Drawn as in the dark appearance, the × included, as `AppExitedView` is.
+            .environment(\.colorScheme, .dark)
             .contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded(onClick))
         }

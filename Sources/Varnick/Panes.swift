@@ -914,6 +914,8 @@ struct HostCard: View {
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: NSColor(white: 0.1, alpha: 1)))
+            // Drawn as in the dark appearance, as `AppExitedView` is.
+            .environment(\.colorScheme, .dark)
             .contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded(onClick))
         }
@@ -1005,6 +1007,12 @@ struct AppExitedView: View {
             let reload = Settings.shared.combo(.webReload).map { " (\($0.label))" } ?? ""
             Text("\(session.label) exited. Reload\(reload) to run it again.")
                 .font(.system(size: 13, weight: .medium))
+            if FirstRun.bunIsMissing(appOutput: session.appOutput) {
+                Text(FirstRun.bunNotFoundLine)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(Theme.caution)
+                    .textSelection(.enabled)
+            }
             ScrollView {
                 Text(session.appOutput.isEmpty ? "It printed nothing." : session.appOutput)
                     .font(.system(size: 11.5, design: .monospaced))
@@ -1016,6 +1024,8 @@ struct AppExitedView: View {
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color(nsColor: NSColor(white: 0.1, alpha: 1)))
+        // The card's ground is dark in both appearances, so it is drawn as in the dark one: in light its text was near-black on it.
+        .environment(\.colorScheme, .dark)
         .simultaneousGesture(TapGesture().onEnded(onClick))
     }
 }
