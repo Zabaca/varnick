@@ -191,7 +191,7 @@ public enum SearchOverlay {
         return (x, top)
     }
 
-    /// The height the window takes: what the list wants, but not past the display's bottom edge. The launcher's session lists shrink to what is left and scroll.
+    /// The height the window takes: what the list wants, but not past the display's bottom edge.
     public static func height(wanted: Double, top: Double, within visible: WindowRect) -> Double {
         max(min(wanted, top - visible.y), 0)
     }

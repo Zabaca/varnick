@@ -181,8 +181,11 @@ struct LauncherView: View {
             }
             .scrollIndicators(.never)
             .frame(maxHeight: model.sessionListHeight)
+            // A turn later: this first runs before the window has its new height, and a list scrolled while it is squeezed stays scrolled.
             .onChange(of: model.sessionSelection, initial: true) { _, i in
-                if let id = model.sessionRowID(at: i) { proxy.scrollTo(id) }
+                DispatchQueue.main.async {
+                    if let id = model.sessionRowID(at: i) { proxy.scrollTo(id) }
+                }
             }
         }
         .padding(.bottom, 8)
