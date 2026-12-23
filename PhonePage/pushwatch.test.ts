@@ -1083,9 +1083,9 @@ describe("background work left behind by /clear", () => {
 });
 
 describe("a Done dropped for want of a Stop input is logged", () => {
-  const dropped = (r: ReturnType<typeof rig>) => r.state.logs.filter((line) => line.startsWith("push watch: no Done for"));
+  const dropped = (r: ReturnType<typeof rig>) => r.state.logs.filter((line) => line.startsWith("push watch: no Done"));
 
-  test("once for a restart, naming the pane and why, and nothing else of it", async () => {
+  test("once for a restart, saying what it was, how old and why, and naming no pane or tab", async () => {
     const r = rig();
     r.state.panes[0] = { id: pane, turn: "waiting", control: phone, clients: 1 };
     await r.watcher.tick();
@@ -1094,7 +1094,9 @@ describe("a Done dropped for want of a Stop input is logged", () => {
     r.state.stops.delete(pane);
     r.written();
     await r.advance(idleAskMs * 5);
-    expect(dropped(r)).toEqual([`push watch: no Done for ${pane}: no Stop input was saved with its "waiting" (a session start, /clear or idle_prompt)`]);
+    // Judged once the wait for a Stop input is over.
+    expect(dropped(r)).toEqual([`push watch: no Done (waiting to waiting, turn file 10 s old): no Stop input was saved with it (a session start, /clear or idle_prompt)`]);
+    expect(r.state.logs.some((line) => line.includes(pane) || line.includes(tab))).toBe(false);
   });
 
   test("once for background work left behind", async () => {
@@ -1104,7 +1106,9 @@ describe("a Done dropped for want of a Stop input is logged", () => {
     r.state.elsewhere.add(pane);
     r.state.panes[0] = { ...r.state.panes[0], turn: "waiting", keepBegan: true };
     await r.advance(busyAskMs * 6);
-    expect(dropped(r)).toEqual([`push watch: no Done for ${pane}: its saved Stop input is another conversation's (/clear or /resume)`]);
+    expect(dropped(r)).toHaveLength(1);
+    expect(dropped(r)[0]).toMatch(/^push watch: no Done \(background to waiting, turn file \d+ s old\): the saved Stop input is another conversation's \(\/clear or \/resume\)$/);
+    expect(r.state.logs.some((line) => line.includes(pane) || line.includes(tab))).toBe(false);
   });
 
   test("never for a finish, an Esc, or a pane that stays as it was", async () => {

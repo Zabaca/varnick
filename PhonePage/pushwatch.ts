@@ -1,7 +1,6 @@
 // Watching the host's Claude panes for notices worth a push (option 02 of phone-page-is-only-a-browser-tab). The rules are pushrule.ts's; this is
 // what carries them out against a clock, the host's own `tabs` listing, the presence files and the subscriptions. All of it is behind `PushWorld`,
-// so `bun test` runs it on a fake clock. Nothing here is logged but a device's name, a kind, a status and a time,
-// and the id of a pane whose Done was dropped for want of a Stop input.
+// so `bun test` runs it on a fake clock. Nothing here is logged but a device's name, a kind, a status and a time.
 
 import { isObject, objects } from "./json";
 import type { RelayResult } from "./home";
@@ -307,9 +306,9 @@ export class PushWatcher {
         const between = written && !stopless && (before.turn === pane.turn || ((pane.turn === "waiting" || pane.turn === "failed") && !wasRunning));
         if (between) this.world.log(`push watch: a turn ran between two looks (${pane.turn}, ${Math.round((after.turn - before.began) / 1000)} s later)`);
         // Where a Done would have been raised but for the Stop input, once: the reading taken below is of this write.
-        if (stopless && pane.esc !== true && (written || wasRunning)) {
-          const why = left ? "its saved Stop input is another conversation's (/clear or /resume)" : `no Stop input was saved with its "waiting" (a session start, /clear or idle_prompt)`;
-          this.world.log(`push watch: no Done for ${id}: ${why}`);
+        if (before && stopless && pane.esc !== true && (written || wasRunning)) {
+          const why = left ? "the saved Stop input is another conversation's (/clear or /resume)" : "no Stop input was saved with it (a session start, /clear or idle_prompt)";
+          this.world.log(`push watch: no Done (${before.turn} to waiting, turn file ${Math.round((now - after.turn) / 1000)} s old): ${why}`);
         }
         // A standing message folds a Done into itself, and an error or Needs you replaces it; otherwise the turn's decision alone.
         const decided = decide({
