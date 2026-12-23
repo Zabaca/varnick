@@ -490,7 +490,7 @@ final class FavoritesStore {
 
         // Room for every row at once: grown a row at a time, the array left the buffers it outgrew in the process (76 MB more at
         // 12,000 vectors, measured). Counted high (every entry); a page of the room that no row is written to costs no memory.
-        let most = Self.int(db, "SELECT (SELECT count(*) FROM favorites WHERE embedding IS NOT NULL) + (SELECT count(*) FROM entries)")
+        let most = Self.int(db, "SELECT (SELECT count(*) FROM favorites) + (SELECT count(*) FROM entries)")
         matrix.reserveCapacity(Int(most) * dims)
 
         let rowBytes = dims * MemoryLayout<Float>.size
