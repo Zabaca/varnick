@@ -184,7 +184,7 @@ private struct MessengersSection: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Apps that message sessions").font(.system(size: 13, weight: .medium))
-                Text("Scratch, Varnick's own app, speaks for you with no switch: what its page sends, on this Mac or from your phone and Macs, reaches the session beside it as your own words, approvals included, so the session may act on it without asking. Any other app is listed here once it has tried to send, and its text arrives as a request until you turn Speaks for me on for it. Anything through a share link is never yours, and all of it goes to Anthropic with the session. See Anthropic, through Messages between sessions in docs/privacy-and-security.md.")
+                Text("What an app that speaks for you sends, from this Mac, your phone or your Macs, arrives as your own words, approvals included, so a session may act on it without asking; Scratch, Varnick's own app, speaks with no switch, to the session beside it alone. Any other app is listed here once it has tried to send, and its text is a request until you turn Speaks for me on, which lets the app, or a session driving its page, speak as you to any session on this Mac, not only the one beside it. Anything through a share link is never yours, and all of it goes to Anthropic with the session (docs/privacy-and-security.md, Anthropic, through Messages between sessions).")
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
@@ -199,6 +199,10 @@ private struct MessengersSection: View {
                         Text(entry.name).font(.system(size: 13, weight: .medium))
                         Text("\(entry.whereText). Last tried \(entry.lastSend.formatted(.relative(presentation: .named))).")
                             .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        if settings.appsSpeakingForMe.contains(entry.folder), !settings.appsSpeakingToAnySession.contains(entry.folder) {
+                            Text("Marked before an app could name a session, so it speaks for you only to the session beside it: turn this off and on to let it reach any.")
+                                .font(.system(size: 11.5)).foregroundStyle(Color.orange)
+                        }
                     }
                     Spacer(minLength: 16)
                     Toggle("Speaks for me", isOn: Binding(get: { settings.appsSpeakingForMe.contains(entry.folder) },

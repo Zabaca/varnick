@@ -27,6 +27,7 @@ The user answers on a Scratch page (a reply, a button on a card the session drew
 
 ## Consequences
 
+- Amended by ADR 0049's amendment of 2026-12-23: this default reaches the session beside Scratch, and no session Scratch names (`--to`).
 - `make check-messages` pins who speaks (Scratch from either door, a guest from anywhere else, another app marked and unmarked, a project's app named Scratch, a restored pane over another folder's server) and the new words; `make check-scratch` pins the route's guest flag, the `Origin` fallback and the frame headers; `make check-scratch-kit` reads the frame headers off the real server; the Phone page's tests pin what the proxy adds and drops.
 - The proxy changes with Scratch: a Phone page server from before this build would show an empty frame for a Scratch started after it. A launch replaces a server whose files differ, so the two arrive together.
 - The custom-apps skill tells an app's author to pass on a request that doesn't say it is the page's own as a guest's, and to keep a page that sends to frames of its own origin, as Scratch does.

@@ -34,11 +34,12 @@ if CommandLine.arguments.contains("--channel") {
     exit(ChannelServer.run(pane: id))
 }
 
-// `$VARNICK_APP_MESSAGE --app-message [--port <n>] [--guest]` is the one call a custom app's server has (option 02 of `apps-cant-message-their-session`; `AppMessageCommand`): the text
-// on standard input goes to the Claude session the app's pane was split from, and one line says what happened. Like `--mcp` it runs before anything of the app starts. Exit 0: sent;
+// `$VARNICK_APP_MESSAGE --app-message [--to <pane id>] [--port <n> --address <a>] [--guest]` is the call a custom app's server has (option 02 of `apps-cant-message-their-session`;
+// `AppMessage.command`): the text on standard input goes to the Claude session the app's pane was split from, or to the one `--to` names, and one line says what happened. Like `--mcp` it runs before anything of the app starts. Exit 0: sent;
 // 1: refused; 2: Varnick isn't answering.
 if CommandLine.arguments.contains("--app-message") {
-    exit(AppMessageCommand.run(arguments: CommandLine.arguments))
+    exit(AppMessage.command(arguments: CommandLine.arguments, environment: ProcessInfo.processInfo.environment, input: AppMessage.readInput,
+                            ask: { PeerSocket.request($0, timeout: AppMessage.commandTimeout) }, isAnswering: PeerSocket.isAnswering, write: { print($0) }))
 }
 
 // `$VARNICK_APP_SECRET --app-secret --dest <name> [--describe] [--port <n> --address <a>] [--guest]` is the call an app's server makes for a secret field (ADR 0060;

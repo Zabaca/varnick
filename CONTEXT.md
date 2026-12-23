@@ -109,7 +109,7 @@ Ending the Claude process in a pane and starting it again in the same pane, resu
 _Avoid_: Reload, relaunch
 
 **App message**:
-Text a **Custom app**'s server hands Varnick, with the one command its environment names (`VARNICK_APP_MESSAGE`), for the Claude **Session** its pane was split from (option 02 of `apps-cant-message-their-session`; ADR 0049). It travels a **Session message**'s queue and channel, under the same switch and limits, but is not one: the receiver sees `from_app` and `as`, which say whether it is the user's own words (the text came in at the user's **Door** and the app speaks for the user: Scratch from Varnick's catalog with no switch, any other app set to **Speaks for me**; ADR 0059), a request (the user's door, an app that doesn't) or a **Guest's note** (any other door).
+Text a **Custom app**'s server hands Varnick, with the one command its environment names (`VARNICK_APP_MESSAGE`), for the Claude **Session** its pane was split from, or, from an app the user set to **Speaks for me**, for one it names by pane id (`--to`), which is delivered only as the user's own words (option 02 of `apps-cant-message-their-session`; ADR 0049 and its amendment of 2026-12-23). It travels a **Session message**'s queue and channel, under the same switch and limits, but is not one: the receiver sees `from_app` and `as`, which say whether it is the user's own words (the text came in at the user's **Door** and the app speaks for the user: Scratch from Varnick's catalog with no switch, any other app set to **Speaks for me**; ADR 0059), a request (the user's door, an app that doesn't) or a **Guest's note** (any other door).
 _Avoid_: Message (that is the notice), session message, API call
 
 **Guest's note**:
@@ -121,7 +121,7 @@ Where an **App message** came in: the process that holds the other end of the co
 _Avoid_: Origin, channel, source
 
 **Speaks for me**:
-The user's switch on an app in Settings › Apps' list of apps that message sessions: it makes an **App message** that came in at the user's **Door** arrive as the user's own words. It is against the app's folder, only the user sets it, and nothing an app, a repo or a session sends can. Scratch from Varnick's catalog has no switch and is not in the list: it speaks for the user as it is (ADR 0059).
+The user's switch on an app in Settings › Apps' list of apps that message sessions: it makes an **App message** that came in at the user's **Door** arrive as the user's own words, and lets the app name any Claude pane of its Mac as the receiver (a mark made before an app could name one doesn't, until turned off and on). It is against the app's folder, only the user sets it, and nothing an app, a repo or a session sends can. Scratch from Varnick's catalog has no switch and is not in the list: it speaks for the user as it is (ADR 0059), to the session beside it alone.
 _Avoid_: Marked app, trust, permission, flag
 
 **Secret field**:

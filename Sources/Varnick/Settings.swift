@@ -311,6 +311,10 @@ final class Settings: ObservableObject {
     @Published var appsThatMessaged: [AppMessenger] { didSet { defaults.set(try? JSONEncoder().encode(appsThatMessaged), forKey: Self.appsThatMessagedKey) } }
     /// The folders marked "Speaks for me" in Settings › Apps: a marked app's messages from the user's own screens are the user's own words. Only that switch writes it.
     @Published var appsSpeakingForMe: [String] { didSet { defaults.set(appsSpeakingForMe, forKey: Self.appsSpeakingForMeKey) } }
+    /// The marks that also let an app name any session (`--to`): written with `appsSpeakingForMe` by the same switch. A mark made before an app could name a session
+    /// is only in the other list, so it reaches what it was made for, the session beside the app, until the user turns the switch off and on.
+    @Published var appsSpeakingToAnySession: [String] { didSet { defaults.set(appsSpeakingToAnySession, forKey: Self.appsSpeakingToAnySessionKey) } }
+    static let appsSpeakingToAnySessionKey = "appsSpeakingToAnySession"
     static let appsThatMessagedKey = "appsThatMessaged"
     static let appsSpeakingForMeKey = "appsSpeakingForMe"
     /// The projects' secret destinations a page has asked for on this Mac (ADR 0060), for Settings › Apps: each as it was written when asked for. An entry stays until the
@@ -584,7 +588,9 @@ final class Settings: ObservableObject {
         let messengers = defaults.data(forKey: Self.appsThatMessagedKey).flatMap { try? JSONDecoder().decode([AppMessenger].self, from: $0) } ?? []
         appsThatMessaged = messengers
         // A mark is only ever set on a listed app, so one with no entry (a list that couldn't be read) is a mark the user can't see or take back: it is not kept.
-        appsSpeakingForMe = (defaults.stringArray(forKey: Self.appsSpeakingForMeKey) ?? []).filter { folder in messengers.contains { $0.folder == folder } }
+        let marked = (defaults.stringArray(forKey: Self.appsSpeakingForMeKey) ?? []).filter { folder in messengers.contains { $0.folder == folder } }
+        appsSpeakingForMe = marked
+        appsSpeakingToAnySession = (defaults.stringArray(forKey: Self.appsSpeakingToAnySessionKey) ?? []).filter { marked.contains($0) }
         let asked = defaults.data(forKey: Self.secretDestinationsAskedKey).flatMap { try? JSONDecoder().decode([SecretDestinationAsk].self, from: $0) } ?? []
         secretDestinationsAsked = asked
         // An allowance is only ever set on a listed destination, as it is listed: one with no such entry is one the user can't see or take back, and is not kept.

@@ -584,7 +584,7 @@ def mac_command(home):
 
 channel_check("Varnick", mac_command, lambda home: os.path.join(home, "Library", "Application Support", "Varnick", "panes"))
 
-# The app-message command (option 02 of apps-cant-message-their-session): `Varnick --app-message [--port n --address a] [--guest]`, run against a scratch home folder with a stand-in
+# The app-message command (option 02 of apps-cant-message-their-session): `Varnick --app-message [--to id] [--port n --address a] [--guest]`, run against a scratch home folder with a stand-in
 # for the running Varnick on the scratch socket, so nothing reaches the real one. The text is on standard input and the pane is VARNICK_PANE_ID. It prints one line and exits
 # 0 when the answer says sent, 1 when it says refused (or the command is misused), 2 when Varnick isn't answering. NEVER run it here without HOME set to the scratch folder:
 # with the running Varnick's socket it would queue a real message for a real session. The request's key, its fields and the answers' words are the app's and
@@ -673,6 +673,21 @@ def app_message_check():
         code, said = run([], "hello")
         if code != 2:
             fail("the app-message command for an unreadable reply exited %s, not 2" % code)
+
+        # `--to` names the session: a version 2 request, which a Varnick that doesn't know `to` refuses whole.
+        target = "33333333-3333-4444-8555-666666666666"
+        answer[0] = json.dumps({"text": "Sent as your words.", "isError": False})
+        code, said = run(["--to", target, "--port", "51234", "--address", "127.0.0.1"], "yes")
+        if code != 0 or seen[-1] != {"appMessage": 2, "pane": env["VARNICK_PANE_ID"], "text": "yes", "port": 51234, "address": "127.0.0.1", "to": target}:
+            fail("the app-message command with --to exited %s and sent %s, not 0 and a version 2 request naming the session" % (code, seen[-1]))
+        asked = len(seen)
+        code, said = run(["--to", target], "yes")
+        if code != 1 or "connection" not in said or len(seen) != asked:
+            fail("the app-message command with --to and no connection exited %s and said %r, not 1 and that it needs the connection" % (code, said))
+        # The probe the app's script asks before it hands on a --to: yes with no pane id, and nothing is asked of Varnick.
+        code, said = run(["--knows-to"], "", dict(env, VARNICK_PANE_ID=""))
+        if code != 0 or said or len(seen) != asked:
+            fail("the app-message command's probe exited %s and said %r, not 0 and nothing" % (code, said))
 
         # The text is read to one byte over the longest, which Varnick then refuses as too long; the rest of a huge input is never read.
         answer[0] = json.dumps({"text": "The text is longer than 20000 bytes. Nothing was sent.", "isError": True})

@@ -180,12 +180,15 @@ enum PeerLink {
         FileManager.default.fileExists(atPath: url.path) ? url.path : Bundle.main.executableURL?.resolvingSymlinksInPath().path ?? url.path
     }
 
+    /// This launch's own binary, the one the link is pointed at.
+    static var ownBinary: String? { LaunchSnapshot.current?.binary.path ?? Bundle.main.executableURL?.resolvingSymlinksInPath().path }
+
     /// At each launch: takes the snapshot and points the link at its binary (the binary in place without one). The earlier
     /// snapshots go only once the link is seen pointing at the new one.
     static func refresh() {
         let fm = FileManager.default
         let snapshot = LaunchSnapshot.current
-        guard let target = snapshot?.binary.path ?? Bundle.main.executableURL?.resolvingSymlinksInPath().path else { return }
+        guard let target = ownBinary else { return }
         try? fm.createDirectory(at: CustomApp.supportDirectory, withIntermediateDirectories: true,
                                 attributes: [.posixPermissions: 0o700])
         if (try? fm.destinationOfSymbolicLink(atPath: url.path)) != target {
