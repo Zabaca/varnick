@@ -4,9 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readConfig, type Config, type Device } from "./checks";
 import {
-  folderWatch, keyFileName, loadKey, messageFileName, presenceMarker, presenceMarkerName, pushRoute, pushStatus, readPresence, readTurnDates, setupPush, subscriptionsFileName, takeKeyFile, testEveryMs, writePrivate,
-} from "./pushserver";
-import { Shared } from "./pushwatch";
+  folderWatch, keyFileName, loadKey, messageFileName, presenceMarker, presenceMarkerName, pushRoute, pushStatus, readPresence, readTurnDates, setupPush, subscriptionsFileName, takeKeyFile, testEveryMs, writePrivate, stopFileName, turnFileName } from "./pushserver";
+import { Shared, stopBesideMs } from "./pushwatch";
 import { b64u, fingerprint, generatePushKey, parsePushKey } from "./webpush";
 
 const root = mkdtempSync(join(tmpdir(), "push-"));
@@ -103,8 +102,11 @@ describe("the files it reads", () => {
     writeFileSync(join(dir, pane, ".varnick-turn"), "working");
     utimesSync(join(dir, pane, ".varnick-turn"), 1000, 2000);
     const dates = readTurnDates(dir, [pane, "55555555-5555-4555-8555-555555555555"]);
-    expect(dates.get(pane)).toEqual({ turn: 2_000_000, message: 0 });
-    expect(dates.get("55555555-5555-4555-8555-555555555555")).toEqual({ turn: 0, message: 0 });
+    expect(dates.get(pane)).toEqual({ turn: 2_000_000, message: 0, stop: 0 });
+    expect(dates.get("55555555-5555-4555-8555-555555555555")).toEqual({ turn: 0, message: 0, stop: 0 });
+    writeFileSync(join(dir, pane, stopFileName), "{}");
+    utimesSync(join(dir, pane, stopFileName), 1000, 2001);
+    expect(readTurnDates(dir, [pane]).get(pane)).toEqual({ turn: 2_000_000, message: 0, stop: 2_001_000 });
   });
 
   test("a message file's date is its own, so writing a message is never read as a turn", () => {
@@ -115,19 +117,23 @@ describe("the files it reads", () => {
     utimesSync(join(dir, pane, ".varnick-turn"), 1000, 2000);
     writeFileSync(join(dir, pane, ".varnick-message"), "{}");
     utimesSync(join(dir, pane, ".varnick-message"), 1000, 3000);
-    expect(readTurnDates(dir, [pane]).get(pane)).toEqual({ turn: 2_000_000, message: 3_000_000 });
+    expect(readTurnDates(dir, [pane]).get(pane)).toEqual({ turn: 2_000_000, message: 3_000_000, stop: 0 });
     // A pane with a message and no turn file yet.
     const bare = "55555555-5555-4555-8555-555555555555";
     mkdirSync(join(dir, bare));
     writeFileSync(join(dir, bare, ".varnick-message"), "{}");
     utimesSync(join(dir, bare, ".varnick-message"), 1000, 4000);
-    expect(readTurnDates(dir, [bare]).get(bare)).toEqual({ turn: 0, message: 4_000_000 });
+    expect(readTurnDates(dir, [bare]).get(bare)).toEqual({ turn: 0, message: 4_000_000, stop: 0 });
   });
 
-  test("the file names and the marker's name are Swift's", () => {
+  test("the file names and the marker's name are Swift's, and so is how long before a word its Stop input still counts", () => {
     const swiftFolder = "../Packages/VarnickPeer/Sources/VarnickPeer/";
     const paneFolder = readFileSync(new URL(`${swiftFolder}PaneMessage.swift`, import.meta.url), "utf8");
     expect(paneFolder).toContain(`static let messageFileName = "${messageFileName}"`);
+    const turns = readFileSync(new URL(`${swiftFolder}PaneFolder.swift`, import.meta.url), "utf8");
+    expect(turns).toContain(`static let turnFileName = "${turnFileName}"`);
+    expect(turns).toContain(`static let stopFileName = "${stopFileName}"`);
+    expect(turns).toContain(`static let staleWindow: TimeInterval = ${stopBesideMs / 1000}`);
     const command = readFileSync(new URL(`${swiftFolder}ClaudeCommand.swift`, import.meta.url), "utf8");
     expect(command).toContain(`static let presenceMarkerName = "${presenceMarkerName}"`);
     expect(command).toContain('static let presenceVariable = "CLAUDE_CLIENT_PRESENCE_FILE"');
