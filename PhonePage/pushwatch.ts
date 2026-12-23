@@ -20,22 +20,25 @@ export const idleAskMs = 60_000;
 /** At most this many pushes to one device in an hour; past it pushes are dropped and counted in the log. */
 export const perDeviceHourLimit = 60;
 const hourMs = 3_600_000;
-/**
- * Two readings of a turn that began within this are one turn. A host's age is whole seconds, counted at the relay's run, and an answer may be the
- * shared ask's up to 1.5 s old (`Shared`), so two readings of one turn differ by that and a relay run, not by a new turn.
- */
-const sameTurnMs = 5000;
 /** The summary line is written at least this often, and at once when it changes. */
 const summaryEveryMs = 60_000;
+
+/**
+ * The dates (unix ms, on this host's disk) of a pane's turn file and message file, 0 for one it lacks. The turn file is written when the pane's
+ * word changes, and at each prompt, so its date is when that turn began.
+ */
+export interface PaneDates {
+  turn: number;
+  message: number;
+}
 
 export interface PushWorld {
   now(): number;
   /** The host's own id: the controller of a pane that names nobody or the host. */
   ownID: string;
-  /** `tabs` asked as the host itself; one ask serves this and the port proxy when both want one. `startedAt` is when that ask began (unix ms). */
-  askTabs(notBefore: number): Promise<{ result: RelayResult; startedAt: number }>;
-  /** The newest write (unix ms) of each pane's turn file or message file, 0 for a pane with neither. */
-  turnDates(panes: string[]): Map<string, number>;
+  /** `tabs` asked as the host itself; one ask serves this and the port proxy when both want one. `notBefore` is as `Shared.get` takes it. */
+  askTabs(notBefore: number): Promise<RelayResult>;
+  turnDates(panes: string[]): Map<string, PaneDates>;
   /** Whether a pane folder has appeared since the last call (a pane started that the listing may not have). */
   newPaneFolder(): boolean;
   /** A string that changes when the saved tabs change; "none" where the host gives no file. */
@@ -59,8 +62,11 @@ const noticeLabel = (notice: Notice): string => payloadOf(notice, "", "").kind;
 
 interface PaneReading {
   turn: TurnWord;
-  /** When the turn began, in ms on the host's clock (the ask's start less the age). */
-  since: number;
+  /**
+   * The turn file's date as of this reading. Never worked out from the reply's `turnAge`: that is counted when the relay runs, which a lookup of
+   * unknown length can't place, so a slow one would read as another turn.
+   */
+  began: number;
 }
 
 interface PaneFacts {
@@ -105,7 +111,7 @@ export class PushWatcher {
   /** When a message was last pushed for a pane: a message pushes at most once a minute. */
   private lastMessagePush = new Map<string, number>();
   private sent = new Map<string, number[]>();
-  private dates = new Map<string, number>();
+  private dates = new Map<string, PaneDates>();
   private stamp = "";
   private lastAsk = -Infinity;
   private asking: Promise<void> | null = null;
@@ -196,7 +202,10 @@ export class PushWatcher {
     const stamp = this.world.tabsStamp();
     const dates = this.world.turnDates([...this.facts.keys()]);
     let changed = stamp !== this.stamp || this.world.newPaneFolder();
-    for (const [pane, date] of dates) if (this.dates.get(pane) !== date) changed = true;
+    for (const [pane, { turn, message }] of dates) {
+      const held = this.dates.get(pane);
+      if (held?.turn !== turn || held.message !== message) changed = true;
+    }
     if (changed) return true;
     return now - this.lastAsk >= (this.busy || this.anyWaiting() ? busyAskMs : idleAskMs);
   }
@@ -209,11 +218,11 @@ export class PushWatcher {
         // and the next look must see it as one. The answer must also begin after the newest of those writes, or a shared answer from before it
         // would stand for it (the ask the port proxy made a second ago).
         const before = { dates: this.world.turnDates([...this.facts.keys()]), stamp: this.world.tabsStamp() };
-        const { result, startedAt } = await this.world.askTabs(Math.max(0, ...before.dates.values()));
+        const result = await this.world.askTabs(Math.max(0, ...[...before.dates.values()].flatMap(({ turn, message }) => [turn, message])));
         this.lastAsk = this.world.now();
         if (result.ok) {
           this.lastFailure = "";
-          this.observe(objects(result.reply.tabs), startedAt, before);
+          this.observe(objects(result.reply.tabs), before);
         } else if (result.error !== this.lastFailure) {
           // Once for each kind of failure: a host that can't be asked means no notice can be raised, which the log must say.
           this.lastFailure = result.error;
@@ -226,11 +235,12 @@ export class PushWatcher {
     return this.asking;
   }
 
-  /** `startedAt` is when the ask began: a turn's age is counted at the relay's run, which is after it, never at the reply. */
-  private observe(tabs: Record<string, unknown>[], startedAt: number, files: { dates: Map<string, number>; stamp: string }): void {
+  /** `files` is what was read before the ask. */
+  private observe(tabs: Record<string, unknown>[], files: { dates: Map<string, PaneDates>; stamp: string }): void {
     const now = this.world.now();
     const seen = new Set<string>();
     const facts = new Map<string, PaneFacts>();
+    const dates = new Map<string, PaneDates>();
     this.busy = false;
     for (const tab of tabs) {
       if (typeof tab.tab !== "string") continue;
@@ -241,6 +251,10 @@ export class PushWatcher {
         if (pane.kind !== "claude" || pane.running !== true || typeof pane.id !== "string") continue;
         const id = pane.id.toLowerCase();
         seen.add(id);
+        const after = this.world.turnDates([id]).get(id) ?? { turn: 0, message: 0 };
+        // The date from before the ask is kept, so that a write made since is one the next look sees; a pane the ask found new has none.
+        const held = files.dates.get(id);
+        dates.set(id, held ?? after);
         facts.set(id, {
           tab: tab.tab.toLowerCase(),
           control: typeof pane.control === "string" && pane.control !== "" ? pane.control.toLowerCase() : null,
@@ -252,19 +266,23 @@ export class PushWatcher {
         // A word this watcher doesn't know is a newer host's: the pane stays as it was.
         if (!isTurnWord(pane.turn)) continue;
         if (pane.turn === "background") this.busy = true;
-        const since = startedAt - (typeof pane.turnAge === "number" ? pane.turnAge : 0) * 1000;
         const before = this.readings.get(id);
-        // The same word with a later start is another turn: one that ran and ended between two looks (a short turn, a look that came late), so
-        // the word it began from was working. Without this a turn that is over before the next ask raises nothing, as waiting to waiting.
-        const between = before !== undefined && before.turn === pane.turn && since - before.since > sameTurnMs;
-        if (between) this.world.log(`push watch: a turn ran between two looks (${pane.turn} again, ${Math.round((since - before!.since) / 1000)} s later)`);
+        // A file written while the lookup ran can't be matched to the answer's word, which may be from either side of the write. An unchanged word
+        // keeps its date, so the next look still sees the write; a new word takes the newer one, so that write isn't counted again.
+        const unmatched = held !== undefined && held.turn !== after.turn;
+        const began = unmatched && before?.turn === pane.turn ? before.began : after.turn;
+        const written = before !== undefined && before.began > 0 && began > before.began;
+        // Written again with the same word, or failed after waiting: a turn ran and ended between two looks (a short turn, a look that came
+        // late), so the pane was working. Without this a turn that is over before the next ask raises nothing.
+        const between = written && (before.turn === pane.turn || (before.turn === "waiting" && pane.turn === "failed"));
+        if (between) this.world.log(`push watch: a turn ran between two looks (${pane.turn}, ${Math.round((began - before.began) / 1000)} s later)`);
         // A standing message folds a Done into itself, and an error or Needs you replaces it; otherwise the turn's decision alone.
         const decided = decide({
           old: between ? "working" : before?.turn ?? null,
           next: pane.turn,
           failure: pane.turn === "failed" && typeof pane.failure === "string" ? failureWord(pane.failure) : null,
           interrupted: pane.esc === true,
-          sameTurn: !between && before !== undefined && Math.abs(before.since - since) <= sameTurnMs,
+          sameTurn: before !== undefined && !written,
         });
         // A quiet Done clears what stood, as the switch-off row of the table does, so a message folds no Done for anyone.
         const turnDecision: Decision = quietDone && decided.action === "raise" && decided.notice.kind === "done" ? { action: "clear" } : decided;
@@ -287,7 +305,7 @@ export class PushWatcher {
           if (gone) this.world.log(`push notice ${noticeLabel(gone.notice)} cleared`);
           this.standing.delete(id);
         }
-        this.readings.set(id, { turn: pane.turn, since });
+        this.readings.set(id, { turn: pane.turn, began });
       }
     }
     // A pane that is gone from the listing takes what it had with it.
@@ -295,10 +313,7 @@ export class PushWatcher {
       if (!seen.has(id)) { this.readings.delete(id); this.standing.delete(id); this.lastPush.delete(id); this.messages.delete(id); this.lastMessagePush.delete(id); }
     }
     this.facts = facts;
-    // The dates read before the ask; a pane the ask found that wasn't known before is a starting point and is read now.
-    const fresh = [...facts.keys()].filter((id) => !files.dates.has(id));
-    const added = fresh.length > 0 ? this.world.turnDates(fresh) : new Map<string, number>();
-    this.dates = new Map([...facts.keys()].map((id) => [id, files.dates.get(id) ?? added.get(id) ?? 0] as const));
+    this.dates = dates;
     this.stamp = files.stamp;
   }
 
@@ -513,30 +528,21 @@ export class OpenPanes {
 /** A value shared by every caller for a moment: one ask serves the port proxy and the watcher when both want it. */
 export class Shared<T> {
   private at = -Infinity;
-  private startedAt = -Infinity;
   private value: Promise<T> | null = null;
 
   constructor(private load: () => Promise<T>, private now: () => number, private maxAgeMs: number) {}
 
-  get(): Promise<T> {
-    return this.stamped().then((answer) => answer.value);
-  }
-
   /**
-   * The answer with the time its ask began, which is what a turn's age is counted from. `notBefore` is the time of a change the answer must
-   * know of: a shared answer whose ask began earlier (a moment old, the port proxy's) is not used, and the ask is made again.
+   * `notBefore` is the time of a change the answer must know of: a shared answer whose ask began earlier (a moment old, the port proxy's) is not
+   * used, and the ask is made again.
    */
-  stamped(notBefore = -Infinity): Promise<{ value: T; startedAt: number }> {
-    if (this.value && this.now() - this.at < this.maxAgeMs && this.startedAt >= notBefore) {
-      const kept = this.startedAt;
-      return this.value.then((value) => ({ value, startedAt: kept }));
-    }
-    this.at = this.startedAt = this.now();
-    const startedAt = this.startedAt;
+  get(notBefore = -Infinity): Promise<T> {
+    if (this.value && this.now() - this.at < this.maxAgeMs && this.at >= notBefore) return this.value;
+    this.at = this.now();
     const value = this.load();
     this.value = value;
     // A failure isn't kept: the next caller asks again.
     value.catch(() => { if (this.value === value) this.value = null; });
-    return value.then((answer) => ({ value: answer, startedAt }));
+    return value;
   }
 }
