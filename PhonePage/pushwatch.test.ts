@@ -33,8 +33,10 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
     open: new Set<string>(),
     sends: [] as Array<{ device: string; payload: PushPayload }>,
     asks: 0,
+    /** Each pane's turn file: the word and the file's date. */
     began: new Map<string, { word: string; at: number }>(),
     ok: true,
+    /** Each pane's message file date. */
     dates: new Map<string, number>(),
     stamp: "1",
     folder: false,
@@ -48,10 +50,19 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
     /** The newest turn-file date each ask said its answer must know of, and something that happens while an ask runs (a hook writing a turn file). */
     notBefore: [] as number[],
     duringAsk: null as (() => void) | null,
+    /** Something that happens after an ask started and before its relay reads the files. */
+    beforeRead: null as (() => void) | null,
     /** While set, a send waits for it (a retry waiting out a Retry-After). */
     hold: null as Promise<void> | null,
     /** The tab's run mark (protocol 29), when it is a run nobody opened. */
     run: null as Record<string, unknown> | null,
+  };
+  /** The pane's turn file as its hooks have left it: written, and so dated, only when the word changes, never by a lookup. */
+  const turnFile = (p: FakePane): number => {
+    const known = state.began.get(p.id);
+    const at = known && (known.word === p.turn || p.keepBegan) ? known.at : now;
+    state.began.set(p.id, { word: p.turn ?? "", at });
+    return at;
   };
   const world: PushWorld = {
     now: () => now,
@@ -59,26 +70,25 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
     askTabs: async (notBefore) => {
       state.asks += 1;
       state.notBefore.push(notBefore);
-      const startedAt = now;
-      // The relay runs after the ask starts, and its answer may be the shared one: a host's age is counted when it runs.
-      const ran = now + state.latency;
-      now = ran;
-      if (!state.ok) return { result: { ok: false as const, error: "down" }, startedAt };
-      // A host's age is how long ago the turn began: a new word begins a turn, unless the test says the turn is the same (an error that follows its waiting).
+      // The relay runs some time after the ask starts, and a host's age is counted when it runs.
+      now += state.latency;
+      if (!state.ok) return { ok: false as const, error: "down" };
+      state.beforeRead?.();
       const panes = state.panes.map((p) => {
-        const known = state.began.get(p.id);
-        if (!known || (known.word !== p.turn && !p.keepBegan)) state.began.set(p.id, { word: p.turn ?? "", at: ran });
-        else state.began.set(p.id, { word: p.turn ?? "", at: known.at });
+        const turnAge = Math.floor((now - turnFile(p)) / 1000);
         const { keepBegan: _, message, ...rest } = p;
         const messageField = message ? { message: { title: message.title, ...(message.body ? { body: message.body } : {}), id: message.at } } : {};
-        return { kind: "claude", running: true, ...rest, ...messageField, turnAge: Math.floor((ran - state.began.get(p.id)!.at) / 1000) };
+        return { kind: "claude", running: true, ...rest, ...messageField, turnAge };
       });
-      const answer = { result: { ok: true as const, reply: { tabs: [{ tab, panes, ...(state.run ? { run: state.run } : {}) }] } }, startedAt };
+      const answer = { ok: true as const, reply: { tabs: [{ tab, panes, ...(state.run ? { run: state.run } : {}) }] } };
       // What happens after the relay has read the files and before the answer is back.
       state.duringAsk?.();
       return answer;
     },
-    turnDates: (ids) => new Map(ids.map((id) => [id, state.dates.get(id) ?? 0])),
+    turnDates: (ids) => new Map(ids.map((id) => {
+      const found = state.panes.find((p) => p.id === id);
+      return [id, { turn: found ? turnFile(found) : 0, message: state.dates.get(id) ?? 0 }];
+    })),
     newPaneFolder: () => { const seen = state.folder; state.folder = false; return seen; },
     tabsStamp: () => state.stamp,
     devices: () => state.listed,
@@ -92,7 +102,7 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
     },
     log: (line) => state.logs.push(line),
   };
-  const watcher = new PushWatcher(world, store);
+  let watcher = new PushWatcher(world, store);
   const advance = async (ms: number) => {
     // The server ticks every 2 s.
     for (let left = ms; left > 0; left -= tickMs) {
@@ -105,7 +115,9 @@ function rig(options: { subscribed?: Array<{ device: string; switches?: Partial<
   const present = (id: string, extra: Partial<PresenceReport> = {}) => state.presence.set(id, { idle: 5, away: false, at: Math.floor(now / 1000), ...extra });
   /** A report kept fresh, as the Mac's 5 s status requests and the host's 10 s writes keep it. */
   const keep = (id: string, extra: Partial<PresenceReport> = {}) => present(id, extra);
-  return { watcher, store, state, advance, present, keep, now: () => now, setNow: (value: number) => { now = value; } };
+  /** The page server starts again: a new watcher over the same host and subscriptions, with nothing read yet. */
+  const restart = () => { watcher = new PushWatcher(world, store); };
+  return { get watcher() { return watcher; }, store, state, advance, present, keep, restart, now: () => now, setNow: (value: number) => { now = value; } };
 }
 
 /** The pane's turn goes from working to waiting: a Done stands from the next ask. */
@@ -206,7 +218,7 @@ describe("a device in control", () => {
     await finishTurn(r, "question");
     // The user answers, but no turn file changed (its date is the same), so only the read after the settle can find out.
     const asks = r.state.asks;
-    r.state.panes[0] = { ...r.state.panes[0], turn: "working" };
+    r.state.panes[0] = { ...r.state.panes[0], turn: "working", keepBegan: true };
     await r.advance(urgentSettleMs + tickMs * 4);
     expect(r.state.asks).toBeGreaterThan(asks);
     expect(r.state.sends).toEqual([]);
@@ -256,7 +268,7 @@ describe("a device in control", () => {
     await finishTurn(r);
     // The turn file said waiting, and the transcript now says work goes on.
     const asks = r.state.asks;
-    r.state.panes[0] = { ...r.state.panes[0], turn: "background" };
+    r.state.panes[0] = { ...r.state.panes[0], turn: "background", keepBegan: true };
     await r.advance(doneSettleMs * 2);
     expect(r.state.sends).toEqual([]);
     expect(r.state.asks).toBeGreaterThan(asks);
@@ -558,7 +570,7 @@ describe("a turn that is over before it is seen", () => {
     expect(r.state.sends.map((s) => s.payload.kind)).toEqual(["done"]);
   });
 
-  test("the same turn read again is not another: its start only wobbles by whole seconds and the relay's run", async () => {
+  test("the same turn read again is not another, whatever its age says after lookups of different lengths", async () => {
     const r = rig();
     r.state.panes[0] = { id: pane, turn: "waiting", control: phone, clients: 1 };
     r.state.latency = 900;
@@ -718,6 +730,151 @@ describe("how often the host is asked once everything is pushed", () => {
     const before = waiting.state.asks;
     for (let i = 0; i < 12; i += 1) { waiting.keep(own); await waiting.advance(tickMs); }
     expect(waiting.state.asks).toBeGreaterThan(before);
+  });
+});
+
+describe("a lookup's speed says nothing about a turn", () => {
+  /** A pane that finished its last turn before the watcher looked. */
+  const idle = (control: string | null = phone) => {
+    const r = rig();
+    r.state.panes[0] = { id: pane, turn: "waiting", control, clients: 1 };
+    return r;
+  };
+  const kinds = (r: ReturnType<typeof rig>) => r.state.sends.map((s) => s.payload.kind);
+
+  test("a pane idle all along is never pushed, however slow or uneven the lookups are, whoever controls it", async () => {
+    for (const control of [phone, null, mac]) {
+      for (const latencies of [[100, 6_000, 100], [100, 12_000, 100], [14_000, 0, 9_000, 100, 12_000, 0, 6_000, 100]]) {
+        const r = idle(control);
+        await r.watcher.tick();
+        for (const latency of latencies) {
+          r.state.latency = latency;
+          await r.advance(idleAskMs);
+        }
+        await r.advance(doneSettleMs * 3);
+        expect(r.state.sends).toEqual([]);
+        expect(r.watcher.noticeFor(pane)).toBeUndefined();
+      }
+    }
+  });
+
+  test("a short turn between two looks is one push, whichever of the two lookups was slow", async () => {
+    for (const [first, second] of [[0, 12_000], [12_000, 0], [12_000, 12_000]]) {
+      const r = rig();
+      r.state.panes[0] = { id: pane, turn: "waiting", control: phone, clients: 1 };
+      r.state.latency = first;
+      await r.watcher.tick();
+      // The turn runs and ends before the next look, a few seconds after the last turn ended.
+      r.state.latency = second;
+      r.state.began.set(pane, { word: "waiting", at: r.now() + 2000 });
+      r.state.dates.set(pane, 1);
+      await r.advance(idleAskMs * 2);
+      expect(kinds(r)).toEqual(["done"]);
+    }
+  });
+
+  test("a turn that ends while the lookup runs is one push, whether the answer has the old word or the new", async () => {
+    for (const when of ["duringAsk", "beforeRead"] as const) {
+      const r = rig();
+      r.state.panes[0].control = phone;
+      await r.watcher.tick();
+      r.state.latency = 12_000;
+      r.state[when] = () => {
+        r.state[when] = null;
+        r.state.panes[0] = { ...r.state.panes[0], turn: "waiting" };
+      };
+      // The look that takes it in: the idle cadence.
+      await r.advance(idleAskMs * 4);
+      expect(kinds(r)).toEqual(["done"]);
+    }
+  });
+
+  test("a short turn inside a lookup, on a pane already waiting, is one more push, whether the answer has the file before it or after", async () => {
+    for (const when of ["duringAsk", "beforeRead"] as const) {
+      const r = rig();
+      r.state.panes[0].control = phone;
+      await finishTurn(r);
+      await r.advance(doneSettleMs + tickMs * 2);
+      expect(kinds(r)).toEqual(["done"]);
+      r.state.latency = 12_000;
+      r.state[when] = () => {
+        r.state[when] = null;
+        r.state.began.set(pane, { word: "waiting", at: r.now() });
+      };
+      await r.advance(idleAskMs * 4);
+      expect(kinds(r)).toEqual(["done", "done"]);
+    }
+  });
+
+  test("a prompt sent while the lookup runs says nothing about the turn before it, even if the host then goes unreachable", async () => {
+    const r = rig();
+    r.state.panes[0].control = phone;
+    await finishTurn(r);
+    await r.advance(doneSettleMs + tickMs * 2);
+    r.state.duringAsk = () => {
+      r.state.duringAsk = null;
+      r.state.panes[0] = { ...r.state.panes[0], turn: "working" };
+      r.state.ok = false;
+    };
+    await r.advance(idleAskMs * 4);
+    expect(kinds(r)).toEqual(["done"]);
+  });
+
+  test("a turn that ended just before the answer was made is not counted again once the host is back", async () => {
+    const r = rig();
+    r.state.panes[0].control = phone;
+    await r.watcher.tick();
+    r.state.beforeRead = () => {
+      r.state.beforeRead = null;
+      r.state.panes[0] = { ...r.state.panes[0], turn: "waiting" };
+    };
+    r.state.duringAsk = () => {
+      if (r.state.panes[0].turn !== "waiting") return;
+      r.state.duringAsk = null;
+      r.state.ok = false;
+    };
+    await r.advance(idleAskMs * 4);
+    r.state.ok = true;
+    await r.advance(idleAskMs * 2);
+    expect(kinds(r)).toEqual(["done"]);
+  });
+
+  test("a turn that ran and failed between two looks is one error", async () => {
+    const r = idle();
+    await r.watcher.tick();
+    r.state.panes[0] = { ...r.state.panes[0], turn: "failed", failure: "rate_limit" };
+    r.state.began.set(pane, { word: "failed", at: r.now() + 1000 });
+    await r.advance(idleAskMs * 2);
+    expect(kinds(r)).toEqual(["failed"]);
+  });
+
+  test("a host that can't be reached for a while: nothing for an idle pane, one push for a turn that ended meanwhile", async () => {
+    for (const turned of [false, true]) {
+      const r = idle();
+      await r.watcher.tick();
+      r.state.ok = false;
+      r.state.latency = 15_000;
+      await r.advance(idleAskMs * 3);
+      if (turned) r.state.began.set(pane, { word: "waiting", at: r.now() });
+      await r.advance(idleAskMs);
+      r.state.ok = true;
+      r.state.latency = 100;
+      await r.advance(idleAskMs * 3);
+      expect(kinds(r)).toEqual(turned ? ["done"] : []);
+    }
+  });
+
+  test("a watcher started again reads what it finds as the starting point, and pushes the next turn once", async () => {
+    const r = idle();
+    await r.watcher.tick();
+    r.restart();
+    r.state.latency = 12_000;
+    await r.advance(idleAskMs * 2);
+    expect(r.state.sends).toEqual([]);
+    r.state.latency = 0;
+    r.state.began.set(pane, { word: "waiting", at: r.now() });
+    await r.advance(idleAskMs * 2);
+    expect(kinds(r)).toEqual(["done"]);
   });
 });
 
@@ -1100,22 +1257,12 @@ describe("one ask for two readers", () => {
     let now = 1000;
     let loads = 0;
     const shared = new Shared(async () => { loads += 1; return loads; }, () => now, 1500);
-    expect((await shared.stamped()).value).toBe(1);
+    expect(await shared.get()).toBe(1);
     now = 1200;
-    expect((await shared.stamped(900)).value).toBe(1);
-    expect((await shared.stamped(1000)).value).toBe(1);
-    expect(await shared.stamped(1100)).toEqual({ value: 2, startedAt: 1200 });
-    expect((await shared.stamped(1200)).value).toBe(2);
-  });
-
-  test("the answer says when its ask began, also to a caller that shares an earlier one", async () => {
-    let now = 1000;
-    const shared = new Shared(async () => "answer", () => now, 1500);
-    expect(await shared.stamped()).toEqual({ value: "answer", startedAt: 1000 });
-    now = 2000;
-    expect(await shared.stamped()).toEqual({ value: "answer", startedAt: 1000 });
-    now = 2600;
-    expect(await shared.stamped()).toEqual({ value: "answer", startedAt: 2600 });
+    expect(await shared.get(900)).toBe(1);
+    expect(await shared.get(1000)).toBe(1);
+    expect(await shared.get(1100)).toBe(2);
+    expect(await shared.get(1200)).toBe(2);
   });
 });
 

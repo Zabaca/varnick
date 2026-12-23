@@ -103,11 +103,11 @@ describe("the files it reads", () => {
     writeFileSync(join(dir, pane, ".varnick-turn"), "working");
     utimesSync(join(dir, pane, ".varnick-turn"), 1000, 2000);
     const dates = readTurnDates(dir, [pane, "55555555-5555-4555-8555-555555555555"]);
-    expect(dates.get(pane)).toBe(2_000_000);
-    expect(dates.get("55555555-5555-4555-8555-555555555555")).toBe(0);
+    expect(dates.get(pane)).toEqual({ turn: 2_000_000, message: 0 });
+    expect(dates.get("55555555-5555-4555-8555-555555555555")).toEqual({ turn: 0, message: 0 });
   });
 
-  test("a message file's date counts too: the newest of the two files, so a hook writing either asks the host at once", () => {
+  test("a message file's date is its own, so writing a message is never read as a turn", () => {
     const dir = folder();
     const pane = "44444444-4444-4444-8444-444444444444";
     mkdirSync(join(dir, pane));
@@ -115,13 +115,13 @@ describe("the files it reads", () => {
     utimesSync(join(dir, pane, ".varnick-turn"), 1000, 2000);
     writeFileSync(join(dir, pane, ".varnick-message"), "{}");
     utimesSync(join(dir, pane, ".varnick-message"), 1000, 3000);
-    expect(readTurnDates(dir, [pane]).get(pane)).toBe(3_000_000);
-    // A pane with a message and no turn file yet is dated by the message.
+    expect(readTurnDates(dir, [pane]).get(pane)).toEqual({ turn: 2_000_000, message: 3_000_000 });
+    // A pane with a message and no turn file yet.
     const bare = "55555555-5555-4555-8555-555555555555";
     mkdirSync(join(dir, bare));
     writeFileSync(join(dir, bare, ".varnick-message"), "{}");
     utimesSync(join(dir, bare, ".varnick-message"), 1000, 4000);
-    expect(readTurnDates(dir, [bare]).get(bare)).toBe(4_000_000);
+    expect(readTurnDates(dir, [bare]).get(bare)).toEqual({ turn: 0, message: 4_000_000 });
   });
 
   test("the file names and the marker's name are Swift's", () => {

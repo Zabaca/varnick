@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { Config, Device } from "./checks";
 import { isObject, uuidPattern } from "./json";
 import type { RelayResult } from "./home";
-import { OpenPanes, PushWatcher, Shared, tickMs, type PushWorld } from "./pushwatch";
+import { OpenPanes, PushWatcher, Shared, tickMs, type PaneDates, type PushWorld } from "./pushwatch";
 import type { PresenceReport } from "./pushrule";
 import { sendPush } from "./pushsend";
 import { parseEndpointBody, parseSubscribeBody, SubscriptionStore, type StoreFile } from "./pushstore";
@@ -88,14 +88,14 @@ export function readPresence(folder: string, id: string): PresenceReport | null 
 }
 
 /**
- * The newest write of each pane's turn file or message file in ms, 0 for neither: a hook writing either is a change that asks the host's `tabs`
- * at once. A message file removed while the turn file is newer changes nothing here; the read after a push's settle, and the idle cadence, find it.
+ * The dates of each pane's turn file and message file in ms, 0 for one it lacks: a hook writing either is a change that asks the host's `tabs`
+ * at once, and the turn file's date is the turn the watcher reads (`PaneDates`).
  */
-export function readTurnDates(panes: string, ids: string[]): Map<string, number> {
+export function readTurnDates(panes: string, ids: string[]): Map<string, PaneDates> {
   const date = (path: string): number => {
     try { return statSync(path).mtimeMs; } catch { return 0; }
   };
-  return new Map(ids.map((id) => [id, Math.max(date(join(panes, id, turnFileName)), date(join(panes, id, messageFileName)))] as const));
+  return new Map(ids.map((id) => [id, { turn: date(join(panes, id, turnFileName)), message: date(join(panes, id, messageFileName)) }] as const));
 }
 
 /**
@@ -184,10 +184,7 @@ export async function setupPush(inputs: PushInputs): Promise<Push | null> {
   const world: PushWorld = {
     now: () => Date.now(),
     ownID: inputs.ownID,
-    askTabs: async (notBefore) => {
-      const { value, startedAt } = await inputs.hostTabs.stamped(notBefore);
-      return { result: value, startedAt };
-    },
+    askTabs: (notBefore) => inputs.hostTabs.get(notBefore),
     turnDates: (ids) => readTurnDates(push.panes, ids),
     newPaneFolder,
     tabsStamp: inputs.tabsStamp,
