@@ -6,7 +6,7 @@ import VarnickPeer
 /// so it can always `claude --resume` the conversation the pane was last on.
 struct SessionRecord: Codable, Identifiable, Equatable {
     let id: UUID
-    let prompt: String
+    var prompt: String
     var title: String
     /// Where it started; a shell pane follows its cwd (if the shell reports it).
     var directory: String
@@ -587,6 +587,9 @@ struct SessionStore {
         var skipped: [SkippedEntry] = []
         /// The whole file didn't decode.
         var unreadable = false
+        /// When the file was last written, as this load found it: the launch cleanup ends no zmx session started since (`Zmx.sweep`). Nil when
+        /// there was no file.
+        var savedAt: Date?
         /// The copy of the file as it was, when one was wanted; nil when it couldn't be written.
         var kept: URL?
         var keptWanted = false
@@ -620,6 +623,7 @@ struct SessionStore {
 
     /// `load`, saying in `report` what was left out and where the file as it was is kept.
     func load(report: inout LoadReport) -> State? {
+        report.savedAt = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         guard let data = try? Data(contentsOf: url) else { return State() }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -669,12 +673,12 @@ struct SessionStore {
         }
     }
 
-    func save(_ state: State) {
+    /// Throws when the file couldn't be written (a full disk). It is then left as it was, the write being atomic.
+    func save(_ state: State) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(state) else { return }
-        try? data.write(to: url, options: .atomic)
+        try encoder.encode(state).write(to: url, options: .atomic)
     }
 }
 

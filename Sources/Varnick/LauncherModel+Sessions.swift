@@ -188,6 +188,7 @@ extension LauncherModel {
         let loaded = sessionStore.load(report: &report)
         savedStateFailed = report.lostOpenTabs
         savedTabsNotice = report.notice
+        savedAt = report.savedAt
         let state = loaded ?? SessionStore.State()
         // The windows first, so each tab finds its own. A tab naming a window that isn't saved, or none (an older build's panel's), is homed below.
         restoreWindows(state.windows ?? [], spaces: state.spaces?.spaces, current: state.currentSpace)
@@ -201,6 +202,8 @@ extension LauncherModel {
             tab.windowID = WindowTabs.owner(of: saved.window, windows: windowIDs)
             return tab
         }
+        writtenPanes = Set(state.openTabs.flatMap(\.layout.records).map(\.id))
+        tabs += unsavedTabs()
         homeSavedStrays()
         restoreShownTabs(state.windows ?? [])
         // Before Recent, whose change drops what is open here from Completed. A file saved before marks were the tab's has them as
@@ -224,6 +227,8 @@ extension LauncherModel {
         recent = Array(closedTabs.filter(\.resumable).prefix(SessionStore.recentLimit))
         for (conversation, tab) in folded { claim(conversation, for: tab) }
         updatePeerFollowing()
+        // Tabs that came back from their zmx sessions are written now; on a disk still full this says so.
+        if recoveredTabsNotice != nil { saveSessions() }
     }
 
     /// Launch cleanup, once tabs are restored: kills the zmx sessions that no restored pane owns, then ends what ended panes left running
@@ -234,7 +239,8 @@ extension LauncherModel {
         CustomApp.clearLogs(keeping: Set(owning.filter(\.isApp).map(\.id)))
         guard Zmx.isAvailable, !savedStateFailed else { return }
         // A device in control may be typing into a session whose pane here was closed, as a peer may.
-        Zmx.sweep(keeping: Set(owning.map(\.id)), sparing: Set(PeerManager.shared.peers.map(\.id) + PeerManager.shared.devices.map(\.id)))
+        Zmx.sweep(keeping: Set(owning.map(\.id)), sparing: Set(PeerManager.shared.peers.map(\.id) + PeerManager.shared.devices.map(\.id)),
+                  savedAt: savedAt)
     }
 
     /// How many open panes run each app, by folder name, a restored pane not yet shown included. A project's app counts as a user's of
@@ -251,18 +257,25 @@ extension LauncherModel {
         // build before Recent held tabs still lists them, and a later one migrates them again.
         // Another machine's tabs are saved apart from this Mac's own, with the order of all of them, so an older build restores none of their panes.
         let hosted = tabs.filter { $0.host != nil }
-        sessionStore.save(.init(
+        let local = tabs.filter { $0.host == nil }.map(\.saved)
+        let state = SessionStore.State(
             windows: savedWindows,
             spaces: SpaceList(spaces),
             currentSpace: currentSpaceID,
-            tabs: tabs.filter { $0.host == nil }.map(\.saved),
+            tabs: local,
             hostTabs: hosted.isEmpty ? nil : hosted.map(\.saved),
             tabOrder: hosted.isEmpty ? nil : tabs.map(\.id),
             recent: SessionStore.State.flatRecent(recent),
             recentTabs: recent.isEmpty ? nil : recent,
             completedTabs: completed.isEmpty ? nil : completed,
             endedTabs: ended.isEmpty ? nil : ended,
-            rememberedTabs: remembered.isEmpty ? nil : remembered))
+            rememberedTabs: remembered.isEmpty ? nil : remembered)
+        do {
+            try sessionStore.save(state)
+            noteSaved(Set((local + hosted.map(\.saved)).flatMap(\.layout.records).map(\.id)))
+        } catch {
+            noteUnsaved(error)
+        }
         rememberedSaved = Dictionary(remembered.map { ($0.id, $0.lastUsed) }, uniquingKeysWith: { first, _ in first })
         updatePeerFollowing()
     }
