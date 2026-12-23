@@ -305,18 +305,6 @@ final class Settings: ObservableObject {
     /// watch whose session is gone starts the automation it names with its held events in a file, once per batch. Read at every start, so turning it off stops it
     /// at once; it is the one step by which something outside the user's own screens starts a run (ADR 0040's "Run now stays the user's").
     @Published var watchesStartAutomations: Bool { didSet { defaults.set(watchesStartAutomations, forKey: Self.watchesStartAutomationsKey) } }
-    /// The apps that have sent a message to the session they were opened beside (option 02 of `apps-cant-message-their-session`), for Settings › Apps: the app's folder with
-    /// links resolved, its name, where it lives and when it last sent. An entry stays until the user removes it from the list. This Mac's alone, never synced. Scratch from
-    /// Varnick's catalog is never in it: it speaks with no switch (ADR 0059), and what an earlier build stored for it is dropped at launch (`forgetAppsSpeakingByDefault`).
-    @Published var appsThatMessaged: [AppMessenger] { didSet { defaults.set(try? JSONEncoder().encode(appsThatMessaged), forKey: Self.appsThatMessagedKey) } }
-    /// The folders marked "Speaks for me" in Settings › Apps: a marked app's messages from the user's own screens are the user's own words. Only that switch writes it.
-    @Published var appsSpeakingForMe: [String] { didSet { defaults.set(appsSpeakingForMe, forKey: Self.appsSpeakingForMeKey) } }
-    /// The marks that also let an app name any session (`--to`): written with `appsSpeakingForMe` by the same switch. A mark made before an app could name a session
-    /// is only in the other list, so it reaches what it was made for, the session beside the app, until the user turns the switch off and on.
-    @Published var appsSpeakingToAnySession: [String] { didSet { defaults.set(appsSpeakingToAnySession, forKey: Self.appsSpeakingToAnySessionKey) } }
-    static let appsSpeakingToAnySessionKey = "appsSpeakingToAnySession"
-    static let appsThatMessagedKey = "appsThatMessaged"
-    static let appsSpeakingForMeKey = "appsSpeakingForMe"
     /// The projects' secret destinations a page has asked for on this Mac (ADR 0060), for Settings › Apps: each as it was written when asked for. An entry stays until the
     /// user removes it. This Mac's alone, never synced.
     @Published var secretDestinationsAsked: [SecretDestinationAsk] { didSet { defaults.set(try? JSONEncoder().encode(secretDestinationsAsked), forKey: Self.secretDestinationsAskedKey) } }
@@ -585,12 +573,6 @@ final class Settings: ObservableObject {
         messagesBetweenSessions = defaults.bool(forKey: Self.messagesKey)
         messagesBetweenMacs = defaults.bool(forKey: Self.messagesMacsKey)
         watchesStartAutomations = defaults.bool(forKey: Self.watchesStartAutomationsKey)
-        let messengers = defaults.data(forKey: Self.appsThatMessagedKey).flatMap { try? JSONDecoder().decode([AppMessenger].self, from: $0) } ?? []
-        appsThatMessaged = messengers
-        // A mark is only ever set on a listed app, so one with no entry (a list that couldn't be read) is a mark the user can't see or take back: it is not kept.
-        let marked = (defaults.stringArray(forKey: Self.appsSpeakingForMeKey) ?? []).filter { folder in messengers.contains { $0.folder == folder } }
-        appsSpeakingForMe = marked
-        appsSpeakingToAnySession = (defaults.stringArray(forKey: Self.appsSpeakingToAnySessionKey) ?? []).filter { marked.contains($0) }
         let asked = defaults.data(forKey: Self.secretDestinationsAskedKey).flatMap { try? JSONDecoder().decode([SecretDestinationAsk].self, from: $0) } ?? []
         secretDestinationsAsked = asked
         // An allowance is only ever set on a listed destination, as it is listed: one with no such entry is one the user can't see or take back, and is not kept.
@@ -605,6 +587,11 @@ final class Settings: ObservableObject {
         defaults.removeObject(forKey: "tasksOn")
         // The retired Problems board switch (read by builds up to 2026-11-13): dropped, never carried over.
         defaults.removeObject(forKey: "problemsBoard")
+        // The retired Speaks for me switch (read by builds up to 2026-12-23: the apps that had messaged, and the two lists of those marked): dropped, never carried over.
+        // Every app's text from its own page on the user's screens is the user's word (ADR 0063), so there is nothing to mark.
+        defaults.removeObject(forKey: "appsThatMessaged")
+        defaults.removeObject(forKey: "appsSpeakingForMe")
+        defaults.removeObject(forKey: "appsSpeakingToAnySession")
         ownStepsOn = defaults.bool(forKey: Self.ownStepsOnKey)
         // The retired voice session switch (read by builds up to 2026-10-17): dropped, never carried over.
         defaults.removeObject(forKey: "voiceSessionOn")

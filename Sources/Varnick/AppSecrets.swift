@@ -155,8 +155,10 @@ final class AppSecretAccess {
             }.value
             guard model.tabs.contains(where: { $0.sessions.contains { $0.id == appID } }) else { throw AppSecretFailure.noAppPane }
         }
-        // Anything but the user's door is answered here, before a list is read: a guest learns nothing of what destinations there are.
-        if request.guest == true || !AppMessage.isUsersDoor(holder) { return .refused(.notOwnScreen) }
+        // Anything but the user's door, and a store from a page that is not the app's own, is answered here, before a list is read: a guest learns nothing of what
+        // destinations there are.
+        if let refusal = AppSecret.doorRefusal(guestFlag: request.guest == true, holder: holder, step: request.step, origin: request.origin,
+                                               appPort: appSession.record.appPort) { return .refused(refusal) }
 
         // The lists, read each time: an entry the user just wrote is there at the next look. The home folder is nobody's project.
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -185,12 +187,10 @@ final class AppSecretAccess {
 
         rate.record(at: now)
         rates[appID] = rate
-        // What the session is told is the door's finding too: the user's word from an app that speaks for the user, as a press on its page is (ADR 0059).
-        let messenger = AppMessenger(app: app, at: now)
-        let speaks = AppMessage.speaksForUser(savedFolder: appSession.record.appFolder, resolvedFolder: messenger.folder, byDefault: messenger.speaksByDefault,
-                                              markedFolders: Settings.shared.appsSpeakingForMe)
+        // What the session is told is the door's finding too: the user's word, as a press on the app's page is (ADR 0063).
         let ticket = UUID().uuidString.lowercased()
-        pending[ticket] = Pending(app: appID, name: destination.name, id: destination.id, kind: AppMessage.kind(speaksForUser: speaks, guestFlag: false, holder: holder), at: now)
+        let kind = AppMessage.kind(guestFlag: false, holder: holder, origin: request.origin, appPort: appSession.record.appPort)
+        pending[ticket] = Pending(app: appID, name: destination.name, id: destination.id, kind: kind, at: now)
         reply.ticket = ticket
         reply.command = destination.command
         reply.directory = destination.directory

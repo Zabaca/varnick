@@ -20,6 +20,8 @@ extension AppSecret {
         public var address: String?
         /// The app says the request is a guest's. It can lower a request, never raise it.
         public var guest: Bool?
+        /// The `Origin` header of the request that carried the value, exactly as the app's server received it (`--origin`). A store needs the app's own.
+        public var origin: String?
         /// What `begin` gave, back with the outcome (`end`).
         public var ticket: String?
         public var stored: Bool?
@@ -35,7 +37,8 @@ extension AppSecret {
 
         public static let version = 1
 
-        public init(pane: String, step: Step, dest: String? = nil, port: Int? = nil, address: String? = nil, guest: Bool? = nil, ticket: String? = nil, stored: Bool? = nil) {
+        public init(pane: String, step: Step, dest: String? = nil, port: Int? = nil, address: String? = nil, guest: Bool? = nil, ticket: String? = nil, stored: Bool? = nil,
+                    origin: String? = nil) {
             appSecret = Self.version
             self.pane = pane
             self.step = step
@@ -45,6 +48,7 @@ extension AppSecret {
             self.guest = guest
             self.ticket = ticket
             self.stored = stored
+            self.origin = origin
         }
     }
 
@@ -137,7 +141,7 @@ extension AppSecret {
     /// How long the command waits for the running Varnick: the door's look is a fraction of a second.
     public static let commandWait: TimeInterval = 10
 
-    /// `$VARNICK_APP_SECRET --app-secret --dest <name> [--describe] [--port <n> --address <a>] [--guest]`: the call an app's server makes for a secret field. With
+    /// `$VARNICK_APP_SECRET --app-secret --dest <name> [--describe] [--port <n> --address <a>] [--origin <value>] [--guest]`: the call an app's server makes for a secret field. With
     /// `--describe` it prints one line of JSON saying what the destination is (`Shown`). Without, the value is on standard input (`input`): it asks the running
     /// Varnick for the go (`ask`, one request line for one reply line, nil when Varnick doesn't answer), hands the value to the destination from this process
     /// (`store`), so the value is never on the socket or in the app, tells Varnick how it went and prints one line of JSON (`Printed`). Exit 0: ready, or stored;
@@ -168,8 +172,12 @@ extension AppSecret {
         }
         let address = arguments.contains("--address") ? value(after: "--address") : nil
         guard (port == nil) == (address == nil) else { return refuse("--port and --address go together. Nothing was stored.") }
+        let origin = value(after: "--origin")
+        guard origin != nil || !arguments.contains("--origin") else {
+            return refuse("--origin needs the Origin header of the request, as the app's server received it, empty when there was none. Nothing was stored.")
+        }
         var request = Request(pane: pane.uuidString.lowercased(), step: describe ? .describe : .begin, dest: dest, port: port, address: address,
-                              guest: arguments.contains("--guest") ? true : nil)
+                              guest: arguments.contains("--guest") ? true : nil, origin: origin)
 
         if describe {
             guard let answer = ask(PeerJSON.line(request)) else { return refuse(unanswered(), state: "unanswered", status: 2) }

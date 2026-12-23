@@ -680,6 +680,13 @@ def app_message_check():
         code, said = run(["--to", target, "--port", "51234", "--address", "127.0.0.1"], "yes")
         if code != 0 or seen[-1] != {"appMessage": 2, "pane": env["VARNICK_PANE_ID"], "text": "yes", "port": 51234, "address": "127.0.0.1", "to": target}:
             fail("the app-message command with --to exited %s and sent %s, not 0 and a version 2 request naming the session" % (code, seen[-1]))
+        # `--origin` goes with the request exactly as given, which Varnick takes the app's own page by.
+        code, said = run(["--to", target, "--port", "51234", "--address", "127.0.0.1", "--origin", "http://localhost:5197"], "yes")
+        if code != 0 or seen[-1].get("origin") != "http://localhost:5197" or seen[-1].get("to") != target:
+            fail("the app-message command with --origin exited %s and sent %s, not 0 and the Origin as given" % (code, seen[-1]))
+        code, said = run(["--port", "51234", "--address", "127.0.0.1", "--origin", ""], "yes")
+        if code != 0 or seen[-1].get("origin") != "":
+            fail("the app-message command with an empty --origin exited %s and sent %s, not 0 and an empty Origin" % (code, seen[-1]))
         asked = len(seen)
         code, said = run(["--to", target], "yes")
         if code != 1 or "connection" not in said or len(seen) != asked:

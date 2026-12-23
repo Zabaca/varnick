@@ -135,7 +135,7 @@ function ask(method: string, path: string, headers: Record<string, string>, body
 
 /** What a browser sends when a page of this origin loads the frame, and when the page itself posts. */
 const frameLoad = () => ({ host: `127.0.0.1:${port}`, "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin" });
-const pagePost = () => ({ host: `127.0.0.1:${port}`, "content-type": "application/json", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" });
+const pagePost = () => ({ host: `127.0.0.1:${port}`, origin: `http://127.0.0.1:${port}`, "content-type": "application/json", "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" });
 
 type Field = { kid: string; key: Buffer; dest: string };
 /** The field a frame's document holds, or null when it holds none. */
@@ -345,7 +345,7 @@ describe("a store", () => {
     const { reply, body, opened } = await store(field!, secret);
     expect(reply.status).toBe(200);
     expect(read(".stdin")).toBe(secret);
-    expect(read(".args")).toBe(`--app-secret --dest keychain:github-token --port ${reply.clientPort} --address 127.0.0.1`);
+    expect(read(".args")).toBe(`--app-secret --dest keychain:github-token --port ${reply.clientPort} --address 127.0.0.1 --origin http://127.0.0.1:${port}`);
     expect(read(".args")).not.toContain("tok en");
     expect(read(".env")).not.toContain("tok en");
     // What the page can read: stored, and an envelope. What the frame opens: the line.

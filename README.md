@@ -33,7 +33,7 @@
   in one tab. Pages are drawn by Chromium inside Varnick, and a session can read a page and drive it, as you see it.
 - **Let sessions work together.** A session can open a pane beside its own or start a session in another of your
   projects. With Messages between sessions on, it can send text to another session on this Mac, and on your paired Macs
-  with a second switch on. Both are off until you turn them on, and the first takes one administrator-password approval.
+  with a second switch on, and what you type in a custom app's page reaches a session as your own words. Both are off until you turn them on, and the first takes one administrator-password approval.
 - **Run prompts on a schedule.** Automations send a Claude prompt every 15 minutes up to weekly, in the background, on
   your Claude plan.
 - **Know when a session needs you.** When a turn ends, or a session stops on a permission dialog, a question or an API
@@ -117,7 +117,9 @@ Anything else leaves only when you turn it on:
   on it, typed text included), which goes to Anthropic with the session, and click, type, drag and resize windows
   for you without asking. A picture of your whole screen includes Varnick's own window and every password field.
 - **Messages between sessions** lets a Claude session in one pane send text to another on this Mac, which may act on it with its own
-  permissions without asking you. The text goes to Anthropic with the receiving session, and so does the sender's project name. Turning it on
+  permissions without asking you. It also lets every custom app you open, or one a session writes and opens, send your own words,
+  approvals included, to any session on this Mac ([what stops a website, and what relies on the app](docs/privacy-and-security.md#anthropic-through-messages-between-sessions)).
+  The text goes to Anthropic with the receiving session, and so does the sender's project or app name. Turning it on
   also means approving Varnick's channel in this Mac's Claude Code policy (the administrator password, once) and letting Claude Code send Anthropic usage data.
   With **Also between my Macs and hosts** on, the same reaches sessions on your paired Macs that have turned it on, and on your headless hosts once you have approved them from a Mac's Settings, over the link they already use.
 - **Automations** start Claude sessions with nobody there to answer a dialog. A run acts with the permissions its

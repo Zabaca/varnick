@@ -336,7 +336,8 @@ export function secretMiddleware(options: { port: number; command: string | unde
     let result = { stored: false, line: "Varnick didn't say what happened. Nothing may have been stored." };
     try {
       // The value goes on standard input, never in an argument. Exit 0: stored. 1: refused, in the line's words. 2: Varnick isn't answering.
-      const { code, output } = await run(options.command, ["--app-secret", "--dest", dest, ...connection(req)], value);
+      // The page's Origin too, as the browser wrote it: Varnick stores only for a request from this server's own page.
+      const { code, output } = await run(options.command, ["--app-secret", "--dest", dest, ...connection(req), "--origin", req.headers.origin ?? ""], value);
       try {
         const read = JSON.parse(output) as { stored?: unknown; line?: unknown };
         if (typeof read.line === "string") result = { stored: code === 0 && read.stored === true, line: read.line };

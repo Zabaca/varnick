@@ -78,7 +78,7 @@ struct MessagesSection: View {
     var body: some View {
         // Two sentences on one setting: what the switch does, what it changes and where the rest is (the privacy doc, Messages between sessions).
         SettingRow(title: "Messages between sessions",
-                   detail: "Lets a Claude session in one pane send text to another Claude pane on this Mac, which may act on it with its own permissions without asking you; a session that asks before its tools can't send to one that skips them. Turning it on shows a checklist that sets up Claude Code with a button for each step, and what reaches Anthropic grows by the message text and the sender's project name. See Anthropic, through Messages between sessions in docs/privacy-and-security.md.") {
+                   detail: "Lets a Claude session in one pane send text to another Claude pane on this Mac, which may act on it with its own permissions without asking you (a session that asks before its tools can't send to one that skips them), and lets any app you or a session opens send text that counts as your own words, approvals included. Turning it on shows a checklist that sets up Claude Code with a button for each step, and what reaches Anthropic grows by the text and the sender's project or app name. See Anthropic, through Messages between sessions in docs/privacy-and-security.md.") {
             Toggle("", isOn: $settings.messagesBetweenSessions).labelsHidden().toggleStyle(.switch).controlSize(.small)
                 .onChange(of: settings.messagesBetweenSessions) { _, _ in setup.switchChanged() }
         }

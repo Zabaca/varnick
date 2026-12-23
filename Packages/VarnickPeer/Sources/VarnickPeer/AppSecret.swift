@@ -232,6 +232,7 @@ public enum AppSecret {
     /// Why nothing is stored, in the order the decision checks. The words are for the person at the field.
     public enum Refusal: String, Codable, Equatable, Sendable, CaseIterable {
         case notOwnScreen
+        case notOwnPage
         case unknownDestination
         case needsAllowance
         case rateCap
@@ -240,6 +241,7 @@ public enum AppSecret {
         public var word: String {
             switch self {
             case .notOwnScreen: "not own screen"
+            case .notOwnPage: "not own page"
             case .unknownDestination: "unknown destination"
             case .needsAllowance: "needs allowance"
             case .rateCap: "rate cap"
@@ -250,6 +252,8 @@ public enum AppSecret {
             switch self {
             case .notOwnScreen:
                 "A secret is taken only from the owner's own screens: the pane in Varnick, their phone or a paired Mac. Nothing was stored."
+            case .notOwnPage:
+                "A secret is taken only from the field's own page: the app passes that request's Origin header as --origin, exactly as it received it. If this pane was open before Varnick's update, close it and open the app again. Nothing was stored."
             case .unknownDestination:
                 "Varnick knows no destination by this name: it is not in your list, not in this project's, and not a Keychain name. Nothing was stored."
             case .needsAllowance:
@@ -258,6 +262,15 @@ public enum AppSecret {
                 "Too many tries: at most \(AppSecret.perMinute) a minute. Nothing was stored; wait a little."
             }
         }
+    }
+
+    /// What is refused before any list is read, or nil: a request from anywhere but the user's door, and a store whose page is not the app's own
+    /// (`AppMessage.isOwnPage`): a website open in a browser pane can post to an app's server. `describe` is a frame's load, which carries no `Origin`, and stores
+    /// nothing, so the page is asked of a store alone.
+    public static func doorRefusal(guestFlag: Bool, holder: AppMessage.Holder, step: Request.Step, origin: String?, appPort: Int?) -> Refusal? {
+        if guestFlag || !AppMessage.isUsersDoor(holder) { return .notOwnScreen }
+        if step != .describe, !AppMessage.isOwnPage(origin: origin, appPort: appPort) { return .notOwnPage }
+        return nil
     }
 
     /// The first refusal, or nil for a go. The door first, and a guest is told nothing else: not whether a destination exists. Then the destination, the

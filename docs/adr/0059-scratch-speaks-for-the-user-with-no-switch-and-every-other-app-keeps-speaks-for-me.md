@@ -1,5 +1,7 @@
 # Scratch speaks for the user with no switch, and every other app keeps Speaks for me
 
+**Superseded by [ADR 0063](0063-an-apps-text-from-the-users-own-screens-is-the-users-word-with-no-switch.md), 2026-12-23:** every app speaks for the user with no switch, from its own page. Scratch's route, its guest flag and its frame headers below stand.
+
 Amends [ADR 0049](0049-an-apps-message-is-the-users-word-a-request-or-a-guests-note-by-the-door-it-came-through.md) (the mark was the only thing that turned a request into the user's word, for every app). Option 03 of `apps-cant-message-their-session` is the spec, asked for by the user on 2026-12-13.
 
 The user answers on a Scratch page (a reply, a button on a card the session drew), and each answer arrived as a request, so the session asked for it again in the conversation. The switch that would have made it his word is in Settings › Apps of the Mac that runs the session, and he was at a paired Mac, whose own Settings list nothing for an app that runs elsewhere. A switch the user can't reach from where he works, for the one app Varnick ships and whose pages his own session writes, is cost with no gain.

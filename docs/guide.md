@@ -600,14 +600,15 @@ run when you pick it, and shown in a pane. It needs [Bun](https://bun.sh) on zsh
 - **Writing to the session.** An app can send text to the Claude session its pane was opened beside, with
   [Messages between sessions](privacy-and-security.md#anthropic-through-messages-between-sessions) on. With Scratch,
   ask the session for a way to answer from the page: it puts a form there. The page tells you how the text was
-  taken. Varnick decides that from where the text came in, never from the app: from the pane on this Mac, or from your
-  phone or a paired Mac, Scratch's text is your own words, approvals included, with nothing to turn on. Any other
-  app's is a request, and your own words once you switch **Speaks for me** on for that app in Settings › Apps (the
-  list there fills when such an app first tries to send). Through a share link, or from a browser outside Varnick, it
-  is a guest's note: the session reads it and may tell you about it, and never acts on it. A session started before
-  app messages were added needs its pane restarted once. An app you marked can also send your words to a session it
-  names, not only the one beside it: an inbox that every session posts to can answer each of them. Turn the switch off
-  and on for an app you marked before Varnick could do that, and close and reopen the app's pane.
+  taken. Varnick decides that, never the app: sent from the app's own page, in the pane on this Mac or on your phone
+  or a paired Mac, it is your own words, approvals included, for every app and with nothing to turn on. An app can
+  also send your words to a session it names, not only the one beside it: an inbox that every session posts to can
+  answer each of them. Through a share link, from a browser outside Varnick or from a website that posts to the app,
+  it is a guest's note: the session reads it and may tell you about it, and never acts on it. So open only apps you
+  trust with that; turning Messages between sessions off stops all of it. A session started before app messages were
+  added needs its pane restarted once. After updating Varnick, close any Scratch pane that was already open and open
+  it again: until then what you send from it is a guest's note, and the page says so. An app of your own needs to pass
+  on the page's `Origin` (the `custom-apps` skill says how).
 - **Giving a session a secret.** When a session needs a key or a token from you, it puts a secret field on its
   Scratch page instead of asking you to paste it into the conversation
   ([ADR 0060](adr/0060-a-pages-secret-field-hands-the-value-to-a-destination-the-user-owns-and-the-session-hears-only-its-name.md)).

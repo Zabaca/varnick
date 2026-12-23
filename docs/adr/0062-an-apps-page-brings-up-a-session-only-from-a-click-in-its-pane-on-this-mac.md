@@ -12,7 +12,7 @@ Adds a third call to the two an app has ([ADR 0049](0049-an-apps-message-is-the-
 - **One call.** `VARNICK_APP_SHOW` names the command; the app's server runs it as `--app-show --session <pane id> --port <n> --address <a>`. The session is named by its pane's `VARNICK_PANE_ID`, which a session can hand an app itself and which stays through `/clear` and `/resume`. The connection is required.
 - **The door is ADR 0049's, and narrower.** Only a connection Varnick's own browser engine holds passes. The user's phone and paired Macs, which come in by the port proxy, are told it works only on this Mac: the tab would come up on a screen they are not at. Everything else is refused. (Since 2026-12-22 a paired Mac's click comes up on that Mac: see the amendment at the end. The title says what still holds for this Mac's screen.)
 - **It is the user's action,** so it does what the board does: it switches Space, brings the window forward and gives it the keyboard. A closed tab is reopened whole from Completed, the ended cards or Recent; with none left, the conversation that began in the pane is opened as search opens it.
-- **No mark and no switch.** Speaks for me is about whose words reach a session; this sends none and returns only whether a tab came up.
+- **No switch.** This sends no words to a session and returns only whether a tab came up.
 - **Ten a minute** from one app pane, held in memory.
 - **The log** holds the outcome and the time taken, never an id, an app's name, a project or a port.
 
