@@ -16,6 +16,7 @@ Exit status of `smoke`: 0 every check passed, 1 a check failed (the build's faul
 """
 
 import argparse
+import collections
 import datetime
 import json
 import os
@@ -162,6 +163,13 @@ class Machine:
     def ssh(self, command, *, check=True, timeout=120, input=None):
         return run(["ssh", *ssh_options(), "-i", str(KEY), f"admin@{self.ip}", command], check=check, timeout=timeout, input=input)
 
+    def judged(self, command, *, timeout=120):
+        """A command whose failure is the build's doing. Ssh's own failure (255) is still the bed's."""
+        done = self.ssh(command, check=False, timeout=timeout)
+        if done.returncode == 255:
+            raise BedError(f"ssh failed: {done.stderr.strip()[-300:]}")
+        return done
+
     def copy_in(self, local, remote):
         run(["scp", *ssh_options(), "-i", str(KEY), str(local), f"admin@{self.ip}:{remote}"], timeout=600)
 
@@ -263,6 +271,22 @@ class Machine:
         delete_vm(self.name, self.process)
 
 
+def menu_icon(machine):
+    """Where Varnick's menu bar icon is: the leftmost thing drawn among the status items. Read from one screenshot: comparing with one from before the
+    launch reads the whole bar as changed when the wallpaper was drawn in between, and the click then lands on empty bar."""
+    from PIL import Image
+
+    # Right of the app's own menus, left of the clock.
+    left = SCREEN[0] - 440
+    bar = Image.open(machine.shot("menu-bar")).convert("L").crop((left, 4, SCREEN[0] - 170, 24))
+    ground = collections.Counter(bar.getdata()).most_common(1)[0][0]
+    drawn = [x for x in range(bar.width) if any(abs(bar.getpixel((x, y)) - ground) > 60 for y in range(bar.height))]
+    if not drawn:
+        return None
+    end = next((a for a, b in zip(drawn, drawn[1:]) if b - a > 8), drawn[-1])
+    return (left + (drawn[0] + end) // 2, 14)
+
+
 def ocr_tool():
     source, binary = ROOT / "scripts" / "bed" / "ocr.swift", OUT / "ocr"
     if not binary.exists() or binary.stat().st_mtime < source.stat().st_mtime:
@@ -271,24 +295,28 @@ def ocr_tool():
     return binary
 
 
-# ---- the host: what `ps` showed of the Varnick in use, before and after ------------------------------------------------------------------
+# ---- the host: what `ps` and `lsof` showed of the Varnick in use, before and after -------------------------------------------------------
 # Reported, never part of the result: the user may restart their Varnick or end a pane while a run goes on, and a pid and start time say
 # nothing of what a process holds.
 
 def host_snapshot():
-    """This Mac's Varnick processes and zmx session daemons, by pid and start time. Reads `ps` only: nothing of them is touched or asked."""
-    apps, sessions = {}, {}
-    for line in run(["ps", "-axo", "pid=,ppid=,lstart=,command="]).stdout.splitlines():
+    """This Mac's Varnick processes and zmx sessions, each by pid and start time. Reads `ps` and `lsof` only: nothing of them is touched or asked."""
+    started, apps, sessions = {}, {}, {}
+    for line in run(["ps", "-axo", "pid=,lstart=,command="]).stdout.splitlines():
         parts = line.split()
-        if len(parts) < 8:
+        if len(parts) < 7:
             continue
-        pid, parent, started, command = parts[0], parts[1], " ".join(parts[2:7]), " ".join(parts[7:])
+        pid, started[parts[0]], command = parts[0], " ".join(parts[1:6]), " ".join(parts[6:])
         if re.search(r"/Varnick$", command):
-            apps[pid] = f"{started} {command}"
-        # A session's daemon keeps its client's arguments and belongs to launchd.
-        elif parent == "1" and re.search(r"(^|/)zmx (attach|run) ", command):
-            name = re.search(r"varnick-[0-9a-f-]{36}|(?<=zmx run )\S+", command)
-            sessions[f"{pid} {started}"] = name.group(0) if name else command[-60:]
+            apps[pid] = f"{started[pid]} {command}"
+    # A session is the zmx process that holds its named socket. The clients that come and go, under the same names, hold none.
+    listing = run(["lsof", "-n", "-P", "-a", "-u", str(os.getuid()), "-U", "-c", "zmx", "-F", "pn"], check=False, timeout=60).stdout
+    pid = ""
+    for line in listing.splitlines():
+        if line.startswith("p"):
+            pid = line[1:]
+        elif re.match(r"n(/private)?/tmp/zmx-\d+/", line) and pid in started:
+            sessions[f"{pid} {started[pid]}"] = line.split()[0].rsplit("/", 1)[1]
     return {"apps": apps, "sessions": sessions}
 
 
@@ -435,7 +463,7 @@ class Bed:
             run(["ditto", "-c", "-k", "--keepParent", str(self.app), str(archive)])
             self.machine.copy_in(archive, "Varnick.zip")
         self.machine.ssh("ditto -x -k Varnick.zip /Applications/ && rm Varnick.zip", timeout=300)
-        signed = self.machine.ssh(f"codesign --verify --strict --deep {GUEST_APP}", check=False, timeout=300)
+        signed = self.machine.judged(f"codesign --verify --strict --deep {GUEST_APP}", timeout=300)
         self.check("its signature verifies", signed.returncode == 0, signed.stderr.strip()[-300:])
         self.timed("install", started)
         started = time.monotonic()
@@ -476,7 +504,10 @@ def built_from(app):
         stale.append(f"this checkout is at {head[:9]}")
     if edited:
         stale.append(f"changed since the build: {', '.join(edited[:3])}" + (f" and {len(edited) - 3} more" if len(edited) > 3 else ""))
-    return {"commit": commit, "built": datetime.datetime.fromtimestamp(built).isoformat(timespec="seconds"), "not_this_checkout": "; ".join(stale)}
+    stamp = app / "Contents" / "Resources" / "build-stamp"
+    dirty = stamp.exists() and "dirty=1" in stamp.read_text().split()
+    return {"commit": commit, "uncommitted_changes": dirty, "built": datetime.datetime.fromtimestamp(built).isoformat(timespec="seconds"),
+            "not_this_checkout": "; ".join(stale)}
 
 
 def smoke(args):
@@ -489,7 +520,7 @@ def smoke(args):
     build = built_from(bed.app)
 
     def say_build():
-        print(f"app: built {build['built']} from {build['commit'][:9] or 'an unknown commit'}"
+        print(f"app: built {build['built']} from {build['commit'][:9] or 'an unknown commit'}" + (" with uncommitted changes" if build["uncommitted_changes"] else "")
               + (f". NOT this checkout as it is ({build['not_this_checkout']}): `make bed` builds first" if build["not_this_checkout"] else ""))
 
     say_build()
@@ -516,8 +547,8 @@ def smoke(args):
     print(f"seconds: {json.dumps(bed.times)}")
     print(f"numbers: {json.dumps(report['numbers'])}")
     varnick = ("none was running" if not host["varnick_before"] else "the same process" if host["varnick_same_process"] else "NOT the same process")
-    print(f"host (from ps, not part of the result): Varnick {varnick} {json.dumps(host['varnick_before'])}; "
-          f"zmx session daemons {host['sessions_before']} before, {host['sessions_after']} after, not there any more: {host['sessions_gone'] or 'none'}")
+    print(f"host (from ps and lsof, not part of the result): Varnick {varnick} {json.dumps(host['varnick_before'])}; "
+          f"zmx sessions {host['sessions_before']} before, {host['sessions_after']} after, not there any more: {host['sessions_gone'] or 'none'}")
     return status
 
 
@@ -607,7 +638,7 @@ def main():
             up(args)
         else:
             do(args)
-    except BedError as error:
+    except (BedError, subprocess.TimeoutExpired) as error:
         print(f"error: bed: {error}", file=sys.stderr)
         return 2
     except CheckFailed:
