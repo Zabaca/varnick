@@ -40,9 +40,10 @@ extension LauncherModel {
             if !results.isEmpty { return Self.searchHeight + 1 + Self.resultsHeight + 1 + Self.footerHeight }
             return Self.searchHeight + 1 + Self.emptyHeight   // "No results", or the hint under a bare `?`
         case .sessions:
-            if showsWelcome { return Self.searchHeight + 1 + Self.welcomeHeight }
-            guard showsSessionList else { return Self.searchHeight + (showsFirstRunHint ? 1 + Self.firstRunHintHeight : 0) }
-            return Self.searchHeight + 1 + sessionListHeight + 8
+            let top = Self.searchHeight + (showsStartError ? 1 + Self.promptHeight : 0)
+            if showsWelcome { return top + 1 + Self.welcomeHeight }
+            guard showsSessionList else { return top + (showsFirstRunHint ? 1 + Self.firstRunHintHeight : 0) }
+            return top + 1 + sessionListHeight + 8
         }
     }
 

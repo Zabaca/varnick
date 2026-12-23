@@ -118,6 +118,10 @@ struct LauncherView: View {
                 Theme.hairline.frame(height: 1)
                 if !model.results.isEmpty { searchResults } else if model.searchText.isEmpty { searchHint } else { emptyState }
             case .sessions:
+                if model.showsStartError {
+                    Theme.hairline.frame(height: 1)
+                    promptLine
+                }
                 if model.showsWelcome {
                     Theme.hairline.frame(height: 1)
                     WelcomeCard(model: model)
@@ -242,7 +246,9 @@ struct LauncherView: View {
     /// What is typed, as the session it would start: the Claude tile, the Mac, project and agent its words
     /// resolved to, and the message. It has the highlight unless the user moved down to a session.
     private var promptLine: some View {
-        HStack(spacing: 12) {
+        // Under an empty field (`showsStartError`) ↩ starts nothing, so the line has neither the highlight nor its key.
+        let selected = model.mode == .prompt && model.promptLineSelected
+        return HStack(spacing: 12) {
             SourceTile(source: "claude")
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -269,11 +275,11 @@ struct LauncherView: View {
                 }
             }
             Spacer()
-            if model.promptLineSelected { KeyHint(label: "Start", keys: ["↩"]) }
+            if selected { KeyHint(label: "Start", keys: ["↩"]) }
         }
         .padding(.horizontal, Theme.gutter)
         .frame(height: LauncherModel.promptHeight)
-        .background(model.promptLineSelected ? Theme.selection.padding(.horizontal, 8).padding(.vertical, 6) : nil)
+        .background(selected ? Theme.selection.padding(.horizontal, 8).padding(.vertical, 6) : nil)
     }
 
     /// The sessions that match the prompt, under it: ↓ moves into them and ↩ or a click opens one. The selected row opens up to show more of what matched

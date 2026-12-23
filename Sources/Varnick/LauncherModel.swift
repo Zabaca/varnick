@@ -251,6 +251,10 @@ final class LauncherModel: ObservableObject {
         set { promptError = newValue.map { PromptError(message: $0, peer: nil) } }
     }
 
+    /// The prompt line shows under an empty field too while it says why a start failed: a pane opened from the welcome that died at once leaves nothing
+    /// typed, and nobody should have to type to be told. A peer's refusal stays with the prompt that names the peer.
+    var showsStartError: Bool { mode == .sessions && promptError != nil && promptError?.peer == nil }
+
     func setClaudeError(_ message: String, from peer: Peer) {
         promptError = PromptError(message: message, peer: peer.id)
     }
