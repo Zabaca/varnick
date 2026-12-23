@@ -8,6 +8,8 @@ from bed import GUEST_APP, ocr_tool, run as host
 
 # The least contrast a line of text may have against its ground (WCAG's for text of this size).
 LEAST = 4.5
+# Control Centre's icon, one of the system's own, on the bed's 1440 by 900 screen.
+CONTROL_CENTRE = (1261, 14)
 
 
 def menu_icon(machine):
@@ -35,16 +37,9 @@ def launch(bed):
 
 
 def choose(bed, icon, item):
-    """Picks `item` from the menu bar icon's menu."""
-    def menu():
-        # On a loaded Mac a click is now and then not taken: clicked again until the menu is there.
-        found = bed.machine.find(item, label="menu")
-        if not found[0]:
-            bed.machine.click(*icon)
-        return found[0] and found
-
+    """Picks `item` from the menu bar icon's menu. One click opens it: a menu that needs a second is a fault to see, not to hide."""
     bed.machine.click(*icon)
-    where, = bed.expect(f"the menu offers {item}", menu, timeout=60)
+    where, = bed.expect(f"the menu offers {item}", lambda: (found := bed.machine.find(item, label="menu"))[0] and found, timeout=20)
     bed.machine.click(*where)
     time.sleep(1)
 
@@ -117,3 +112,19 @@ def go_dark(bed):
     machine.click(x, y - 25)  # the picture over the word
     bed.expect("the Mac is dark", lambda: machine.ssh("defaults read -g AppleInterfaceStyle", check=False).stdout.strip() == "Dark", timeout=20)
     machine.ssh('pkill -x "System Settings"', check=False)
+    bed.expect("System Settings is gone", lambda: machine.ssh('pgrep -x "System Settings"', check=False).returncode != 0, timeout=20)
+    menu_bar_takes_clicks(bed)
+
+
+def menu_bar_takes_clicks(bed):
+    """For a moment after the appearance changes macOS takes no click on the menu bar, on its own items either (seen in the bed: 0 of 3 on Control Centre,
+    0 of 6 on Varnick's icon). Control Centre is clicked until it opens, so that Varnick's icon can be clicked once."""
+    machine = bed.machine
+
+    def opens():
+        machine.click(*CONTROL_CENTRE)
+        return machine.find("Bluetooth", label="control-centre")[0]
+
+    bed.expect("the menu bar takes clicks again", opens, timeout=90)
+    machine.key("esc")
+    bed.expect("Control Centre is put away", lambda: not machine.find("Bluetooth", label="control-centre")[0], timeout=20)
