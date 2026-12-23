@@ -1,4 +1,4 @@
-"""The smoke scenario (bed.py smoke): launch, a terminal pane, typed and read back, a second pane, Restart Varnick, the sessions still there.
+"""The smoke scenario (bed.py smoke): launch, a terminal pane, typed and read back, a second pane, Restart Varnick, the zmx sessions still there.
 
 A check reads the guest's own facts (processes, zmx's listing, files the typed commands write) and the screen's text, never the app's insides.
 """
@@ -6,7 +6,7 @@ A check reads the guest's own facts (processes, zmx's listing, files the typed c
 import re
 import time
 
-from bed import GUEST_APP, GUEST_ZMX, SCREEN
+from bed import GUEST_APP, GUEST_ZMX, BedError, menu_icon, wait_for
 
 TICKS = "/tmp/bed-ticks"
 
@@ -34,36 +34,14 @@ def footprint_mb(machine, pid):
     return round(float(match.group(1)) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[match.group(2)])
 
 
-def status_item(path):
-    """The x of the leftmost thing drawn among the menu bar's status items on a screenshot, or None. A column is drawn when it has contrast of its
-    own from top to bottom, which the wallpaper behind the bar, drawn yet or not, does not give it: two shots compared read as changed all over
-    when the wallpaper came between them, and the click went to the middle of nothing."""
-    from PIL import Image
-
-    # Right of the app's own menus, left of the clock.
-    left = SCREEN[0] - 440
-    bar = Image.open(path).convert("L").crop((left, 4, SCREEN[0] - 170, 24))
-    ranges = [bar.crop((x, 0, x + 1, bar.height)).getextrema() for x in range(bar.width)]
-    drawn = [x for x, (low, high) in enumerate(ranges) if high - low > 60]
-    if not drawn:
-        return None
-    end = next((a for a, b in zip(drawn, drawn[1:]) if b - a > 8), drawn[-1])
-    return left + (drawn[0] + end) // 2
-
-
-def menu_icon(machine, before):
-    """Where Varnick's menu bar icon is: an app's item goes left of the system's own, so it is the leftmost now, left of the leftmost before."""
-    now, had = status_item(machine.shot("menu-bar")), status_item(before)
-    return (now, 14) if now and (had is None or now < had - 10) else None
-
-
 def run(bed):
     machine, nonce = bed.machine, bed.nonce
 
     # ---- launch
-    bare = machine.shot("before-launch")
+    # The leftmost of the system's own items: an app's goes left of them.
+    systems = wait_for("the system's menu bar items", lambda: menu_icon(machine), 30, error=BedError)
     started = time.monotonic()
-    opened = machine.ssh(f"open {GUEST_APP}", check=False)
+    opened = machine.judged(f"open {GUEST_APP}")
     bed.check("macOS opens the app", opened.returncode == 0, opened.stderr.strip())
 
     def all_shown(*wanted, label="find"):
@@ -75,7 +53,7 @@ def run(bed):
     bed.timed("launch_to_welcome", started)
     pids = app_pids(machine)
     bed.check("exactly one Varnick runs", len(pids) == 1, f"pids {pids}")
-    icon = bed.expect("its menu bar icon is there", lambda: menu_icon(machine, bare), timeout=20)
+    icon = bed.expect("its menu bar icon is there", lambda: (at := menu_icon(machine)) and at[0] < systems[0] - 10 and at, timeout=20)
     bed.numbers["menu_bar_icon_x"] = icon[0]
 
     # ---- a terminal pane. A fresh Mac has no Claude Code, so the first tab is today's transcript.
@@ -96,7 +74,7 @@ def run(bed):
     machine.type(f"echo bed-{nonce}-$((6*7)) | tee /tmp/bed-one\n")
     bed.expect("what is typed reaches the shell", lambda: file_says(machine, "/tmp/bed-one", f"bed-{nonce}-42"), timeout=30)
     bed.expect("its output is on screen", lambda: machine.find(f"bed-{nonce}-42")[0], timeout=30)
-    # A clock that only a session that never stopped keeps without a hole.
+    # A clock that only a zmx session that never stopped keeps without a hole.
     machine.type(f"while :; do date +%s >> {TICKS}; sleep 1; done\n")
     bed.expect("a loop runs in the first pane", lambda: machine.ssh(f"test -s {TICKS}", check=False).returncode == 0, timeout=20)
 
@@ -124,7 +102,7 @@ def run(bed):
     new = bed.expect("Varnick restarts as a new process", lambda: (p := app_pids(machine)) and len(p) == 1 and p != old and p, timeout=60)
     bed.timed("restart_new_process", started)
 
-    # ---- the sessions lived through it
+    # ---- the zmx sessions lived through it
     after = sessions(machine)
     bed.check("both zmx sessions are still listed", set(after) == set(shells), f"before {sorted(shells)}, after {sorted(after)}")
     now = {name: row["pid"] for name, row in after.items()}

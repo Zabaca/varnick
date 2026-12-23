@@ -15,7 +15,7 @@ first run downloads the pinned macOS image (about 28 GB) and makes `varnick-bed-
 
 `bed.py smoke` exits 0 (pass), 1 (a check failed: the build) or 2 (the bed failed: says nothing about the build); `make` flattens the last two. It
 builds nothing: it says which commit the app came from, and when this checkout is no longer that. Each run leaves its screenshots, the guest's
-`Varnick.log`, any crash report and `report.json` (the build, checks, seconds, memory, and what `ps` showed of the host's Varnick and zmx daemons
+`Varnick.log`, any crash report and `report.json` (the build, checks, seconds, memory, and what `ps` and `lsof` showed of the host's Varnick and zmx sessions
 before and after, which is reported and not judged) in `.build/bed/runs/`. Read the last screenshot of a failed run before anything else.
 
 The bed's app is laid out as the release is and signed otherwise: Varnick, zmx and the Chromium helper are ad hoc with no hardened runtime and none
