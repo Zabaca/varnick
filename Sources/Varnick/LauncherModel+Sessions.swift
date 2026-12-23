@@ -33,9 +33,9 @@ extension LauncherModel {
             self?.refreshStrips()
             self?.saveSessions()
         }
-        // A pane of another machine's tab closes alone only for the machine in control of the tab.
+        // A pane of another machine's tab closes alone only for the machine in control of the tab. One only this Mac has is its own to close.
         session.closeGate = { [weak self] in
-            guard let self, let pane = ref, let tab = self.tabs.first(where: { $0.contains(pane) }) else { return nil }
+            guard let self, let pane = ref, !pane.isHereOnly, let tab = self.tabs.first(where: { $0.contains(pane) }) else { return nil }
             return self.closeLockReason(of: tab)
         }
         session.layoutChange = { [weak self] in

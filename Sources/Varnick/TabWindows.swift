@@ -618,7 +618,7 @@ extension LauncherModel {
         from.strip.closeList()
         pendingSplit = nil
         let source = moveFacts(of: tab)
-        if let reason = PaneMove.refusal(of: source, pane: moved.label, machine: tab.host.map { PeerManager.shared.name(of: $0) }) { return moved.showRefusal(reason) }
+        if let reason = moveRefusal(of: moved, from: tab, into: nil) { return moved.showRefusal(reason) }
         // Within the current Space: the tabs of other Spaces' windows and those windows are left out.
         let inSpace = shownTabs.filter { isInCurrentSpace(surface(of: $0)) }
         let byID = Dictionary(inSpace.map { (ObjectIdentifier($0), $0) }, uniquingKeysWith: { first, _ in first })

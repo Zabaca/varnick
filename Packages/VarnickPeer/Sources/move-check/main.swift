@@ -235,6 +235,122 @@ expect("a tab that gives its only pane to a tab not open here and takes one stay
        PaneMove.hostEmptied(open: [(tab: "T1", panes: [a], others: 0), (tab: "T2", panes: [c], others: 0)], moves: toUnopenedSwap) == ["T2"])
 expect("a tab no move leaves is never emptied", PaneMove.hostEmptied(open: [(tab: "T2", panes: [], others: 0)], moves: oneWay).isEmpty)
 
+// MARK: A viewing Mac's own panes in a host's layout
+
+// a, b, c and f are the host's; d and e are windows a's pages opened on the viewing Mac (e through d).
+let f = "ffffffff-0000-0000-0000-000000000006"
+let openers = [d: a, e: a]
+let mine = Set(openers.keys)
+/// What the viewing Mac sends the host, and what it rebuilds from the host's `listed` layout.
+func sent(_ current: Layout) -> Layout? { current.pruned(keeping: Set(current.panes).subtracting(mine)) }
+func rebuilt(_ listed: Layout, _ current: Layout) -> Layout { listed.grafting(openers, from: current) }
+
+let opened = split(row, 0.7, split(row, 0.4, leaf(a), leaf(d)), leaf(b))
+expect("a page's window is left out of what is sent, and the host's split keeps its share", sent(opened) == split(row, 0.7, leaf(a), leaf(b)), "\(String(describing: sent(opened)))")
+expect("so a listing without it is no change of shape", sent(opened).map { $0.sameShape(as: split(row, 0.7, leaf(a), leaf(b))) } == true)
+expect("a rebuild from the same layout puts it back where it was, its divider kept", rebuilt(sent(opened)!, opened) == opened, "\(rebuilt(sent(opened)!, opened))")
+let added = rebuilt(split(row, 0.7, leaf(a), split(col, 0.5, leaf(b), leaf(c))), opened)
+expect("a pane the host adds elsewhere leaves it beside its opener", added == split(row, 0.7, split(row, 0.4, leaf(a), leaf(d)), split(col, 0.5, leaf(b), leaf(c))), "\(added)")
+let splitOpener = rebuilt(split(row, 0.7, split(col, 0.5, leaf(a), leaf(c)), leaf(b)), opened)
+expect("a split of its opener leaves it beside the opener, not beside the new pane", splitOpener == split(row, 0.7, split(col, 0.5, split(row, 0.4, leaf(a), leaf(d)), leaf(c)), leaf(b)), "\(splitOpener)")
+let movedAcross = rebuilt(split(row, 0.5, leaf(b), leaf(a)), opened)
+expect("it follows its opener where the host moves it", movedAcross == split(row, 0.5, leaf(b), split(row, 0.4, leaf(a), leaf(d))), "\(movedAcross)")
+let openerGone = rebuilt(split(col, 0.6, leaf(b), leaf(c)), opened)
+expect("with its opener gone it goes beside the last pane", openerGone == split(col, 0.6, leaf(b), split(row, 0.4, leaf(c), leaf(d))), "\(openerGone)")
+let chain = split(row, 0.5, split(col, 0.3, leaf(a), split(row, 0.6, leaf(d), leaf(e))), leaf(b))
+expect("a window opened by a window stays with it", rebuilt(sent(chain)!, chain) == chain, "\(rebuilt(sent(chain)!, chain))")
+let twice = split(row, 0.5, split(col, 0.3, split(row, 0.6, leaf(a), leaf(d)), leaf(e)), leaf(b))
+expect("two around one pane come back in their places", rebuilt(sent(twice)!, twice) == twice, "\(rebuilt(sent(twice)!, twice))")
+let ahead = split(col, 0.25, leaf(d), split(row, 0.5, leaf(a), leaf(b)))
+expect("one put first along a side of the tab stays there", rebuilt(sent(ahead)!, ahead) == ahead, "\(rebuilt(sent(ahead)!, ahead))")
+let wider = rebuilt(split(row, 0.5, split(row, 0.5, leaf(a), leaf(b)), leaf(c)), ahead)
+expect("and around the panes it was along when the host adds one", wider == split(row, 0.5, split(col, 0.25, leaf(d), split(row, 0.5, leaf(a), leaf(b))), leaf(c)), "\(wider)")
+let apart = rebuilt(split(row, 0.5, split(row, 0.5, leaf(a), leaf(c)), leaf(b)), ahead)
+expect("panes the host has put apart: it goes beside its opener", apart == split(row, 0.5, split(row, 0.5, split(col, 0.25, leaf(d), leaf(a)), leaf(c)), leaf(b)), "\(apart)")
+// (a / b) | d: the opener was split below after it opened the window, so the window lies along both. Then the host adds a pane.
+let along = split(row, 0.6, split(col, 0.5, leaf(a), leaf(b)), leaf(d))
+let underneath = rebuilt(split(col, 0.5, leaf(a), split(row, 0.5, leaf(b), leaf(c))), along)
+expect("the group it sat along is broken up by a pane beside the other one: it stays by its opener",
+       underneath == split(col, 0.5, split(row, 0.6, leaf(a), leaf(d)), split(row, 0.5, leaf(b), leaf(c))), "\(underneath)")
+let besideOpener = rebuilt(split(col, 0.5, split(row, 0.5, leaf(a), leaf(f)), leaf(b)), along)
+expect("and by a pane beside the opener: it stays by its opener", besideOpener == split(col, 0.5, split(row, 0.5, split(row, 0.6, leaf(a), leaf(d)), leaf(f)), leaf(b)), "\(besideOpener)")
+let through = split(row, 0.6, split(col, 0.5, leaf(a), leaf(b)), leaf(e))
+expect("a window opened by a window, the one between closed, stays by the host pane behind both",
+       rebuilt(split(col, 0.5, leaf(a), split(row, 0.5, leaf(b), leaf(c))), through) == split(col, 0.5, split(row, 0.6, leaf(a), leaf(e)), split(row, 0.5, leaf(b), leaf(c))))
+let both = split(row, 0.6, split(col, 0.5, leaf(a), leaf(b)), split(col, 0.3, leaf(d), leaf(e)))
+let carried = rebuilt(split(col, 0.5, leaf(a), split(row, 0.5, leaf(b), leaf(c))), both)
+expect("two windows together stay together by their opener", carried == split(col, 0.5, split(row, 0.6, leaf(a), split(col, 0.3, leaf(d), leaf(e))), split(row, 0.5, leaf(b), leaf(c))), "\(carried)")
+expect("with none of this Mac's own panes the host's layout is as it listed it", split(row, 0.5, leaf(b), leaf(c)).grafting([:], from: pair) == split(row, 0.5, leaf(b), leaf(c)))
+for result in [added, splitOpener, movedAcross, openerGone, wider, apart, underneath, besideOpener, carried] {
+    expect("every rebuilt layout is well formed, each pane once", result.isWellFormed && Set(result.panes).count == result.panes.count, "\(result)")
+}
+
+// MARK: A drop beside one of them, moved there by the host
+
+/// c dropped into `layout` at `place`: what the host is told and what shows here, after checking that a rebuild onto what the host then lists leaves that unchanged.
+func dropped(_ layout: Layout, _ place: PaneMove.Place, _ name: String) -> (told: PaneMove.Place, here: Layout?) {
+    let places = PaneMove.hostPlace(place, of: c, into: layout, openers: openers)
+    let here = PaneMove.arrange(c, from: leaf(c), into: layout, at: places.here)?.target
+    let there = sent(layout).flatMap { PaneMove.arrange(c, from: leaf(c), into: $0, at: places.sent)?.target }
+    // What the host lists next. Shown as made, this Mac has `arrange`d it with its own dividers, which the host takes only as the same panes.
+    var listed = there
+    if places.here != places.sent {
+        listed = here.flatMap(sent)
+        let taken = there.flatMap { there in listed.map { there.accepts($0) && there.sameArrangement(as: $0) } }
+        expect("\(name): the host takes these dividers, its tree as it was", taken == true, "\(String(describing: there)) \(String(describing: listed))")
+    }
+    let unchanged = here.flatMap { here in listed.map { rebuilt($0, here) == here && sent(here)?.sameShape(as: $0) == true } }
+    expect("\(name): the next listing moves nothing", unchanged == true, "\(places) \(String(describing: here)) \(String(describing: listed))")
+    return (places.sent, here)
+}
+func expectDrop(_ layout: Layout, _ place: PaneMove.Place, _ name: String, told: PaneMove.Place, here: Layout) {
+    let result = dropped(layout, place, name)
+    expect("\(name): the host is told the nearest place it has", result.told == told, "\(result.told)")
+    expect("\(name): it shows here where it lands", result.here == here, "\(String(describing: result.here))")
+}
+let pairWithWindow = split(row, 0.5, leaf(a), leaf(d))
+let rightOfOpener = PaneMove.Place.beside(a, axis: row, first: false)
+for (name, axis, first, landed) in [("on the window's left half", row, true, split(row, 0.5, leaf(c), leaf(d))),
+                                    ("on the window's right half", row, false, split(row, 0.5, leaf(d), leaf(c))),
+                                    ("on the window's top half", col, true, split(col, 0.5, leaf(c), leaf(d))),
+                                    ("on the window's bottom half", col, false, split(col, 0.5, leaf(d), leaf(c)))] {
+    expectDrop(pairWithWindow, .beside(d, axis: axis, first: first), name, told: rightOfOpener, here: split(row, 0.5, leaf(a), landed))
+}
+// (a / b) | d, the window along a whole side: the host's place for a drop on either half of it is its band.
+let column = split(col, 0.5, leaf(a), leaf(b))
+let wholeSide = split(row, 0.5, column, leaf(d))
+let band = PaneMove.Place.band(axis: row, first: false)
+expectDrop(wholeSide, .beside(d, axis: row, first: true), "left of a window along a side", told: band, here: split(row, 0.5, column, split(row, 0.5, leaf(c), leaf(d))))
+expectDrop(wholeSide, .beside(d, axis: row, first: false), "right of a window along a side", told: band, here: split(row, 0.5, column, split(row, 0.5, leaf(d), leaf(c))))
+expectDrop(split(row, 0.5, leaf(a), split(col, 0.5, leaf(d), leaf(e))), .beside(e, axis: row, first: false), "beside a window opened by a window",
+           told: rightOfOpener, here: split(row, 0.5, leaf(a), split(col, 0.5, leaf(d), split(row, 0.5, leaf(e), leaf(c)))))
+expectDrop(pairWithWindow, .besideFocused(d, below: false), "the picker's place beside a focused window",
+           told: rightOfOpener, here: split(row, 0.5, leaf(a), split(row, 0.5, leaf(d), leaf(c))))
+// A divider the user dragged doesn't move the drop, and the host is given its share: without that, its listing would put the two halves back.
+let dragged = split(row, 0.7, leaf(a), leaf(d))
+for (name, axis, first, landed) in [("past a window whose divider was dragged", row, false, split(row, 0.5, leaf(d), leaf(c))),
+                                    ("between a page and its window with a dragged divider", row, true, split(row, 0.5, leaf(c), leaf(d))),
+                                    ("under a window whose divider was dragged", col, false, split(col, 0.5, leaf(d), leaf(c)))] {
+    let result = dropped(dragged, .beside(d, axis: axis, first: first), name)
+    expect("\(name): it shows where it was dropped, the divider kept", result.here == split(row, 0.7, leaf(a), landed), "\(String(describing: result.here))")
+    expect("\(name): the host is sent the dragged share", result.here.flatMap(sent) == split(row, 0.7, leaf(a), leaf(c)))
+}
+let draggedSide = dropped(split(row, 0.7, column, leaf(d)), .beside(d, axis: row, first: false), "right of a window along a side, its divider dragged")
+expect("right of a window along a side, its divider dragged: the host is sent the dragged share", draggedSide.here.flatMap(sent) == split(row, 0.7, column, leaf(c)), "\(String(describing: draggedSide.here))")
+// The window can close while the host answers: the place that names it is refused, the host's still goes.
+let closedMeanwhile = PaneMove.hostPlace(.beside(d, axis: row, first: false), of: c, into: dragged, openers: openers)
+expect("with the window closed meanwhile, the drop's own place is refused and the host's still joins",
+       PaneMove.arrange(c, from: leaf(c), into: leaf(a), at: closedMeanwhile.here) == nil && PaneMove.arrange(c, from: leaf(c), into: leaf(a), at: closedMeanwhile.sent)?.target == split(row, 0.5, leaf(a), leaf(c)))
+let deep = split(col, 0.5, wholeSide, leaf(f))
+let jumped = dropped(deep, .beside(d, axis: row, first: true), "beside a window deep in the tab")
+expect("a drop that would jump at the next listing shows where the host is told: beside the opener",
+       jumped.told == .beside(a, axis: row, first: true) && jumped.here == split(col, 0.5, split(row, 0.5, split(col, 0.5, split(row, 0.5, leaf(c), leaf(a)), leaf(b)), leaf(d)), leaf(f)),
+       "\(jumped)")
+for place in [PaneMove.Place.beside(a, axis: col, first: true), .band(axis: row, first: true)] {
+    let places = PaneMove.hostPlace(place, of: c, into: pairWithWindow, openers: openers)
+    expect("a place beside a host pane or along a side is told and shown as it is", places.sent == place && places.here == place, "\(places)")
+}
+
 // MARK: What a viewing Mac asks a host
 
 let hostTab = "11111111-0000-0000-0000-000000000001"

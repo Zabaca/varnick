@@ -3,11 +3,11 @@
 // functions so `bun test` can run them in a temporary folder.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Config, Device } from "./checks";
 import { isObject, uuidPattern } from "./json";
 import type { RelayResult } from "./home";
-import { OpenPanes, PushWatcher, Shared, tickMs, type PushWorld } from "./pushwatch";
+import { OpenPanes, PushWatcher, Shared, tickMs, type PaneDates, type PushWorld } from "./pushwatch";
 import type { PresenceReport } from "./pushrule";
 import { sendPush } from "./pushsend";
 import { parseEndpointBody, parseSubscribeBody, SubscriptionStore, type StoreFile } from "./pushstore";
@@ -18,6 +18,8 @@ type PushConfig = NonNullable<Config["push"]>;
 export const keyFileName = "push-key.json";
 export const subscriptionsFileName = "push-subscriptions.json";
 export const turnFileName = ".varnick-turn";
+export const stopFileName = ".varnick-stop";
+export const sessionFileName = ".varnick-session.json";
 /** The file the PostToolUse hook saves a `notify` or PushNotification call to (`PaneFolder.messageFileName` in Swift). */
 export const messageFileName = ".varnick-message";
 /** The marker Claude Code's client-presence check looks for (`CLAUDE_CLIENT_PRESENCE_FILE`, `ClaudeCommand.presenceMarkerName` in Swift): in the push folder. */
@@ -88,14 +90,14 @@ export function readPresence(folder: string, id: string): PresenceReport | null 
 }
 
 /**
- * The newest write of each pane's turn file or message file in ms, 0 for neither: a hook writing either is a change that asks the host's `tabs`
- * at once. A message file removed while the turn file is newer changes nothing here; the read after a push's settle, and the idle cadence, find it.
+ * The dates of each pane's turn file, message file and saved Stop input in ms, 0 for one it lacks (`PaneDates`): a hook writing the turn or
+ * message file is a change that asks the host's `tabs` at once.
  */
-export function readTurnDates(panes: string, ids: string[]): Map<string, number> {
+export function readTurnDates(panes: string, ids: string[]): Map<string, PaneDates> {
   const date = (path: string): number => {
     try { return statSync(path).mtimeMs; } catch { return 0; }
   };
-  return new Map(ids.map((id) => [id, Math.max(date(join(panes, id, turnFileName)), date(join(panes, id, messageFileName)))] as const));
+  return new Map(ids.map((id) => [id, { turn: date(join(panes, id, turnFileName)), message: date(join(panes, id, messageFileName)), stop: date(join(panes, id, stopFileName)) }] as const));
 }
 
 /**
@@ -116,6 +118,25 @@ export function presenceMarker(folder: string): (on: boolean) => void {
 }
 
 /** Whether a folder has appeared in the panes folder since the last call. The first call only learns what is there. */
+/**
+ * Whether the pane's saved Stop input is of another conversation than the one its session file names, which is what /clear and /resume leave behind:
+ * the host's reader drops such an input, and the background work it lists with it (`PaneFolder.stopInput`). A compaction rewrites the session file
+ * and keeps the conversation, so the file's date says nothing. Only the two ids are taken; a file that can't be read says nothing either.
+ */
+export function stopOfAnotherConversation(panes: string, id: string): boolean {
+  const field = (name: string, key: string): string | null => {
+    try {
+      const json: unknown = JSON.parse(readFileSync(join(panes, id, name), "utf8"));
+      const value = isObject(json) ? json[key] : null;
+      return typeof value === "string" ? value : null;
+    } catch {
+      return null;
+    }
+  };
+  const transcript = field(sessionFileName, "transcript_path"), stopped = field(stopFileName, "session_id");
+  return transcript !== null && stopped !== null && basename(transcript, ".jsonl") !== stopped;
+}
+
 export function folderWatch(panes: string): () => boolean {
   let known: Set<string> | null = null;
   return () => {
@@ -184,11 +205,9 @@ export async function setupPush(inputs: PushInputs): Promise<Push | null> {
   const world: PushWorld = {
     now: () => Date.now(),
     ownID: inputs.ownID,
-    askTabs: async (notBefore) => {
-      const { value, startedAt } = await inputs.hostTabs.stamped(notBefore);
-      return { result: value, startedAt };
-    },
+    askTabs: (notBefore) => inputs.hostTabs.get(notBefore),
     turnDates: (ids) => readTurnDates(push.panes, ids),
+    stopOfAnotherConversation: (pane) => stopOfAnotherConversation(push.panes, pane),
     newPaneFolder,
     tabsStamp: inputs.tabsStamp,
     devices: names,

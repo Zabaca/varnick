@@ -156,7 +156,7 @@ extension LauncherModel {
             applied.append((move, from, session, to))
         }
         let emptied = Set(PaneMove.hostEmptied(open: current.map { tab in (tab: key(tab), panes: tab.sessions.filter(\.runsInZmx).map { $0.id.uuidString.lowercased() },
-                                                                           others: tab.sessions.filter { !$0.runsInZmx }.count) },
+                                                                           others: tab.sessions.filter { !$0.runsInZmx && !$0.isHereOnly }.count) },
                                                moves: applied.map(\.move)))
         var adopted: [UUID: [String: ClaudeSession]] = [:]
         var departed: [UUID: Set<String>] = [:]
@@ -221,7 +221,7 @@ extension LauncherModel {
         var rebuilt = !adopting.isEmpty || !departed.isEmpty
         // A pane only the listing keeps open (a page, a file, an app, the Transcript) closes with the host's. A Claude or terminal pane finds out by
         // itself when its session ends there.
-        for (id, session) in sessions where !listed.contains(id) && !session.runsInZmx {
+        for (id, session) in sessions where !listed.contains(id) && !session.runsInZmx && !session.isHereOnly {
             session.hostRemoved()
             sessions[id] = nil
             rebuilt = true
@@ -236,9 +236,11 @@ extension LauncherModel {
             }
         }
         // A pane the host has closed but whose session hasn't ended here yet stays where it is, and doesn't count as a change of shape.
-        if let wanted = hostLayout(listing, known: Set(sessions.keys)),
+        // This Mac's here-only panes are no part of the shape compared, and keep their places in a rebuilt one.
+        let here = tab.hereOnlyOpeners
+        if let wanted = hostLayout(listing, known: Set(sessions.keys.filter { here[$0] == nil })),
            rebuilt || tab.root.layout.peerLayout.pruned(keeping: Set(wanted.panes)).map({ !$0.sameShape(as: wanted) }) ?? true {
-            tab.rearrange(to: wanted, using: sessions)
+            tab.rearrange(to: wanted.grafting(here, from: tab.root.layout.idLayout), using: sessions)
             changed = true
         }
         saveIfChanged(changed)
@@ -246,6 +248,15 @@ extension LauncherModel {
 
     private func saveIfChanged(_ changed: Bool) {
         if changed { saveSessions() }
+    }
+
+    /// Ends a tab's here-only panes as its host's last pane leaves it: left alone they would be a tab of this Mac's. Each is out of the tree before it ends, where it can be,
+    /// so its exit finds no tab.
+    func closeHereOnlyPanes(of tab: ClaudeTab) {
+        for pane in tab.hereOnlyPanes {
+            _ = tab.remove(pane, focusing: false)
+            pane.hostRemoved()
+        }
     }
 
     /// The host answered and doesn't list the tab: it is closed there. Panes that only the listing keeps open close; Claude and terminal panes
@@ -292,7 +303,10 @@ extension LauncherModel {
     /// layout holds the same panes. `showing` is told when the host won't; else only the log is.
     func arrangeOnHost(_ tab: ClaudeTab, showing pane: ClaudeSession? = nil, files: Bool? = nil) {
         guard let host = tab.host, tab.inControl else { return }
-        let id = tab.id, layout = tab.root.layout.peerLayout, name = tab.name, wanted = files ?? tab.showsFiles
+        // The host takes a layout of its own panes only.
+        let known = Set(tab.sessions.filter { !$0.isHereOnly }.map { $0.id.uuidString.lowercased() })
+        guard let layout = tab.root.layout.peerLayout.pruned(keeping: known) else { return }
+        let id = tab.id, name = tab.name, wanted = files ?? tab.showsFiles
         beginLayoutChange(of: id)
         Task { [weak self] in
             let refusal = await PeerManager.shared.arrange(tab: id, layout: layout, name: name, showsFiles: wanted, on: host)
@@ -334,10 +348,12 @@ extension LauncherModel {
             return target.showRefusal("An app of this Mac runs here: open \(hostName)'s own from the split picker's tiles for its tab.")
         }
         let start = ask
+        // The pane the host splits: with a window a page opened here focused, the one behind it.
+        let beside = tab.hostKnown(target)
         askHost(toStart: start, in: tab, beside: target, axis: axis) { [self] reply in
             // The pane may be in the tab already (a listing believed meanwhile); a tab or a pane closed meanwhile has nowhere to put it.
-            guard tabs.contains(where: { $0 === tab }), tab.contains(target), !tab.sessions.contains(where: { $0.id == id }) else { return }
-            var record = SessionRecord(id: id, prompt: "", title: "", directory: reply.folder ?? target.record.directory,
+            guard tabs.contains(where: { $0 === tab }), tab.contains(beside), !tab.sessions.contains(where: { $0.id == id }) else { return }
+            var record = SessionRecord(id: id, prompt: "", title: "", directory: reply.folder ?? beside.record.directory,
                                        startedAt: Date(), lastUsed: Date())
             record.host = host
             record.shell = kind == .terminal ? true : nil
@@ -350,7 +366,7 @@ extension LauncherModel {
             }
             // It attaches with take: the host labelled it for this Mac as it made it.
             let session = makeSession(record, resuming: false, query: "")
-            tab.add(session, beside: target, axis)
+            tab.add(session, beside: beside, axis)
             tab.focus(session)
             saveSessions()
         }
@@ -366,7 +382,7 @@ extension LauncherModel {
         request.start = start
         let tabID = tab.id
         request.tab = tabID.uuidString.lowercased()
-        request.pane = target.id.uuidString.lowercased()
+        request.pane = tab.hostKnown(target).id.uuidString.lowercased()
         request.axis = axis?.rawValue
         beginLayoutChange(of: tabID)
         Task { [weak self] in

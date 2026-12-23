@@ -11,7 +11,7 @@ extension LauncherModel {
     /// What `PaneMove` needs to know of a tab. Unavailable: its closing has begun (a Done or a × under way), it is a run nobody opened or the voice session's. For a host answering a peer
     /// (`peer`), the layout lock is what it checked already: the tab is controlled by that peer, whom the lock keeps this Mac's own user from moving a pane for.
     func moveFacts(of tab: ClaudeTab, askedBy peer: String? = nil) -> PaneMove.TabFacts<ObjectIdentifier> {
-        PaneMove.TabFacts(id: ObjectIdentifier(tab), window: surface(of: tab).id, panes: tab.sessions.count, host: tab.host, lock: peer == nil ? layoutLockReason(of: tab) : nil,
+        PaneMove.TabFacts(id: ObjectIdentifier(tab), window: surface(of: tab).id, panes: tab.hostPaneCount, host: tab.host, lock: peer == nil ? layoutLockReason(of: tab) : nil,
                           unavailable: closing[tab.id] != nil || tab.isHiddenRun || tab.sessions.contains { $0.record.isVoice })
     }
 
@@ -21,6 +21,7 @@ extension LauncherModel {
     /// drag's ghost all read (`PaneMove.refusal`).
     func moveRefusal(of moved: ClaudeSession, from source: ClaudeTab, into target: ClaudeTab?, askedBy peer: String? = nil) -> String? {
         let facts = moveFacts(of: source, askedBy: peer), machine = source.host.map { PeerManager.shared.name(of: $0) }
+        if moved.isHereOnly { return "A window a page opened stays in its tab: only this Mac has it, not \(machine ?? "its host")." }
         guard let target else { return PaneMove.refusal(of: facts, pane: moved.label, machine: machine) }
         return PaneMove.refusal(of: facts, pane: moved.label, machine: machine, joining: moveFacts(of: target, askedBy: peer), targetMachine: target.host.map { PeerManager.shared.name(of: $0) })
     }
@@ -70,9 +71,23 @@ extension LauncherModel {
     private func moveInto(_ moved: ClaudeSession, from source: ClaudeTab, into other: ClaudeTab, at place: PaneMove.Place, askedBy peer: String?) -> String? {
         guard other !== source, tabs.contains(where: { $0 === other }) else { return nil }
         if let reason = moveRefusal(of: moved, from: source, into: other, askedBy: peer) { return reason }
+        // A swap would send that window to the pane's tab.
+        if case .swap(let with) = place, other.sessionsByID[with.lowercased()]?.isHereOnly == true {
+            return "A window a page opened stays in its tab: swap with another pane."
+        }
         // A pane of another machine's tab is that machine's to move: it makes the move, and this Mac's view takes it once the machine has answered.
         if source.host != nil {
-            moveOnHost(moved, from: source, into: other, at: place) { [self] _, quietly in join(moved, from: source, into: other, at: place, askedBy: nil, quietly: quietly) == nil }
+            // Worked out together: what the host is asked, and what shows here once it has made the move.
+            let (sent, here) = PaneMove.hostPlace(place, of: moved.id.uuidString.lowercased(), into: other.root.layout.idLayout, openers: other.hereOnlyOpeners)
+            moveOnHost(moved, from: source, into: other, at: sent) { [self] _, quietly in
+                // Shown where it was dropped: the host takes the dividers as they are here, or its next listing would put its own back.
+                if here != sent, join(moved, from: source, into: other, at: here, askedBy: nil, quietly: quietly) == nil {
+                    arrangeOnHost(other)
+                    return true
+                }
+                // The host's place, also when the pane `here` names closed while the host answered: a refused join changes nothing.
+                return join(moved, from: source, into: other, at: sent, askedBy: nil, quietly: quietly) == nil
+            }
             return nil
         }
         return join(moved, from: source, into: other, at: place, askedBy: peer)
@@ -92,8 +107,10 @@ extension LauncherModel {
             sourceSessions.removeValue(forKey: movedID)
             if let traded { sourceSessions[with.lowercased()] = traded }
         }
+        // With the host's last pane gone, the source is gone too, whatever this Mac added to it.
+        let takesAll = traded == nil && source.isLastOnHost(moved)
         // The layouts, worked out and both trees built before anything is touched: a move that can't be made leaves both tabs as they were, and says so.
-        guard let arrangement = PaneMove.arrange(movedID, from: source.root.layout.idLayout, into: target.root.layout.idLayout, at: place),
+        guard let arrangement = PaneMove.arrange(movedID, from: takesAll ? .leaf(movedID) : source.root.layout.idLayout, into: target.root.layout.idLayout, at: place),
               PaneNode.build(arrangement.target, sessions: sessions) != nil,
               arrangement.source.map({ PaneNode.build($0, sessions: sourceSessions) != nil }) ?? true else {
             NSLog("Varnick: no layout holds pane \(movedID) in tab \(target.id.uuidString.lowercased()): the move was refused")
@@ -157,7 +174,7 @@ extension LauncherModel {
     /// `surface` gives the window, made now if it is a new one; it is asked `quietly` when the host's answer came late (nil: no window, the landing rule's).
     private func moveToTabOfItsOwn(_ moved: ClaudeSession, from source: ClaudeTab, atGap gap: Int? = nil, in surface: @escaping (_ quietly: Bool) -> TabSurface?) -> String? {
         if let reason = moveRefusal(of: moved, from: source, into: nil) { return reason }
-        guard source.sessions.count > 1 else {
+        guard source.hostPaneCount > 1 else {
             // Already a tab of its own: only its window changes, which is this Mac's alone, also for another machine's tab.
             guard let window = surface(false) else { return nil }
             move(source, to: window)
@@ -191,7 +208,12 @@ extension LauncherModel {
         }
         source.restore()
         userTakes(moved, leaving: source, joining: nil)
-        _ = source.remove(moved, focusing: false)
+        // As in `join`: the host's last pane takes the tab with it.
+        if source.isLastOnHost(moved) {
+            dropMovedOutTab(source, quietly: quietly)
+        } else {
+            _ = source.remove(moved, focusing: false)
+        }
         let tab = makeTab(PaneNode(session: moved), id: id, focused: moved)
         tab.inControl = inControl
         // A listing asked before the host made the tab doesn't list it, and mustn't be read as the host closing it.
@@ -243,6 +265,7 @@ extension LauncherModel {
         }
         closing[tab.id] = nil
         tabs.removeAll { $0 === tab }
+        closeHereOnlyPanes(of: tab)
         sessionSelection = min(sessionSelection, max(0, shownTabs.count - 1))
     }
 
