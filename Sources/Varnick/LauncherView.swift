@@ -258,10 +258,12 @@ struct LauncherView: View {
                     if let agent = model.claudeAgent { WordBadge(text: "@" + agent.name) }
                 }
                 if let error = model.claudeError {
-                    Text(error)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.caution)
-                        .lineLimit(2)
+                    // The words take the panel's own text colour: its ground is translucent, and over a dark window an orange one reads under 4.5:1.
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.caution)
+                        Text(error).lineLimit(2)
+                    }
+                    .font(.system(size: 11.5))
                 } else if let mac = model.peerStarting {
                     Text("Starting on \(mac)…")
                         .font(.system(size: 11.5))
