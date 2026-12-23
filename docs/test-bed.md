@@ -32,7 +32,6 @@ pids caught it.)
 ## Gotchas
 
 - Command is `alt` to the VNC server.
-- The search, with no tab, takes no ⌘⇧T: open any tab first (`!transcript`, ↩).
 - The guest has no Claude Code and no login. Nothing of the host's goes in: no Claude credentials, no key, no clipboard.
 - A screenshot is not the truth of a session: the text reader can miss or misread a line, so prove input and output by a file, and the screen as well.
 - macOS runs two guests at once (Apple's limit); a third run waits for a slot (`BED_WAIT` seconds, 900).

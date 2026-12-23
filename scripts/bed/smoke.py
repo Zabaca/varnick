@@ -60,7 +60,7 @@ def run(bed):
     icon = menu_icon(machine, bare)
     bed.check("its menu bar icon is there", icon, f"at {icon}")
 
-    # ---- a terminal pane. A fresh Mac has no Claude Code, and the search alone takes no ⌘⇧T, so the first tab is today's transcript.
+    # ---- a terminal pane. A fresh Mac has no Claude Code, so the first tab is today's transcript.
     machine.click(*got_it)
     time.sleep(1)
     machine.type("!transcript")
