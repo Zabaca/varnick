@@ -452,6 +452,12 @@ final class ClaudeTab: ObservableObject {
 
     /// The panes only this Mac has in another machine's tab (`ClaudeSession.isHereOnly`).
     var hereOnlyPanes: [ClaudeSession] { sessions.filter(\.isHereOnly) }
+    /// Each of them by pane id with the host pane it came from, as a layout names both.
+    var hereOnlyOpeners: [String: String] {
+        sessionsByID.compactMapValues { $0.hereOnlyOpener?.uuidString.lowercased() }
+    }
+    /// How many panes the tab has on its machine: what a move counts.
+    var hostPaneCount: Int { sessions.count - hereOnlyPanes.count }
     /// `pane`, or when the host never heard of it, one it has: the one it came from while that is in the tab, else another. What a request to the host names.
     func hostKnown(_ pane: ClaudeSession) -> ClaudeSession {
         guard let opener = pane.hereOnlyOpener else { return pane }

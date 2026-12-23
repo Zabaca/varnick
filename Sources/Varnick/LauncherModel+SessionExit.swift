@@ -29,12 +29,7 @@ extension LauncherModel {
             return
         }
         // The host's last pane is leaving: the windows its pages opened here go first, so this one then closes the tab as a last pane does.
-        if tab.isLastOnHost(session) {
-            for pane in tab.hereOnlyPanes {
-                _ = tab.remove(pane, focusing: false)
-                pane.hostRemoved()
-            }
-        }
+        if tab.isLastOnHost(session) { closeHereOnlyPanes(of: tab) }
         let held = closing[tab.id]
         // Where the tab is shown, read before it goes: a window's own tab follows the list of tabs (`reconcileWindows`).
         let home = surface(of: tab)

@@ -70,7 +70,7 @@ extension LauncherModel {
             }
             // A one-pane tab over its own strip reorders, and does nothing at the gaps beside itself (`PaneMove.GapDrop`): no bar and no ghost there.
             let words: String
-            switch PaneMove.GapDrop.at(gap: among, own: listed.firstIndex { $0 === tab }, panes: tab.sessions.count - tab.hereOnlyPanes.count) {
+            switch PaneMove.GapDrop.at(gap: among, own: listed.firstIndex { $0 === tab }, panes: tab.hostPaneCount) {
             case .nothing: return paneDragShows(.nowhere, words: nil, over: nil, gap: nil, moved: moved)
             case .reorder: words = "Reorder tabs in \(describe(surface))"
             case .newTab: words = "New tab in \(describe(surface))"

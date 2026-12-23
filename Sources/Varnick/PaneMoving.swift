@@ -11,7 +11,7 @@ extension LauncherModel {
     /// What `PaneMove` needs to know of a tab. Unavailable: its closing has begun (a Done or a × under way), it is a run nobody opened or the voice session's. For a host answering a peer
     /// (`peer`), the layout lock is what it checked already: the tab is controlled by that peer, whom the lock keeps this Mac's own user from moving a pane for.
     func moveFacts(of tab: ClaudeTab, askedBy peer: String? = nil) -> PaneMove.TabFacts<ObjectIdentifier> {
-        PaneMove.TabFacts(id: ObjectIdentifier(tab), window: surface(of: tab).id, panes: tab.sessions.count - tab.hereOnlyPanes.count, host: tab.host, lock: peer == nil ? layoutLockReason(of: tab) : nil,
+        PaneMove.TabFacts(id: ObjectIdentifier(tab), window: surface(of: tab).id, panes: tab.hostPaneCount, host: tab.host, lock: peer == nil ? layoutLockReason(of: tab) : nil,
                           unavailable: closing[tab.id] != nil || tab.isHiddenRun || tab.sessions.contains { $0.record.isVoice })
     }
 
@@ -77,6 +77,8 @@ extension LauncherModel {
         }
         // A pane of another machine's tab is that machine's to move: it makes the move, and this Mac's view takes it once the machine has answered.
         if source.host != nil {
+            // Worked out once, for what the host is asked and what shows here.
+            let place = PaneMove.hostPlace(place, of: moved.id.uuidString.lowercased(), into: other.root.layout.idLayout, openers: other.hereOnlyOpeners)
             moveOnHost(moved, from: source, into: other, at: place) { [self] _, quietly in join(moved, from: source, into: other, at: place, askedBy: nil, quietly: quietly) == nil }
             return nil
         }
@@ -155,7 +157,6 @@ extension LauncherModel {
             for held in source.history where target.history.contains(where: { $0.conversation == held.conversation }) { claim(held.conversation, for: target.id) }
         }
         if emptied { dropMovedOutTab(source, quietly: peer != nil || quietly) }
-        if takesAll { source.hereOnlyPanes.forEach { $0.hostRemoved() } }
         settleMove(of: moved, into: target, origin: (oldOrigin, origin), bringing: peer == nil && !quietly, alongside: traded.map { (pane: $0, tab: source, origin: tradedOrigin) })
         return nil
     }
@@ -165,7 +166,7 @@ extension LauncherModel {
     /// `surface` gives the window, made now if it is a new one; it is asked `quietly` when the host's answer came late (nil: no window, the landing rule's).
     private func moveToTabOfItsOwn(_ moved: ClaudeSession, from source: ClaudeTab, atGap gap: Int? = nil, in surface: @escaping (_ quietly: Bool) -> TabSurface?) -> String? {
         if let reason = moveRefusal(of: moved, from: source, into: nil) { return reason }
-        guard source.sessions.count - source.hereOnlyPanes.count > 1 else {
+        guard source.hostPaneCount > 1 else {
             // Already a tab of its own: only its window changes, which is this Mac's alone, also for another machine's tab.
             guard let window = surface(false) else { return nil }
             move(source, to: window)
@@ -202,7 +203,6 @@ extension LauncherModel {
         // As in `join`: the host's last pane takes the tab with it.
         if source.isLastOnHost(moved) {
             dropMovedOutTab(source, quietly: quietly)
-            source.hereOnlyPanes.forEach { $0.hostRemoved() }
         } else {
             _ = source.remove(moved, focusing: false)
         }
@@ -257,6 +257,7 @@ extension LauncherModel {
         }
         closing[tab.id] = nil
         tabs.removeAll { $0 === tab }
+        closeHereOnlyPanes(of: tab)
         sessionSelection = min(sessionSelection, max(0, shownTabs.count - 1))
     }
 

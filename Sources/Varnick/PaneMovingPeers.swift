@@ -14,12 +14,7 @@ extension LauncherModel {
         guard let host = source.host else { return }
         let ids = [source.id] + (target.map { [$0.id] } ?? [])
         let paneID = moved.id, machine = PeerManager.shared.name(of: host)
-        // A place beside a window a page opened here is named to the host as beside the pane behind it.
-        var named = place
-        if let target, case .beside(let pane, let axis, let first)? = place, let at = target.sessionsByID[pane.lowercased()] {
-            named = .beside(target.hostKnown(at).id.uuidString.lowercased(), axis: axis, first: first)
-        }
-        let ask = PeerMoveAsk(into: target?.id.uuidString, place: named)
+        let ask = PeerMoveAsk(into: target?.id.uuidString, place: place)
         let wantsTarget = target != nil
         let (keyWindow, space) = (keySurface.id, currentSpaceID)
         for id in ids {
