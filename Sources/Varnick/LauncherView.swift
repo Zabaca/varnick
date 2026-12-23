@@ -77,7 +77,7 @@ struct LauncherView: View {
     var body: some View {
         searchContent
             // The window's height is what the list wants, cut at the display's edge (`SearchOverlay.height`); the ground fills it. In a cut window the session
-            // lists are shorter and scroll; `minHeight: 0` holds what is still too tall to the top, where it would otherwise be centred and lose the search field.
+            // and Spaces lists are shorter and scroll; `minHeight: 0` holds what is still too tall to the top, where it would otherwise be centred and lose the search field.
             .frame(width: LauncherModel.panelWidth, alignment: .top)
             .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
             .background {
@@ -371,20 +371,32 @@ struct LauncherView: View {
     /// window the launcher was asked from; the line under the rows names them and says why one is refused. There is no key to delete: a Space goes when its last window does.
     private var spaceList: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                ForEach(Array(model.spaceRows.enumerated()), id: \.offset) { i, row in
-                    Group {
-                        switch row {
-                        case .space(let id):
-                            if let space = model.spaces.first(where: { $0.id == id }) {
-                                SpaceRow(space: space, line: model.spaceLine(space), current: id == model.currentSpaceID, selected: i == model.commandSelection,
-                                         renaming: model.renamingSpace == id ? $model.spaceRenameText : nil, save: { model.commitSpaceRename() }, cancel: { model.endSpaceRename() })
+            // Scrolls when the window is cut at the display's edge; the footer stays.
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(model.spaceRows.enumerated()), id: \.offset) { i, row in
+                            Group {
+                                switch row {
+                                case .space(let id):
+                                    if let space = model.spaces.first(where: { $0.id == id }) {
+                                        SpaceRow(space: space, line: model.spaceLine(space), current: id == model.currentSpaceID, selected: i == model.commandSelection,
+                                                 renaming: model.renamingSpace == id ? $model.spaceRenameText : nil, save: { model.commitSpaceRename() }, cancel: { model.endSpaceRename() })
+                                    }
+                                case .new(let name):
+                                    NewSpaceRow(name: name, selected: i == model.commandSelection)
+                                }
                             }
-                        case .new(let name):
-                            NewSpaceRow(name: name, selected: i == model.commandSelection)
+                            .id(i)
+                            .onTapGesture { if model.renamingSpace == nil { model.commandSelection = i; model.runSpace() } }
                         }
                     }
-                    .onTapGesture { if model.renamingSpace == nil { model.commandSelection = i; model.runSpace() } }
+                }
+                .scrollIndicators(.never)
+                .frame(maxHeight: CGFloat(max(model.spaceRows.count, 1)) * LauncherModel.spaceRowHeight)
+                // A turn later, as the session list does.
+                .onChange(of: model.commandSelection, initial: true) { _, i in
+                    DispatchQueue.main.async { proxy.scrollTo(i) }
                 }
             }
             .padding(.vertical, 4)
