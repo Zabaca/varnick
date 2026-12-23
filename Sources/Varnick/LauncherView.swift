@@ -76,9 +76,10 @@ struct LauncherView: View {
     /// The launcher: only the search, in the overlay's window over a window's tabs (or over the main display).
     var body: some View {
         searchContent
-            // The window's height is what the list wants, cut at the display's edge (`SearchOverlay.height`); the ground fills it.
+            // The window's height is what the list wants, cut at the display's edge (`SearchOverlay.height`); the ground fills it. In a cut window the session
+            // lists are shorter and scroll; `minHeight: 0` holds what is still too tall to the top, where it would otherwise be centred and lose the search field.
             .frame(width: LauncherModel.panelWidth, alignment: .top)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
             .background {
                 ZStack {
                     VisualEffect()
@@ -179,9 +180,12 @@ struct LauncherView: View {
                 sessionRows
             }
             .scrollIndicators(.never)
-            .frame(height: model.sessionListHeight)
+            .frame(maxHeight: model.sessionListHeight)
+            // A turn later: this first runs before the window has its new height, and a list scrolled while it is squeezed stays scrolled.
             .onChange(of: model.sessionSelection, initial: true) { _, i in
-                if let id = model.sessionRowID(at: i) { proxy.scrollTo(id) }
+                DispatchQueue.main.async {
+                    if let id = model.sessionRowID(at: i) { proxy.scrollTo(id) }
+                }
             }
         }
         .padding(.bottom, 8)
@@ -298,7 +302,7 @@ struct LauncherView: View {
                     }
                 }
                 .scrollIndicators(.never)
-                .frame(height: model.promptListHeight)
+                .frame(maxHeight: model.promptListHeight)
                 .onChange(of: model.promptSelection) { _, i in
                     if let i, model.results.indices.contains(i) { proxy.scrollTo(model.results[i].id) }
                 }
