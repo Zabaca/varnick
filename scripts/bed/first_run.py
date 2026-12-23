@@ -1,4 +1,5 @@
-"""What the first-run scenarios share: a fresh Mac's first launch, the menu bar icon's menu, the dark appearance, and a line's contrast from the pixels."""
+"""What the first-run scenarios share: a fresh Mac's first launch, the menu bar icon's menu and the welcome it brings back, closing the box, the dark
+appearance, and a line's contrast from the pixels."""
 
 import re
 import time
@@ -27,6 +28,20 @@ def choose(bed, icon, item):
     where, = bed.expect(f"the menu offers {item}", lambda: (found := bed.machine.find(item, label="menu"))[0] and found, timeout=20)
     bed.machine.click(*where)
     time.sleep(1)
+
+
+def close_all(machine):
+    """The search box, then the empty window it was over."""
+    machine.key("esc")
+    time.sleep(1)
+    machine.key("alt-w")
+    time.sleep(1)
+
+
+def welcome_step(bed, icon, button):
+    choose(bed, icon, "Welcome to Varnick")
+    where, = bed.expect("the welcome is back", lambda: (found := bed.machine.find(button))[0] and found, timeout=20)
+    bed.machine.click(*where)
 
 
 def missing(bed, command):
