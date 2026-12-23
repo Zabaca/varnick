@@ -243,13 +243,16 @@ final class LauncherModel: ObservableObject {
     /// like the open sessions, and kept when a Mac doesn't answer: its last list shows meanwhile.
     @Published var peerRecent: [String: [PeerRecentTab]] = [:] { didSet { rebuildRecent() } }
 
-    /// The error shown on the prompt line, and the peer whose answer caused it, if one did.
-    struct PromptError { var message: String; var peer: String? }
+    /// The error shown on the prompt line, the peer whose answer caused it, if one did, and whether it says how a run ended.
+    struct PromptError { var message: String; var peer: String?; var endedRun = false }
 
     @Published var promptError: PromptError?
 
+    /// Counts the times the box was emptied (`reset`, as it opens and closes), so an answer that comes late knows whether its box is still the one up.
+    var boxResets = 0
+
     /// Shown on the prompt line when the last session died right after starting, or a start was refused. An edit of
-    /// the field takes it away (`dropErrorOfTheLastQuery`). A plain write belongs to no peer; `setClaudeError(_:from:)` ties one to a peer, so it goes when the prompt
+    /// the field may take it away (`dropErrorOfTheLastQuery`). A plain write belongs to no peer; `setClaudeError(_:from:)` ties one to a peer, so it goes when the prompt
     /// stops naming that peer (`runSearch`) and a plain write can never leave a peer's tag behind.
     var claudeError: String? {
         get { promptError?.message }
@@ -264,10 +267,16 @@ final class LauncherModel: ObservableObject {
         promptError = PromptError(message: message, peer: peer.id)
     }
 
-    /// A refusal or a failed start is about what the field held then, so it must not stay over what is there now. Two stay: a peer's, which goes with
-    /// the peer's name (`runSearch`), and the "wasn't found" line, which is about this Mac and true whatever is typed.
+    /// How a run ended: the box comes back with this by itself, maybe under keys already on their way, so only emptying the field takes it away.
+    func sayRunEnded(_ message: String) {
+        promptError = PromptError(message: message, peer: nil, endedRun: true)
+    }
+
+    /// A refusal is about what the field held then, so any edit takes it away, and how a run ended goes once the field is emptied: neither stays over
+    /// an empty field's list. Two stay: a peer's, which goes with the peer's name (`runSearch`), and the "wasn't found" line, which is about this Mac
+    /// and true whatever is typed.
     private func dropErrorOfTheLastQuery() {
-        guard let error = promptError, error.peer == nil, error.message != ClaudeCodeState.notFoundLine else { return }
+        guard let error = promptError, error.peer == nil, error.message != ClaudeCodeState.notFoundLine, !error.endedRun || query.isEmpty else { return }
         promptError = nil
     }
 

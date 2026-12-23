@@ -7,27 +7,13 @@ of the field; a refusal of what was typed does not, and reads at 4.5:1 or more o
 
 import time
 
-from first_run import choose, go_dark, launch, measure, missing
+from first_run import close_all, go_dark, launch, measure, missing, welcome_step
 
 
 def says_why(bed, step):
     """On screen with no key pressed: what is missing and where to get it."""
     bed.expect(f"{step} says Claude Code wasn't found, and where to get it",
                lambda: all(bed.machine.find("Claude Code wasn't found", "claude.com/claude-code", label="why")), timeout=30)
-
-
-def close_all(machine):
-    """The search box, then the empty window it was over."""
-    machine.key("esc")
-    time.sleep(1)
-    machine.key("alt-w")
-    time.sleep(1)
-
-
-def welcome_step(bed, icon, button):
-    choose(bed, icon, "Welcome to Varnick")
-    where, = bed.expect("the welcome is back", lambda: (found := bed.machine.find(button))[0] and found, timeout=20)
-    bed.machine.click(*where)
 
 
 def read_line(bed, problems, appearance):

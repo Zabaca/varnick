@@ -61,6 +61,7 @@ extension LauncherModel {
     }
 
     func reset() {
+        boxResets += 1
         query = ""
         spaceNote = nil
         endSpaceRename()
