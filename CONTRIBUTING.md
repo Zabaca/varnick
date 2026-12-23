@@ -24,7 +24,7 @@ is, and [`docs/guide.md`](docs/guide.md) what it needs.
 - **`make check-mcp`** checks, after `make build`, what `Varnick --mcp` lists for each set of tools and what it refuses,
   with no running Varnick.
 - **`make bed`** builds the app, runs it in a throwaway macOS virtual machine and checks the basics: launch,
-  terminal panes, and sessions that survive a restart ([`docs/test-bed.md`](docs/test-bed.md); it needs tart and uv).
+  terminal panes, and zmx sessions that survive a restart ([`docs/test-bed.md`](docs/test-bed.md); it needs tart and uv).
 - **There is no Swift test target.** Swift changes are checked by `make build`, by `make bed` for what it covers,
   and otherwise by hand in a running Varnick; say in your change what you checked and what you didn't.
 

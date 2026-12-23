@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["vncdotool==2.0.0"]
+# dependencies = ["vncdotool==2.0.0", "pillow==13.0.0"]
+# [tool.uv]
+# exclude-newer = "2026-12-23T00:00:00Z"
 # ///
 """The test bed: a build of Varnick, run and driven in a throwaway macOS virtual machine (docs/test-bed.md).
 
@@ -37,6 +39,10 @@ IMAGE = "ghcr.io/cirruslabs/macos-tahoe-vanilla@sha256:eeec54bfe1f076e27786c5d92
 BASE = os.environ.get("BED_BASE", "varnick-bed-base")
 # The key is made by `setup` for these machines only and lives outside the checkout, so every worktree shares one base machine and one key.
 KEY = Path(os.environ.get("BED_KEY", Path.home() / ".tart" / "varnick-bed" / "key"))
+# A clone with little disk free would otherwise make room by deleting other images tart keeps for this account.
+os.environ.setdefault("TART_NO_AUTO_PRUNE", "1")
+# The guest's display, which the coordinates of a parked pointer and of the menu bar are read against.
+SCREEN = (1440, 900)
 CPUS = os.environ.get("BED_CPUS", "4")
 MEMORY = os.environ.get("BED_MEMORY", "8192")
 # How long to wait for one of macOS's two guest slots (Apple's limit on one Mac).
@@ -84,9 +90,25 @@ def vms():
     return {vm["Name"]: vm for vm in json.loads(run(["tart", "list", "--source", "local", "--format", "json"]).stdout)}
 
 
-def delete_vm(name):
-    run(["tart", "stop", name], check=False, timeout=60)
-    run(["tart", "delete", name], check=False, timeout=120)
+def tart(*args, limit):
+    """A tart command whose failure must not cut a clean-up short: None when it ran over `limit` seconds."""
+    try:
+        return run(["tart", *args], check=False, timeout=limit)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def delete_vm(name, process=None):
+    """Stops and deletes a machine, waiting for `process` (its `tart run`) in between. Says so when the machine is still there."""
+    tart("stop", name, limit=60)
+    if process:
+        try:
+            process.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            process.kill()
+    deleted = tart("delete", name, limit=120)
+    if (deleted is None or deleted.returncode != 0) and name in vms():
+        print(f"bed: could not delete the machine {name}, which holds a guest slot while it runs: tart delete {name}", flush=True)
 
 
 def sweep_stale():
@@ -197,7 +219,7 @@ class Machine:
         time.sleep(0.3)
         # Parked out of the way: a pointer resting on a button hides its word from `read`, and a click where the pointer already rests is not
         # taken as one. A menu just opened stays open.
-        screen.mouseMove(1436, 450)
+        screen.mouseMove(SCREEN[0] - 4, SCREEN[1] // 2)
         time.sleep(0.2)
 
     def shot(self, label="shot"):
@@ -229,14 +251,6 @@ class Machine:
             found.append(next(((x, y) for line, x, y in lines if squeeze(text) in squeeze(line)), None))
         return found
 
-    def see(self, *wanted, timeout=30, label="see"):
-        """Waits until every wanted text is on the screen at once; returns where."""
-        def all_there():
-            found = self.find(*wanted, label=label)
-            return found if all(found) else None
-
-        return wait_for(f"on screen: {', '.join(map(repr, wanted))}", all_there, timeout, every=1.0)
-
     def stop(self):
         if self.client:
             try:
@@ -246,13 +260,7 @@ class Machine:
             except Exception:
                 pass
             self.client = None
-        run(["tart", "stop", self.name], check=False, timeout=60)
-        if self.process:
-            try:
-                self.process.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-        run(["tart", "delete", self.name], check=False, timeout=120)
+        delete_vm(self.name, self.process)
 
 
 def ocr_tool():
@@ -342,7 +350,7 @@ def setup(again=False):
     name = f"varnick-bed-building-{os.getpid()}"
     print(f"bed: making the base machine {BASE} (the first time on a Mac, tart downloads about 28 GB)")
     run(["tart", "clone", IMAGE, name], timeout=7200)
-    run(["tart", "set", name, "--cpu", CPUS, "--memory", MEMORY, "--display", "1440x900"])
+    run(["tart", "set", name, "--cpu", CPUS, "--memory", MEMORY, "--display", f"{SCREEN[0]}x{SCREEN[1]}"])
     with tempfile.TemporaryDirectory() as folder:
         machine = Machine(name, folder)
         try:
@@ -426,7 +434,9 @@ class Bed:
             # ditto: a plain zip breaks the signature.
             run(["ditto", "-c", "-k", "--keepParent", str(self.app), str(archive)])
             self.machine.copy_in(archive, "Varnick.zip")
-        self.machine.ssh(f"ditto -x -k Varnick.zip /Applications/ && rm Varnick.zip && codesign --verify --strict --deep {GUEST_APP}", timeout=300)
+        self.machine.ssh("ditto -x -k Varnick.zip /Applications/ && rm Varnick.zip", timeout=300)
+        signed = self.machine.ssh(f"codesign --verify --strict --deep {GUEST_APP}", check=False, timeout=300)
+        self.check("its signature verifies", signed.returncode == 0, signed.stderr.strip()[-300:])
         self.timed("install", started)
         started = time.monotonic()
         self.machine.settle()
@@ -518,7 +528,13 @@ UP = OUT / "up.json"
 
 def up(args):
     if UP.exists():
-        raise BedError(f"a machine is already held ({UP}); `do down` ends it")
+        owner = int(json.loads(UP.read_text())["name"].rsplit("-", 1)[1])
+        try:
+            os.kill(owner, 0)
+        except ProcessLookupError:
+            UP.unlink()  # its holder died without cleaning up; `setup` deletes its machine
+        else:
+            raise BedError(f"a machine is already held ({UP}); `do down` ends it")
     bed = Bed(args.app)
     try:
         bed.start()
@@ -579,8 +595,9 @@ def main():
     acting.add_argument("words", nargs=argparse.REMAINDER)
     args = parser.parse_args()
 
-    # A TERM unwinds as ^C does, so the machine is deleted.
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    # A TERM or a hangup unwinds as ^C does, so the machine is deleted.
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     try:
         if args.command == "setup":
             setup(args.again)
@@ -593,6 +610,8 @@ def main():
     except BedError as error:
         print(f"error: bed: {error}", file=sys.stderr)
         return 2
+    except CheckFailed:
+        return 1  # the check has printed itself
     return 0
 
 

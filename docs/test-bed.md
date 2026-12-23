@@ -1,7 +1,7 @@
 # The test bed
 
 A build of your checkout, run and driven by real keys and clicks in a throwaway macOS virtual machine on this Mac. Varnick is one per account, so this
-is how a second one runs: the guest has its own account, settings, sessions and permissions, and nothing shows on the host's screen or takes its
+is how a second one runs: the guest has its own account, settings, zmx sessions and permissions, and nothing shows on the host's screen or takes its
 keyboard.
 
 ```sh
@@ -9,7 +9,8 @@ make bed                                                   # build, run the smok
 uv run scripts/bed/bed.py smoke --app <Varnick.app>        # the scenario on a build already made (about 90 s)
 ```
 
-Run it from a worktree: `make bed-app` refuses in a checkout a Varnick is running from. It needs tart (`brew install openai/tools/tart`) and uv; the
+Run it from a worktree: `make bed-app` refuses in a checkout a Varnick is running from. It sees only a running one, so never run it in the checkout
+you start Varnick from: the next start there would be an ad hoc build without its macOS permissions. It needs tart (`brew install openai/tools/tart`) and uv; the
 first run downloads the pinned macOS image (about 28 GB) and makes `varnick-bed-base` and the bed's own SSH key (`~/.tart/varnick-bed/`).
 
 `bed.py smoke` exits 0 (pass), 1 (a check failed: the build) or 2 (the bed failed: says nothing about the build); `make` flattens the last two. It
@@ -31,7 +32,7 @@ uv run scripts/bed/bed.py do key alt-shift-t               # also: type <text>, 
 
 A scenario is a module like `scripts/bed/smoke.py`: act through keys and clicks as a person would, check the guest's own facts (processes, `zmx list`,
 files the typed commands write) and the screen's text, and put what you measured in `bed.times` and `bed.numbers`. A check earns its place by failing:
-break the behaviour in a build and watch it go red. (A restart that lost every session recreated them under the same names; only comparing the shells'
+break the behaviour in a build and watch it go red. (A restart that lost every zmx session recreated them under the same names; only comparing the shells'
 pids caught it.)
 
 ## Gotchas
@@ -39,7 +40,7 @@ pids caught it.)
 - Command is `alt` to the VNC server.
 - The search, with no tab, takes no ⌘⇧T: open any tab first (`!transcript`, ↩).
 - The guest has no Claude Code and no login. Nothing of the host's goes in: no Claude credentials, no key, no clipboard.
-- A screenshot is not the truth of a session: the text reader can miss or misread a line, so prove input and output by a file, and the screen as well.
+- A screenshot is not the truth of a pane: the text reader can miss or misread a line, so prove input and output by a file, and the screen as well.
 - macOS runs two guests at once (Apple's limit); a third run waits for a slot (`BED_WAIT` seconds, 900).
 - A guest is 4 CPUs and 8 GB (`BED_CPUS`, `BED_MEMORY`), about 10 GB resident on the host.
 
