@@ -1,9 +1,13 @@
-"""What the first-run scenarios share: a fresh Mac's first launch, and the menu bar icon's menu."""
+"""What the first-run scenarios share: a fresh Mac's first launch, the menu bar icon's menu, the dark appearance, and a line's contrast from the pixels."""
 
+import re
 import time
 from collections import Counter
 
-from bed import GUEST_APP
+from bed import GUEST_APP, ocr_tool, run as host
+
+# The least contrast a line of text may have against its ground (WCAG's for text of this size).
+LEAST = 4.5
 
 
 def menu_icon(machine):
@@ -32,8 +36,15 @@ def launch(bed):
 
 def choose(bed, icon, item):
     """Picks `item` from the menu bar icon's menu."""
+    def menu():
+        # On a loaded Mac a click is now and then not taken: clicked again until the menu is there.
+        found = bed.machine.find(item, label="menu")
+        if not found[0]:
+            bed.machine.click(*icon)
+        return found[0] and found
+
     bed.machine.click(*icon)
-    where, = bed.expect(f"the menu offers {item}", lambda: (found := bed.machine.find(item, label="menu"))[0] and found, timeout=20)
+    where, = bed.expect(f"the menu offers {item}", menu, timeout=60)
     bed.machine.click(*where)
     time.sleep(1)
 
@@ -42,3 +53,67 @@ def missing(bed, command):
     """Checks that the guest's login shell, as a pane starts it, finds no `command`."""
     found = bed.machine.ssh(f"zsh -l -i -c 'command -v {command}'", check=False).stdout.strip()
     bed.check(f"the guest's login shell finds no {command}", not found, found)
+
+
+def squeeze(text):
+    return re.sub(r"\s+", "", text).lower()
+
+
+def luminance(pixel):
+    def channel(value):
+        value /= 255
+        return value / 12.92 if value <= 0.03928 else ((value + 0.055) / 1.055) ** 2.4
+
+    red, green, blue = pixel
+    return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
+
+
+def contrast(image, box):
+    """The ratio of a line's ink to its ground: the ground is the box's commonest colour, the ink the colour a fiftieth of the box is at least as far from it as."""
+    pixels = list(image.crop(box).getdata())
+    ground = Counter(pixels).most_common(1)[0][0]
+    ink = sorted(pixels, key=lambda pixel: abs(luminance(pixel) - luminance(ground)))[int(len(pixels) * 0.98)]
+    light, dark = sorted((luminance(ink), luminance(ground)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def measure(bed, problems, card, needles, timeout=20):
+    """Each needle's line on one screenshot: its ratio into the report, and a problem when it isn't there or is under `LEAST`."""
+    from PIL import Image
+
+    machine, deadline = bed.machine, time.monotonic() + timeout
+    while True:
+        path = machine.shot(re.sub(r"\W+", "-", card))
+        read = []
+        for line in host([str(ocr_tool()), str(path)]).stdout.splitlines():
+            box, text = line.split("\t", 1)
+            read.append((tuple(map(int, box.split())), squeeze(text)))
+        found = {needle: next((box for box, text in read if squeeze(needle) in text), None) for needle in needles}
+        if all(found.values()) or time.monotonic() > deadline:
+            break
+        time.sleep(1)
+    image = Image.open(path).convert("RGB")
+    for needle, box in found.items():
+        if not box:
+            problems.append(f"{card}: no line reads {needle!r}")
+            continue
+        x, y, width, height = box
+        ratio = round(contrast(image, (x, y, x + width, y + height)), 2)
+        bed.numbers[f"{card}: {needle}"] = ratio
+        print(f"      {ratio:5.2f}:1  {card}: {needle}", flush=True)
+        if ratio < LEAST:
+            problems.append(f"{card}: {needle!r} is {ratio}:1")
+
+
+def go_dark(bed):
+    """Switches the guest to the dark appearance in System Settings, as a person does: the default alone changes nothing until the next login."""
+    machine = bed.machine
+    machine.ssh('open "x-apple.systempreferences:com.apple.Appearance-Settings.extension"')
+
+    def choice():
+        return next(((x, y) for text, x, y in machine.read(machine.shot("appearance")) if text.strip() == "Dark"), None)
+
+    x, y = bed.expect("System Settings offers Dark", choice, timeout=60)
+    machine.click(x, y - 25)  # the picture over the word
+    bed.expect("the Mac is dark", lambda: machine.ssh("defaults read -g AppleInterfaceStyle", check=False).stdout.strip() == "Dark", timeout=20)
+    machine.ssh('pkill -x "System Settings"', check=False)

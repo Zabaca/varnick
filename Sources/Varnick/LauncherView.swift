@@ -260,7 +260,7 @@ struct LauncherView: View {
                 if let error = model.claudeError {
                     Text(error)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Theme.caution)
                         .lineLimit(2)
                 } else if let mac = model.peerStarting {
                     Text("Starting on \(mac)…")
