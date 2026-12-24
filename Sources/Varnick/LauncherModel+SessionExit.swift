@@ -175,6 +175,8 @@ extension LauncherModel {
             hold(left.conversationID, title: left.title, folder: left.directory, in: tab, claiming: false)
             hold(now, title: pane.record.title, folder: pane.record.directory, in: tab)
             claim(now, for: tab.id)
+            // A /rename name outranks Claude's title.
+            if left.titleRecord?.name == nil { takeTranscriptTitle(of: left) }
         }
         saveSessions()
     }

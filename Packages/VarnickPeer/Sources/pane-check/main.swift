@@ -498,5 +498,28 @@ found = pane.look()
 expect("a look finds the context use with the names", found.context?.tokens == 60_006 && found.titles != nil)
 expect("and not again unchanged", pane.look().context == nil)
 
+// MARK: The title of a conversation that was left
+
+func titled(_ name: String) -> String { #"{"type":"ai-title","aiTitle":"\#(name)","sessionId":"s"}"# + "\n" }
+let old = pane.transcript("old")
+let padding = (0..<40).map { assistant("line \($0)", at: start) }.joined()
+write(titled("First") + padding + titled("Second") + padding, old, at: later())
+let longest = (titled("Second") + padding).split(separator: "\n").map { $0.utf8.count + 1 }.max()!
+let size = (try FileManager.default.attributesOfItem(atPath: old.path)[.size] as! NSNumber).intValue
+expect("the last title is the one, however the pieces cut the lines", (longest...size + 1).allSatisfy { TranscriptReader.title(path: old.path, piece: $0) == "Second" },
+       "\((longest...size + 1).first { TranscriptReader.title(path: old.path, piece: $0) != "Second" } ?? 0)")
+write(titled("Far") + padding + assistant(String(repeating: "x", count: 5000), at: start) + padding, old, at: later())
+expect("a title further back than many pieces and a line longer than one is found", TranscriptReader.title(path: old.path, piece: 512) == "Far")
+write(padding + titled("Unfinished").dropLast(), old, at: later())
+expect("a last line with no newline is read", TranscriptReader.title(path: old.path, piece: 512) == "Unfinished")
+write(titled("Kept") + #"{"type":"ai-title","aiTit"#, old, at: later())
+expect("a line being written is passed over", TranscriptReader.title(path: old.path) == "Kept")
+write(padding, old, at: later())
+expect("a transcript with no title has none", TranscriptReader.title(path: old.path, piece: 512) == nil)
+write("", old, at: later())
+expect("an empty transcript has none", TranscriptReader.title(path: old.path) == nil)
+remove(old)
+expect("nor has one that isn't there", TranscriptReader.title(path: old.path) == nil)
+
 if failures > 0 { exit(1) }
 print("check-panes: \(cases) cases passed")

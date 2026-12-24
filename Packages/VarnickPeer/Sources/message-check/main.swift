@@ -186,6 +186,10 @@ expect("a mark of a process that is gone means it does not", !MessageQueue.recei
 MessageQueue.writeMark(for: pane)
 MessageQueue.clear(for: pane)
 expect("clearing empties the queue and takes the old mark", MessageQueue.pending(for: pane).isEmpty && !MessageQueue.receives(pane))
+for number in 1...2 { try MessageQueue.enqueue(SessionMessage.Queued(from: "s1", fromProject: "Home", text: "m\(number)"), for: pane) }
+let dropped = MessageQueue.clear(for: pane)
+expect("clearing says how many messages were waiting", dropped == 2, "\(dropped)")
+expect("and none once there is nothing", MessageQueue.clear(for: pane) == 0)
 expect("the mark's file is in the pane's folder", MessageQueue.markFile(for: pane).deletingLastPathComponent() == PaneFolder.url(for: pane))
 
 // MARK: App messages (option 02 of `apps-cant-message-their-session`)
@@ -593,6 +597,7 @@ expect("then where the session is: waiting on the user", AppMessage.answer(.user
 expect("then where the session is: its turn started", AppMessage.answer(.guest, delivery: .waiting, started: true, taken: true)
        == "Sent as a guest's note: the session reads it and may tell the user. Its turn started on it.")
 expect("a waiting session that has not taken the message yet is told so", AppMessage.answer(.user, delivery: .waiting, started: false, taken: false).contains("has not taken it yet"))
+expect("and that a restart drops it, so it is sent again", AppMessage.answer(.user, delivery: .waiting, started: false, taken: false).contains("send it again: a restart drops the message"))
 expect("a waiting session whose turn did not start is told so", AppMessage.answer(.user, delivery: .unknown, started: false, taken: true).contains("no turn started within 5 s"))
 expect("the page's lines hold no em dash", [AppMessage.Kind.user, .guest].allSatisfy { !AppMessage.answer($0, delivery: .waiting, started: true, taken: true).contains("\u{2014}") }
        && AppMessage.Refusal.allCases.allSatisfy { !$0.message.contains("\u{2014}") })
@@ -908,11 +913,14 @@ let oldNote = Data(#"{"session":"x","name":"n","project":"Home"}"#.utf8)
 let loadedOld: OpenerNote? = try? JSONDecoder().decode(OpenerNote.self, from: oldNote)
 expect("a note saved before the pane was kept still loads", loadedOld != nil && loadedOld?.pane == nil && loadedOld?.conversation == nil && loadedOld?.name == "n")
 
-expect("a working receiver is told its step must end", SendRules.answer(.working, label: "s3 (croft)", started: false, taken: true) == "Sent to s3 (croft). It is working, so it reads this when its current step ends.")
+expect("a working receiver is told its step must end", SendRules.answer(.working, label: "s3 (croft)", started: false, taken: true) == "Queued for s3 (croft). It is working, so it should read this when its current step ends.")
+expect("a working receiver is told the same whether or not its channel has taken it yet", SendRules.answer(.working, label: "s3", started: false, taken: false)
+       == SendRules.answer(.working, label: "s3", started: false, taken: true))
 expect("a receiver waiting on the user is told so", SendRules.answer(.waitingOnUser, label: "s3", started: false, taken: true).contains("waiting on the user"))
 expect("a waiting receiver whose turn started is told so", SendRules.answer(.waiting, label: "s3", started: true, taken: true).contains("turn started"))
 expect("a waiting receiver whose turn did not start is told plainly", SendRules.answer(.waiting, label: "s3", started: false, taken: true).contains("no turn started within 5 s"))
 expect("a message the channel has not taken is told", SendRules.answer(.waiting, label: "s3", started: false, taken: false).contains("has not taken"))
+expect("and that a restart drops it, so it is sent again", SendRules.answer(.waiting, label: "s3", started: false, taken: false).contains("send it again: a restart drops the message"))
 expect("a turn is classed for the sender", SendRules.delivery(for: .working) == .working && SendRules.delivery(for: .permission) == .waitingOnUser && SendRules.delivery(for: .question) == .waitingOnUser
        && SendRules.delivery(for: .waiting) == .waiting && SendRules.delivery(for: .background) == .waiting && SendRules.delivery(for: .failed) == .waiting && SendRules.delivery(for: nil) == .unknown)
 
@@ -1298,7 +1306,7 @@ expect("the refusals say nothing was sent, name no em dash, and the two for a Ma
 expect("the host session's unknown id says it can only answer", HostSend.Refusal.unknownID.words.contains("can only answer") && HostSend.Refusal.unknownID.words.contains("`from` of a message"))
 expect("a host session's answer names the receiver as the Mac's board does", HostSend.label(id: "s1", entry: entryA) == "s1 (croft on Desk Mac)" && HostSend.label(id: "s1", entry: entryA, project: "web") == "s1 (web on Desk Mac)")
 let working = HostSend.answer(receipt: PeerMessageReply(delivery: .working, started: false, taken: true, project: "croft"), id: "s1", entry: entryA)
-expect("a working receiver is told its step must end, in the words a Mac session is told", working.text == "Sent to s1 (croft on Desk Mac). It is working, so it reads this when its current step ends." && !working.refused, working.text)
+expect("a working receiver is told its step must end, in the words a Mac session is told", working.text == "Queued for s1 (croft on Desk Mac). It is working, so it should read this when its current step ends." && !working.refused, working.text)
 expect("a waiting receiver whose turn started is told so", HostSend.answer(receipt: PeerMessageReply(delivery: .waiting, started: true, taken: true), id: "s1", entry: entryA).text.contains("Its turn started on it"))
 expect("a receipt with no answer is told plainly, and is not a refusal", HostSend.answer(receipt: nil, id: "s1", entry: entryA).text.contains("didn't say what happened") && !HostSend.answer(receipt: nil, id: "s1", entry: entryA).refused)
 let gone = HostSend.answer(receipt: PeerMessageReply(refusal: .gone), id: "s1", entry: entryA)

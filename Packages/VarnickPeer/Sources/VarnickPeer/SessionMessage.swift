@@ -206,12 +206,16 @@ public enum MessageQueue {
     public static func count(for pane: UUID) -> Int { pending(for: pane).count }
 
     /// Emptied at every start of claude in the pane, as the pane's message file is, so nothing sent to an earlier run reaches a later one; the old
-    /// run's mark goes with them (the new server writes its own).
-    public static func clear(for pane: UUID) {
+    /// run's mark goes with them (the new server writes its own). Returns how many messages were still waiting, which the caller logs as a
+    /// count alone: whose pane it was and what they said stay out of the log.
+    @discardableResult
+    public static func clear(for pane: UUID) -> Int {
+        let waiting = count(for: pane)
         try? FileManager.default.removeItem(at: folder(for: pane))
         try? FileManager.default.removeItem(at: markFile(for: pane))
         try? FileManager.default.removeItem(at: appMarkFile(for: pane))
         try? FileManager.default.removeItem(at: watchMarkFile(for: pane))
+        return waiting
     }
 
     /// The channel server marks its pane while it runs, with the second and third marks beside the first.
@@ -493,13 +497,14 @@ public enum SendRules {
     public static func answer(_ delivery: Delivery, label: String, started: Bool, taken: Bool) -> String {
         switch delivery {
         case .working:
-            return "Sent to \(label). It is working, so it reads this when its current step ends."
+            // Not "Sent": nothing has read it yet, and the answer doesn't wait to see the channel server take it (`taken` is read at once).
+            return "Queued for \(label). It is working, so it should read this when its current step ends."
         case .waitingOnUser:
             return "Sent to \(label). It is waiting on the user (a dialog or a question), so it reads this after they answer."
         case .waiting, .unknown:
             if started { return "Sent to \(label). Its turn started on it." }
             if !taken {
-                return "Queued for \(label), but its channel has not taken the message yet. If it stays that way, the session's channel is not running: restart that pane."
+                return "Queued for \(label), but its channel has not taken the message yet. If it stays that way, the session's channel is not running: restart that pane, then send it again: a restart drops the message."
             }
             return "Handed to \(label)'s session, but no turn started within \(Int(SessionMessage.turnWait)) s. Claude Code drops a channel's messages without an error when channels are off for that session, so it may never read this."
         }
