@@ -1,5 +1,6 @@
 """⌘W hands the keyboard on at once: what is typed straight after it reaches the pane that takes over, four quick presses close four panes, a held key
-closes one, a close that asks still asks, and after a tab's last pane the tab that shows gets the keys.
+closes one, a close that asks still asks, and after a tab's last pane the tab that shows gets the keys. A pane that ends by itself takes no keys from
+where they are going: the launcher or the board open over its tab, or another window.
 
     uv run scripts/bed/scenario.py close_focus
 """
@@ -41,6 +42,69 @@ def typed(bed, label, name):
     return got == word, got
 
 
+def ran(machine, command, name):
+    """Types `command > /tmp/bed-<name>` and returns what the file holds: empty when the line the shell got was not that."""
+    machine.ssh(f"rm -f /tmp/bed-{name}")
+    machine.type(f"{command} > /tmp/bed-{name}\n")
+    time.sleep(3)
+    return machine.ssh(f"cat /tmp/bed-{name}", check=False).stdout.strip()
+
+
+def ends_by_itself(bed, seconds=8):
+    """A split whose new, focused pane exits `seconds` from now. Returns a wait for that."""
+    split(bed, 2)
+    bed.machine.type(f"sleep {seconds}; exit\n")
+    return lambda: bed.expect("the focused pane ends by itself", lambda: len(sessions(bed.machine)) == 1 + extra[0], timeout=40)
+
+
+# Sessions of other windows, beyond the pane that stays.
+extra = [0]
+
+
+def keys_stay(bed):
+    """A pane that ends by itself while the keyboard is elsewhere: nothing typed goes to the pane that takes its place."""
+    machine, problems = bed.machine, []
+    for name, combo, up in (("launcher", "alt-n", "Ask Claude Code"), ("board", "alt-shift-b", "Home")):
+        ended = ends_by_itself(bed)
+        machine.key(combo)
+        bed.expect(f"the {name} is up over the tab", lambda: machine.find(up)[0], timeout=15)
+        ended()
+        time.sleep(1)
+        machine.type("zzzz")
+        time.sleep(1)
+        if name == "launcher" and not machine.find("zzzz")[0]:
+            problems.append("launcher: the typed letters are not on screen")
+        machine.key("esc")
+        time.sleep(1)
+        got = ran(machine, "echo clean", name)
+        if got != "clean":
+            problems.append(f"{name}: keys went to the shell beneath (a command after it gave {got!r})")
+            machine.key("ctrl-c")
+
+    # A second window, with its own terminal; which shell a line reaches is told by its tty.
+    ended = ends_by_itself(bed, 30)
+    before = set(sessions(machine))
+    machine.key("alt-shift-n")
+    time.sleep(2)
+    machine.key("alt-shift-t")
+    bed.expect("a second window has a terminal", lambda: len(sessions(machine)) == len(before) + 1, timeout=45)
+    time.sleep(3)
+    mine = ran(machine, "tty", "window")
+    extra[0] = 1
+    ended()
+    time.sleep(1)
+    got = ran(machine, "tty", "window")
+    if not mine.startswith("/dev/") or got != mine:
+        problems.append(f"second window: typed on {mine!r}, ran on {got!r}")
+    machine.key("alt-w")
+    bed.expect("the second window's pane closes", lambda: len(sessions(machine)) == 1, timeout=30)
+    extra[0] = 0
+    time.sleep(1)
+    machine.key("alt-w")  # the empty window it leaves
+    time.sleep(2)
+    bed.check("a pane ending by itself takes no keys from the launcher, the board or another window", not problems, "; ".join(problems))
+
+
 def run(bed):
     machine, problems = bed.machine, []
     launch(bed)
@@ -50,6 +114,8 @@ def run(bed):
     machine.key("alt-shift-t")
     bed.expect("a terminal is open", lambda: len(sessions(machine)) == 1 and machine.find("admin@")[0], timeout=45)
     time.sleep(2)
+
+    keys_stay(bed)
 
     # ---- typed straight after ⌘W
     lost = []

@@ -2155,13 +2155,17 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         return model.surface(of: tab).window
     }
 
-    /// `focus` for a pane taking over in `window` while keys are on their way. A view not on screen yet (another tab's, or behind a maximized pane)
-    /// is laid out now, to hold the keyboard before the next key; and the text input system is told, which left to itself hands the first character
-    /// typed next to the view that had the keyboard.
-    func takeKeyboard(in window: NSWindow?) {
-        if content.window == nil { window?.contentView?.layoutSubtreeIfNeeded() }
+    /// `focus` for a pane taking over from `closed` while keys are on their way, and only where the keyboard is `closed`'s to hand on: its window is
+    /// the key one, and it or nothing holds the keyboard there. Anywhere else keys are going somewhere (the launcher or the board, another window, a
+    /// field or a dialog) and telling the text input system would bring them here. A view not on screen yet (another tab's, or behind a maximized
+    /// pane) is laid out now, to hold the keyboard before the next key; left to itself the text input system hands the first character typed next
+    /// to the view that had the keyboard.
+    func takeKeyboard(from closed: NSView, in window: NSWindow?) {
+        guard let window, window.isKeyWindow,
+              window.firstResponder === window || (window.firstResponder as? NSView)?.isDescendant(of: closed) == true else { return }
+        if content.window == nil { window.contentView?.layoutSubtreeIfNeeded() }
         focus()
-        (content.window?.firstResponder as? NSView)?.inputContext?.activate()
+        if let holder = window.firstResponder as? NSView, holder.isDescendant(of: content) { holder.inputContext?.activate() }
     }
 
     func focus() {
