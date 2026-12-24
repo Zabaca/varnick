@@ -485,7 +485,7 @@ extension LauncherModel {
         return .success()
     }
 
-    /// Whether tab `id` has left `tabs` (and so been saved, in `sessionExited`) within `seconds`; its panes end a moment after they are asked to.
+    /// Whether tab `id` has left `tabs` (and so been saved, in `sessionExited`) within `seconds`; a pane that asks, or asks zmx first, ends later than it is asked to.
     private func closed(tab id: UUID, within seconds: Double) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while tabs.contains(where: { $0.id == id }) {
