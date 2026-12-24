@@ -614,7 +614,12 @@ final class ClaudeTab: ObservableObject {
         objectWillChange.send()   // the strip measures the pane count, and the maximized chip counts the hidden ones
         if focused === session, let next = next ?? sessions.first {
             // Now as well as a turn later: a key typed straight after the close must not find the closed pane still holding the keyboard.
-            if focusing { focus(next); next.takeKeyboard(from: session.content, in: session.content.window) } else { focused = next }
+            if focusing {
+                if !next.keyboardIsInAField(after: session) { focus(next) } else { select(next) }
+                next.takeKeyboard(from: session.content, in: session.content.window)
+            } else {
+                focused = next
+            }
         }
         return true
     }
