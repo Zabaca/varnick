@@ -17,7 +17,8 @@ extension LauncherModel {
                 MainActor.assumeIsolated { self?.saveSessions() }
             }
         }
-        if saveProblem != error.localizedDescription { saveProblem = error.localizedDescription }
+        let problem = error is SavedTabsUnread ? error.localizedDescription : "\(error.localizedDescription) Varnick keeps trying."
+        if saveProblem != problem { saveProblem = problem }
         keepRecordsOnSessions()
     }
 
@@ -42,17 +43,34 @@ extension LauncherModel {
         encoder.outputFormatting = .sortedKeys
         for tab in tabs where tab.host == nil {
             let owned = Set(tab.sessions.filter(\.ownsZmxSession).map(\.id))
-            for var record in tab.saved.layout.records where owned.contains(record.id) && !writtenPanes.contains(record.id) {
-                // The first prompt is never sent again; a title falls back on its start.
+            for record in tab.saved.layout.records where owned.contains(record.id) && !writtenPanes.contains(record.id) {
                 let id = record.id
-                record.prompt = String(record.prompt.prefix(500))
-                guard let data = try? encoder.encode(record), recordsOnSessions[id] != data else { continue }
+                guard let data = Self.forSession(record, encoder), recordsOnSessions[id] != data else { continue }
                 sessionRecords.async { [weak self] in
                     guard Zmx.setUnsavedRecord(id, data) else { return }
                     DispatchQueue.main.async { MainActor.assumeIsolated { self?.recordsOnSessions[id] = data } }
                 }
             }
         }
+    }
+
+    /// The record as it goes on its session, short enough for zmx to give back (`Zmx.unsavedValueLimit`): the texts cut, and left out when
+    /// that isn't enough. The first prompt is never sent again, and a title falls back on its start.
+    private static func forSession(_ record: SessionRecord, _ encoder: JSONEncoder) -> Data? {
+        var small = record
+        small.lastUsed = small.startedAt   // changes at every save, and would be written again at every try
+        small.prompt = String(small.prompt.prefix(300))
+        small.title = String(small.title.prefix(200))
+        func fitting() -> Data? {
+            (try? encoder.encode(small)).flatMap { Zmx.labelValue($0).count <= Zmx.unsavedValueLimit ? $0 : nil }
+        }
+        if let data = fitting() { return data }
+        small.prompt = ""
+        small.title = String(small.title.prefix(40))
+        small.opener = nil
+        small.titleRecord = nil
+        small.allowedTools = nil
+        return fitting()
     }
 
     /// The tabs of the zmx sessions that carry a record and that no restored pane has: one each, at launch.
@@ -80,12 +98,18 @@ extension LauncherModel {
     }
 }
 
+/// The saved tabs couldn't be read at this launch, so nothing is written over them.
+struct SavedTabsUnread: LocalizedError {
+    let why: String
+    var errorDescription: String? { "\(why) Varnick leaves sessions.json as it is; restart it once the file can be read." }
+}
+
 /// The line under a tab window's header while the tabs can't be saved.
 struct UnsavedBar: View {
     let reason: String
 
     var body: some View {
-        Text("Your tabs aren't being saved. \(reason) Varnick keeps trying.")
+        Text("Your tabs aren't being saved. \(reason)")
             .font(.system(size: 12))
             .foregroundStyle(.black)
             .multilineTextAlignment(.center)

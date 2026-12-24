@@ -249,11 +249,19 @@ public enum Zmx {
         }.map(\.name)
     }
 
-    /// Writes the pane's record on its session, or takes it off with nil. False when zmx has no such session (a pane whose program has not
-    /// started) or wouldn't. Blocks on zmx.
+    /// The longest record a session takes. zmx 0.8.1 sets a longer line of labels without complaint and can then give none of them back
+    /// (seen past 4,063 characters), the one that says the session is Varnick's among them; this leaves room for the others.
+    public static let unsavedValueLimit = 3000
+
+    /// Writes the pane's record on its session and reads it back, or takes it off with nil. False, leaving no record, when it is too long,
+    /// zmx has no such session (a pane whose program has not started) or what comes back isn't what was written. Blocks on zmx.
     @discardableResult
     public static func setUnsavedRecord(_ id: UUID, _ record: Data?) -> Bool {
-        run(["set", sessionName(id), "\(unsavedKey)=\(record.map(labelValue) ?? "")"], timeout: 2) != nil
+        let name = sessionName(id), encoded = record.map(labelValue) ?? ""
+        guard encoded.count <= unsavedValueLimit, run(["set", name, "\(unsavedKey)=\(encoded)"], timeout: 2) != nil else { return false }
+        if encoded.isEmpty || run(["get", name], timeout: 2).flatMap({ value(of: unsavedKey, in: $0) }) == encoded { return true }
+        _ = run(["set", name, "\(unsavedKey)="], timeout: 2)
+        return false
     }
 
     /// The records written on running sessions of Varnick's whose pane is not in `known`. Blocks on zmx, so only at launch.
@@ -282,6 +290,12 @@ public enum Zmx {
     /// is no evidence that none runs: only a listing that came back may say a session is gone.
     public static func listedSessions(timeout: TimeInterval? = nil) -> Set<String>? {
         run(["ls", "--short"], timeout: timeout).map { Set($0.split(separator: "\n").map(String.init)) }
+    }
+
+    /// The names from the long listing, which also has a session whose daemon missed zmx's probe (the short one leaves it out). Nil when
+    /// zmx couldn't be asked.
+    public static func namedSessions(timeout: TimeInterval? = nil) -> Set<String>? {
+        listing(timeout: timeout).map { Set($0.map(\.name)) }
     }
 
     /// Whether `name` is a pane's session name, the only kind a peer may name.

@@ -453,6 +453,8 @@ final class LauncherModel: ObservableObject {
     var saveRetry: Timer?
     /// The panes the saved file has, as last written or read, and when it was written as this launch found it (`cleanUpAfterLastRun`).
     var writtenPanes: Set<UUID> = []
+    /// Why the file couldn't be read at this launch: nothing is written over it until a launch that reads it.
+    var savedFileUnread: String?
     var savedAt: Date?
     /// The records put on zmx sessions of panes the file doesn't have (`Zmx.setUnsavedRecord`), and the one queue that puts and takes them.
     var recordsOnSessions: [UUID: Data] = [:]

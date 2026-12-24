@@ -189,11 +189,15 @@ extension LauncherModel {
         savedStateFailed = report.lostOpenTabs
         savedTabsNotice = report.notice
         savedAt = report.savedAt
+        savedFileUnread = report.readFailure?.localizedDescription
         let state = loaded ?? SessionStore.State()
         // The windows first, so each tab finds its own. A tab naming a window that isn't saved, or none (an older build's panel's), is homed below.
         restoreWindows(state.windows ?? [], spaces: state.spaces?.spaces, current: state.currentSpace)
+        // A pane whose zmx session runs comes back whatever the disk says of it: a Claude pane with no transcript (a full disk writes none)
+        // would otherwise be dropped here and its session ended by a later launch. With no answer from zmx every pane is kept.
+        let running: Set<String>? = Zmx.isAvailable ? Zmx.namedSessions(timeout: 2) : []
         tabs = state.openTabs.compactMap { saved in
-            guard let layout = saved.layout.pruned(\.restorable) else { return nil }
+            guard let layout = saved.layout.pruned({ $0.restorable || running?.contains(Zmx.sessionName($0.id)) != false }) else { return nil }
             let root = node(layout)
             let tab = makeTab(root, id: saved.resolvedID, focused: root.leaves.first { $0.id == saved.focused }, name: saved.name,
                               history: saved.history ?? [])
@@ -227,8 +231,8 @@ extension LauncherModel {
         recent = Array(closedTabs.filter(\.resumable).prefix(SessionStore.recentLimit))
         for (conversation, tab) in folded { claim(conversation, for: tab) }
         updatePeerFollowing()
-        // Tabs that came back from their zmx sessions are written now; on a disk still full this says so.
-        if recoveredTabsNotice != nil { saveSessions() }
+        // Tabs that came back from their zmx sessions are written now; on a disk still full, or over a file not read, this says so.
+        if recoveredTabsNotice != nil || savedFileUnread != nil { saveSessions() }
     }
 
     /// Launch cleanup, once tabs are restored: kills the zmx sessions that no restored pane owns, then ends what ended panes left running
@@ -271,6 +275,7 @@ extension LauncherModel {
             endedTabs: ended.isEmpty ? nil : ended,
             rememberedTabs: remembered.isEmpty ? nil : remembered)
         do {
+            if let savedFileUnread { throw SavedTabsUnread(why: savedFileUnread) }
             try sessionStore.save(state)
             noteSaved(Set((local + hosted.map(\.saved)).flatMap(\.layout.records).map(\.id)))
         } catch {

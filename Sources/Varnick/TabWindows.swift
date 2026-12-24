@@ -211,6 +211,7 @@ struct EmptyTabWindow: View {
             .frame(height: LauncherModel.claudeHeaderHeight)
             .background(WindowDragArea())
             Theme.hairline.frame(height: 1)
+            if let problem = model.saveProblem { UnsavedBar(reason: problem) }
             VStack(spacing: 10) {
                 Text("No tabs in this window").font(.system(size: 13, weight: .medium))
                 HStack(spacing: 14) {
