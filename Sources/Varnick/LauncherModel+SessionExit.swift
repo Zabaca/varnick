@@ -173,7 +173,10 @@ extension LauncherModel {
             return
         }
         keepForTheBox()
-        if let next = home.shown, home.window?.isKeyWindow == true { next.focus(next.focused) }
+        if let next = home.shown, home.window?.isKeyWindow == true {
+            next.focus(next.focused)
+            next.focused.takeKeyboard(from: session.content, in: home.window)
+        }
     }
 
     /// Says the line of a Claude pane that ended in its first seconds. Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is

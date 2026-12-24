@@ -704,7 +704,7 @@ final class SessionBoard: ObservableObject {
         case kVK_RightArrow where plain: selection = Self.moved(selection, in: visibleCards, .right)
         case kVK_UpArrow where plain: selection = Self.moved(selection, in: visibleCards, .up)
         case kVK_DownArrow where plain: selection = Self.moved(selection, in: visibleCards, .down)
-        case kVK_ANSI_D where plain: doneSelected()
+        case kVK_ANSI_D where plain: if !event.isARepeat { doneSelected() }
         case kVK_ANSI_R where plain: restartSelected()
         default:
             guard let action = Settings.shared.action(for: event) else { return false }
