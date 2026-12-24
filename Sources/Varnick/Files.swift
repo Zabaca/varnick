@@ -594,7 +594,7 @@ struct FileBar: View {
                 }
                 .help("Reveal in Finder")
             }
-            CloseButton(help: CloseButton.paneHelp) { session.end() }
+            CloseButton(help: CloseButton.paneHelp) { session.endByHand() }
         }
         .buttonStyle(.plain)
         .font(.system(size: 12))

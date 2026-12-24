@@ -142,7 +142,8 @@ def named_tab_goes(bed):
 
 
 def name_outlives_its_tab(bed):
-    """The rest of a name typed after its tab has gone reaches no shell, and the keyboard comes back: with Return, by a pause, or with a click."""
+    """The rest of a name typed after its tab has gone reaches no shell, and the keyboard comes back: with Return, by a pause, with a click, or when
+    Varnick is hidden and shown. A Return held down gives the shell nothing."""
     machine, problems = bed.machine, []
 
     def typed_at_once(name):
@@ -156,7 +157,7 @@ def name_outlives_its_tab(bed):
             problems.append(f"{how}: a command typed after it gave {got!r}")
             machine.key("ctrl-c")
 
-    machine.ssh("rm -f /tmp/bed-leak /tmp/bed-after-return /tmp/bed-after-pause /tmp/bed-after-click")
+    machine.ssh("rm -f /tmp/bed-leak /tmp/bed-after-return /tmp/bed-after-pause /tmp/bed-after-click /tmp/bed-after-hide")
     count = named_tab_goes(bed)
     machine.type("; touch /tmp/bed-leak\n")
     typed_at_once("after-return")
@@ -175,6 +176,30 @@ def name_outlives_its_tab(bed):
     machine.click(1000, 500)
     typed_at_once("after-click")
     landed("after-click", "click")
+
+    # ↩ held down: the pane that shows counts the lines it is given.
+    machine.type("rm -f /tmp/bed-lines; while read x; do echo . >> /tmp/bed-lines; done\n")
+    time.sleep(2)
+    named_tab_goes(bed)
+    screen = machine.screen()
+    screen.keyDown("enter")
+    time.sleep(2)
+    screen.keyUp("enter")
+    machine.type("x\n")
+    time.sleep(2)
+    lines = len(machine.ssh("cat /tmp/bed-lines", check=False).stdout.split())
+    machine.key("ctrl-d")
+    time.sleep(1)
+    if lines != 1:
+        problems.append(f"held Return: the shell was given {lines} lines for one typed after it")
+
+    named_tab_goes(bed)
+    machine.key("ctrl-space")
+    time.sleep(0.5)
+    machine.key("ctrl-space")
+    time.sleep(0.5)
+    typed_at_once("after-hide")
+    landed("after-hide", "hidden and shown")
     bed.check("the rest of a name whose tab has gone reaches no shell, and the keyboard comes back", not problems, "; ".join(problems))
 
 
@@ -317,10 +342,23 @@ def run(bed):
     time.sleep(1)
     machine.type("ab")
     press(machine, "alt-w")
-    bed.expect("the named tab's session ends", lambda: len(sessions(machine)) == count, timeout=30)
-    time.sleep(3)
     ok, got = typed(bed, "named", "named")
-    bed.check("after a tab closes during its own rename, typing reaches the tab that shows", ok, repr(got))
+    bed.check("typed straight after ⌘W on a tab being named, it reaches the tab that shows", ok, repr(got))
+    bed.expect("the named tab's session ends", lambda: len(sessions(machine)) == count, timeout=30)
+
+    # ---- and after the pane's ×
+    machine.key("alt-shift-t")
+    bed.expect("⌘⇧T opens a tab to name", lambda: len(sessions(machine)) == count + 1, timeout=45)
+    time.sleep(2)
+    machine.key("alt-shift-r")
+    time.sleep(1)
+    machine.type("ab")
+    machine.screen().mouseMove(1423, 110)
+    time.sleep(1)
+    machine.click(1423, 83)
+    ok, got = typed(bed, "closed", "closed")
+    bed.check("typed straight after the × on a tab being named, it reaches the tab that shows", ok, repr(got))
+    bed.expect("the named tab's session ends", lambda: len(sessions(machine)) == count, timeout=30)
 
     # ---- and when that tab's shell exits by itself
     machine.key("alt-shift-t")
