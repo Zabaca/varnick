@@ -811,3 +811,8 @@ extension TranscriptReader {
         }
     }
 }
+
+#if !canImport(Darwin)
+/// Linux's Foundation has no autorelease pool, and nothing there waits for one.
+private func autoreleasepool<Result>(_ body: () throws -> Result) rethrows -> Result { try body() }
+#endif
