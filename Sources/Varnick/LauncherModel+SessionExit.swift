@@ -136,7 +136,10 @@ extension LauncherModel {
             focusSearchField()
             return
         }
-        if let next = home.shown, home.window?.isKeyWindow == true { next.focus(next.focused) }
+        if let next = home.shown, home.window?.isKeyWindow == true {
+            next.focus(next.focused)
+            next.focused.takeKeyboard(from: session.content, in: home.window)
+        }
     }
 
     /// Says the line of a Claude pane that ended in its first seconds. Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is
@@ -172,6 +175,8 @@ extension LauncherModel {
             hold(left.conversationID, title: left.title, folder: left.directory, in: tab, claiming: false)
             hold(now, title: pane.record.title, folder: pane.record.directory, in: tab)
             claim(now, for: tab.id)
+            // A /rename name outranks Claude's title.
+            if left.titleRecord?.name == nil { takeTranscriptTitle(of: left) }
         }
         saveSessions()
     }

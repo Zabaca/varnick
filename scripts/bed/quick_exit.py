@@ -12,9 +12,15 @@ from first_run import close_all, launch, missing, welcome_step
 
 # Late with the answer to Varnick's own question and on time for a Claude pane, so keys can arrive between the pane's end and the answer. Under the
 # 5 s after which Varnick gives the shell up.
-SLOW_ANSWER = "[[ -n $ZSH_EXECUTION_STRING && $ZSH_EXECUTION_STRING != *'exec claude'* ]] && sleep 4"
+SLOW_ANSWER = "[[ -n $ZSH_EXECUTION_STRING && $ZSH_EXECUTION_STRING != *'exec claude'* ]] && sleep 4.5"
 # Seconds by which that late answer is in.
 ANSWERED = 7
+
+
+def shows(machine, shot, wanted):
+    """`wanted` is on the saved screen `shot`, spaces and case ignored, as `find` reads the screen now."""
+    squeeze = lambda text: "".join(text.split()).lower()
+    return any(squeeze(wanted) in squeeze(line) for line, _, _ in machine.read(shot))
 
 
 def box_is_back(bed):
@@ -31,8 +37,21 @@ def run(bed):
     card, = machine.find("Open a Claude pane")
     machine.click(*card)
     box_is_back(bed)
+    # Both screens are taken in the few seconds before the answer, and read after it: reading one takes a good part of that.
     machine.type("x")
+    time.sleep(0.3)
+    typed = machine.shot("typed")
     machine.key("bsp")
+    time.sleep(0.3)
+    emptied = machine.shot("emptied")
+    # The empty field's placeholder has "commands" in it, so without it the letter is in the field. A backspace sent with its letter can reach the box as no
+    # change and empty nothing, so the letter is seen first.
+    bed.check("the typed letter reaches the field", not shows(machine, typed, "commands"), f"the placeholder is still there on {typed.name}")
+    # The first line gone and the second not yet there: the answer is still out, or what follows proves nothing.
+    late = shows(machine, emptied, "wasn't found")
+    bed.check("the field emptied, the first line goes before the answer",
+              shows(machine, emptied, "commands") and not shows(machine, emptied, "exited immediately") and not late,
+              f"the answer was in before {emptied.name} was taken: run it again" if late else f"see {emptied.name}")
     bed.expect("a letter typed and taken back before the answer still gets \"wasn't found\"", lambda: machine.find("Claude Code wasn't found")[0], timeout=20)
 
     close_all(machine)

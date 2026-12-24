@@ -558,6 +558,10 @@ def channel_check(what, make_command, panes_under):
             fail(what + ": a push from a watch carries %s, not from_watch, as and from_project" % ((event_push or {}).get("params", {}).get("meta"),))
         if (event_push or {}).get("params", {}).get("content") != "a line the command printed":
             fail(what + ": a watch's event arrived as %s" % ((event_push or {}).get("params", {}).get("content"),))
+        # The server removes a message's file after writing it, so the last one may still be there as its push is read.
+        left = time.time() + 10
+        while os.listdir(queue) and time.time() < left:
+            time.sleep(0.05)
         if os.listdir(queue):
             fail(what + ": the queue still holds %s after its messages were pushed" % os.listdir(queue))
 

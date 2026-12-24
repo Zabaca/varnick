@@ -1,0 +1,195 @@
+"""⌘W hands the keyboard on at once: what is typed straight after it reaches the pane that takes over, four quick presses close four panes, a held key
+closes one, a close that asks still asks, and after a tab's last pane the tab that shows gets the keys. A pane that ends by itself takes no keys from
+where they are going: the launcher or the board open over its tab, or another window.
+
+    uv run scripts/bed/scenario.py close_focus
+"""
+
+import time
+
+from bed import GUEST_ZMX
+from first_run import launch
+from smoke import file_says, sessions
+
+TRIES = 5
+
+
+def press(machine, combo):
+    """A key with nothing waited for after it."""
+    machine.screen().keyPress(combo)
+
+
+def split(bed, count):
+    """A new terminal beside the focused one, which is focused; `count` sessions then run. Returns its session's name."""
+    machine = bed.machine
+    before = set(sessions(machine))
+    machine.key("alt-shift-e")
+    bed.expect("⌘⇧E offers a split", lambda: machine.find("Split side by side")[0], timeout=20)
+    machine.key("enter")
+    bed.expect(f"a split makes {count} terminals", lambda: len(sessions(machine)) == count, timeout=45)
+    time.sleep(2)
+    name, = set(sessions(machine)) - before
+    return name
+
+
+def typed(bed, label, name):
+    """Types a command at once; true when the shell ran exactly it."""
+    machine = bed.machine
+    word = f"{label}-{bed.nonce}-abcdefghij"
+    machine.type(f"echo {word} > /tmp/bed-{name}\n")
+    time.sleep(3)
+    got = machine.ssh(f"cat /tmp/bed-{name}", check=False).stdout.strip()
+    return got == word, got
+
+
+def ran(machine, command, name):
+    """Types `command > /tmp/bed-<name>` and returns what the file holds: empty when the line the shell got was not that."""
+    machine.ssh(f"rm -f /tmp/bed-{name}")
+    machine.type(f"{command} > /tmp/bed-{name}\n")
+    time.sleep(3)
+    return machine.ssh(f"cat /tmp/bed-{name}", check=False).stdout.strip()
+
+
+def ends_by_itself(bed, seconds=8):
+    """A split whose new, focused pane exits `seconds` from now. Returns a wait for that."""
+    split(bed, 2)
+    bed.machine.type(f"sleep {seconds}; exit\n")
+    return lambda: bed.expect("the focused pane ends by itself", lambda: len(sessions(bed.machine)) == 1 + extra[0], timeout=40)
+
+
+# Sessions of other windows, beyond the pane that stays.
+extra = [0]
+
+
+def keys_stay(bed):
+    """A pane that ends by itself while the keyboard is elsewhere: nothing typed goes to the pane that takes its place."""
+    machine, problems = bed.machine, []
+    for name, combo, up in (("launcher", "alt-n", "Ask Claude Code"), ("board", "alt-shift-b", "Home")):
+        ended = ends_by_itself(bed)
+        machine.key(combo)
+        bed.expect(f"the {name} is up over the tab", lambda: machine.find(up)[0], timeout=15)
+        ended()
+        time.sleep(1)
+        machine.type("zzzz")
+        time.sleep(1)
+        if name == "launcher" and not machine.find("zzzz")[0]:
+            problems.append("launcher: the typed letters are not on screen")
+        machine.key("esc")
+        time.sleep(1)
+        got = ran(machine, "echo clean", name)
+        if got != "clean":
+            problems.append(f"{name}: keys went to the shell beneath (a command after it gave {got!r})")
+            machine.key("ctrl-c")
+
+    # A second window, with its own terminal; which shell a line reaches is told by its tty.
+    ended = ends_by_itself(bed, 30)
+    before = set(sessions(machine))
+    machine.key("alt-shift-n")
+    time.sleep(2)
+    machine.key("alt-shift-t")
+    bed.expect("a second window has a terminal", lambda: len(sessions(machine)) == len(before) + 1, timeout=45)
+    time.sleep(3)
+    mine = ran(machine, "tty", "window")
+    extra[0] = 1
+    ended()
+    time.sleep(1)
+    got = ran(machine, "tty", "window")
+    if not mine.startswith("/dev/") or got != mine:
+        problems.append(f"second window: typed on {mine!r}, ran on {got!r}")
+    machine.key("alt-w")
+    bed.expect("the second window's pane closes", lambda: len(sessions(machine)) == 1, timeout=30)
+    extra[0] = 0
+    time.sleep(1)
+    machine.key("alt-w")  # the empty window it leaves
+    time.sleep(2)
+    bed.check("a pane ending by itself takes no keys from the launcher, the board or another window", not problems, "; ".join(problems))
+
+
+def run(bed):
+    machine, problems = bed.machine, []
+    launch(bed)
+    got_it, = machine.find("Got it")
+    machine.click(*got_it)
+    bed.expect("the search box is up with no tab", lambda: machine.find("Ask Claude Code")[0], timeout=20)
+    machine.key("alt-shift-t")
+    bed.expect("a terminal is open", lambda: len(sessions(machine)) == 1 and machine.find("admin@")[0], timeout=45)
+    time.sleep(2)
+
+    keys_stay(bed)
+
+    # ---- typed straight after ⌘W
+    lost = []
+    for n in range(1, TRIES + 1):
+        split(bed, 2)
+        press(machine, "alt-w")
+        ok, got = typed(bed, "after", f"after-{n}")
+        if not ok:
+            lost.append(f"try {n}: {got!r}")
+            machine.key("ctrl-c")
+        bed.expect("the closed pane's session ends", lambda: len(sessions(machine)) == 1, timeout=30)
+    bed.numbers["tries_with_keys_lost"] = len(lost)
+    bed.check(f"{TRIES} tries: everything typed after ⌘W reaches the pane that takes over", not lost, "; ".join(lost))
+
+    # ---- four presses, four panes
+    for count in range(2, 6):
+        split(bed, count)
+    for _ in range(4):
+        press(machine, "alt-w")
+        time.sleep(0.05)
+    ok, got = typed(bed, "four", "four")
+    time.sleep(3)
+    left = len(sessions(machine))
+    bed.numbers["panes_left_after_four_presses"] = left
+    bed.check("four quick presses close four panes", left == 1, f"{left} left")
+    bed.check("and what follows reaches the one left", ok, repr(got))
+
+    # ---- a held key closes one
+    split(bed, 2)
+    split(bed, 3)
+    screen = machine.screen()
+    screen.keyDown("alt")
+    screen.keyDown("w")
+    time.sleep(3)
+    screen.keyUp("w")
+    screen.keyUp("alt")
+    time.sleep(3)
+    bed.numbers["panes_closed_by_a_held_key"] = 3 - len(sessions(machine))
+    bed.check("⌘W held for 3 s closes one pane", len(sessions(machine)) == 2, f"{3 - len(sessions(machine))} closed")
+
+    # ---- a maximized pane: the one behind it is not on screen until the maximized one goes
+    split(bed, len(sessions(machine)) + 1)
+    count = len(sessions(machine))
+    machine.key("alt-shift-enter")
+    time.sleep(2)
+    press(machine, "alt-w")
+    ok, got = typed(bed, "max", "max")
+    bed.check("typed after a maximized pane closes, it reaches the pane that shows", ok, repr(got))
+    bed.expect("the maximized pane's session ends", lambda: len(sessions(machine)) == count - 1, timeout=30)
+
+    # ---- the last pane of a tab: the tab that shows next gets the keys
+    count = len(sessions(machine))
+    machine.key("alt-shift-t")
+    bed.expect("⌘⇧T opens a second tab", lambda: len(sessions(machine)) == count + 1, timeout=45)
+    time.sleep(2)
+    press(machine, "alt-w")
+    ok, got = typed(bed, "tab", "tab")
+    bed.check("typed after a tab's last pane closes, it reaches the tab that shows", ok, repr(got))
+    bed.expect("the closed tab's session ends", lambda: len(sessions(machine)) == count, timeout=30)
+
+    # ---- a close that asks still asks: a terminal another Mac controls
+    # A tab of its own: in a split the card's text is cut short.
+    before = set(sessions(machine))
+    machine.key("alt-shift-t")
+    other, = bed.expect("⌘⇧T opens a terminal for it", lambda: set(sessions(machine)) - before, timeout=45)
+    time.sleep(2)
+    count = len(sessions(machine))
+    machine.ssh(f"{GUEST_ZMX} set {other} varnick-control=55555555-5555-4555-8555-555555555555")
+    machine.ssh(f"pkill -P $(pgrep -x Varnick) -f 'attach.*{other}'", check=False)
+    bed.expect("the pane says another Mac controls it", lambda: machine.find("Last controlled on")[0], timeout=30)
+    press(machine, "alt-w")
+    bed.expect("⌘W asks before ending it", lambda: machine.find("End this session?")[0], timeout=20)
+    time.sleep(2)
+    bed.check("and ends nothing meanwhile", len(sessions(machine)) == count, f"{len(sessions(machine))} of {count}")
+    keep, = machine.find("Keep running")
+    machine.click(*keep)
+    bed.expect("kept, it stays", lambda: machine.find("Last controlled on")[0] and len(sessions(machine)) == count, timeout=20)
