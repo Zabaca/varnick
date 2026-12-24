@@ -2167,16 +2167,15 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         return model.surface(of: tab).window
     }
 
-    /// Something in this pane's window holds the keyboard that is not this pane, `closed` or nobody: a tab's name being typed, an address, a dialog.
-    /// The focus that follows a pane going, or a view being rebuilt, is nobody's wish and leaves that alone: taken from a tab's name it ends the
-    /// rename and puts the rest of the name into a shell.
-    func keyboardIsElsewhere(after closed: ClaudeSession? = nil) -> Bool {
+    /// A text field in this pane's window is being typed in: a tab's name, an address, a page's prompt. The focus that follows a pane going, or a
+    /// view being rebuilt, is nobody's wish and leaves it alone: taken from a tab's name it ends the rename and puts the rest of the name into a
+    /// shell. A field that goes with `closed` doesn't count.
+    func keyboardIsInAField(after closed: ClaudeSession? = nil) -> Bool {
         // The address bar is drawn outside its pane's view, and goes with the pane.
         if closed?.editingAddress == true { return false }
-        let closed = closed?.content
-        guard let window = content.window ?? frozenContainer?.window ?? closed?.window,
-              let holder = window.firstResponder as? NSView, holder !== frozenContainer else { return false }
-        return !holder.isDescendant(of: content) && !(closed.map { holder.isDescendant(of: $0) } ?? false)
+        let window = content.window ?? frozenContainer?.window ?? closed?.content.window
+        guard let field = window?.firstResponder as? NSTextView, field.isFieldEditor else { return false }
+        return !(closed.map { field.isDescendant(of: $0.content) } ?? false)
     }
 
     /// `focus` for a pane taking over from `closed` while keys are on their way, and only where the keyboard is `closed`'s to hand on: its window is
@@ -2310,7 +2309,7 @@ struct TerminalHost: NSViewRepresentable {
         // After the update: start() can wait on zmx, and nothing may spin the run loop or publish
         // from inside a view update. Before the focus below, so the pane starts first.
         DispatchQueue.main.async { session.start() }
-        if focused { DispatchQueue.main.async { if !rebuilt || !session.keyboardIsElsewhere() { session.focus() } } }
+        if focused { DispatchQueue.main.async { if !rebuilt || !session.keyboardIsInAField() { session.focus() } } }
         return container
     }
 

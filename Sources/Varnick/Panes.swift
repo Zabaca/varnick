@@ -615,7 +615,7 @@ final class ClaudeTab: ObservableObject {
         if focused === session, let next = next ?? sessions.first {
             // Now as well as a turn later: a key typed straight after the close must not find the closed pane still holding the keyboard.
             if focusing {
-                if !next.keyboardIsElsewhere(after: session) { focus(next) } else { select(next) }
+                if !next.keyboardIsInAField(after: session) { focus(next) } else { select(next) }
                 next.takeKeyboard(from: session.content, in: session.content.window)
             } else {
                 focused = next

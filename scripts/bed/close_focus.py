@@ -223,6 +223,32 @@ def run(bed):
     bed.check("typed after a tab's last pane closes, it reaches the tab that shows", ok, repr(got))
     bed.expect("the closed tab's session ends", lambda: len(sessions(machine)) == count, timeout=30)
 
+    # ---- a tab that ends while its own name is being typed: the field goes with it, so the tab that shows gets the keys
+    machine.key("alt-shift-t")
+    bed.expect("⌘⇧T opens a tab to name", lambda: len(sessions(machine)) == count + 1, timeout=45)
+    time.sleep(2)
+    machine.key("alt-shift-r")
+    time.sleep(1)
+    machine.type("ab")
+    press(machine, "alt-w")
+    bed.expect("the named tab's session ends", lambda: len(sessions(machine)) == count, timeout=30)
+    time.sleep(2)
+    ok, got = typed(bed, "named", "named")
+    bed.check("after a tab closes during its own rename, typing reaches the tab that shows", ok, repr(got))
+
+    # ---- and when that tab's shell exits by itself
+    machine.key("alt-shift-t")
+    bed.expect("⌘⇧T opens a tab to name", lambda: len(sessions(machine)) == count + 1, timeout=45)
+    time.sleep(2)
+    machine.type("sleep 8; exit\n")
+    machine.key("alt-shift-r")
+    time.sleep(1)
+    machine.type("ab")
+    bed.expect("the named tab ends by itself", lambda: len(sessions(machine)) == count, timeout=40)
+    time.sleep(2)
+    ok, got = typed(bed, "gone", "gone")
+    bed.check("after a tab exits during its own rename, typing reaches the tab that shows", ok, repr(got))
+
     # ---- a close that asks still asks: a terminal another Mac controls
     # A tab of its own: in a split the card's text is cut short.
     before = set(sessions(machine))
@@ -240,3 +266,21 @@ def run(bed):
     keep, = machine.find("Keep running")
     machine.click(*keep)
     bed.expect("kept, it stays", lambda: machine.find("Last controlled on")[0] and len(sessions(machine)) == count, timeout=20)
+
+    # ---- a pane showing a card holds the keyboard in the card's screen: ending it hands the keys to the pane beside it
+    count = len(sessions(machine))
+    machine.key("alt-shift-t")
+    bed.expect("⌘⇧T opens a tab to split", lambda: len(sessions(machine)) == count + 1, timeout=45)
+    time.sleep(2)
+    other = split(bed, count + 2)
+    machine.ssh(f"{GUEST_ZMX} set {other} varnick-control=55555555-5555-4555-8555-555555555555")
+    machine.ssh(f"pkill -P $(pgrep -x Varnick) -f 'attach.*{other}'", check=False)
+    bed.expect("the split's pane says another Mac controls it", lambda: machine.find("controlled on")[0], timeout=30)
+    time.sleep(2)
+    press(machine, "alt-w")
+    end, = bed.expect("⌘W asks in the split", lambda: (f := machine.find("End session"))[0] and f, timeout=20)
+    machine.click(*end)
+    bed.expect("the card's pane ends", lambda: len(sessions(machine)) == count + 1, timeout=30)
+    time.sleep(2)
+    ok, got = typed(bed, "card", "card")
+    bed.check("after a pane showing a card is ended, typing reaches the pane beside it", ok, repr(got))
