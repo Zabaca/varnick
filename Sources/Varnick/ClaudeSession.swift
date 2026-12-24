@@ -294,6 +294,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private var reattachAttempts = 0
     private var reattachNotBefore = Date.distantPast
     private var attachedAt: Date?
+    /// This Mac's session was found running and attached to, as after a Varnick restart: claude was started by an earlier run of the app, so how long
+    /// ago `startedAt` is says nothing of its age.
+    private(set) var attachedToRunning = false
     private static let reattachDelays: [TimeInterval] = [5, 10, 20, 60]
     /// Closed with ⌘W or ×: a zmx pane then reports a normal exit, not a failed start. The exit handler also
     /// reads it to tell the user's close from a card's check finding the session gone.
@@ -748,7 +751,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
                 self.onKept()
             }
             // A session that runs is attached to, never started: it could end before the attach.
-            if status.running { return self.attachToLocalSession() }
+            if status.running {
+                self.attachedToRunning = true
+                return self.attachToLocalSession()
+            }
             launch()
         }
     }
@@ -766,6 +772,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// `restarting`: claude ended in this running pane and starts again on the pane's conversation (`restart`), whether or not the
     /// pane resumed it to begin with.
     private func launchClaude(restarting: Bool = false) {
+        attachedToRunning = false
         let skipsPermissions = record.skipPermissions ?? Settings.shared.skipPermissions
         if record.skippedAtStart != skipsPermissions {
             record.skippedAtStart = skipsPermissions
@@ -1597,8 +1604,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         guard written.map({ $0 < launchedAt }) ?? true else { return false }
         return !ClaudeTrust.hooksOff(in: record.directory)
     }
-    /// This pane's claude was started to resume, not attached to where it was already running (a Varnick restart).
-    var startedByResuming: Bool { resuming && attachedAt == nil }
+    /// This pane's claude was started to resume, here or by its host, not found already running and attached to (`attachedToRunning`).
+    var startedByResuming: Bool { resuming && !attachedToRunning }
 
     /// Restart works on a Claude pane in control of its session with its client attached: one that runs on this Mac, or one of a peer's
     /// tab, which its host restarts (`restartOnHost`). A pane showing a card (another machine in control, or the link lost), a restored

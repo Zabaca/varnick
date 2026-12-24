@@ -65,20 +65,32 @@ public enum ClaudeTrust {
         return false
     }
 
-    /// Whether settings switch hooks off (`disableAllHooks`) for a session in `folder`, so that nothing Varnick learns from a hook arrives: what the first of
-    /// these files to set the key says, in the order Claude Code ranks them: the machine's policy, the project's local file, its shared one, the user's.
-    public static func hooksOff(in folder: String, user: URL? = nil, managed: URL? = nil) -> Bool {
-        let project = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(".claude", isDirectory: true)
-        let policy = managed ?? URL(fileURLWithPath: ChannelPolicy.directory, isDirectory: true).appendingPathComponent(ChannelPolicy.mainFileName)
-        let ranked = [policy, project.appendingPathComponent("settings.local.json"), project.appendingPathComponent("settings.json"), user ?? userSettingsFile]
-        return ranked.lazy.compactMap { setFlag("disableAllHooks", in: $0) }.first ?? false
+    /// Whether settings keep Varnick's hooks from running for a session in `folder`, so that nothing it learns from one arrives. As Claude Code 2.1.358 was
+    /// seen to decide: the machine's policy (its file and drop-ins, a later one winning) by `allowManagedHooksOnly` or `disableAllHooks`; else
+    /// `settings.local.json`, the repo root's before the folder's; and with neither saying, a true in the folder's `settings.json` or in the user's. A false
+    /// in those two takes nothing back.
+    public static func hooksOff(in folder: String, user: URL? = nil, policy: String = ChannelPolicy.directory) -> Bool {
+        let machine = ChannelPolicy.fileList(in: policy).compactMap(hookSettings)
+        if machine.compactMap(\.allowManagedHooksOnly).last == true { return true }
+        if let set = machine.compactMap(\.disableAllHooks).last { return set }
+        func project(_ base: String, _ name: String) -> HookSettings? { hookSettings(URL(fileURLWithPath: base, isDirectory: true).appendingPathComponent(".claude/\(name)")) }
+        let local = "settings.local.json"
+        if let set = project(Project.root(of: folder), local)?.disableAllHooks ?? project(folder, local)?.disableAllHooks { return set }
+        return project(folder, "settings.json")?.disableAllHooks == true || hookSettings(user ?? userSettingsFile)?.disableAllHooks == true
     }
 
-    /// The key's value as a flag at the top of a JSON file, nil when the file can't be read, isn't an object or doesn't set it.
-    private static func setFlag(_ key: String, in file: URL) -> Bool? {
-        guard let data = try? Data(contentsOf: file),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return root[key] as? Bool
+    private struct HookSettings: Decodable {
+        var disableAllHooks: Bool?
+        var allowManagedHooksOnly: Bool?
+    }
+
+    /// What a settings file says about hooks; nil when it says nothing that counts: not there, not JSON, or one of the two keys not a boolean, which Claude
+    /// Code rejects the file for. Read on the main thread, so only a regular file of at most a megabyte: a pipe or a huge one would hold the app.
+    private static func hookSettings(_ file: URL) -> HookSettings? {
+        let file = file.resolvingSymlinksInPath()
+        guard let found = try? FileManager.default.attributesOfItem(atPath: file.path), found[.type] as? FileAttributeType == .typeRegular,
+              let size = (found[.size] as? NSNumber)?.intValue, size <= 1 << 20, let data = try? Data(contentsOf: file) else { return nil }
+        return try? JSONDecoder().decode(HookSettings.self, from: data)
     }
 
     /// The key's value as a flag at the top of a JSON file: false when the key is missing or not true, nil when the file can't be read or isn't an object.
