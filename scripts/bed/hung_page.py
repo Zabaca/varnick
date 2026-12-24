@@ -1,6 +1,7 @@
 """A page stuck in its own script, and the two things a user does about it: a new address and Reload. Served to the pane from the machine
 itself. A page that answers is left as it is by both, also one that is still loading, shows a dialog, or has a window that does; so is one whose
-process has died, which is loaded again without the wait. Also a custom app's page, and a page loaded again in a tab that isn't on screen.
+process has died, which is loaded again without the wait. Also a custom app's page, and a page loaded again in a tab that isn't on screen. What was
+asked for last is where the pane goes, and Reload after an address that became a download is of the page showing.
 
 Not covered, since the machine can't do them: a passkey sheet, a call, and the Mac sleeping and waking.
 
@@ -32,6 +33,7 @@ POPUP = ("<title>popup page</title><body><h1>POPUP PAGE</h1>"
          "<button style='font-size:40px' onclick='alert(\"FROM THE POPUP\")'>ask</button>"
          "<p><button style='font-size:40px' onclick='for(;;){}'>hang now</button>"
          "<script>onkeydown = e => document.querySelector('h1').textContent = 'PRESSED ' + e.key.toUpperCase().repeat(3)</script></body>")
+LATER = "<title>later page</title><body><h1>LATER PAGE</h1></body>"
 APP = """import { appendFileSync } from "node:fs"
 Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch(request) {
   appendFileSync(`${process.env.HOME}/requests`, `app ${new URL(request.url).pathname}\\n`)
@@ -53,6 +55,9 @@ while (1) {
     my ($path) = $line =~ m{^GET /([\w.]+)};
     if (open my $log, '>>', "$ENV{HOME}/requests") { print $log ($path // ''), "\n" }
     sleep 60 if $path && ($path eq 'slow.html' || $path eq 'never.png');
+    sleep 6 if $path && $path eq 'later.html';
+    if ($path && $path eq 'redirect.html') { print $client "HTTP/1.1 302 Found\r\nLocation: /file.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; exit 0 }
+    if ($path && $path eq 'file.bin') { print $client "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbed"; exit 0 }
     my $body = '';
     if ($path && open my $file, '<', "$ENV{HOME}/$path") { local $/; $body = <$file> }
     print $client "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: ", length($body), "\r\nConnection: close\r\n\r\n", $body;
@@ -115,7 +120,7 @@ def run(bed):
     machine = bed.machine
     machine.ssh("mkdir -p .varnick/custom-apps/counter")
     for name, text in (("stuck.html", STUCK), ("good.html", GOOD), ("untouched.html", UNTOUCHED), ("hash.html", HASH), ("alert.html", ALERT),
-                       ("opener.html", OPENER), ("popup.html", POPUP), ("serve.pl", SERVER),
+                       ("opener.html", OPENER), ("popup.html", POPUP), ("later.html", LATER), ("serve.pl", SERVER),
                        (".varnick/custom-apps/counter/varnick.json", MANIFEST), (".varnick/custom-apps/counter/server.ts", APP)):
         machine.ssh(f"printf %s {shlex.quote(text)} > {name}")
     serve(machine, 8000)
@@ -175,6 +180,41 @@ def run(bed):
     machine.key("alt-r")
     asked_again(bed, "hash.html", before, "Reload of it asks for it again")
 
+    # ---- an address that turns out to be a download: Reload is of the page showing
+    go(machine, "good.html")
+    shows(bed, "GOOD PAGE", "a page is showing")
+    go(machine, "redirect.html")
+    bed.expect("another address becomes a download", lambda: "file" in machine.ssh("ls Downloads", check=False).stdout, timeout=30)
+    time.sleep(3)
+    before, saved = requests(machine, "good.html"), requests(machine, "file.bin")
+    machine.key("alt-r")
+    asked_again(bed, "good.html", before, "Reload after it reloads the page")
+    time.sleep(3)
+    bed.check("and saves nothing again", requests(machine, "file.bin") == saved, f"{saved} -> {requests(machine, 'file.bin')}")
+
+    # ---- a slow address, and Reload pressed twice
+    go(machine, "later.html")
+    time.sleep(1)
+    machine.key("alt-r")
+    time.sleep(1)
+    machine.key("alt-r")
+    shows(bed, "LATER PAGE", "Reload pressed twice on a slow address stays with that address", timeout=30)
+
+    # ---- an address, then the page's alert, then another address: the last one is where the pane goes
+    go(machine, "alert.html")
+    shows(bed, "ALERT PAGE", "a page that will ask, again")
+    time.sleep(2)
+    click(bed, "ask later")
+    go(machine, "untouched.html")
+    shows(bed, "FROM THE PAGE", "its alert opens while an address waits")
+    go(machine, "good.html")
+    time.sleep(3)
+    if machine.find("OK", label="page")[0]:
+        click(bed, "OK")
+    time.sleep(8)
+    found = machine.find("GOOD PAGE", "UNTOUCHED PAGE", label="page")
+    bed.check("the pane is on the address typed last", found[0] and not found[1], f"{found}")
+
     # ---- its own alert, opening while Reload waits for it
     go(machine, "alert.html")
     shows(bed, "ALERT PAGE", "a page that will ask")
@@ -197,7 +237,9 @@ def run(bed):
     click(bed, "ask")
     shows(bed, "FROM THE POPUP", "and asks")
     before = requests(machine, "opener.html")
-    click(bed, "OPENER PAGE")
+    # Below its button, clear of the download's notice over its title.
+    at, = bed.expect("the opener is beside it", lambda: (found := machine.find("open window", label="page"))[0] and found, timeout=30)
+    machine.click(at[0], at[1] + 150)
     time.sleep(1)
     machine.key("alt-r")
     time.sleep(10)
@@ -216,7 +258,8 @@ def run(bed):
     machine.type("q")
     shows(bed, "PRESSED QQQ", "and it takes a key")
     before = requests(machine, "opener.html")
-    click(bed, "OPENER PAGE")
+    at, = bed.expect("the opener is beside it again", lambda: (found := machine.find("open window", label="page"))[0] and found, timeout=30)
+    machine.click(at[0], at[1] + 150)
     time.sleep(1)
     machine.key("alt-r")
     asked_again(bed, "opener.html", before, "Reload of its opener, which ran in the same process, brings that back too", timeout=25)
