@@ -157,6 +157,7 @@ public enum AppMessage {
         let how = Self.taken(as: kind, page: page)
         switch delivery {
         case .working:
+            if !taken { return how + " It is working and the session's channel has not taken the message yet: it reads this at the end of a step, once the channel does." }
             return how + " It is working, so it reads this when its current step ends."
         case .waitingOnUser:
             return how + " It is waiting on the user, so it reads this after they answer."

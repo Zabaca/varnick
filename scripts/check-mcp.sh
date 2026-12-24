@@ -582,9 +582,9 @@ def channel_check(what, make_command, panes_under):
 # A client that stops reading while its standard input stays open (Claude Code's end of the connection gone under the server): the server ends with status 0,
 # and a channel server leaves what it couldn't push in the queue and takes its mark away. Run with SIGPIPE at its default and, only once that passes, ignored as
 # Claude Code's children get it, where a failure is an abort that leaves a crash report on this Mac.
-def reader_gone(what, make_command, panes_under, mode):
+def reader_gone(what, make_command, panes_under, mode, arriving=False):
     for ignored in (False, True):
-        how = "%s %s with SIGPIPE %s" % (what, mode, "ignored" if ignored else "at its default")
+        how = "%s %s%s with SIGPIPE %s" % (what, mode, ", messages arriving after the start," if arriving else "", "ignored" if ignored else "at its default")
         home = tempfile.mkdtemp(prefix="check-gone-")
         server = None
         try:
@@ -606,11 +606,16 @@ def reader_gone(what, make_command, panes_under, mode):
             server.stdout.close()
             if mode == "--channel":
                 os.makedirs(queue, mode=0o700, exist_ok=True)
+                # Arriving after the start, the push that fails is the pusher thread's, with the main thread waiting on standard input.
+                if arriving:
+                    send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+                    time.sleep(1)
                 for n in (1, 2):
                     with open(os.path.join(queue, ".%d.tmp" % n), "w") as handle:
                         json.dump({"from": "s1", "from_project": "croft", "text": "message %d" % n}, handle)
                     os.rename(os.path.join(queue, ".%d.tmp" % n), os.path.join(queue, "%016d-000001.json" % n))
-                send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+                if not arriving:
+                    send({"jsonrpc": "2.0", "method": "notifications/initialized"})
             else:
                 send({"jsonrpc": "2.0", "id": 2, "method": "ping"})
             try:
@@ -638,6 +643,7 @@ def mac_command(home):
 
 mac_panes = lambda home: os.path.join(home, "Library", "Application Support", "Varnick", "panes")
 reader_gone("Varnick", mac_command, mac_panes, "--channel")
+reader_gone("Varnick", mac_command, mac_panes, "--channel", arriving=True)
 reader_gone("Varnick", mac_command, mac_panes, "--mcp")
 
 channel_check("Varnick", mac_command, lambda home: os.path.join(home, "Library", "Application Support", "Varnick", "panes"))
@@ -960,6 +966,7 @@ finally:
 relay_panes = lambda home: os.path.join(home, "install", "state", "panes")
 channel_check("the relay", lambda home: [relay_in(home)], relay_panes)
 reader_gone("the relay", lambda home: [relay_in(home)], relay_panes, "--channel")
+reader_gone("the relay", lambda home: [relay_in(home)], relay_panes, "--channel", arriving=True)
 reader_gone("the relay", lambda home: [relay_in(home)], relay_panes, "--mcp")
 
 sys.exit(1 if bad else 0)

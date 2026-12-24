@@ -79,6 +79,9 @@ extension HeadlessPeerHost {
                 }
                 Thread.sleep(forTimeInterval: 0.1)
             }
+        } else if delivery == .working {
+            let deadline = Date().addingTimeInterval(SessionMessage.takeWait)
+            while Date() < deadline, MessageQueue.count(for: pane) > 0 { Thread.sleep(forTimeInterval: 0.1) }
         }
         let folder = config.folder(of: record)
         let receiverProject = SessionMessage.projectWord((Project.root(of: folder) as NSString).lastPathComponent)

@@ -13,6 +13,8 @@ public enum SessionMessage {
     public static let perMinute = 10
     /// How long a send to a waiting session waits to see its turn start.
     public static let turnWait: TimeInterval = 5
+    /// How long a send to a working session waits to see its channel server take the message, so the sender is told which it was.
+    public static let takeWait: TimeInterval = 2
 
     /// The plugin's name, and the marketplace Claude Code gives a plugin folder it loads with `--plugin-dir`.
     public static let pluginName = "varnick"
@@ -493,11 +495,13 @@ public enum SendRules {
     }
 
     /// The sender's answer, `label` being the receiver as the sender knows it ("s3 (croft)"). `started` is, for a waiting receiver, whether its turn started
-    /// within `SessionMessage.turnWait`; `taken` whether the channel server took the message from the queue.
+    /// within `SessionMessage.turnWait`; `taken` whether the channel server took the message from the queue, waited for up to `takeWait` when it is working.
     public static func answer(_ delivery: Delivery, label: String, started: Bool, taken: Bool) -> String {
         switch delivery {
         case .working:
-            return "Sent to \(label). It is working, so it reads this when its current step ends."
+            // A host on an older build answers before its channel server could have looked, so "not taken" says no more than that.
+            if !taken { return "Queued for \(label). It is working and its channel has not taken the message yet: it reads this at the end of a step, once the channel does." }
+            return "Handed to \(label)'s session. It is working, so it reads this when its current step ends."
         case .waitingOnUser:
             return "Sent to \(label). It is waiting on the user (a dialog or a question), so it reads this after they answer."
         case .waiting, .unknown:

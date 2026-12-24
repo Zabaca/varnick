@@ -90,7 +90,8 @@ public enum ChannelServer {
         for (file, message) in MessageQueue.pending(for: pane) {
             guard write(notification(for: message)) else {
                 MessageQueue.removeMark(for: pane)
-                exit(0)
+                // Not `exit`: on Linux that waits for the lock on standard input that the main thread's `readLine` holds, and never ends.
+                _exit(0)
             }
             try? FileManager.default.removeItem(at: file)
         }
