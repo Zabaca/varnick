@@ -12,6 +12,9 @@ public enum Zmx {
     /// `origin`, and the live source for `hostEnd`: closing the session on that Mac ends it, and closing
     /// it on any other Mac that has control only releases it. A session this Mac started for itself has none.
     private static let originKey = "varnick-origin"
+    /// The pane's saved record (`labelValue`), on a session the saved tabs don't have because they couldn't be written: the daemon keeps it in
+    /// memory, so a launch can give the session its tab back with nothing on disk. Removed once the saved tabs have the pane.
+    private static let unsavedKey = "varnick-record"
 
     /// The copy `make build` puts next to Varnick's binary. Never one from PATH: a release that
     /// changes zmx's protocol would end every running session.
@@ -210,38 +213,89 @@ public enum Zmx {
     }
 
     /// Kills Varnick's sessions that no pane in `keep` points to, except those a paired peer is in
-    /// control of (`peers`: their ids). A peer may be typing into one whose pane here was closed,
+    /// control of (`peers`: their ids) and those the saved tabs are too old to know (`savedAt`, when the file this launch read was
+    /// written; nil when there was none). A peer may be typing into one whose pane here was closed,
     /// and only it or the host's own confirmed close ends it. Then ends what ended panes left running (`endLeftovers`). Off the
     /// main thread.
-    public static func sweep(keeping keep: Set<UUID>, sparing peers: Set<String>) {
+    public static func sweep(keeping keep: Set<UUID>, sparing peers: Set<String>, savedAt: Date?) {
         Task.detached(priority: .utility) {
             // The short listing is names only: the long one prints each command, and a Claude
             // pane's carries a system prompt spanning lines.
-            guard let listing = run(["ls", "--short"]) else { return }
-            let labelled = listing.split(separator: "\n").map(String.init)
+            guard let names = run(["ls", "--short"]) else { return }
+            let started = Dictionary((listing() ?? []).compactMap { session in
+                session["created"].flatMap(TimeInterval.init).map { (session.name, Date(timeIntervalSince1970: $0)) }
+            }, uniquingKeysWith: { first, _ in first })
+            let labelled = names.split(separator: "\n").map(String.init)
                 .filter { paneID($0) != nil }
-                .map { (name: $0, labels: run(["get", $0]) ?? "") }
-            for name in sessionsToKill(among: labelled, keeping: keep, sparing: peers) { endPane(name) }
+                .map { (name: $0, labels: run(["get", $0]) ?? "", created: started[$0]) }
+            for name in sessionsToKill(among: labelled, keeping: keep, sparing: peers, savedAt: savedAt) { endPane(name) }
             // Once per launch, whether or not a zmx session was ended: what panes ended earlier left running.
             endLeftovers()
         }
     }
 
-    /// The listed sessions to kill: named for a pane, labelled as Varnick's, not in `keep`, and not
-    /// controlled by a peer in `peers`.
-    static func sessionsToKill(among sessions: [(name: String, labels: String)], keeping keep: Set<UUID>,
-                               sparing peers: Set<String>) -> [String] {
-        sessions.filter { session in
+    /// The listed sessions to kill: named for a pane, labelled as Varnick's, not in `keep`, not
+    /// controlled by a peer in `peers`, and started before the saved tabs were written (`savedAt`). One started since, or whose start or
+    /// whose file's time is unknown, may be a pane the file never got (a full disk, a crash before the write), so its not being there says
+    /// nothing. zmx gives a start in whole seconds: one started in the second of the write counts as since.
+    public static func sessionsToKill(among sessions: [(name: String, labels: String, created: Date?)], keeping keep: Set<UUID>,
+                                      sparing peers: Set<String>, savedAt: Date?) -> [String] {
+        guard let savedAt else { return [] }
+        return sessions.filter { session in
             guard let id = paneID(session.name), !keep.contains(id) else { return false }
+            guard let created = session.created, created.timeIntervalSince1970 < savedAt.timeIntervalSince1970.rounded(.down) else { return false }
             if let controller = control(in: session.labels), peers.contains(where: { sameID($0, controller) }) { return false }
             return isVarnick(session.labels)
         }.map(\.name)
+    }
+
+    /// The longest record a session takes. zmx 0.8.1 sets a longer line of labels without complaint and can then give none of them back
+    /// (seen past 4,063 characters), the one that says the session is Varnick's among them; this leaves room for the others.
+    public static let unsavedValueLimit = 3000
+
+    /// Writes the pane's record on its session and reads it back, or takes it off with nil. False, leaving no record, when it is too long,
+    /// zmx has no such session (a pane whose program has not started) or what comes back isn't what was written. Blocks on zmx.
+    @discardableResult
+    public static func setUnsavedRecord(_ id: UUID, _ record: Data?) -> Bool {
+        let name = sessionName(id), encoded = record.map(labelValue) ?? ""
+        guard encoded.count <= unsavedValueLimit, run(["set", name, "\(unsavedKey)=\(encoded)"], timeout: 2) != nil else { return false }
+        if encoded.isEmpty || run(["get", name], timeout: 2).flatMap({ value(of: unsavedKey, in: $0) }) == encoded { return true }
+        _ = run(["set", name, "\(unsavedKey)="], timeout: 2)
+        return false
+    }
+
+    /// The records written on running sessions of Varnick's whose pane is not in `known`. Blocks on zmx, so only at launch.
+    public static func unsavedRecords(except known: Set<UUID>) -> [(id: UUID, record: Data)] {
+        guard let names = run(["ls", "--short"], timeout: 2) else { return [] }
+        return names.split(separator: "\n").map(String.init).compactMap { name in
+            guard let id = paneID(name), !known.contains(id), let labels = run(["get", name], timeout: 2), isVarnick(labels),
+                  let record = value(of: unsavedKey, in: labels).flatMap(labelData) else { return nil }
+            return (id, record)
+        }
+    }
+
+    /// Bytes as a label value: zmx takes only letters, digits, `-`, `_` and `.`, so base64 for URLs with no padding.
+    public static func labelValue(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    /// The bytes of `labelValue`; nil for a value that isn't one.
+    public static func labelData(_ value: String) -> Data? {
+        let plain = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        return Data(base64Encoded: plain + String(repeating: "=", count: (4 - plain.count % 4) % 4))
     }
 
     /// The names of every session zmx lists. Nil when zmx couldn't be asked (or didn't answer within `timeout`, when one is given), which
     /// is no evidence that none runs: only a listing that came back may say a session is gone.
     public static func listedSessions(timeout: TimeInterval? = nil) -> Set<String>? {
         run(["ls", "--short"], timeout: timeout).map { Set($0.split(separator: "\n").map(String.init)) }
+    }
+
+    /// The names from the long listing, which also has a session whose daemon missed zmx's probe (the short one leaves it out). Nil when
+    /// zmx couldn't be asked.
+    public static func namedSessions(timeout: TimeInterval? = nil) -> Set<String>? {
+        listing(timeout: timeout).map { Set($0.map(\.name)) }
     }
 
     /// Whether `name` is a pane's session name, the only kind a peer may name.
