@@ -8,11 +8,14 @@ Not covered, since the machine can't do them: a passkey sheet, a call, and the M
     uv run scripts/bed/scenario.py hung_page
 """
 
+import re
 import shlex
 import time
 
 from bed import wait_for
 from first_run import launch
+from smoke import sessions
+from standin import install
 
 SITE = "http://127.0.0.1:8000"
 STUCK = ("<title>stuck page</title><body><h1>STUCK PAGE LOADED</h1>"
@@ -42,6 +45,31 @@ HASHED = ("<title>hashed page</title><body style='padding-top:150px'><h1></h1><b
           "<script>function say(){ document.querySelector('h1').textContent = 'AT ' + location.hash.slice(1).toUpperCase().repeat(3) }"
           " say(); onhashchange = say</script></body>")
 LINKS = "<title>links page</title><body><h1>LINKS PAGE</h1><a style='font-size:48px' href='later.html'>follow me</a></body>"
+# Pages that go somewhere by themselves, on a timer: every 2 s, every 1.5 s, and once, 8 s in.
+REFRESH = "<title>refresh page</title><meta http-equiv=refresh content=2><body><h1>REFRESH PAGE</h1></body>"
+SETS = "<title>sets page</title><body><h1>SETS PAGE</h1><script>setInterval(function(){ location.href = 'sets.html' }, 1500)</script></body>"
+ONCE = "<title>once page</title><meta http-equiv=refresh content='8;url=good.html'><body><h1>ONCE PAGE</h1></body>"
+# Says whether it counts as clicked, and keeps trying to open a window, which a page nobody clicked may not.
+CLICKED = ("<title>clicked page</title><body style='padding-top:150px'><h1></h1><h1></h1><script>var came = 0; setInterval(function(){"
+           " var w = window.open('good.html', '_blank', 'width=200,height=200'); if (w) { came++; w.close() }"
+           " var h = document.querySelectorAll('h1'); h[0].textContent = navigator.userActivation.hasBeenActive ? 'TOUCHEDNOW' : 'CLEANCLEAN';"
+           " h[1].textContent = came ? 'POPUPCAME' : 'BLOCKED' }, 700)</script></body>")
+# A session's own CDP client taking the page's downloads, as Playwright does.
+CLIENT = """const port = process.argv[2]
+const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()
+const ws = new WebSocket(webSocketDebuggerUrl)
+ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "Browser.setDownloadBehavior", params: { behavior: "allow", downloadPath: "/Users/admin/cdp", eventsEnabled: true } }))
+ws.onmessage = m => console.log(m.data)
+setTimeout(() => process.exit(0), 600000)
+"""
+# Asks before it is left, once clicked, as a page with something unsaved does.
+LEAVE = ("<title>leave page</title><body style='padding-top:150px'><h1>LEAVE PAGE</h1><button style='font-size:48px' onclick='this.textContent = \"clicked\"'>click first</button>"
+         "<script>onbeforeunload = e => { e.preventDefault(); return 'sure' }</script></body>")
+CONFIRM = ("<title>confirm page</title><body style='padding-top:150px'><h1>CONFIRM PAGE</h1><button style='font-size:48px' onclick='setTimeout(function(){"
+           " document.querySelector(\"h1\").textContent = confirm(\"SURE OF IT\") ? \"SAIDYES\" : \"SAIDNO\" }, 100)'>ask me</button></body>")
+# Gets stuck by itself a while after its button, long enough to type an address in.
+SOON = ("<title>soon stuck page</title><body style='padding-top:150px'><h1>SOON STUCK PAGE</h1>"
+        "<button style='font-size:48px' onclick='setTimeout(function(){ for(;;){} }, 10000)'>hang soon</button></body>")
 APP = """import { appendFileSync } from "node:fs"
 Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch(request) {
   appendFileSync(`${process.env.HOME}/requests`, `app ${new URL(request.url).pathname}\\n`)
@@ -66,6 +94,7 @@ while (1) {
     sleep 60 if $path && ($path eq 'slow.html' || $path eq 'never.png');
     sleep 6 if $path && $path eq 'later.html';
     if ($path && $path eq 'redirect.html') { print $client "HTTP/1.1 302 Found\r\nLocation: /file.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; exit 0 }
+    if ($path && $path eq 'big.bin') { $client->autoflush(1); print $client "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment\r\nContent-Length: 4099\r\nConnection: close\r\n\r\n", "x" x 4096; sleep 20; print $client "bed"; exit 0 }
     if ($path && $path eq 'file.bin') { print $client "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbed"; exit 0 }
     my $body = '';
     if ($path && open my $file, '<', "$ENV{HOME}/$path") { local $/; $body = <$file> }
@@ -125,6 +154,120 @@ def click(bed, what):
     bed.machine.click(*at)
 
 
+def typed_over_a_moving_page(bed, page, title, what):
+    """A page going somewhere by itself doesn't beat an address typed over it."""
+    go(bed.machine, page)
+    shows(bed, title, what)
+    time.sleep(3)
+    go(bed.machine, "later.html")
+    shows(bed, "LATER PAGE", f"an address typed over {what} arrives", timeout=25)
+
+
+def untouched(bed, name):
+    machine = bed.machine
+    time.sleep(3)
+    found = machine.find("CLEANCLEAN", "TOUCHEDNOW", "BLOCKED", "POPUPCAME", label="page")
+    bed.check(name, found[0] and not found[1] and found[2] and not found[3], f"{found}")
+
+
+def asked_without_a_click(bed):
+    """What Varnick asks a page by itself isn't the user's click."""
+    machine = bed.machine
+    # From another origin first: a click of this scenario's earlier on this one would carry over.
+    go(machine, "good.html", site="http://localhost:8000")
+    shows(bed, "GOOD PAGE", "a page of another origin")
+    go(machine, "clicked.html")
+    shows(bed, "BLOCKED", "a page that keeps trying to open a window")
+    untouched(bed, "unclicked, it counts as untouched and opens none")
+    go(machine, "slow.html")
+    untouched(bed, "while a typed address loads over it, still")
+    machine.key("alt-r")
+    untouched(bed, "and after Reload pressed meanwhile")
+    go(machine, "clicked.html")
+    shows(bed, "BLOCKED", "it again, by a typed address")
+    untouched(bed, "a page a typed address brought is untouched")
+    machine.key("alt-r")
+    shows(bed, "BLOCKED", "it again, by Reload")
+    untouched(bed, "and so is one Reload brought")
+
+
+def dialogs_of_an_asked_page(bed):
+    """A page that has been asked keeps its dialogs for the user, and one that asks before it is left doesn't hold the address up."""
+    machine = bed.machine
+    go(machine, "confirm.html")
+    shows(bed, "CONFIRM PAGE", "a page that confirms, in a pane that has been asked")
+    time.sleep(2)
+    click(bed, "ask me")
+    shows(bed, "SURE OF IT", "its question waits for the user")
+    time.sleep(5)
+    bed.check("and is still waiting", machine.find("SURE OF IT", label="page")[0])
+    machine.key("enter")
+    shows(bed, "SAIDYES", "and OK is the answer it gets")
+    go(machine, "leave.html")
+    shows(bed, "LEAVE PAGE", "a page that asks before it is left")
+    time.sleep(2)
+    click(bed, "click first")
+    go(machine, "good.html")
+    shows(bed, "GOOD PAGE", "an address typed over it arrives", timeout=25)
+
+
+def download_a_session_takes(bed):
+    """A download that a session's CDP client takes is told of in the pane once or twice. The first of those forgets the address, which Reload
+    must not ask again; a later one doesn't, or it would drop an address typed since."""
+    machine = bed.machine
+    before = set(sessions(machine))
+    machine.key("alt-n")
+    time.sleep(2)
+    machine.type(f'tool 1 pane_open {{"kind":"page","url":"{SITE}/frames.html"}}\n')
+    bed.expect("a session", lambda: set(sessions(machine)) - before, timeout=45)
+    shows(bed, "FRAMES PAGE", "and the page it opens", timeout=60)
+    opened = machine.ssh("cat standin/tool.log", check=False).stdout
+    pane = (re.findall(r"\bs[0-9a-f]{4,}\b|\bs\d+\b", opened) or [""])[-1]
+    machine.click(300, 700)
+    time.sleep(1)
+    machine.type(f'tool 1 pane_read {{"id":"{pane}"}}\n')
+
+    def served():
+        reply = machine.ssh("tail -1 standin/tool.log", check=False).stdout.replace(":8000", "")
+        return (re.findall(r"(?:127\.0\.0\.1|localhost):(\d+)", reply) or [""])[0]
+
+    wait_for("the CDP endpoint", served, 60)
+    machine.ssh("mkdir -p cdp; cat > client.js", input=CLIENT)
+    machine.ssh(f"nohup /Applications/Varnick.app/Contents/Helpers/bun client.js {served()} > client.log 2>&1 </dev/null &")
+    time.sleep(4)
+    click(bed, "FRAMES PAGE")
+    for turn in (1, 2, 3):
+        saved = requests(machine, "file.bin")
+        go(machine, "file.bin")
+        asked_again(bed, "file.bin", saved, f"a quick download the client takes ({turn})")
+        time.sleep(5)
+        again, own = requests(machine, "file.bin"), requests(machine, "frames.html")
+        machine.key("alt-r")
+        asked_again(bed, "frames.html", own, f"Reload after it is of the page showing ({turn})")
+        time.sleep(3)
+        bed.check(f"and doesn't fetch the file again ({turn})", requests(machine, "file.bin") == again)
+    bed.check("the client has the files", "" != machine.ssh("ls cdp", check=False).stdout.strip())
+    # A stuck page is opened again at the address still on its way: Reload alone would ask for that one however much was forgotten.
+    go(machine, "soon.html")
+    shows(bed, "SOON STUCK PAGE", "a page that will get stuck")
+    time.sleep(2)
+    click(bed, "hang soon")
+    saved = requests(machine, "big.bin")
+    go(machine, "big.bin")
+    asked_again(bed, "big.bin", saved, "a long download the client takes")
+    shows(bed, "Downloading big", "which the pane says is under way")
+    before = requests(machine, "slow.html")
+    go(machine, "slow.html")
+    asked_again(bed, "slow.html", before, "an address typed while it comes")
+    shows(bed, "Saved big", "the download ends after it", timeout=40)
+    bed.check("the page got stuck meanwhile", busy(machine))
+    before, again = requests(machine, "slow.html"), restarts(machine)
+    machine.key("alt-r")
+    asked_again(bed, "slow.html", before, "the download's end leaves the address typed since: the stuck page is opened again at it")
+    bed.check("having been closed for not answering", restarts(machine) > again)
+    machine.ssh("pkill -f client.js", check=False)
+
+
 def reload_after_download(bed):
     """A download is no page to reload, also over a page that is never idle."""
     machine = bed.machine
@@ -180,9 +323,12 @@ def run(bed):
     for name, text in (("stuck.html", STUCK), ("good.html", GOOD), ("untouched.html", UNTOUCHED), ("hash.html", HASH), ("alert.html", ALERT),
                        ("opener.html", OPENER), ("popup.html", POPUP), ("later.html", LATER), ("serve.pl", SERVER),
                        ("frames.html", FRAMES), ("hashed.html", HASHED), ("links.html", LINKS),
+                       ("refresh.html", REFRESH), ("sets.html", SETS), ("once.html", ONCE), ("clicked.html", CLICKED),
+                       ("leave.html", LEAVE), ("confirm.html", CONFIRM), ("soon.html", SOON),
                        (".varnick/custom-apps/counter/varnick.json", MANIFEST), (".varnick/custom-apps/counter/server.ts", APP)):
         machine.ssh(f"printf %s {shlex.quote(text)} > {name}")
     serve(machine, 8000)
+    install(machine)
     # An app's server is run by the user's own Bun; the machine has only the one inside the app.
     machine.ssh("mkdir -p bin && ln -sf /Applications/Varnick.app/Contents/Helpers/bun bin/bun && echo 'export PATH=$HOME/bin:$PATH' >> .zprofile")
 
@@ -408,6 +554,13 @@ def run(bed):
     reload_after_download(bed)
     reload_after_link(bed)
     hash_of_a_stuck_page(bed)
+    for page, title, what in (("refresh.html", "REFRESH PAGE", "a page that refreshes every 2 s"),
+                              ("sets.html", "SETS PAGE", "a page that sets its own address every 1.5 s"),
+                              ("once.html", "ONCE PAGE", "a page that refreshes once while the address loads")):
+        typed_over_a_moving_page(bed, page, title, what)
+    asked_without_a_click(bed)
+    dialogs_of_an_asked_page(bed)
+    download_a_session_takes(bed)
 
     crashes = machine.ssh("ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -iE '^(Varnick|Zebkit)' || true").stdout.split()
     bed.check("no crash report of Varnick's or its page helpers'", not crashes, f"{crashes}" if crashes else "")

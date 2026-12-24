@@ -520,7 +520,8 @@ struct Zebkit {
     let onNavigation: @convention(c) (View, NavigationFunc?, UnsafeMutableRawPointer?) -> Void
     let navigationRespond: @convention(c) (OpaquePointer, Int32, UnsafePointer<CChar>?, ErrorOut) -> Bool
     let automationCall: @convention(c) (View?, UnsafePointer<CChar>, UnsafePointer<CChar>?, AutomationFunc?, UnsafeMutableRawPointer?) -> Void
-    /// `zebkit_view_evaluate`: runs a script in the page's main frame; the result function may be nil.
+    /// `zebkit_view_evaluate`: runs a script in the page's main frame; the result function may be nil. It counts as the user's click (CDP's
+    /// `Runtime.evaluate` with `userGesture`): the page may then open windows, and replace an address still on its way.
     let evaluate: @convention(c) (View, UnsafePointer<CChar>, ResultFunc?, UnsafeMutableRawPointer?) -> Void
 
     init(framework: URL) throws {
@@ -646,6 +647,8 @@ final class ChromiumPage: NSView {
     private var waitingForEngine = false
     /// Downloads this page answered that haven't ended, by the engine's id: the empty file reserved for each in Downloads.
     private var saving: [String: URL] = [:]
+    /// The downloads a CDP client took that this page has been told of, by their guid.
+    private var watched: Set<String> = []
     /// When each download's progress was last told, so a note changes at most twice a second (the engine reports every bytes received).
     private var progressTold: [String: Date] = [:]
     private var showingMenu = false
@@ -830,7 +833,7 @@ final class ChromiumPage: NSView {
     /// in a new engine only means the question is put to such a page too, and it is opened again after the wait.
     private var processGone: Bool { subviews.contains { String(describing: type(of: $0)) == "WebContentsViewCocoa" && $0.subviews.isEmpty } }
 
-    /// Does `act` once the page has run one line of script. A page stuck in its own script runs none, and takes no reload and no address either,
+    /// Does `act` once the page has said its title. A page stuck in its own script says none, and takes no reload and no address either,
     /// its renderer never getting to them: one that hasn't answered in `answerWait` is closed, which ends that process, and opened again at
     /// `wanted`. What it held (what was typed, its history, its CDP target) goes with it. Asked before and not after, since a page on its way
     /// out may never answer. A load still on its way holds the answer back, so it is stopped first, as what was asked would stop it. A page
@@ -851,12 +854,15 @@ final class ChromiumPage: NSView {
             guard let self, self.question == number, let kit = self.kit, let view = self.view else { return }
             if kit.isLoading(view) { kit.stop(view) }
             Self.answers[number] = { [weak self] in self?.answered(number) }
-            "1".withCString {
-                kit.evaluate(view, $0, { _, _, _, data in
-                    let number = Int(bitPattern: data)
-                    MainActor.assumeIsolated { ChromiumPage.answers.removeValue(forKey: number)?() }
-                }, UnsafeMutableRawPointer(bitPattern: number))
-            }
+            // `Frame.title`, which the page's own process answers and no click comes with: `evaluate`, and Playwright's `Frame.evaluateExpression`, count as one.
+            // A view the engine's automation has been called on closes its dialogs by itself (Playwright's rule for a page nobody listens to), unless subscribed.
+            kit.automationCall(view, "Page.updateSubscription", #"{"event":"dialog","enabled":true}"#, { _, _, error, _ in
+                if let error { NSLog("Varnick: a page's dialogs may close by themselves: \(String(cString: error))") }
+            }, nil)
+            kit.automationCall(view, "Frame.title", "{}", { _, _, _, data in
+                let number = Int(bitPattern: data)
+                MainActor.assumeIsolated { ChromiumPage.answers.removeValue(forKey: number)?() }
+            }, UnsafeMutableRawPointer(bitPattern: number))
             ChromiumPump.shared.wake(afterMilliseconds: 0)
             self.waitFor(number)
         }
@@ -872,6 +878,8 @@ final class ChromiumPage: NSView {
     private func answered(_ number: Int) {
         ChromiumPump.shared.afterPump { [weak self] in
             guard let self, self.question == number, let act = self.onceAnswered else { return }
+            // A dialog that came up while the question was out: the title is answered from inside it, and what was asked would close it unseen.
+            if self.waitsOnDialog { return DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.answered(number) } }
             self.question = nil
             self.onceAnswered = nil
             if self.isOpen { act() }
@@ -882,7 +890,7 @@ final class ChromiumPage: NSView {
         guard question == number, !closed else { return Self.answers[number] = nil }
         // Gone from `answers`: the page has answered, and what was asked is about to run.
         guard Self.answers[number] != nil else { return }
-        // A dialog that came up while the question was out holds its answer until the user has answered the dialog: wait on.
+        // A dialog that came up while the question was out may hold its answer until the user has answered the dialog: wait on.
         if waitsOnDialog || family.contains(where: { -$0.dialogClosedAt.timeIntervalSinceNow < Self.answerWait }) { return waitFor(number) }
         Self.answers[number] = nil
         NSLog("Varnick: a page didn't answer in \(Int(Self.answerWait)) s: closed and opened again")
@@ -1331,7 +1339,8 @@ final class ChromiumPage: NSView {
     /// (`DownloadWatch`). Its file is the client's, so it is neither marked as downloaded nor removed here.
     func showWatched(_ note: PageDownloadEvents.Note, cancel: @escaping () -> Void) {
         let stage: PageDownload.Stage = note.stage == .started ? .started : note.stage == .receiving ? .receiving : .ended
-        if stage == .started { forgetAsked() }
+        // At its first note, whatever that says (a quick one is told of only once it has ended), and not later: an address may have been typed since.
+        if watched.insert(note.guid).inserted { forgetAsked() }
         onDownload(PageDownload(id: "cdp-" + note.guid, stage: stage, line: note.line, fraction: note.fraction,
                                 file: note.file.map { URL(fileURLWithPath: $0) }, cancel: note.stage == .ended ? nil : cancel))
     }
