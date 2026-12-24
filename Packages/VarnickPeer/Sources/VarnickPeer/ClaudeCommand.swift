@@ -21,6 +21,7 @@ public enum ClaudeCommand {
             .init(matcher: matcher, command: turnCommand(turn))
         }
         var hooks: [String: [HookSettings.Entry]] = [
+            "SessionEnd": [.init(matcher: "prompt_input_exit|logout", command: quitCommand)],
             "SessionStart": [.init(command: #"cat > "$VARNICK_SESSION_FILE""#),
                              .init(matcher: "clear", command: clearCommand), .init(matcher: "clear", command: messageClearCommand),
                              turn(.waiting, matcher: "resume")],
@@ -176,6 +177,9 @@ public enum ClaudeCommand {
 
     /// `/clear` writes waiting, except over a plan: approving it with "clear context" resolves the plan as a
     /// denial, so no `PostToolUse` follows, and Claude goes on working in the new conversation.
+    /// `/exit`, ctrl-d and `/logout`: the user ended Claude, which a pane in zmx can't tell from its end.
+    static let quitCommand = #"[ -n "$VARNICK_SESSION_FILE" ] && : > "${VARNICK_SESSION_FILE%/*}/\#(PaneFolder.quitFileName)"; exit 0"#
+
     static let clearCommand = writeCommand(choosing: #"w=waiting; [ "$(cat "$f" 2>/dev/null)" = plan ] && w=working; "#,
                                            word: #""$w""#)
 
@@ -216,7 +220,7 @@ public enum ClaudeCommand {
         case restartFailed
         /// "Couldn't resume …"
         case resumeFailed
-        /// "Claude exited immediately (code …). Is `claude` installed and logged in?"
+        /// "Claude exited immediately."
         case exited
         /// Claude Code was not found, with the install page.
         case notFound
@@ -235,6 +239,13 @@ public enum ClaudeCommand {
         if shellFoundNoClaude(status: status) { return shellFindsClaude == true ? .exited : .notFound }
         if status == nil { return shellFindsClaude == false ? .notFound : .exited }
         return .exited
+    }
+
+    /// Whether a Claude pane's first message went with it: it ended without anyone asking, before Claude Code kept anything of it. Age has no part,
+    /// since a `claude` can sit for minutes on a sign-in and then fail. `status` is nil for a pane in zmx, so a `/exit` is told by its hook instead
+    /// (`quitByHand`). A turn that ended had the message, wherever its transcript is.
+    public static func lostPrompt(status: Int32?, endedByUser: Bool, quitByHand: Bool, hasTranscript: Bool, turn: Turn?) -> Bool {
+        status != 0 && !endedByUser && !quitByHand && !hasTranscript && turn != .waiting && turn != .failed
     }
 
     /// Where the line of a Claude pane that ended in its first seconds shows (`quickExitPlace`).

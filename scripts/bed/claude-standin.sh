@@ -12,6 +12,9 @@
 #   spin        prints until ctrl-c
 #   clear [S]   /clear (S seconds later): a new conversation in the same pane
 #   die         exits 1
+#   lost S      after S seconds prints an error and exits 1, with nothing kept of the message
+#   sit         takes the message and keeps nothing of it, staying at its prompt
+#   /exit       runs the SessionEnd hook and exits, as the user asking
 #   renew       /clear, with a message already in the new conversation's transcript
 #   twice       /clear, a title for the new conversation, and /clear again
 #   back NAME   /clear, /resume of the conversation just left, /rename NAME, and /clear again
@@ -156,6 +159,16 @@ turn() {
     return
   fi
   [[ "$text" == die ]] && exit 1
+  if [[ "${words[1]}" == lost ]]; then
+    sleep "${words[2]:-0}"
+    print "Error: the bed lost its way"
+    exit 1
+  fi
+  [[ "$text" == sit ]] && return
+  if [[ "$text" == /exit ]]; then
+    hook SessionEnd prompt_input_exit 'reason="prompt_input_exit"'
+    exit 0
+  fi
   hook UserPromptSubmit "" "prompt=$(jq -cn --arg x "$text" '$x')"
   user_entry "$text"
   print -n "\e]0;✳ ${text[1,40]}\a"

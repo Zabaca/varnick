@@ -787,6 +787,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         let conversation = resumable ? record.conversationID : nil
         try? FileManager.default.removeItem(at: conversationFile)
         PaneFolder.writeTurn(ClaudeCommand.firstTurn(resuming: conversation, prompt: prompt), for: record.id)
+        PaneFolder.clearQuit(for: record.id)
         PaneFolder.clearMessage(for: record.id)
         // Nothing sent to an earlier run of the pane reaches this one, and the old run's channel mark goes.
         let dropped = MessageQueue.clear(for: record.id)

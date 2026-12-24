@@ -545,7 +545,8 @@ extension LauncherModel {
             guard run.state.isGoing else { return }
             if quick, code != 0 {
                 run.state = .couldntStart
-                run.detail = "Claude exited right after it started (code \(code.map(String.init) ?? "?")). Is `claude` installed and logged in?"
+                // A pane in zmx reports no status. What it printed stays out of a record that is kept and listed on other devices.
+                run.detail = "Claude exited right after it started\(code.map { " (code \($0))" } ?? "")."
             } else {
                 run.state = .done
                 run.detail = found.detail

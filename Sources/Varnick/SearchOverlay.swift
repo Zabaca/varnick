@@ -301,6 +301,12 @@ extension LauncherModel {
         // The tab on screen under it is the row the list has highlighted.
         if let active = surface.shown, let i = shownTabs.firstIndex(where: { $0 === active }) { sessionSelection = i }
         reset()
+        // A message whose Claude ended with it while the person was elsewhere (`sessionExited`).
+        if let unsent = unsentPrompt {
+            unsentPrompt = nil
+            query = unsent.text
+            sayRunEnded(unsent.line)
+        }
         startSummaryTicker()
         refreshPeerOpenSessions(minInterval: 5)
         refreshPeerRecent(minInterval: 5)
