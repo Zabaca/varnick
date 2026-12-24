@@ -10,7 +10,7 @@ import shlex
 import time
 
 from first_run import close_all, launch, missing, welcome_step
-from bed import wait_for
+from bed import GUEST_ZMX, wait_for
 from smoke import app_pids, sessions
 from standin import install
 
@@ -75,6 +75,31 @@ def typed_and_taken_back(bed):
     except Exception:
         return False, "the answer never came to the emptied box", False
     return True, "", False
+
+
+def killed_after_a_restart(bed, icon):
+    """A used session killed the moment a restarted Varnick attaches to it: seconds old to this run of the app, not to the person."""
+    machine = bed.machine
+    close_all(machine)
+    before = set(sessions(machine))
+    welcome_step(bed, icon, "Open a Claude pane")
+    name, = bed.expect("a Claude pane starts", lambda: set(sessions(machine)) - before, timeout=45)
+    time.sleep(SLOW_DEATH)
+    machine.ssh("pkill -x Varnick")
+    time.sleep(3)
+    pid = machine.ssh(f"grep -i ' {name.removeprefix('varnick-')} ' ~/standin/starts.log | tail -1 | awk '{{print $NF}}'").stdout.strip()
+    # Watched from inside the machine, so that the kill comes half a second after the attach.
+    machine.ssh(f"rm -f ~/killed; nohup sh -c 'until {GUEST_ZMX} list | grep {name} | grep -q clients=1; do sleep 0.1; done; "
+                f"sleep 0.5; kill -9 {pid} && touch ~/killed' > /dev/null 2>&1 &")
+    machine.ssh("open /Applications/Varnick.app")
+    bed.expect("Varnick is up again", lambda: app_pids(machine), timeout=60)
+    time.sleep(5)
+    if machine.ssh("test -e ~/killed", check=False).returncode:
+        machine.key("ctrl-space")
+    bed.expect("its claude is killed as the pane attaches", lambda: machine.ssh("test -e ~/killed", check=False).returncode == 0, timeout=45)
+    bed.expect("and the session ends", lambda: name not in sessions(machine), timeout=45)
+    time.sleep(3)
+    bed.check("a used session that ends right after a Varnick restart brings nothing back", not machine.find("before it got going")[0])
 
 
 def run(bed):
@@ -160,6 +185,8 @@ def run(bed):
     bed.expect("and ends", lambda: name not in sessions(machine), timeout=45)
     time.sleep(3)
     bed.check("a session that was used and then ended brings nothing back", not machine.find("before it got going")[0])
+
+    killed_after_a_restart(bed, icon)
 
     # ---- Varnick restarted while claude still asks something before its start, then "no": the pane it comes back to resumed nothing
     close_all(machine)

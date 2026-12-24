@@ -114,7 +114,7 @@ extension LauncherModel {
         // A Claude pane that ended in its first seconds, or without ever getting going (a slow or stalled Mac sees that end long after), says why, and
         // `ClaudeCommand.quickExitPlace` says where. So do a terminal whose shell ended as it started, and a Claude pane at any age whose message
         // was lost.
-        let atOnce = session.started && Date().timeIntervalSince(session.launchedAt) < 3
+        let atOnce = session.started && !session.attachedToRunning && Date().timeIntervalSince(session.launchedAt) < 3
         let quick = session.isClaude && session.started && (atOnce || session.neverStarted) && !quitByHand
         // zmx gives no exit status to tell an `exit` by hand from a shell that gave up, so a terminal the person has typed in says nothing.
         let shellDied = session.isShell && atOnce && !session.isOnPeer && !session.endedByUser && !session.typedInto && code != 0

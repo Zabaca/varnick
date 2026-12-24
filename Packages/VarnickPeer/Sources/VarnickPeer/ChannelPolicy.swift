@@ -123,12 +123,15 @@ public enum ChannelPolicy {
             guard let data = try? Data(contentsOf: url) else { return .init(name: name, data: nil, unreadable: true) }
             return .init(name: name, data: data)
         }
+        return read(fileList(in: directory).map { file($0, name: $0.lastPathComponent) })
+    }
+
+    /// Where the policy files are, in that order, whether or not the main one is there.
+    static func fileList(in directory: String) -> [URL] {
         let base = URL(fileURLWithPath: directory, isDirectory: true)
-        var files = [file(base.appendingPathComponent(mainFileName), name: mainFileName)]
         let dropIns = base.appendingPathComponent(dropInFolderName, isDirectory: true)
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: dropIns.path)) ?? []).filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }.sorted()
-        files += names.map { file(dropIns.appendingPathComponent($0), name: $0) }
-        return read(files)
+        return [base.appendingPathComponent(mainFileName)] + names.map { dropIns.appendingPathComponent($0) }
     }
 
     // MARK: Anthropic's list

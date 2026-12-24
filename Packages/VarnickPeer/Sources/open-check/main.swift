@@ -486,26 +486,38 @@ expect("the host's words name the machine", TabDone.HostRefusal.busy.words(machi
 
 // MARK: Hooks switched off (`ClaudeTrust.hooksOff`)
 
-let hooked = scratch.appendingPathComponent("hooked")
-try FileManager.default.createDirectory(at: hooked.appendingPathComponent(".claude"), withIntermediateDirectories: true)
-let userFile = scratch.appendingPathComponent("user.json"), policyFile = scratch.appendingPathComponent("policy.json")
-func setting(_ file: URL, _ json: String?) {
-    try? FileManager.default.removeItem(at: file)
-    if let json { try? Data(json.utf8).write(to: file) }
+// A repo with a folder below it, a policy folder and the user's file. The answers are what Claude Code 2.1.358 did with the same files.
+let repo = scratch.appendingPathComponent("repo"), below = repo.appendingPathComponent("sub"), machinePolicy = scratch.appendingPathComponent("policy")
+for folder in [repo.appendingPathComponent(".git"), repo.appendingPathComponent(".claude"), below.appendingPathComponent(".claude"), machinePolicy.appendingPathComponent("managed-settings.d")] {
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 }
-func off(user: String? = nil, shared: String? = nil, local: String? = nil, policy: String? = nil) -> Bool {
-    setting(userFile, user)
-    setting(hooked.appendingPathComponent(".claude/settings.json"), shared)
-    setting(hooked.appendingPathComponent(".claude/settings.local.json"), local)
-    setting(policyFile, policy)
-    return ClaudeTrust.hooksOff(in: hooked.path, user: userFile, managed: policyFile)
+let userFile = scratch.appendingPathComponent("user.json")
+let places = ["user": userFile, "shared": repo.appendingPathComponent(".claude/settings.json"), "local": repo.appendingPathComponent(".claude/settings.local.json"),
+              "subShared": below.appendingPathComponent(".claude/settings.json"), "subLocal": below.appendingPathComponent(".claude/settings.local.json"),
+              "main": machinePolicy.appendingPathComponent("managed-settings.json"), "dropIn": machinePolicy.appendingPathComponent("managed-settings.d/50-x.json")]
+func off(_ files: [String: String], in folder: URL = repo) -> Bool {
+    for (name, file) in places {
+        try? FileManager.default.removeItem(at: file)
+        if let json = files[name] { try? Data(json.utf8).write(to: file) }
+    }
+    return ClaudeTrust.hooksOff(in: folder.path, user: userFile, policy: machinePolicy.path)
 }
-let on = #"{"disableAllHooks":false}"#, disabled = #"{"disableAllHooks":true}"#
-expect("hooks run when no file says otherwise", !off() && !off(user: #"{"model":"x"}"#, shared: "{}"))
-expect("any one file switches hooks off", off(user: disabled) && off(shared: disabled) && off(local: disabled) && off(policy: disabled))
-expect("the project's file outranks the user's, its local one the shared one", !off(user: disabled, shared: on) && !off(shared: disabled, local: on) && off(user: on, shared: disabled))
-expect("the machine's policy outranks them all", off(shared: on, local: on, policy: disabled) && !off(local: disabled, policy: on))
-expect("a file that is not JSON says nothing", off(user: disabled, shared: "not json"))
+let on = #"{"disableAllHooks":false}"#, disabled = #"{"disableAllHooks":true}"#, managedOnly = #"{"allowManagedHooksOnly":true}"#
+expect("hooks run when no file says otherwise", !off([:]) && !off(["user": #"{"model":"x"}"#, "shared": "{}"]))
+expect("any one file switches hooks off", ["user", "shared", "local", "main", "dropIn"].allSatisfy { off([$0: disabled]) })
+expect("a false in the shared or the user's file takes back nothing", off(["user": disabled, "shared": on]) && off(["user": on, "shared": disabled]))
+expect("the project's local file overrides both", !off(["user": disabled, "local": on]) && !off(["shared": disabled, "local": on]))
+expect("the machine's policy overrides everything, a drop-in the main file", !off(["user": disabled, "main": on]) && off(["local": on, "main": disabled])
+       && off(["main": on, "dropIn": disabled]) && !off(["main": disabled, "dropIn": on]))
+expect("managed hooks only keeps ours from running", off(["main": managedOnly]) && off(["dropIn": managedOnly]))
+expect("below the root, the local file is the root's too", off(["local": disabled], in: below) && !off(["user": disabled, "local": on], in: below) && !off(["local": on, "subLocal": disabled], in: below))
+expect("below the root, the folder's own files count", off(["subLocal": disabled], in: below) && off(["subShared": disabled], in: below))
+expect("below the root, the root's shared file is not read", !off(["shared": disabled], in: below))
+expect("a number is not true: the file says nothing", !off(["user": #"{"disableAllHooks":1}"#]) && off(["user": disabled, "local": #"{"disableAllHooks":1}"#]))
+expect("a file that is not JSON says nothing", off(["user": disabled, "local": "not json"]))
+expect("a file over a megabyte is not read", !off(["user": #"{"disableAllHooks":true,"x":""# + String(repeating: "x", count: 1 << 20) + #""}"#]))
+try? FileManager.default.removeItem(at: userFile)
+expect("a pipe in a settings file's place is not read", mkfifo(userFile.path, 0o600) == 0 && !ClaudeTrust.hooksOff(in: repo.path, user: userFile, policy: machinePolicy.path))
 
 print("check-open: \(cases) cases, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
