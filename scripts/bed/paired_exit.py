@@ -8,7 +8,7 @@ import json
 import time
 from pathlib import Path
 
-from first_run import close_all, launch
+from first_run import launch
 from smoke import app_pids
 
 FAKE_HOST = Path(__file__).with_name("fake-host.sh")
@@ -32,10 +32,11 @@ def asked(machine, what):
     return sum(line.split(" ", 1)[1] == what for line in machine.ssh("cat ~/fakehost/log", check=False).stdout.splitlines())
 
 
-def open_on_host(bed, prompt):
-    """A tab on the paired Mac, started from the box, once its client shows the host's screen."""
+def open_on_host(bed, prompt, key=True):
+    """A tab on the paired Mac, started from the box, once its client shows the host's screen. `key` False: the box is open already."""
     machine = bed.machine
-    machine.key("alt-n")
+    if key:
+        machine.key("alt-n")
     bed.expect("the box is open", lambda: machine.find("Ask Claude Code")[0], timeout=20)
     machine.type(f"^fakehost {prompt}")
     time.sleep(2)
@@ -72,13 +73,13 @@ def run(bed):
     says_it_could_not_resume(bed, 0, "restored")
 
     # ---- started from the box with a message, long up, the link lost, and the session gone when it is back
-    close_all(machine)
-    open_on_host(bed, "second words")
+    # The box is up with the line, and a second ⌥N would close it.
+    open_on_host(bed, "second words", key=not machine.find("Ask Claude Code")[0])
     time.sleep(LONG)
     machine.ssh("cd ~/fakehost && touch mute drop")
     bed.expect("the link is lost", lambda: machine.find("Lost connection")[0], timeout=45)
     resumes = asked(machine, "start resume")
     machine.ssh("cd ~/fakehost && rm -f running drop && echo 1 > lives && rm mute")
     says_it_could_not_resume(bed, resumes, "after the lost link")
-    # The empty field's placeholder has "commands" in it.
-    bed.check("and the message sent long ago is not offered again", machine.find("commands")[0] and not machine.find("second words")[0])
+    # The empty field's placeholder has "commands" in it; a message offered again would be in its place.
+    bed.check("and the message sent long ago is not offered again", machine.find("commands")[0])

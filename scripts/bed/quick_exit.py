@@ -120,7 +120,9 @@ def taken_over_and_refused(bed, icon):
         machine.key("ctrl-space")
     at, = bed.expect("its pane shows the card", lambda: (found := machine.find("Take over"))[0] and found, timeout=30)
     machine.click(*at)
-    bed.expect("Take over brings the question back", lambda: machine.find("trust this folder")[0], timeout=30)
+    # The card's frozen screen shows the question too, and drops the keys: the card has to be gone and a client attached.
+    bed.expect("Take over brings the pane back", lambda: not machine.find("Take over")[0] and machine.ssh(
+        f"{GUEST_ZMX} list | grep {name} | grep -q clients=1", check=False).returncode == 0, timeout=30)
     time.sleep(2)
     machine.type("n\n")
     bed.expect("and it ends", lambda: name not in sessions(machine), timeout=45)
