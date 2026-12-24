@@ -169,8 +169,7 @@ extension PanelAccess {
         var taken: Bool
     }
 
-    /// Queues the message for the receiver and, for a waiting receiver, waits up to `SessionMessage.turnWait` to see its turn start, for a working one up to
-    /// `SessionMessage.takeWait` to see the message taken. Throws when the queue file
+    /// Queues the message for the receiver and, for a waiting receiver, waits up to `SessionMessage.turnWait` to see its turn start. Throws when the queue file
     /// couldn't be written. The receiver's turn is read from the hook's file (the board's reading adds only what a transcript can).
     func deliver(_ queued: SessionMessage.Queued, to receiver: ClaudeSession) async throws -> Delivered {
         let queuedAt = Date()
@@ -186,9 +185,6 @@ extension PanelAccess {
                 }
                 try? await Task.sleep(for: .milliseconds(100))
             }
-        } else if delivery == .working {
-            let deadline = ContinuousClock.now + .seconds(SessionMessage.takeWait)
-            while ContinuousClock.now < deadline, MessageQueue.count(for: receiver.id) > 0 { try? await Task.sleep(for: .milliseconds(100)) }
         }
         return Delivered(delivery: delivery, started: started, taken: MessageQueue.count(for: receiver.id) == 0)
     }
