@@ -5,7 +5,7 @@
 # ///
 """Runs a scenario other than the smoke one, as `bed.py smoke` runs that: the same fresh machine, report and exit status.
 
-    uv run scripts/bed/scenario.py <name> [--app <path>]     <name> is a module beside this one: first_run_claude, first_run_terminal, dark_panes, quick_exit, clear_long, full_disk, restarts, board_marks, big_paste, close_focus
+    uv run scripts/bed/scenario.py <name> [--app <path>]     <name> is a module beside this one: first_run_claude, first_run_terminal, dark_panes, quick_exit, clear_long, full_disk, restarts, board_marks, big_paste, close_focus, controlled_card
 """
 
 import argparse

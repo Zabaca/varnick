@@ -622,7 +622,7 @@ enum HistorySync {
                 seen.insert(path)
                 if let old = known[path], old.modified == modified, old.size == size, !old.lacksReplies { continue }
                 // Stat before the read: a transcript that grows meanwhile is read again next time.
-                guard let data = try? Data(contentsOf: file) else { continue }
+                guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { continue }
                 let session = autoreleasepool { TranscriptReader.read(data, folder: folder) }
                 changed.append((path, file.deletingPathExtension().lastPathComponent.lowercased(), modified, size, session))
             }

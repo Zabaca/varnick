@@ -64,6 +64,12 @@ extension LauncherModel {
     /// A key pressed while the focused pane asks whether to end or restart its working session: esc keeps it, ↩ does it, and
     /// either is used up so it never reaches the terminal. Returns whether the key was used.
     func answerPaneQuestion(_ event: NSEvent) -> Bool {
+        // The card's "End this session?" takes esc alone: ↩ ends nothing there.
+        if showsTerminal, let session = activeSession, session.confirmingEnd, Int(event.keyCode) == kVK_Escape,
+           event.modifierFlags.intersection(KeyCombo.relevant).isEmpty {
+            session.keepSession()
+            return true
+        }
         if showsTerminal, let session = activeSession, session.askingEnd, event.modifierFlags.intersection(KeyCombo.relevant).isEmpty {
             switch Int(event.keyCode) {
             case kVK_Escape: session.keepTerminal()
