@@ -34,6 +34,45 @@ extension LauncherModel {
         if let next = released(completed) { completed = next }
     }
 
+    /// Claude's title of a conversation a pane has left is in its transcript, which is read away from the main thread. It lands in the history of
+    /// the tab holding the conversation by then, open or closed, unless what is held there has changed since the read began: that is newer.
+    func takeTranscriptTitle(of left: SessionRecord) {
+        let id = left.conversationID.lowercased()
+        let histories = tabs.map(\.history) + (recent + ended + completed).compactMap(\.history)
+        let before = histories.joined().first { $0.conversation == id }?.title
+        let began = ContinuousClock.now
+        Task { [weak self] in
+            let found = await left.transcriptTitle()
+            NSLog("Varnick: title of a conversation a pane left %@ [%.2f s]", found == nil ? "not found" : "read", began.duration(to: .now).seconds)
+            // A pane back on it under a /rename name has the newer one.
+            guard let title = found, let self,
+                  !tabs.flatMap(\.claudeSessions).contains(where: { $0.record.conversationID.lowercased() == id && $0.record.currentTitleRecord?.name != nil })
+            else { return }
+            var changed = false
+            func retitled(_ history: [HeldConversation]) -> [HeldConversation]? {
+                guard let next = TabHistory.retitling(history, id, from: before, to: title) else { return nil }
+                changed = true
+                return next
+            }
+            for tab in tabs { if let next = retitled(tab.history) { tab.history = next } }
+            func records(_ list: [TabRecord]) -> [TabRecord]? {
+                var any = false
+                let next = list.map { record -> TabRecord in
+                    guard let history = record.history.flatMap(retitled) else { return record }
+                    var record = record
+                    record.history = history
+                    any = true
+                    return record
+                }
+                return any ? next : nil
+            }
+            if let next = records(recent) { recent = next }
+            if let next = records(ended) { ended = next }
+            if let next = records(completed) { completed = next }
+            if changed { saveSessions() }
+        }
+    }
+
     /// Every Claude pane here is on a conversation its tab holds. A pane just started, and a tab saved before histories, put theirs first;
     /// a tab on a paired Mac keeps none here, since its host does.
     func noteHistories() {
