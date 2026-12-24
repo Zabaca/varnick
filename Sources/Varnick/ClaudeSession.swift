@@ -1584,6 +1584,13 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private(set) var restartedAt: Date?
     /// When the process now running was started, for the quick-death rule (`LauncherModel.sessionExited`).
     var launchedAt: Date { restartedAt ?? startedAt }
+    /// Claude never got going in the process now running, however long that took: its `SessionStart` hook reported nothing (the file goes at each
+    /// launch) and, where hooks don't run, it wrote no transcript. A pane on a peer has both there, so it is never said of one.
+    var neverStarted: Bool {
+        guard isClaude, !isOnPeer, !FileManager.default.fileExists(atPath: conversationFile.path) else { return false }
+        let written = PaneFolder.modificationDate(TranscriptReader.path(directory: record.directory, conversation: record.conversationID))
+        return written.map { $0 < launchedAt } ?? true
+    }
 
     /// Restart works on a Claude pane in control of its session with its client attached: one that runs on this Mac, or one of a peer's
     /// tab, which its host restarts (`restartOnHost`). A pane showing a card (another machine in control, or the link lost), a restored

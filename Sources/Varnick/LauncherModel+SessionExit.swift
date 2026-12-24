@@ -74,8 +74,9 @@ extension LauncherModel {
             going = kept
         }
         defer { saveSessions() }
-        // A Claude pane that ended in its first seconds says why, and `ClaudeCommand.quickExitPlace` says where.
-        let quick = session.isClaude && session.started && Date().timeIntervalSince(session.launchedAt) < 3
+        // A Claude pane that ended in its first seconds, or without ever getting going (a slow or stalled Mac sees that end long after), says why, and
+        // `ClaudeCommand.quickExitPlace` says where.
+        let quick = session.isClaude && session.started && (Date().timeIntervalSince(session.launchedAt) < 3 || session.neverStarted)
         func place(lastPane: Bool) -> ClaudeCommand.QuickExitPlace? {
             guard quick else { return nil }
             return ClaudeCommand.quickExitPlace(status: code, lastPane: lastPane, endedByUser: session.endedByUser,
