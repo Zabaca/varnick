@@ -99,6 +99,32 @@ let clean = decode(#"{"entries": [\#(good1)], "absent": null}"#)
 expect("a clean file skips nothing", clean?.skipped == [] && clean?.entries?.count == 1 && clean?.absent == nil)
 expect("a file that is no object still fails", decode("[1, 2]") == nil && decode("not json") == nil)
 
+// MARK: Which sessions a launch may end (`Zmx.sessionsToKill`)
+
+let saved_ = Date(timeIntervalSince1970: 1_000_000.6)
+func session(_ n: Int, created: TimeInterval?, labels: String = "varnick=1") -> (name: String, labels: String, created: Date?) {
+    ("varnick-00000000-0000-4000-8000-00000000000\(n)", labels, created.map(Date.init(timeIntervalSince1970:)))
+}
+let listed = [session(1, created: 999_000), session(2, created: 1_000_060), session(3, created: 1_000_000), session(4, created: nil),
+              session(5, created: 999_000, labels: ""), session(6, created: 999_000)]
+let held: Set<UUID> = [Zmx.paneID(listed[5].name)!]
+func ends(savedAt: Date?) -> [String] { Zmx.sessionsToKill(among: listed, keeping: held, sparing: [], savedAt: savedAt).map { String($0.suffix(1)) } }
+expect("a launch ends a session older than the saved tabs that no pane has, and no other", ends(savedAt: saved_) == ["1"], "\(ends(savedAt: saved_))")
+expect("one started since the write stays", !ends(savedAt: saved_).contains("2"))
+expect("one started in the second of the write stays", !ends(savedAt: saved_).contains("3"))
+expect("one with no start time stays", !ends(savedAt: saved_).contains("4"))
+expect("with no saved file nothing is ended", ends(savedAt: nil).isEmpty)
+expect("once the file is written again, an older session no pane has is ended", ends(savedAt: Date(timeIntervalSince1970: 1_000_100)) == ["1", "2", "3"])
+
+// MARK: A record on a zmx session
+
+for length in 0...7 {
+    let data = Data((0..<length).map { UInt8(truncatingIfNeeded: 251 - $0 * 37) })
+    let value = Zmx.labelValue(data)
+    expect("\(length) bytes come back from a label value", length == 0 ? value.isEmpty : Zmx.labelData(value) == data, value)
+    expect("a label value of \(length) bytes holds only what zmx takes", value.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }, value)
+}
+
 // MARK: The aside name
 
 expect("the database's name", DamagedDatabase.asideName(for: "varnick.sqlite", stamp: "20261212-101500") == "varnick.unreadable-20261212-101500.sqlite")

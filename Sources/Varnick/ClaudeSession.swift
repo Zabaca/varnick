@@ -789,7 +789,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         PaneFolder.writeTurn(ClaudeCommand.firstTurn(resuming: conversation, prompt: prompt), for: record.id)
         PaneFolder.clearMessage(for: record.id)
         // Nothing sent to an earlier run of the pane reaches this one, and the old run's channel mark goes.
-        MessageQueue.clear(for: record.id)
+        let dropped = MessageQueue.clear(for: record.id)
+        if dropped > 0 { NSLog("Varnick: a claude start dropped \(dropped) waiting message\(dropped == 1 ? "" : "s")") }
         if restarting { PaneFolder.clearStop(for: record.id) }
         // claude exits on an unknown --agent, so a session whose agent file has since gone
         // resumes without it.
@@ -2400,6 +2401,7 @@ struct ClaudePane: View {
             .frame(height: strip.headerHeight)
             .background(WindowDragArea())
             Theme.hairline.frame(height: 1)
+            if let problem = model.saveProblem { UnsavedBar(reason: problem) }
             HStack(spacing: 0) {
                 PaneArea(tab: tab)
                     .id(tab.viewID)   // swap the whole tree when switching tabs

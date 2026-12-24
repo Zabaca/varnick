@@ -32,6 +32,9 @@ def run(bed):
     machine.click(*card)
     box_is_back(bed)
     machine.type("x")
+    # Seen in the field (its placeholder, which has "commands" in it, is gone) before it is taken back: sent together, the two can reach the box as no
+    # change, and nothing is emptied.
+    bed.expect("the typed letter reaches the field", lambda: (f := machine.find("exited immediately", "commands"))[0] and not f[1], timeout=3)
     machine.key("bsp")
     # The first line gone and the second not yet there: the answer is still out, or what follows proves nothing.
     bed.expect("the field emptied, the first line goes before the answer", lambda: (f := machine.find("commands", "exited immediately", "wasn't found"))[0] and not any(f[1:]), timeout=3)
