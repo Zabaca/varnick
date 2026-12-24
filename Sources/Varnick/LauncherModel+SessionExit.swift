@@ -38,8 +38,12 @@ extension LauncherModel {
         var record = session.snapshot
         // The name ⌘⇧R gave a one-pane tab is the card's, as on the running card (`SessionBoard.card(for:in:_:)`).
         if record.isClaude, (held?.saved.layout.records.count ?? tab.sessions.count) == 1, let name = tab.name { record.title = name }
-        // A tab that ends isn't being renamed any more, on screen or not (the board can end a tab under it).
-        if renamingTab === tab, tab.sessions.count == 1 { renamingTab = nil }
+        // A tab that ends isn't being renamed any more, on screen or not (the board can end a tab under it). Its name field goes with it, so it
+        // lets go of the keyboard now: still holding it, it would keep the hand-over below from the tab that shows next.
+        if renamingTab === tab, tab.sessions.count == 1 {
+            renamingTab = nil
+            home.window?.makeFirstResponder(nil)
+        }
         // A pane closed in a tab that stays open leaves its conversation in the tab's history, with the last title it had. It does not reach
         // Recent: the closed tabs do. A tab on a paired Mac is that Mac's to keep, in its Recent.
         if record.isClaude, !session.isOnPeer, tab.host == nil { hold(record.conversationID, title: record.title, folder: record.directory, in: tab, claiming: false) }
