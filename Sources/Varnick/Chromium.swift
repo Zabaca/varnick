@@ -626,6 +626,8 @@ final class ChromiumPage: NSView {
         let text = String(cString: raw)
         guard text != seenAddress else { return }
         seenAddress = text
+        // A change with nothing loading is inside the document showing: a `#` of it is a jump from here on.
+        if !kit.isLoading(view) { committed = text }
         guard text != wanted, text.hasPrefix("http://") || text.hasPrefix("https://") else { return }
         wanted = text
         onURL(text)
@@ -633,6 +635,10 @@ final class ChromiumPage: NSView {
     private var kit: Zebkit?
     /// The page to load once the view is made, or the last one asked for.
     private var wanted: String?
+    /// An address asked for whose document hasn't committed or failed, and the last one that committed: what tells a Reload, which has stopped a
+    /// load to put its question, that the load was of another page than the one showing.
+    private var asked: String?
+    private var committed = ""
     private var closed = false
     private var pageQueued = false
     private var waitingForEngine = false
@@ -668,6 +674,7 @@ final class ChromiumPage: NSView {
     var onDownload: (PageDownload) -> Void = { _ in }
     /// What the pane needs of the load events for its card (`LoadFailure.Watch`): a document of an http or https address committed or finished, a load
     /// failed or stopped (with its address), and a main-frame navigation stage (its JSON).
+    var onNewPage: () -> Void = {}
     var onLoaded: () -> Void = {}
     var onLoadFailed: (String) -> Void = { _ in }
     var onNavigation: (String) -> Void = { _ in }
@@ -679,7 +686,11 @@ final class ChromiumPage: NSView {
     /// What the card says now, nil while it is hidden.
     var cardText: String? { card.isHidden ? nil : cardLabel.stringValue }
     /// The page's dialogs still waiting for an answer, oldest first, and the one drawn. A page waits on its dialog, so there is rarely a second.
-    private var dialogs: [PageDialogRequest] = []
+    private var dialogs: [PageDialogRequest] = [] {
+        didSet { if dialogs.isEmpty, !oldValue.isEmpty { dialogClosedAt = Date() } }
+    }
+    /// A page runs again from when its dialog is closed, so the wait for its answer counts from then.
+    private var dialogClosedAt = Date.distantPast
     private var dialogView: PageDialog?
     /// The dialog the page waits on, for `pane_read`.
     var openDialog: PageDialogRequest? { dialogs.first }
@@ -759,6 +770,8 @@ final class ChromiumPage: NSView {
 
     func load(_ url: String) {
         wanted = url
+        // A `#` of the document showing is a jump inside it, which commits nothing: there is no new page to wait for.
+        asked = LoadFailure.isSame(url, as: committed) ? nil : url
         guard let kit, let view else { return makePage() }
         onceAnswering { _ in kit.loadURL(view, url) }
     }
@@ -766,8 +779,9 @@ final class ChromiumPage: NSView {
     func reload() {
         guard let kit, let view else { return makePage() }
         onceAnswering { [weak self] stopped in
-            // A load stopped for the question is asked for again by its address: a reload would give the page it was leaving.
-            if stopped, let url = self?.wanted { kit.loadURL(view, url) } else { kit.reload(view) }
+            // Another page was on its way and was stopped, or not sent yet: it is asked for by its address, since a reload would give the one it
+            // was leaving. A page that was only still loading is reloaded; its address may have a `#`, which loading it again would only jump to.
+            if let url = stopped ?? self?.asked { kit.loadURL(view, url) } else { kit.reload(view) }
         }
     }
 
@@ -781,17 +795,26 @@ final class ChromiumPage: NSView {
     private static var lastQuestion = 0
     /// The number of this page's question, while one is out, and what to do when it is answered: the last thing asked of the page.
     private var question: Int?
-    private var onceAnswered: (@MainActor (_ stopped: Bool) -> Void)?
-    /// A load was stopped to put the question.
-    private var stoppedLoad = false
+    private var onceAnswered: (@MainActor (_ stopped: String?) -> Void)?
+    /// The address a load stopped to put the question was on its way to, when it was to another page.
+    private var stoppedFor: String?
+    /// The page that opened this window, and the windows this one opened: they may run in one process, where a dialog of one stops them all.
+    private weak var opener: ChromiumPage?
+    private let windows = NSHashTable<ChromiumPage>.weakObjects()
+    private var family: [ChromiumPage] { [self] + [opener].compactMap { $0 } + windows.allObjects }
+    private var waitsOnDialog: Bool { family.contains { !$0.dialogs.isEmpty } }
+    /// A page whose process has died. The engine says nothing of it, but the page's view loses the one that drew it. A class under another name
+    /// in a new engine only means the question is put to such a page too, and it is opened again after the wait.
+    private var processGone: Bool { subviews.contains { String(describing: type(of: $0)) == "WebContentsViewCocoa" && $0.subviews.isEmpty } }
 
     /// Does `act` once the page has run one line of script. A page stuck in its own script runs none, and takes no reload and no address either,
     /// its renderer never getting to them: one that hasn't answered in `answerWait` is closed, which ends that process, and opened again at
     /// `wanted`. What it held (what was typed, its history, its CDP target) goes with it. Asked before and not after, since a page on its way
     /// out may never answer. A load still on its way holds the answer back, so it is stopped first, as what was asked would stop it. A page
-    /// waiting on a dialog runs nothing and is not stuck.
-    private func onceAnswering(_ act: @escaping @MainActor (_ stopped: Bool) -> Void) {
-        guard dialogs.isEmpty else { return act(false) }
+    /// waiting on a dialog, its own or one of a window it opened or was opened by, runs nothing and is not stuck.
+    private func onceAnswering(_ act: @escaping @MainActor (_ stopped: String?) -> Void) {
+        // A dead page takes the load or reload at once.
+        guard !waitsOnDialog, !processGone else { return act(nil) }
         onceAnswered = act
         guard question == nil else { return }
         Self.lastQuestion += 1
@@ -800,7 +823,8 @@ final class ChromiumPage: NSView {
         ChromiumPump.shared.afterPump { [weak self] in
             guard let self, self.question == number, let kit = self.kit, let view = self.view else { return }
             if kit.isLoading(view) {
-                self.stoppedLoad = true
+                // Read before the stop, which reports the load as failed.
+                self.stoppedFor = self.asked
                 kit.stop(view)
             }
             Self.answers[number] = { [weak self] in self?.answered(number) }
@@ -811,9 +835,13 @@ final class ChromiumPage: NSView {
                 }, UnsafeMutableRawPointer(bitPattern: number))
             }
             ChromiumPump.shared.wake(afterMilliseconds: 0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.answerWait) { [weak self] in
-                ChromiumPump.shared.afterPump { self?.unanswered(number) }
-            }
+            self.waitFor(number)
+        }
+    }
+
+    private func waitFor(_ number: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.answerWait) { [weak self] in
+            ChromiumPump.shared.afterPump { self?.unanswered(number) }
         }
     }
 
@@ -822,14 +850,16 @@ final class ChromiumPage: NSView {
         guard question == number, let act = onceAnswered else { return }
         question = nil
         onceAnswered = nil
-        let stopped = stoppedLoad
-        stoppedLoad = false
+        let stopped = stoppedFor
+        stoppedFor = nil
         ChromiumPump.shared.afterPump { [weak self] in if self?.isOpen == true { act(stopped) } }
     }
 
     private func unanswered(_ number: Int) {
+        guard question == number, !closed else { return Self.answers[number] = nil }
+        // A dialog that came up while the question was out holds its answer until the user has answered the dialog: wait on.
+        if waitsOnDialog || family.contains(where: { -$0.dialogClosedAt.timeIntervalSinceNow < Self.answerWait }) { return waitFor(number) }
         Self.answers[number] = nil
-        guard question == number, !closed else { return }
         NSLog("Varnick: a page didn't answer in \(Int(Self.answerWait)) s: closed and opened again")
         let hadKeys = pageHoldsKeys
         discardPage(because: "its page stopped answering")
@@ -902,7 +932,7 @@ final class ChromiumPage: NSView {
     private func discardPage(because reason: String) {
         question = nil
         onceAnswered = nil
-        stoppedLoad = false
+        stoppedFor = nil
         guard let kit, let view else { return }
         holdView(nil)
         for (id, file) in saving {
@@ -1001,6 +1031,9 @@ final class ChromiumPage: NSView {
             guard let view = SearchOverlayWindow.stayingOpen(held) else { return }
             note.isHidden = true
             self.kit = kit
+            committed = ""
+            asked = url
+            onNewPage()
             holdView(view)
             connect(view, kit)
             ChromiumPump.shared.wake(afterMilliseconds: 0)
@@ -1052,6 +1085,8 @@ final class ChromiumPage: NSView {
                     guard isPage else { return }
                     // A reload after the page closed itself opens where it was, not where it started.
                     page.wanted = text
+                    page.committed = text
+                    page.asked = nil
                     page.seenAddress = text
                     page.titleSource = page.titleSource == .errorPage ? .awaited : .page
                     page.onURL(text)
@@ -1073,6 +1108,7 @@ final class ChromiumPage: NSView {
                 }
             case Zebkit.loadFailed:
                 ChromiumPage.later(data) {
+                    if let asked = $0.asked, LoadFailure.isSame(text, as: asked) { $0.asked = nil }
                     if $0.titleSource == .page { $0.titleSource = .failed }
                     $0.onLoadFailed(text)
                 }
@@ -1204,6 +1240,8 @@ final class ChromiumPage: NSView {
     /// A window this page opened becomes a page of its own on the next turn of the main queue, never inside this pump; until then `popup` holds it.
     private func pageWindowOpened(_ opened: Zebkit.View, address: String) {
         guard let kit, let popup = ChromiumPage(adopting: opened, kit: kit, address: address) else { return }
+        popup.opener = self
+        windows.add(popup)
         DispatchQueue.main.async {
             MainActor.assumeIsolated { if self.closed { popup.close() } else { self.onPageWindow(popup) } }
         }
