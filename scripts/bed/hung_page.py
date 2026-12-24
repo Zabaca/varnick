@@ -168,9 +168,9 @@ def hash_of_a_stuck_page(bed):
     shows(bed, "AT ONEONEONE", "a page at a #")
     time.sleep(2)
     hang(bed)
-    stuck = renderers(machine)
+    again = restarts(machine)
     go(machine, "hashed.html#two")
-    bed.expect("the stuck page is opened again", lambda: renderers(machine) and not stuck & renderers(machine), timeout=25)
+    bed.expect("the stuck page is opened again", lambda: restarts(machine) > again, timeout=25)
     shows(bed, "AT TWOTWOTWO", "at the # that was typed")
 
 
