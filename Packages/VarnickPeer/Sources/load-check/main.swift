@@ -104,6 +104,11 @@ expect("a prerender's failure is not the page's", run([start("1"), fail("p1", -1
 expect("a failure whose start was never delivered is judged by its address", run([fail("1")]).actions == [.showCard] && run([fail("1", -102, "http://other.example/")]).actions == [.none])
 expect("an answer whose start was never delivered takes the card down", run([answer("2")], from: run([fail("1")]).watch).actions == [.dismiss])
 
+// A pane whose page was made anew (a stuck page closed and opened again) hears the new page's main frame, not the old one's.
+let remade = { () -> LoadFailure.Watch in var w = run([start("1"), answer("1")]).watch; w.newPage(); return w }()
+expect("a page made anew that can't load raises the card", run([start("2", own, frame: "f9"), fail("2", frame: "f9")], from: remade).actions == [.none, .showCard])
+expect("and is judged by its load events until a stage comes", run([.loadFailed(own)], from: remade).actions == [.showCard])
+
 // The engine's own error page loading after the failure is not the page.
 expect("a document loading after the failure, with no load of ours asked for, leaves the card", run([.loaded, .loaded], from: refused.watch).actions == [.none, .none])
 expect("a failure resets what was asked for, so the error page of the retry is not the page", run([.requested, start("2"), fail("2"), .loaded], from: refused.watch).actions == [.none, .none, .showCard, .none])
