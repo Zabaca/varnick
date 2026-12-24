@@ -71,8 +71,8 @@ extension LauncherModel {
                                         turn: PaneFolder.turn(for: record.id)?.turn)
         // Claude gone with a turn unfinished, nobody having asked (it crashed, was killed, or quit mid-turn): its ended card says so. Read now,
         // from the pane's own files; the watch's last reading may be a tick behind. A session on a peer is its host's to read. One whose message
-        // comes back to the box has said so there.
-        let midTurn = !lost && session.isClaude && !session.isOnPeer && !session.endedByUser
+        // comes back to the box has said so there. Ending it by hand asks, mid-turn or with a command left running.
+        let midTurn = !lost && !quitByHand && session.isClaude && !session.isOnPeer && !session.endedByUser
             && PaneFolder.turn(for: record.id).map { $0.turn != .waiting && $0.turn != .failed } == true
         // The tab as it was when its closing began, with this pane as it leaves.
         var going = held
@@ -109,6 +109,8 @@ extension LauncherModel {
         // Other panes remain: focus moves to a neighbour, if the tab is on screen to take it. A pane closed alone marks nothing and
         // leaves no ended card: the tab stays.
         if tab.remove(session, focusing: wasShown) {
+            // The tab's card, when it comes, says one of its panes died working, however the last one ends.
+            if midTurn { tab.diedWorking = true }
             // Claude from the split picker with no Claude Code installed: the pane is gone at once, so the pane that takes its place says the line,
             // for longer than a refusal shows since it names a page to go to. Only in the tab on screen, and not while the tab is closing. The
             // shell's answer is shown whenever it comes while that pane is still in the tab on screen, even after the first line has timed out.
@@ -138,7 +140,7 @@ extension LauncherModel {
             addDone(done)
         } else if closed.leavesEnded, saved.layout.records.contains(where: \.isClaude) {
             var card = TabRecord(saved: saved)
-            card.endedMidTurn = midTurn ? true : nil
+            card.endedMidTurn = midTurn || tab.diedWorking ? true : nil
             addClosed(card, waitsForRecent: closed.waitsForRecent)
         }
         // Done or not, a tab of this Mac that closes is the newest in Recent. One on a paired Mac is in that Mac's Recent, which this one lists.

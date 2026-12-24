@@ -260,7 +260,7 @@ expect("one that ended cleanly did not", !lost(0))
 expect("one the person closed did not", !lost(nil, endedByUser: true))
 expect("one the person ended with /exit did not", !lost(nil, quitByHand: true))
 expect("one with a transcript is resumed, not sent again", !lost(nil, hasTranscript: true))
-expect("one whose turn ended had the message, wherever its transcript is", !lost(nil, turn: .waiting) && !lost(nil, turn: .failed))
+expect("one whose turn ended had the message, wherever its transcript is", !lost(nil, turn: .waiting) && !lost(nil, turn: .failed) && !lost(nil, turn: .background))
 
 // MARK: Whether a session may mark a tab Done (option 06)
 

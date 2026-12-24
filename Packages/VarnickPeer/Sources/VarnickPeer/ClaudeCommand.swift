@@ -245,7 +245,7 @@ public enum ClaudeCommand {
     /// since a `claude` can sit for minutes on a sign-in and then fail. `status` is nil for a pane in zmx, so a `/exit` is told by its hook instead
     /// (`quitByHand`). A turn that ended had the message, wherever its transcript is.
     public static func lostPrompt(status: Int32?, endedByUser: Bool, quitByHand: Bool, hasTranscript: Bool, turn: Turn?) -> Bool {
-        status != 0 && !endedByUser && !quitByHand && !hasTranscript && turn != .waiting && turn != .failed
+        status != 0 && !endedByUser && !quitByHand && !hasTranscript && turn != .waiting && turn != .failed && turn != .background
     }
 
     /// Where the line of a Claude pane that ended in its first seconds shows (`quickExitPlace`).

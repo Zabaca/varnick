@@ -14,7 +14,9 @@
 #   die         exits 1
 #   lost S      after S seconds prints an error and exits 1, with nothing kept of the message
 #   sit         takes the message and keeps nothing of it, staying at its prompt
-#   /exit       runs the SessionEnd hook and exits, as the user asking
+#   /exit       runs the SessionEnd hook and exits, as the user asking; ctrl-d at its prompt does the same
+#   busy        takes the message and stays mid-turn, still reading its prompt
+#   serve       replies and leaves a command running in the background
 #   renew       /clear, with a message already in the new conversation's transcript
 #   twice       /clear, a title for the new conversation, and /clear again
 #   back NAME   /clear, /resume of the conversation just left, /rename NAME, and /clear again
@@ -173,6 +175,11 @@ turn() {
   user_entry "$text"
   print -n "\e]0;✳ ${text[1,40]}\a"
   case "${words[1]}" in
+    busy) return ;;
+    serve)
+      reply "started the server"
+      hook Stop "" 'stop_hook_active=false' 'background_tasks=[{"id":"b1","type":"shell","status":"running","description":"sleep 600","command":"sleep 600"}]'
+      return ;;
     work) work "${words[2]:-5}" && reply "worked ${words[2]:-5} seconds" ;;
     long)
       local i
@@ -232,3 +239,5 @@ while true; do
   print -r -- "$(date +%s) $line" >> "$home/input/$pane.log"
   [[ -n "$line" ]] && turn "$line"
 done
+# Out of the loop only on ctrl-d: the user ending it, as Claude Code says of it.
+hook SessionEnd prompt_input_exit 'reason="prompt_input_exit"'
