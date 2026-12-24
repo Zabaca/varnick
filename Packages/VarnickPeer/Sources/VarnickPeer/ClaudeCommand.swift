@@ -217,13 +217,14 @@ public enum ClaudeCommand {
         return status == commandNotFoundStatus || (status & 0x7f == 0 && (status >> 8) & 0xff == commandNotFoundStatus)
     }
 
-    /// The line a Claude pane that ended in its first seconds shows (`quickExitLine`), on the prompt or over a pane (`quickExitPlace`).
+    /// The line a Claude pane that ended in its first seconds, or before it got going, shows (`quickExitLine`), on the prompt or over a pane
+    /// (`quickExitPlace`). Each is true however long the end took to be seen.
     public enum QuickExitLine: Equatable {
-        /// "Claude ended right after restarting …"
+        /// "… restarted, but Claude exited before it got going."
         case restartFailed
         /// "Couldn't resume …"
         case resumeFailed
-        /// "Claude exited immediately."
+        /// "Claude exited before it got going."
         case exited
         /// Claude Code was not found, with the install page.
         case notFound

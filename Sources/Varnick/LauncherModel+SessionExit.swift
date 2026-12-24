@@ -111,10 +111,11 @@ extension LauncherModel {
             going = kept
         }
         defer { saveSessions() }
-        // A Claude pane that ended in its first seconds says why, and `ClaudeCommand.quickExitPlace` says where. So do a terminal whose shell did,
-        // and a Claude pane at any age whose message was lost.
+        // A Claude pane that ended in its first seconds, or without ever getting going (a slow or stalled Mac sees that end long after), says why, and
+        // `ClaudeCommand.quickExitPlace` says where. So do a terminal whose shell ended as it started, and a Claude pane at any age whose message
+        // was lost.
         let atOnce = session.started && Date().timeIntervalSince(session.launchedAt) < 3
-        let quick = session.isClaude && atOnce && !quitByHand
+        let quick = session.isClaude && session.started && (atOnce || session.neverStarted) && !quitByHand
         // zmx gives no exit status to tell an `exit` by hand from a shell that gave up, so a terminal the person has typed in says nothing.
         let shellDied = session.isShell && atOnce && !session.isOnPeer && !session.endedByUser && !session.typedInto && code != 0
         func place(lastPane: Bool) -> ClaudeCommand.QuickExitPlace? {
@@ -190,7 +191,8 @@ extension LauncherModel {
             unsentPrompts = []
             openSearchOverlay(over: home)
             unsentPrompts = waiting
-            query = prompt
+            // A restart offers nothing back: the pane's first message was answered long ago, unless it was lost.
+            if lost || session.restartedAt == nil { query = prompt }
             // The shell's answer replaces the first line, or comes to this same box if an edit has taken that line: never over a newer error
             // or a start on its way.
             let box = boxResets
@@ -209,19 +211,19 @@ extension LauncherModel {
         }
     }
 
-    /// Says the line of a Claude pane that ended in its first seconds. Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is
+    /// Says the line of a Claude pane that ended in its first seconds or before it got going. Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is
     /// said so: read from the shell's "command not found", or, for a pane in zmx, which reports no exit code, from the login shell itself. The shell is
     /// asked whenever its answer would change the line, and the line the answer gives is shown in the first one's place when it differs and
     /// `followsAnswer` (given the first line) says it is still wanted.
     private func sayQuickExit(of session: ClaudeSession, code: Int32?, show: @escaping (String) -> Void, followsAnswer: @escaping (_ first: String) -> Bool) {
-        let restarted = session.restartedAt != nil, resumed = session.resuming, onPeer = session.isOnPeer, label = session.label
+        let restarted = session.restartedAt != nil, resumed = session.startedByResuming, onPeer = session.isOnPeer, label = session.label
         // A pane in zmx reports no status, so there is none to show.
         let status = code.map { " (code \($0))" } ?? ""
         func line(shellFindsClaude: Bool?) -> String {
             switch ClaudeCommand.quickExitLine(status: code, restarted: restarted, resumed: resumed, onPeer: onPeer, shellFindsClaude: shellFindsClaude) {
-            case .restartFailed: "Claude ended right after restarting \"\(label)\"\(status)."
+            case .restartFailed: "\"\(label)\" restarted, but Claude exited before it got going\(status)."
             case .resumeFailed: "Couldn't resume \"\(label)\"\(status)."
-            case .exited: "Claude exited immediately\(status)."
+            case .exited: "Claude exited before it got going\(status)."
             case .notFound: ClaudeCodeState.notFoundLine
             }
         }

@@ -11,6 +11,10 @@ extension AppDelegate {
 
     /// The welcome card again, over the launcher (`LauncherModel.showWelcome`); the launcher is brought up as Show Varnick does.
     @objc func showWelcomeFromMenu() {
+        // The card shows under an empty field, so a message waiting for the box (`unsentPrompts`) keeps to a later opening.
+        let waiting = model.unsentPrompts
+        model.unsentPrompts = []
+        defer { model.unsentPrompts = waiting }
         model.showWelcome()
         show()
         // With a window open Show Varnick brings the window forward and not the launcher: the card is the launcher's, so it goes over the window that has the keyboard.

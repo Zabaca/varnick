@@ -1,7 +1,8 @@
-"""A first message typed in the search box, whose Claude ends with it, comes back to the box: at once or when the box is next opened, each kept one
-in turn, in the order their ends were read. The one whose pane dies in front
-is in the box then, ahead of those waiting. Not one a session wrote, not one a turn has ended on wherever its transcript is, and not after /exit or a close by the user.
-A terminal whose shell ends as it starts says so, unless the user typed in it. Claude is the stand-in of `claude-standin.sh`.
+"""A first message typed in the search box, whose Claude ends with it, comes back to the box: at once or when the box is next opened, each kept
+one in turn, in the order their ends were read. The one whose pane dies in front is in the box then, ahead of those waiting. Not one a session
+wrote, not one a turn has ended on wherever its transcript is, not after /exit or a close by the user, and not by a restart that fails unless the
+message was really lost. The menu's Welcome to Varnick shows its card and leaves a waiting message for the next opening. A terminal whose shell
+ends as it starts says so, unless the user typed in it. Claude is the stand-in of `claude-standin.sh`.
 
     uv run scripts/bed/scenario.py lost_prompt
 """
@@ -10,11 +11,13 @@ import re
 import shlex
 import time
 
-from first_run import launch
+from first_run import choose, launch
 from smoke import sessions
 from standin import install, kill_claude, turn
 
 LINE = "exited before answering"
+# A claude that has stopped working: it says it was started, and fails six seconds on.
+DIES_LATE = "#!/bin/sh\necho x >> ~/restarted\nsleep 6\nexit 1\n"
 # Only a plain terminal's shell gives up: a Claude pane's is given its command line.
 SHELL_GIVES_UP = "[[ -z $ZSH_EXECUTION_STRING ]] && exit 1"
 
@@ -66,6 +69,39 @@ def nothing_kept(bed, what):
     box(bed)
     bed.check(f"{what}: the box has nothing", not bed.machine.find(LINE, label="screen")[0])
     bed.machine.key("esc")
+    time.sleep(1)
+
+
+def restart_fails(bed, name, asks=False):
+    """The pane in front restarted onto a claude that fails six seconds on. `asks`: it is working, so a second press is needed."""
+    machine = bed.machine
+    machine.ssh("cp ~/.local/bin/claude ~/claude.kept && rm -f ~/restarted && cat > ~/.local/bin/claude", input=DIES_LATE)
+    for _ in range(2 if asks else 1):
+        machine.key("alt-meta-r")
+        time.sleep(1)
+    bed.expect("the pane restarts", lambda: machine.ssh("cat ~/restarted", check=False).stdout.strip(), timeout=30)
+    bed.expect("the box says the restart failed", lambda: on_screen(machine, "got going"), timeout=45)
+    machine.ssh("cp ~/claude.kept ~/.local/bin/claude")
+
+
+def failed_restart(bed):
+    machine = bed.machine
+    box(bed)
+    name = start(bed, "say hello")
+    waits(bed, name, "waiting")
+    time.sleep(2)
+    restart_fails(bed, name)
+    # The placeholder of an empty field has "commands" in it. The session's title is under Recent either way.
+    bed.check("an answered message is not offered again: the field is empty", machine.find("commands")[0])
+    machine.key("esc")
+    time.sleep(1)
+    box(bed)
+    name = start(bed, "lost 600")
+    time.sleep(5)
+    restart_fails(bed, name, asks=True)
+    shown = field(machine)
+    bed.check("one the restart lost is back", "lost 600" in shown, shown)
+    machine.key("esc")
     time.sleep(1)
 
 
@@ -163,10 +199,13 @@ def shell_gives_up(bed):
 def run(bed):
     machine = bed.machine
     install(machine)
-    launch(bed)
+    icon = launch(bed)
     got_it, = machine.find("Got it")
     machine.click(*got_it)
     time.sleep(1)
+
+    failed_restart(bed)
+    box(bed)
 
     # ---- ends after its first seconds, in front
     name = start(bed, "lost 8")
@@ -186,6 +225,11 @@ def run(bed):
     machine.key("alt-shift-t")
     gone(bed, name)
     bed.check("nothing comes up over the tab in front", not on_screen(machine, LINE))
+    choose(bed, icon, "Welcome to Varnick")
+    bed.expect("the menu brings the welcome card", lambda: machine.find("Open a Claude pane")[0], timeout=15)
+    bed.check("with nothing in the field", not field(machine))
+    machine.key("esc")
+    time.sleep(1)
     box(bed)
     bed.expect("the box has the message the next time it opens", lambda: on_screen(machine, "lost 12", LINE), timeout=10)
     machine.key("esc")
