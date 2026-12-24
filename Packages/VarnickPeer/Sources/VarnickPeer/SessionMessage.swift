@@ -498,7 +498,7 @@ public enum SendRules {
         switch delivery {
         case .working:
             // Not "Sent": nothing has read it yet, and the answer doesn't wait to see the channel server take it (`taken` is read at once).
-            return "Handed over to \(label). It is working, so it reads this when its current step ends."
+            return "Queued for \(label). It is working, so it should read this when its current step ends."
         case .waitingOnUser:
             return "Sent to \(label). It is waiting on the user (a dialog or a question), so it reads this after they answer."
         case .waiting, .unknown:
