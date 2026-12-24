@@ -819,6 +819,8 @@ final class ChromiumPage: NSView {
     /// The questions put to pages that the engine hasn't answered, by number: the number is what goes through the engine, so an answer that comes
     /// late, or for a page that is gone, finds nothing.
     private static var answers: [Int: @MainActor () -> Void] = [:]
+    /// What takes a question's subscription reply, by its number: the engine's error, nil when the page's dialogs are the user's.
+    private static var subscriptions: [Int: @MainActor (String?) -> Void] = [:]
     private static var lastQuestion = 0
     /// The number of this page's question, while one is out, and what to do when it is answered: the last thing asked of the page.
     private var question: Int?
@@ -854,17 +856,34 @@ final class ChromiumPage: NSView {
             guard let self, self.question == number, let kit = self.kit, let view = self.view else { return }
             if kit.isLoading(view) { kit.stop(view) }
             Self.answers[number] = { [weak self] in self?.answered(number) }
-            // `Frame.title`, which the page's own process answers and no click comes with: `evaluate`, and Playwright's `Frame.evaluateExpression`, count as one.
             // A view the engine's automation has been called on closes its dialogs by itself (Playwright's rule for a page nobody listens to), unless subscribed.
-            kit.automationCall(view, "Page.updateSubscription", #"{"event":"dialog","enabled":true}"#, { _, _, error, _ in
-                if let error { NSLog("Varnick: a page's dialogs may close by themselves: \(String(cString: error))") }
-            }, nil)
+            Self.subscriptions[number] = { [weak self] failure in self?.subscribed(number, failure) }
+            kit.automationCall(view, "Page.updateSubscription", #"{"event":"dialog","enabled":true}"#, { _, _, error, data in
+                let number = Int(bitPattern: data)
+                let failure = error.map { String(cString: $0) }
+                MainActor.assumeIsolated { ChromiumPage.subscriptions.removeValue(forKey: number)?(failure) }
+            }, UnsafeMutableRawPointer(bitPattern: number))
+            ChromiumPump.shared.wake(afterMilliseconds: 0)
+            self.waitFor(number)
+        }
+    }
+
+    /// The title is asked for only once the page's dialogs are the user's: asked without, they would close by themselves. When that fails, what was
+    /// asked runs with no question, and a page that is stuck takes neither a load nor a reload.
+    private func subscribed(_ number: Int, _ failure: String?) {
+        if let failure {
+            NSLog("Varnick: a page wasn't asked whether it answers, since its dialogs could close by themselves: \(failure)")
+            Self.answers.removeValue(forKey: number)?()
+            return
+        }
+        ChromiumPump.shared.afterPump { [weak self] in
+            guard let self, self.question == number, let kit = self.kit, let view = self.view else { return Self.answers[number] = nil }
+            // `Frame.title`, which the page's own process answers and no click comes with: `evaluate`, and Playwright's `Frame.evaluateExpression`, count as one.
             kit.automationCall(view, "Frame.title", "{}", { _, _, _, data in
                 let number = Int(bitPattern: data)
                 MainActor.assumeIsolated { ChromiumPage.answers.removeValue(forKey: number)?() }
             }, UnsafeMutableRawPointer(bitPattern: number))
             ChromiumPump.shared.wake(afterMilliseconds: 0)
-            self.waitFor(number)
         }
     }
 
@@ -887,6 +906,7 @@ final class ChromiumPage: NSView {
     }
 
     private func unanswered(_ number: Int) {
+        Self.subscriptions[number] = nil
         guard question == number, !closed else { return Self.answers[number] = nil }
         // Gone from `answers`: the page has answered, and what was asked is about to run.
         guard Self.answers[number] != nil else { return }
