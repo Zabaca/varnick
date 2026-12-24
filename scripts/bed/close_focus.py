@@ -144,32 +144,37 @@ def named_tab_goes(bed):
 def name_outlives_its_tab(bed):
     """The rest of a name typed after its tab has gone reaches no shell, and the keyboard comes back: with Return, by a pause, or with a click."""
     machine, problems = bed.machine, []
-    machine.ssh("rm -f /tmp/bed-leak")
+
+    def typed_at_once(name):
+        """A command typed with nothing waited for first: within the pause that would end the swallow by itself."""
+        machine.type(f"echo {name} > /tmp/bed-{name}\n")
+
+    def landed(name, how):
+        time.sleep(3)
+        got = machine.ssh(f"cat /tmp/bed-{name}", check=False).stdout.strip()
+        if got != name:
+            problems.append(f"{how}: a command typed after it gave {got!r}")
+            machine.key("ctrl-c")
+
+    machine.ssh("rm -f /tmp/bed-leak /tmp/bed-after-return /tmp/bed-after-pause /tmp/bed-after-click")
     count = named_tab_goes(bed)
     machine.type("; touch /tmp/bed-leak\n")
-    time.sleep(1)
+    typed_at_once("after-return")
+    landed("after-return", "Return")
     if len(sessions(machine)) != count:
         problems.append("Return: the tab had not gone")
     if machine.ssh("test -e /tmp/bed-leak", check=False).returncode == 0:
         problems.append("Return: a shell ran the rest of the name")
-    got = ran(machine, "echo clean", "after-return")
-    if got != "clean":
-        problems.append(f"Return: a command typed next gave {got!r}")
-        machine.key("ctrl-c")
 
     named_tab_goes(bed)
     time.sleep(4)
-    got = ran(machine, "echo clean", "after-pause")
-    if got != "clean":
-        problems.append(f"pause: a command typed after it gave {got!r}")
-        machine.key("ctrl-c")
+    typed_at_once("after-pause")
+    landed("after-pause", "pause")
 
     named_tab_goes(bed)
     machine.click(1000, 500)
-    got = ran(machine, "echo clean", "after-click")
-    if got != "clean":
-        problems.append(f"click: a command typed after it gave {got!r}")
-        machine.key("ctrl-c")
+    typed_at_once("after-click")
+    landed("after-click", "click")
     bed.check("the rest of a name whose tab has gone reaches no shell, and the keyboard comes back", not problems, "; ".join(problems))
 
 
