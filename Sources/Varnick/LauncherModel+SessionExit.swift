@@ -162,26 +162,20 @@ extension LauncherModel {
         // Died on startup in a window the person is in: the retry is the launcher over that window, with the prompt kept and why it ended. A tab started from it opens in the window
         // (`searchTarget`). Not while a card is asked, over a launcher already up, which may hold a draft, or from a window the person isn't in.
         if place(lastPane: true) == .prompt, home.window?.isKeyWindow == true, isInCurrentSpace(home), !cardIsUp, !overlayLauncher {
-            // The box takes the oldest message kept for it. A lost one joins the others first; a line of another kind leaves them for later.
-            let oldest = !lost || unsentPrompts.isEmpty
-            keepForTheBox()
-            let kept = lost ? nil : unsentPrompts
-            if !lost { unsentPrompts = [] }
+            // The box is this pane's: its own message, if it has one, under its own line. Those kept for other panes wait for later openings.
+            let waiting = unsentPrompts
+            unsentPrompts = []
             openSearchOverlay(over: home)
-            if let kept {
-                unsentPrompts = kept
-                query = prompt
-            }
-            // The line is this pane's to say unless the box took an older one, which came with its own. The shell's answer replaces the first
-            // line, or comes to this same box if an edit has taken that line: never over a newer error or a start on its way.
-            if oldest {
-                let box = boxResets
-                say({ [weak self] in self?.sayRunEnded($0) },
-                    { [weak self] first in
-                        guard let self else { return false }
-                        return claudeError == first || (claudeError == nil && boxResets == box && peerStarting == nil)
-                    })
-            }
+            unsentPrompts = waiting
+            query = prompt
+            // The shell's answer replaces the first line, or comes to this same box if an edit has taken that line: never over a newer error
+            // or a start on its way.
+            let box = boxResets
+            say({ [weak self] in self?.sayRunEnded($0) },
+                { [weak self] first in
+                    guard let self else { return false }
+                    return claudeError == first || (claudeError == nil && boxResets == box && peerStarting == nil)
+                })
             focusSearchField()
             return
         }

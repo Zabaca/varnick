@@ -247,7 +247,8 @@ final class LauncherModel: ObservableObject {
     struct PromptError { var message: String; var peer: String?; var endedRun = false }
 
     @Published var promptError: PromptError?
-    /// The last message a Claude pane took with it that hasn't been put back in the box yet. Not kept across a quit.
+    /// The messages Claude panes took with them that haven't been put back in the box yet, in the order their ends were read. Not kept
+    /// across a quit.
     var unsentPrompts: [(text: String, line: String)] = []
 
     /// Counts the times the box was emptied (`reset`, as it opens and closes), so an answer that comes late knows whether its box is still the one up.
