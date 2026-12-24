@@ -37,8 +37,8 @@ LATER = "<title>later page</title><body><h1>LATER PAGE</h1></body>"
 # Never done loading: its two frames are pointed in turn at a picture that never comes, so one of them is always waiting.
 FRAMES = ("<title>frames page</title><body><h1>FRAMES PAGE</h1><iframe></iframe><iframe></iframe>"
           "<script>var n = 0; setInterval(function(){ frames[n % 2].location.replace('never.png?' + n++) }, 700)</script></body>")
-# Says the # it is at.
-HASHED = ("<title>hashed page</title><body><h1></h1><button style='font-size:48px' onclick='for(;;){}'>hang now</button>"
+# Says the # it is at, below where a download's notes are by then.
+HASHED = ("<title>hashed page</title><body style='padding-top:150px'><h1></h1><button style='font-size:48px' onclick='for(;;){}'>hang now</button>"
           "<script>function say(){ document.querySelector('h1').textContent = 'AT ' + location.hash.slice(1).toUpperCase().repeat(3) }"
           " say(); onhashchange = say</script></body>")
 LINKS = "<title>links page</title><body><h1>LINKS PAGE</h1><a style='font-size:48px' href='later.html'>follow me</a></body>"
