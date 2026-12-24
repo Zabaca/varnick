@@ -309,48 +309,82 @@ struct FrozenPane: View {
         .background(Color(nsColor: NSColor(white: 0.1, alpha: 1)))
     }
 
+    /// One row where the line naming the Mac fits beside the buttons (the note takes what room is left, and is cut first); else everything
+    /// stacked and wrapped, as in a narrow split.
     private var bar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "desktopcomputer")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(session.confirmingEnd ? "End this session? It's controlled on \(mac)." : session.controlledText(mac))
-                    .font(.system(size: 12, weight: .medium))
-                    .lineLimit(1)
-                if let note {
-                    Text(note)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer(minLength: 8)
-            if session.confirmingEnd {
-                Button("End session", role: .destructive) { session.endSession() }
-                Button("Keep running") { session.keepSession() }
-                    .keyboardShortcut(.cancelAction)
-            } else {
-                Button { session.takeOver() } label: {
-                    HStack(spacing: 6) {
-                        Text(session.takingOver ? "Taking over…" : "Take over")
-                        if focused && !session.takingOver { Text("↩").foregroundStyle(.secondary) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                icon
+                VStack(alignment: .leading, spacing: 1) {
+                    title.lineLimit(1)
+                    if let note {
+                        noteText(note).lineLimit(1)
+                            .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .disabled(session.takingOver)
+                Spacer(minLength: 8)
+                buttons
             }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                icon
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    if let note { noteText(note) }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { buttons }
+                        VStack(alignment: .leading, spacing: 4) { buttons }
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 6)
         }
         .controlSize(.small)
         .padding(.leading, 10)
         // Clear of the Done and × a terminal pane shows over its corner while hovered (`TerminalLeaf`).
         .padding(.trailing, DoneButton.reserved)
-        .frame(height: Self.barHeight)
+        .frame(minHeight: Self.barHeight)
+        .fixedSize(horizontal: false, vertical: true)
         .background(Theme.tileFill)
         .overlay(alignment: .bottom) { Theme.hairline.frame(height: 1) }
         // The bar is on the pane's ground, dark in both appearances, so it is drawn as in the dark one, as the cards are (`AppExitedView`).
         .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
         .onTapGesture(perform: onClick)
+    }
+
+    private var icon: some View {
+        Image(systemName: "desktopcomputer")
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+    }
+
+    private var title: some View {
+        Text(session.confirmingEnd ? "End this session? It's controlled on \(mac)." : session.controlledText(mac))
+            .font(.system(size: 12, weight: .medium))
+    }
+
+    private func noteText(_ note: String) -> some View {
+        Text(note)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if session.confirmingEnd {
+            Button("End session", role: .destructive) { session.endSession() }
+            // Its esc is the key monitor's (`answerPaneQuestion`): the frozen screen holds the keyboard.
+            Button("Keep running") { session.keepSession() }
+        } else {
+            Button { session.takeOver() } label: {
+                HStack(spacing: 6) {
+                    Text(session.takingOver ? "Taking over…" : "Take over")
+                    if focused && !session.takingOver { Text("↩").foregroundStyle(.secondary) }
+                }
+            }
+            .disabled(session.takingOver)
+        }
     }
 
     static let barHeight: CGFloat = 38
