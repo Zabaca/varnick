@@ -137,6 +137,14 @@ public enum LoadFailure {
             return .none
         }
 
+        /// The pane's page was made anew: its main frame is another one, and the stages of the next load are its own.
+        public mutating func newPage() {
+            frame = nil
+            latest = nil
+            latestIsOwn = false
+            sawStages = false
+        }
+
         /// The user loaded another address, or the page went: nothing is up.
         public mutating func reset() {
             cardUp = false
