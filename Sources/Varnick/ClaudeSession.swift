@@ -2076,12 +2076,19 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         let pid = view.process.shellPid
         if pid > 0 { kill(pid, SIGHUP) }
         view.terminate()
+        // Not by the pane, which is gone by then. `waitpid` says whether it is still our running child, so no other process can be hit.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, !self.finished else { return }
-            if pid > 0 { kill(pid, SIGKILL) }
-            self.checkExit()
-            if !self.finished { self.finish(nil) }
+            var status: Int32 = 0
+            if pid > 0, waitpid(pid, &status, WNOHANG) == 0 {
+                kill(pid, SIGKILL)
+                DispatchQueue.global(qos: .utility).async { var status: Int32 = 0; waitpid(pid, &status, 0) }
+            }
+            // A restart under way held the close back.
+            if let self, !self.finished { self.finish(0) }
         }
+        // The pane goes now, not once its client's exit is noticed: until then it kept the keyboard, what was typed went nowhere and the next ⌘W
+        // found it again. A close by hand reports no failure, whatever the client makes of the hangup.
+        finish(0)
     }
 
     /// The host closed this pane (its tab's listing no longer has it): the view closes without telling the host anything.
@@ -2158,6 +2165,19 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private var hostingWindow: NSWindow? {
         guard let model = PeerManager.shared.model, let tab = model.tabs.first(where: { $0.contains(self) }) else { return nil }
         return model.surface(of: tab).window
+    }
+
+    /// `focus` for a pane taking over from `closed` while keys are on their way, and only where the keyboard is `closed`'s to hand on: its window is
+    /// the key one, and it or nothing holds the keyboard there. Anywhere else keys are going somewhere (the launcher or the board, another window, a
+    /// field or a dialog) and telling the text input system would bring them here. A view not on screen yet (another tab's, or behind a maximized
+    /// pane) is laid out now, to hold the keyboard before the next key; left to itself the text input system hands the first character typed next
+    /// to the view that had the keyboard.
+    func takeKeyboard(from closed: NSView, in window: NSWindow?) {
+        guard let window, window.isKeyWindow,
+              window.firstResponder === window || (window.firstResponder as? NSView)?.isDescendant(of: closed) == true else { return }
+        if content.window == nil { window.contentView?.layoutSubtreeIfNeeded() }
+        focus()
+        if let holder = window.firstResponder as? NSView, holder.isDescendant(of: content) { holder.inputContext?.activate() }
     }
 
     func focus() {
@@ -2292,6 +2312,7 @@ struct TerminalHost: NSViewRepresentable {
 final class HostContainer: NSView {
     weak var session: ClaudeSession?
     private var fitQueued = false
+    private weak var owesKeyboard: NSView?
 
     init(session: ClaudeSession) {
         self.session = session
@@ -2309,10 +2330,20 @@ final class HostContainer: NSView {
         guard session.container === self else { return }
         let view = session.content
         guard view.superview !== self else { return }
+        // Leaving its old container takes the keyboard from it, and what is typed before the pane is focused again would reach nobody.
+        if let held = view.window?.firstResponder as? NSView, held.isDescendant(of: view) { owesKeyboard = held }
         view.removeFromSuperview()
         view.autoresizingMask = []
         if hasSize { view.frame = bounds }
         addSubview(view)
+        returnKeyboard()
+    }
+
+    /// Gives the keyboard back to what `adopt` took it from, once in the window, unless something else has it by then.
+    private func returnKeyboard() {
+        guard let window, let held = owesKeyboard, held.window === window else { return }
+        owesKeyboard = nil
+        if window.firstResponder === window { window.makeFirstResponder(held) }
     }
 
     private var hasSize: Bool { bounds.width > 0 && bounds.height > 0 }
@@ -2349,6 +2380,7 @@ final class HostContainer: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil { queueFit() }      // a fit queued while out of a window did nothing
+        returnKeyboard()
         guard window != nil, let session, session.container !== self, session.container?.window == nil else { return }
         session.container = self
         adopt()

@@ -233,7 +233,7 @@ final class Resources: ObservableObject {
     func closeTab(_ id: UUID) {
         guard let tab = tab(id), tab.host == nil else { return }
         tab.close()
-        // The tab goes when its last pane has exited: read again soon, and not only at the next tick.
+        // The processes take a moment to go: read again soon, and not only at the next tick.
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
