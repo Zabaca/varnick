@@ -791,7 +791,7 @@ struct TerminalLeaf: View {
                     HStack(spacing: 2) {
                         if session.canRestart { RestartButton(action: session.onRestart) }
                         if session.isClaude { DoneButton(action: session.onDone) }
-                        CloseButton(help: CloseButton.paneHelp) { session.end() }
+                        CloseButton(help: CloseButton.paneHelp) { session.endByHand() }
                     }
                     .padding(2)
                     .background(Color(nsColor: NSColor(white: 0.18, alpha: 0.95)),
@@ -1011,7 +1011,7 @@ struct AddressBar: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help("Reload")
-            CloseButton(help: CloseButton.paneHelp) { session.end() }
+            CloseButton(help: CloseButton.paneHelp) { session.endByHand() }
         }
         .font(.system(size: 12))
         .padding(.horizontal, 8)

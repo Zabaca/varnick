@@ -5,6 +5,27 @@ import SwiftUI
 
 // What a session that ended leaves behind.
 extension LauncherModel {
+    /// A tab ended while its name was being typed: whether this key is the rest of that name. It is for nobody, least of all the shell that shows
+    /// next, whose ↩ would run it. Over at ↩ or esc (swallowed too), a click, a Varnick shortcut, or a pause of 2 s.
+    func swallowsLostName(_ event: NSEvent) -> Bool {
+        // The ↩ or esc that ended it, still held down: its repeats are the same press.
+        if event.isARepeat, event.keyCode == lostNameEndKey { return true }
+        lostNameEndKey = nil
+        guard let last = lostNameTypedAt else { return false }
+        let shortcut = Settings.shared.action(for: event)
+        // By the events' own times: an app that stalls must not take its queued keys for a pause.
+        if event.timestamp - last > 2 || (shortcut != nil && shortcut != .paste) {
+            lostNameTypedAt = nil
+            return false
+        }
+        // Other ⌘ keys edit or work the menus and type nothing into a shell; a paste does.
+        if event.modifierFlags.contains(.command), shortcut != .paste { return false }
+        let ends = [kVK_Return, kVK_ANSI_KeypadEnter, kVK_Escape].contains(Int(event.keyCode))
+        lostNameTypedAt = ends ? nil : event.timestamp
+        if ends { lostNameEndKey = event.keyCode }
+        return true
+    }
+
     func sessionExited(_ session: ClaudeSession, code: Int32?, query prompt: String) {
         guard !quitting, let index = tabs.firstIndex(where: { $0.contains(session) }) else { return }
         let tab = tabs[index]
@@ -43,6 +64,8 @@ extension LauncherModel {
         if renamingTab === tab, tab.sessions.count == 1 {
             renamingTab = nil
             home.window?.makeFirstResponder(nil)
+            // Not after a close by hand: what the person types next is for the tab that shows.
+            if !session.closedByHand, home.window?.isKeyWindow == true { lostNameTypedAt = ProcessInfo.processInfo.systemUptime }
         }
         // A pane closed in a tab that stays open leaves its conversation in the tab's history, with the last title it had. It does not reach
         // Recent: the closed tabs do. A tab on a paired Mac is that Mac's to keep, in its Recent.

@@ -352,6 +352,10 @@ final class LauncherModel: ObservableObject {
 
     /// Tab whose name is being edited in the header (⌘⇧R).
     @Published var renamingTab: ClaudeTab? { didSet { refreshStrips() } }
+    /// Set while the rest of a name whose tab has ended is still coming: when its last key was typed (`swallowsLostName`).
+    var lostNameTypedAt: TimeInterval?
+    /// The key that ended it, whose repeats are dropped too.
+    var lostNameEndKey: UInt16?
 
     let board = SessionBoard()
 

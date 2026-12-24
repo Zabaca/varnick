@@ -1,6 +1,7 @@
 """⌘W hands the keyboard on at once: what is typed straight after it reaches the pane that takes over, four quick presses close four panes, a held key
 closes one, a close that asks still asks, and after a tab's last pane the tab that shows gets the keys. A pane that ends by itself takes no keys from
-where they are going: the launcher or the board open over its tab, the field naming its tab, or another window.
+where they are going: the launcher or the board open over its tab, the field naming its tab, or another window. A tab that goes while it is being
+named takes the rest of the name with it, and a window a page opens then takes nothing.
 
     uv run scripts/bed/scenario.py close_focus
 """
@@ -123,6 +124,116 @@ def keys_stay(bed):
     bed.check("a pane ending by itself takes no keys from the launcher, the board, a tab's name or another window", not problems, "; ".join(problems))
 
 
+def named_tab_goes(bed):
+    """A one-pane tab whose shell exits while its name is still being typed. Returns how many sessions are left; typing is still going on."""
+    machine = bed.machine
+    count = len(sessions(machine))
+    machine.key("alt-shift-t")
+    bed.expect("⌘⇧T opens a tab to name", lambda: len(sessions(machine)) == count + 1, timeout=45)
+    time.sleep(2)
+    machine.type("sleep 8; exit\n")
+    machine.key("alt-shift-r")
+    time.sleep(1)
+    until = time.monotonic() + 13
+    while time.monotonic() < until:
+        machine.type("q")
+        time.sleep(0.3)
+    return count
+
+
+def name_outlives_its_tab(bed):
+    """The rest of a name typed after its tab has gone reaches no shell, and the keyboard comes back: with Return, by a pause, with a click, or when
+    Varnick is hidden and shown. A Return held down gives the shell nothing."""
+    machine, problems = bed.machine, []
+
+    def typed_at_once(name):
+        """A command typed with nothing waited for first: within the pause that would end the swallow by itself."""
+        machine.type(f"echo {name} > /tmp/bed-{name}\n")
+
+    def landed(name, how):
+        time.sleep(3)
+        got = machine.ssh(f"cat /tmp/bed-{name}", check=False).stdout.strip()
+        if got != name:
+            problems.append(f"{how}: a command typed after it gave {got!r}")
+            machine.key("ctrl-c")
+
+    machine.ssh("rm -f /tmp/bed-leak /tmp/bed-after-return /tmp/bed-after-pause /tmp/bed-after-click /tmp/bed-after-hide")
+    count = named_tab_goes(bed)
+    machine.type("; touch /tmp/bed-leak\n")
+    typed_at_once("after-return")
+    landed("after-return", "Return")
+    if len(sessions(machine)) != count:
+        problems.append("Return: the tab had not gone")
+    if machine.ssh("test -e /tmp/bed-leak", check=False).returncode == 0:
+        problems.append("Return: a shell ran the rest of the name")
+
+    named_tab_goes(bed)
+    time.sleep(4)
+    typed_at_once("after-pause")
+    landed("after-pause", "pause")
+
+    named_tab_goes(bed)
+    machine.click(1000, 500)
+    typed_at_once("after-click")
+    landed("after-click", "click")
+
+    # ↩ held down: the pane that shows counts the lines it is given.
+    machine.type("rm -f /tmp/bed-lines; while read x; do echo . >> /tmp/bed-lines; done\n")
+    time.sleep(2)
+    named_tab_goes(bed)
+    screen = machine.screen()
+    screen.keyDown("enter")
+    time.sleep(2)
+    screen.keyUp("enter")
+    machine.type("x\n")
+    time.sleep(2)
+    lines = len(machine.ssh("cat /tmp/bed-lines", check=False).stdout.split())
+    machine.key("ctrl-d")
+    time.sleep(1)
+    if lines != 1:
+        problems.append(f"held Return: the shell was given {lines} lines for one typed after it")
+
+    named_tab_goes(bed)
+    machine.key("ctrl-space")
+    time.sleep(0.5)
+    machine.key("ctrl-space")
+    time.sleep(0.5)
+    typed_at_once("after-hide")
+    landed("after-hide", "hidden and shown")
+    bed.check("the rest of a name whose tab has gone reaches no shell, and the keyboard comes back", not problems, "; ".join(problems))
+
+
+# A window is allowed for about 5 s after a click; this one comes late enough to start naming the tab first, as a sign-in popup can.
+LATE_WINDOW = ('<h1>opener page</h1><script>document.body.onclick=function(){setTimeout(function(){window.open("about:blank")},3500)}</script>')
+
+
+def page_window_leaves_the_name(bed):
+    """A web page opens a window from the focused pane while the tab is being named: the name keeps the keyboard."""
+    machine = bed.machine
+    machine.key("alt-shift-t")
+    time.sleep(3)
+    machine.ssh(f"echo '{LATE_WINDOW}' > /tmp/pop.html")
+    machine.key("alt-shift-e")
+    browser, = bed.expect("the split picker offers Browser", lambda: (f := machine.find("Browser"))[0] and f, timeout=20)
+    machine.click(*browser)
+    bed.expect("a web pane asks for an address", lambda: machine.find("localhost:3000")[0], timeout=30)
+    time.sleep(2)
+    machine.type("file:///tmp/pop.html\n")
+    heading, = bed.expect("the page loads", lambda: (f := machine.find("opener page"))[0] and f, timeout=60)
+    machine.click(*heading)
+    machine.key("alt-shift-r")
+    time.sleep(0.5)
+    machine.type("ab")
+    time.sleep(8)  # past the page's delay
+    machine.type("zzzz")
+    time.sleep(2)
+    machine.shot("popped")
+    named = machine.find("abzzzz")[0]
+    machine.key("esc")
+    bed.expect("the page opened its window: the tab has three panes", lambda: machine.find("Web 3")[0] or machine.find("Terminal 3")[0], timeout=30)
+    bed.check("a window a page opens while the tab is being named leaves the keyboard with the name", named, "see popped")
+
+
 def run(bed):
     machine, problems = bed.machine, []
     launch(bed)
@@ -231,10 +342,23 @@ def run(bed):
     time.sleep(1)
     machine.type("ab")
     press(machine, "alt-w")
-    bed.expect("the named tab's session ends", lambda: len(sessions(machine)) == count, timeout=30)
-    time.sleep(2)
     ok, got = typed(bed, "named", "named")
-    bed.check("after a tab closes during its own rename, typing reaches the tab that shows", ok, repr(got))
+    bed.check("typed straight after ⌘W on a tab being named, it reaches the tab that shows", ok, repr(got))
+    bed.expect("the named tab's session ends", lambda: len(sessions(machine)) == count, timeout=30)
+
+    # ---- and after the pane's ×
+    machine.key("alt-shift-t")
+    bed.expect("⌘⇧T opens a tab to name", lambda: len(sessions(machine)) == count + 1, timeout=45)
+    time.sleep(2)
+    machine.key("alt-shift-r")
+    time.sleep(1)
+    machine.type("ab")
+    machine.screen().mouseMove(1423, 110)
+    time.sleep(1)
+    machine.click(1423, 83)
+    ok, got = typed(bed, "closed", "closed")
+    bed.check("typed straight after the × on a tab being named, it reaches the tab that shows", ok, repr(got))
+    bed.expect("the named tab's session ends", lambda: len(sessions(machine)) == count, timeout=30)
 
     # ---- and when that tab's shell exits by itself
     machine.key("alt-shift-t")
@@ -245,9 +369,11 @@ def run(bed):
     time.sleep(1)
     machine.type("ab")
     bed.expect("the named tab ends by itself", lambda: len(sessions(machine)) == count, timeout=40)
-    time.sleep(2)
+    time.sleep(3)
     ok, got = typed(bed, "gone", "gone")
     bed.check("after a tab exits during its own rename, typing reaches the tab that shows", ok, repr(got))
+
+    name_outlives_its_tab(bed)
 
     # ---- a close that asks still asks: a terminal another Mac controls
     # A tab of its own: in a split the card's text is cut short.
@@ -284,3 +410,5 @@ def run(bed):
     time.sleep(2)
     ok, got = typed(bed, "card", "card")
     bed.check("after a pane showing a card is ended, typing reaches the pane beside it", ok, repr(got))
+
+    page_window_leaves_the_name(bed)
