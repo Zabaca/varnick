@@ -191,8 +191,9 @@ extension LauncherModel {
             unsentPrompts = []
             openSearchOverlay(over: home)
             unsentPrompts = waiting
-            // A restart offers nothing back: the pane's first message was answered long ago, unless it was lost.
-            if lost || session.restartedAt == nil { query = prompt }
+            // A process started again (a restart, or a resume by the host) offers nothing back: the pane's first message was answered long ago,
+            // unless it was lost.
+            if lost || (session.restartedAt == nil && session.resumedOnHostAt == nil) { query = prompt }
             // The shell's answer replaces the first line, or comes to this same box if an edit has taken that line: never over a newer error
             // or a start on its way.
             let box = boxResets

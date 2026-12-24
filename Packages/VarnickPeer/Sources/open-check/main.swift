@@ -516,6 +516,46 @@ expect("below the root, the root's shared file is not read", !off(["shared": dis
 expect("a number is not true: the file says nothing", !off(["user": #"{"disableAllHooks":1}"#]) && off(["user": disabled, "local": #"{"disableAllHooks":1}"#]))
 expect("a file that is not JSON says nothing", off(["user": disabled, "local": "not json"]))
 expect("a file over a megabyte is not read", !off(["user": #"{"disableAllHooks":true,"x":""# + String(repeating: "x", count: 1 << 20) + #""}"#]))
+// A linked worktree, as git writes one: `.git` is a file naming the folder in the main checkout's `.git` whose `commondir` names that `.git`.
+func put(_ json: String?, at base: URL) {
+    let file = base.appendingPathComponent(".claude/settings.local.json")
+    try? FileManager.default.removeItem(at: file)
+    try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    if let json { try? Data(json.utf8).write(to: file) }
+}
+/// Whether hooks are off in `folder`, with these files and no others: the main checkout's local file, the worktree's and the one below it.
+func treeOff(main: String? = nil, own: String? = nil, under: String? = nil, at checkout: URL, tree: URL, in folder: URL? = nil) -> Bool {
+    put(main, at: checkout)
+    put(own, at: tree)
+    put(under, at: tree.appendingPathComponent("sub"))
+    return ClaudeTrust.hooksOff(in: (folder ?? tree).path, user: userFile, policy: scratch.appendingPathComponent("none").path)
+}
+func worktree(at tree: URL, gitDir: URL, pointer: String, common: String?) throws {
+    try FileManager.default.createDirectory(at: tree.appendingPathComponent("sub"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: gitDir, withIntermediateDirectories: true)
+    try Data("gitdir: \(pointer)\n".utf8).write(to: tree.appendingPathComponent(".git"))
+    if let common { try Data("\(common)\n".utf8).write(to: gitDir.appendingPathComponent("commondir")) }
+}
+try? FileManager.default.removeItem(at: userFile)
+let checkout = scratch.appendingPathComponent("checkout"), tree = scratch.appendingPathComponent("tree")
+try worktree(at: tree, gitDir: checkout.appendingPathComponent(".git/worktrees/tree"), pointer: checkout.path + "/.git/worktrees/tree", common: "../..")
+let treeSub = tree.appendingPathComponent("sub")
+expect("in a worktree, the main checkout's local file is the repo's", treeOff(main: disabled, at: checkout, tree: tree) && treeOff(main: disabled, at: checkout, tree: tree, in: treeSub))
+expect("and beats the worktree's own, either value", !treeOff(main: on, own: disabled, at: checkout, tree: tree) && treeOff(main: disabled, own: on, at: checkout, tree: tree))
+expect("a main checkout that says nothing leaves the worktree's own", treeOff(main: "{}", own: disabled, at: checkout, tree: tree) && treeOff(own: disabled, at: checkout, tree: tree))
+expect("below a worktree's root, the root's own local file is not read", !treeOff(own: disabled, at: checkout, tree: tree, in: treeSub) && treeOff(under: disabled, at: checkout, tree: tree, in: treeSub))
+// The pointer may be relative (`git worktree add --relative-paths`).
+let relative = scratch.appendingPathComponent("relative")
+try worktree(at: relative, gitDir: checkout.appendingPathComponent(".git/worktrees/relative"), pointer: "../checkout/.git/worktrees/relative", common: "../..")
+expect("a relative pointer is followed", treeOff(main: disabled, at: checkout, tree: relative))
+// A submodule has a `.git` file with no `commondir`, and a bare repository's worktree has no checkout: each is its own root.
+let superproject = scratch.appendingPathComponent("super"), module = superproject.appendingPathComponent("lib")
+try worktree(at: module, gitDir: superproject.appendingPathComponent(".git/modules/lib"), pointer: "../.git/modules/lib", common: nil)
+expect("a submodule reads its own local file, not the superproject's", !treeOff(main: disabled, at: superproject, tree: module) && treeOff(own: disabled, at: superproject, tree: module, in: module))
+let bare = scratch.appendingPathComponent("bare.git"), bareTree = scratch.appendingPathComponent("bare-tree")
+try worktree(at: bareTree, gitDir: bare.appendingPathComponent("worktrees/bare-tree"), pointer: bare.path + "/worktrees/bare-tree", common: "../..")
+expect("a bare repository's worktree reads nothing beside it", !treeOff(main: disabled, at: scratch, tree: bareTree) && !treeOff(main: disabled, at: bare, tree: bareTree))
+try? FileManager.default.removeItem(at: scratch.appendingPathComponent(".claude"))
 try? FileManager.default.removeItem(at: userFile)
 expect("a pipe in a settings file's place is not read", mkfifo(userFile.path, 0o600) == 0 && !ClaudeTrust.hooksOff(in: repo.path, user: userFile, policy: machinePolicy.path))
 
