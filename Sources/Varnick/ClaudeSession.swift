@@ -1845,6 +1845,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         page.onTitle = { [weak self] title in self?.webChanged(title: title) }
         page.onURL = { [weak self] text in self?.webChanged(url: URL(string: text)) }
         page.onDownload = { [weak self] download in self?.showDownload(download) }
+        page.onNewPage = { [weak self] in self?.loadWatch.newPage() }
         page.onLoaded = { [weak self] in self?.chromiumEvent(.loaded) }
         page.onLoadFailed = { [weak self] address in self?.chromiumEvent(.loadFailed(address)) }
         page.onNavigation = { [weak self] json in
