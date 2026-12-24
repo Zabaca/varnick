@@ -1,5 +1,6 @@
 """The card of a terminal another Mac controls, in a narrow split: all of its text is on screen, and `esc` answers its "End this session?". In a very
-small pane its buttons are on screen, whatever is cut of its text.
+small pane its buttons are on screen, whatever is cut of its text. A ⌘W that the other Mac overtakes by letting go is not a close: the rest of that
+tab's name, typed after its shell has ended later, reaches no other shell.
 
     uv run scripts/bed/scenario.py controlled_card
 """
@@ -45,6 +46,40 @@ def take_control(bed, name):
     machine.ssh(f"pkill -P $(pgrep -x Varnick) -f 'attach.*{name}'", check=False)
 
 
+def let_go_before_the_answer(bed):
+    """⌘W on a one-pane tab another Mac controls, which lets go before the question is answered; later the tab's shell ends while it is named."""
+    machine = bed.machine
+    before = set(sessions(machine))
+    machine.key("alt-shift-t")
+    bed.expect("⌘⇧T opens a tab of one pane", lambda: set(sessions(machine)) - before, timeout=45)
+    time.sleep(2)
+    name, = set(sessions(machine)) - before
+    count = len(sessions(machine))
+    take_control(bed, name)
+    bed.expect("another Mac controls it", lambda: machine.find("Last controlled")[0], timeout=30)
+    time.sleep(1)
+    machine.key("alt-w")
+    bed.expect("⌘W asks before ending it", lambda: machine.find("End this")[0], timeout=20)
+    machine.ssh(f"{GUEST_ZMX} set {name} varnick-control=")
+    bed.expect("the other Mac lets go, and the pane is live again", lambda: not any(machine.find("End this", "Take over", "Last controlled")), timeout=45)
+    time.sleep(5)
+    machine.click(700, 450)
+    time.sleep(1)
+    machine.ssh("rm -f /tmp/bed-leak")
+    machine.type("sleep 8; exit\n")
+    bed.expect("the live pane takes what is typed", lambda: machine.find("sleep 8")[0], timeout=10)
+    machine.key("alt-shift-r")
+    time.sleep(1)
+    until = time.monotonic() + 13
+    while time.monotonic() < until:
+        machine.type("q")
+        time.sleep(0.3)
+    machine.type("; touch /tmp/bed-leak\n")
+    time.sleep(3)
+    bed.check("its shell has ended", len(sessions(machine)) == count - 1, f"{len(sessions(machine))} of {count}")
+    bed.check("a close that was overtaken leaves the rest of a name reaching no shell", machine.ssh("test -e /tmp/bed-leak", check=False).returncode != 0)
+
+
 def small(bed):
     machine, problems = bed.machine, []
     take_control(bed, tiny_pane(bed))
@@ -81,6 +116,7 @@ def run(bed):
     machine.key("alt-shift-t")
     bed.expect("a terminal is open", lambda: len(sessions(machine)) == 1 and machine.find("admin@")[0], timeout=45)
     time.sleep(2)
+    let_go_before_the_answer(bed)
     for count in (2, 3):
         before = set(sessions(machine))
         machine.key("alt-shift-e")

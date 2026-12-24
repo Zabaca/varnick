@@ -750,7 +750,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             // The peer let go before the attach: no card, so no question about closing it.
             if self.askAfterCard {
                 self.askAfterCard = false
-                self.onKept()
+                self.kept()
             }
             // A session that runs is attached to, never started: it could end before the attach.
             if status.running { return self.attachToLocalSession() }
@@ -1067,7 +1067,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             confirmingEnd = true
             onNeedsConfirmation()
         } else {
-            onKept()
+            kept()
         }
     }
 
@@ -1327,7 +1327,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         takingOver = false
         guard clientEnded, !finished, !takingOver, case .controlled = away else { return }
         confirmingEnd = false
-        onKept()
+        kept()
         screen.failure = nil
         if let host = record.host {
             resumeClient { self.attachToHost(on: host, take: !taken) }
@@ -1390,7 +1390,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private func resumeClient(_ start: @escaping () -> Void) {
         clientEnded = false
         confirmingEnd = false
-        onKept()
+        kept()
         away = nil
         reattachAttempts = 0
         reattachNotBefore = .distantPast
@@ -2204,6 +2204,11 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// "No" on the card's question.
     func keepSession() {
         confirmingEnd = false
+        kept()
+    }
+
+    /// A close didn't happen, answered No or overtaken (the other Mac let go, the pane taken over): a later end of this session isn't the user's close.
+    private func kept() {
         closedByHand = false
         onKept()
     }
