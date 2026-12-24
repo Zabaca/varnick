@@ -1,5 +1,6 @@
-"""A first message whose Claude ends with it comes back to the search box, at once or when the box is next opened; not after /exit or a close by the
-user. A terminal whose shell ends as it starts says so. Claude is the stand-in of `claude-standin.sh`.
+"""A first message typed in the search box, whose Claude ends with it, comes back to the box: at once or when the box is next opened, each kept one
+in turn, oldest first. Not one a session wrote, not one a turn has ended on wherever its transcript is, and not after /exit or a close by the user.
+A terminal whose shell ends as it starts says so, unless the user typed in it. Claude is the stand-in of `claude-standin.sh`.
 
     uv run scripts/bed/scenario.py lost_prompt
 """
@@ -9,7 +10,7 @@ import time
 
 from first_run import launch
 from smoke import sessions
-from standin import install
+from standin import install, kill_claude, turn
 
 LINE = "exited before answering"
 # Only a plain terminal's shell gives up: a Claude pane's is given its command line.
@@ -39,6 +40,74 @@ def box(bed):
 
 def on_screen(machine, *words):
     return all(machine.find(*words, label="screen"))
+
+
+def waits(bed, name, word):
+    bed.expect(f"its turn is {word}", lambda: turn(bed.machine, name) == word, timeout=30)
+
+
+def kill(bed, name):
+    kill_claude(bed.machine, name)
+    gone(bed, name)
+    # The app's reading of the exit can trail the session on a loaded Mac, and "nothing came back" must not be said before it.
+    time.sleep(3)
+
+
+def nothing_kept(bed, what):
+    bed.check(f"{what}: no box comes up with it", not bed.machine.find(LINE, label="screen")[0])
+    box(bed)
+    bed.check(f"{what}: the box has nothing", not bed.machine.find(LINE, label="screen")[0])
+    bed.machine.key("esc")
+    time.sleep(1)
+
+
+def another_sessions_prompt(bed):
+    """A session opens a Claude pane with a prompt of its own; the user clicks the pane, and its Claude ends with it."""
+    machine = bed.machine
+    box(bed)
+    opener = start(bed, 'tool 4 pane_open {"kind":"claude","prompt":"lost 25"}')
+    before = set(sessions(machine))
+    name, = bed.expect("the session opens a Claude pane beside itself", lambda: set(sessions(machine)) - before, timeout=45)
+    time.sleep(5)
+    machine.click(1080, 450)
+    gone(bed, name)
+    bed.check("the other session stays", opener in sessions(machine))
+    nothing_kept(bed, "another session's prompt, its pane clicked")
+
+
+def two_at_once(bed):
+    machine = bed.machine
+    box(bed)
+    first = start(bed, "lost 30")
+    box(bed)
+    second = start(bed, "lost 31")
+    machine.key("alt-shift-t")
+    gone(bed, first, timeout=90)
+    gone(bed, second, timeout=90)
+    for prompt in ("lost 30", "lost 31"):
+        box(bed)
+        bed.expect(f"the box has \"{prompt}\" at this opening", lambda: on_screen(machine, prompt, LINE), timeout=10)
+        machine.key("esc")
+        time.sleep(1)
+    nothing_kept(bed, "after both")
+
+
+def answered(bed):
+    """A turn has ended on the first message, or claude's transcript of it is somewhere else: a later death returns nothing."""
+    machine = bed.machine
+    box(bed)
+    name = start(bed, "forget hello")
+    waits(bed, name, "waiting")
+    machine.type("busy\n")
+    waits(bed, name, "working")
+    kill(bed, name)
+    nothing_kept(bed, "answered, with no transcript, and killed in a later turn")
+    box(bed)
+    name = start(bed, "away busy")
+    waits(bed, name, "working")
+    time.sleep(3)
+    kill(bed, name)
+    nothing_kept(bed, "a transcript outside ~/.claude, killed in its first turn")
 
 
 def run(bed):
@@ -91,6 +160,19 @@ def run(bed):
     bed.check("closing the pane brings nothing back", not on_screen(machine, LINE))
     box(bed)
     bed.check("nor later", not machine.find(LINE, label="screen")[0])
+    machine.key("esc")
+    time.sleep(1)
+
+    another_sessions_prompt(bed)
+    two_at_once(bed)
+    answered(bed)
+
+    # ---- the person's own `exit` in a terminal that has just opened
+    machine.key("alt-shift-t")
+    time.sleep(1)
+    machine.type("exit\n")
+    time.sleep(4)
+    bed.check("`exit` typed in a new terminal is not said to be the shell failing", not on_screen(machine, "ended as it started"))
     machine.key("esc")
     time.sleep(1)
 

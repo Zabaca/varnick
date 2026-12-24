@@ -62,13 +62,13 @@ extension LauncherModel {
         let waitsForRecent = !session.endedByUser && (session.isViewOfSessionControlledElsewhere || session.opensOnCard || record.host != nil)
         // `/exit`: the person ended it, which a pane in zmx can't tell from its end.
         let quitByHand = session.isClaude && PaneFolder.quitByHand(record.id)
-        // A first message the person typed that Claude Code never kept comes back to them (`ClaudeCommand.lostPrompt`). Not one a session or an
-        // automation wrote, nor one of a conversation the pane has since left.
-        let typed = prompt.isEmpty ? record.prompt : prompt
-        let lost = session.isClaude && session.started && !session.isOnPeer && !session.resuming && !record.prompt.isEmpty && record.conversation == nil
-            && record.openedBy == nil && record.automation == nil && !record.isVoice
-            && ClaudeCommand.lostPrompt(status: code, endedByUser: session.endedByUser, quitByHand: quitByHand, hasTranscript: record.transcriptExists,
-                                        turn: PaneFolder.turn(for: record.id)?.turn)
+        // A first message from the box that Claude Code never kept comes back to it (`ClaudeCommand.lostPrompt`). Only the box's own text, `prompt`,
+        // which is empty for a pane anything else started: a session, an automation, another Mac. Never the record's, which any of those may have
+        // written. Nor one of a conversation the pane has since left.
+        let lost = session.isClaude && session.started && !session.isOnPeer && !session.resuming && !prompt.isEmpty && !record.prompt.isEmpty
+            && record.conversation == nil
+            && ClaudeCommand.lostPrompt(status: code, endedByUser: session.endedByUser, quitByHand: quitByHand, turnDone: PaneFolder.turnDone(record.id),
+                                        hasTranscript: session.hasTranscript, turn: PaneFolder.turn(for: record.id)?.turn)
         // Claude gone with a turn unfinished, nobody having asked (it crashed, was killed, or quit mid-turn): its ended card says so. Read now,
         // from the pane's own files; the watch's last reading may be a tick behind. A session on a peer is its host's to read. One whose message
         // comes back to the box has said so there. Ending it by hand asks, mid-turn or with a command left running.
@@ -88,7 +88,8 @@ extension LauncherModel {
         // and a Claude pane at any age whose message was lost.
         let atOnce = session.started && Date().timeIntervalSince(session.launchedAt) < 3
         let quick = session.isClaude && atOnce && !quitByHand
-        let shellDied = session.isShell && atOnce && !session.isOnPeer && !session.endedByUser && code != 0
+        // zmx gives no exit status to tell an `exit` by hand from a shell that gave up, so a terminal the person has typed in says nothing.
+        let shellDied = session.isShell && atOnce && !session.isOnPeer && !session.endedByUser && !session.typedInto && code != 0
         func place(lastPane: Bool) -> ClaudeCommand.QuickExitPlace? {
             if lost || shellDied { return lastPane ? .prompt : .pane }
             guard quick else { return nil }
@@ -104,7 +105,7 @@ extension LauncherModel {
         }
         // A lost message that can't come back at once, over what the person is doing elsewhere, is in the box the next time it opens.
         func keepForTheBox() {
-            if lost { unsentPrompt = (typed, lostLine) }
+            if lost { unsentPrompts.append((prompt, lostLine)) }
         }
         // Other panes remain: focus moves to a neighbour, if the tab is on screen to take it. A pane closed alone marks nothing and
         // leaves no ended card: the tab stays.
@@ -155,22 +156,28 @@ extension LauncherModel {
         guard wasShown else { return keepForTheBox() }   // a background tab ended
         // A tab window already shows the tab that took its place, or is empty (`reconcileWindows`); the keyboard goes to it if the window has it.
         // Died on startup in a window the person is in: the retry is the launcher over that window, with the prompt kept and why it ended. A tab started from it opens in the window
-        // (`searchTarget`). Not while a card is asked or from a window the person isn't in.
-        if place(lastPane: true) == .prompt, home.window?.isKeyWindow == true, isInCurrentSpace(home), !cardIsUp {
-            // An earlier message still kept for the box stays kept.
-            let earlier = unsentPrompt
-            unsentPrompt = nil
+        // (`searchTarget`). Not while a card is asked, over a launcher already up, which may hold a draft, or from a window the person isn't in.
+        if place(lastPane: true) == .prompt, home.window?.isKeyWindow == true, isInCurrentSpace(home), !cardIsUp, !overlayLauncher {
+            // The box takes the oldest message kept for it. A lost one joins the others first; a line of another kind leaves them for later.
+            let oldest = !lost || unsentPrompts.isEmpty
+            keepForTheBox()
+            let kept = lost ? nil : unsentPrompts
+            if !lost { unsentPrompts = [] }
             openSearchOverlay(over: home)
-            unsentPrompt = earlier
-            query = lost ? typed : prompt
-            // The shell's answer replaces the first line, or comes to this same box if an edit has taken that line: never over a newer error or a start
-            // on its way.
-            let box = boxResets
-            say({ [weak self] in self?.sayRunEnded($0) },
-                { [weak self] first in
-                    guard let self else { return false }
-                    return claudeError == first || (claudeError == nil && boxResets == box && peerStarting == nil)
-                })
+            if let kept {
+                unsentPrompts = kept
+                query = prompt
+            }
+            // The line is this pane's to say unless the box took an older one, which came with its own. The shell's answer replaces the first
+            // line, or comes to this same box if an edit has taken that line: never over a newer error or a start on its way.
+            if oldest {
+                let box = boxResets
+                say({ [weak self] in self?.sayRunEnded($0) },
+                    { [weak self] first in
+                        guard let self else { return false }
+                        return claudeError == first || (claudeError == nil && boxResets == box && peerStarting == nil)
+                    })
+            }
             focusSearchField()
             return
         }

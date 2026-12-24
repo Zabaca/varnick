@@ -248,7 +248,7 @@ final class LauncherModel: ObservableObject {
 
     @Published var promptError: PromptError?
     /// The last message a Claude pane took with it that hasn't been put back in the box yet. Not kept across a quit.
-    var unsentPrompt: (text: String, line: String)?
+    var unsentPrompts: [(text: String, line: String)] = []
 
     /// Counts the times the box was emptied (`reset`, as it opens and closes), so an answer that comes late knows whether its box is still the one up.
     var boxResets = 0

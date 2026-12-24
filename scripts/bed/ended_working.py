@@ -13,6 +13,7 @@ from pathlib import Path
 from bed import GUEST_APP, wait_for
 from first_run import launch
 from smoke import app_pids, sessions
+from standin import kill_claude
 
 STANDIN = Path(__file__).with_name("claude-standin.sh")
 PANES = "/Users/admin/Library/Application Support/Varnick/panes"
@@ -86,7 +87,7 @@ def split(bed):
     time.sleep(5)
     machine.type("busy\n")
     bed.expect("it is mid-turn", lambda: turn(machine, second) == "working", timeout=30)
-    machine.ssh(f"kill -9 {sessions(machine)[second]['pid']}")
+    kill_claude(machine, second)
     bed.expect("it has died", lambda: second not in sessions(machine), timeout=30)
     time.sleep(3)
     machine.type("/exit\n")
@@ -109,7 +110,7 @@ def again(bed):
     time.sleep(5)
     machine.type("busy\n")
     bed.expect("it is mid-turn again", lambda: turn(machine, name) == "working", timeout=30)
-    machine.ssh(f"kill -9 {sessions(machine)[name]['pid']}")
+    kill_claude(machine, name)
     ends(bed, name, True, "the resumed one is killed")
 
 
@@ -127,7 +128,7 @@ def run(bed):
     machine.key("alt-shift-t")
     time.sleep(5)
     for name in (waiting, working):
-        machine.ssh(f"kill -9 {sessions(machine)[name]['pid']}")
+        kill_claude(machine, name)
     bed.expect("both Claude panes are gone", lambda: not {waiting, working} & set(sessions(machine)), timeout=30)
     time.sleep(3)
     bed.check("no banner comes up", not seen(bed, "while working"))

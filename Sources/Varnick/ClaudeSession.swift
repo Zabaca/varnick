@@ -221,6 +221,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
                                  channelLive: channelLive())
     }
 
+    /// A key has been typed into the pane (the key monitor). A terminal the person typed in didn't end on its own.
+    var typedInto = false
+
     /// The user took this pane, so the session that opened it may no longer close it. True when it was one a session opened.
     func clearOpenedBy() -> Bool {
         guard record.openedBy != nil else { return false }
@@ -1631,7 +1634,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
 
     /// Whether the conversation has a transcript to resume: the file the hook reported if it is this conversation's, else where
     /// claude keeps it for the pane's folder.
-    private var hasTranscript: Bool {
+    var hasTranscript: Bool {
         let hooked = PaneFiles.transcriptPath(for: record.id, knowing: &files).flatMap {
             URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent == record.conversationID ? $0 : nil
         }

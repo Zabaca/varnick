@@ -14,6 +14,8 @@
 #   die         exits 1
 #   lost S      after S seconds prints an error and exits 1, with nothing kept of the message
 #   sit         takes the message and keeps nothing of it, staying at its prompt
+#   away M      as the first message: its transcript is kept outside ~/.claude, as with CLAUDE_CONFIG_DIR; M is the message
+#   forget M    as the first message: no transcript is kept at all; M is the message
 #   /exit       runs the SessionEnd hook and exits, as the user asking; ctrl-d at its prompt does the same
 #   busy        takes the message and stays mid-turn, still reading its prompt
 #   serve       replies and leaves a command running in the background
@@ -69,6 +71,7 @@ else
   fi
   source_word=startup
 fi
+[[ "$prompt" == "away "* ]] && { folder="$HOME/elsewhere/projects/${PWD//[^a-zA-Z0-9]/-}"; mkdir -p "$folder"; }
 transcript="$folder/$session.jsonl"
 print "$(date +%s) $pane $source_word $session $$" >> "$home/starts.log"
 
@@ -87,6 +90,7 @@ hook() {
 }
 
 entry() { print -r -- "$1" >> "$transcript" }
+[[ "$prompt" == "forget "* ]] && entry() { : }
 
 user_entry() {
   entry "$(jq -cn --arg s "$session" --arg c "$PWD" --arg t "$(now)" --arg x "$1" \
@@ -174,6 +178,7 @@ turn() {
   hook UserPromptSubmit "" "prompt=$(jq -cn --arg x "$text" '$x')"
   user_entry "$text"
   print -n "\e]0;✳ ${text[1,40]}\a"
+  [[ "${words[1]}" == (away|forget) ]] && words=(${words[2,-1]})
   case "${words[1]}" in
     busy) return ;;
     serve)

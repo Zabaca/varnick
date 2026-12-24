@@ -26,8 +26,8 @@ public enum ClaudeCommand {
                              .init(matcher: "clear", command: clearCommand), .init(matcher: "clear", command: messageClearCommand),
                              turn(.waiting, matcher: "resume")],
             "UserPromptSubmit": [.init(command: promptCommand), .init(command: leadEndedCommand(.working)), .init(command: messageClearCommand)],
-            "Stop": [turn(.waiting), .init(command: stopInputCommand), .init(command: leadEndedCommand(.waiting))],
-            "StopFailure": [turn(.waiting), .init(command: stopInputKeepCommand), .init(command: leadEndedCommand(.waiting))],
+            "Stop": [turn(.waiting), .init(command: stopInputCommand), .init(command: leadEndedCommand(.waiting)), .init(command: turnDoneCommand)],
+            "StopFailure": [turn(.waiting), .init(command: stopInputKeepCommand), .init(command: leadEndedCommand(.waiting)), .init(command: turnDoneCommand)],
             "Notification": [turn(.waiting, matcher: "idle_prompt")],
             "PostToolUse": [turn(.working, matcher: "\(question)|\(plan)"), .init(matcher: messageMatcher, command: messageInputCommand)],
             "PostToolBatch": [.init(command: answeredCommand)],
@@ -175,11 +175,14 @@ public enum ClaudeCommand {
     /// the file at working.
     static let promptCommand = writeCommand(choosing: "", word: Turn.working.rawValue, always: true)
 
-    /// `/clear` writes waiting, except over a plan: approving it with "clear context" resolves the plan as a
-    /// denial, so no `PostToolUse` follows, and Claude goes on working in the new conversation.
     /// `/exit`, ctrl-d and `/logout`: the user ended Claude, which a pane in zmx can't tell from its end.
     static let quitCommand = #"[ -n "$VARNICK_SESSION_FILE" ] && : > "${VARNICK_SESSION_FILE%/*}/\#(PaneFolder.quitFileName)"; exit 0"#
 
+    /// `Stop` and `StopFailure`: a turn has ended in this pane, so claude has had its first message.
+    static let turnDoneCommand = #"[ -n "$VARNICK_SESSION_FILE" ] && : > "${VARNICK_SESSION_FILE%/*}/\#(PaneFolder.turnDoneFileName)"; exit 0"#
+
+    /// `/clear` writes waiting, except over a plan: approving it with "clear context" resolves the plan as a
+    /// denial, so no `PostToolUse` follows, and Claude goes on working in the new conversation.
     static let clearCommand = writeCommand(choosing: #"w=waiting; [ "$(cat "$f" 2>/dev/null)" = plan ] && w=working; "#,
                                            word: #""$w""#)
 
@@ -243,9 +246,9 @@ public enum ClaudeCommand {
 
     /// Whether a Claude pane's first message went with it: it ended without anyone asking, before Claude Code kept anything of it. Age has no part,
     /// since a `claude` can sit for minutes on a sign-in and then fail. `status` is nil for a pane in zmx, so a `/exit` is told by its hook instead
-    /// (`quitByHand`). A turn that ended had the message, wherever its transcript is.
-    public static func lostPrompt(status: Int32?, endedByUser: Bool, quitByHand: Bool, hasTranscript: Bool, turn: Turn?) -> Bool {
-        status != 0 && !endedByUser && !quitByHand && !hasTranscript && turn != .waiting && turn != .failed && turn != .background
+    /// (`quitByHand`). A turn that has ended (`turnDone`, or the word it left) had the message, wherever its transcript is.
+    public static func lostPrompt(status: Int32?, endedByUser: Bool, quitByHand: Bool, turnDone: Bool, hasTranscript: Bool, turn: Turn?) -> Bool {
+        status != 0 && !endedByUser && !quitByHand && !turnDone && !hasTranscript && turn != .waiting && turn != .failed && turn != .background
     }
 
     /// Where the line of a Claude pane that ended in its first seconds shows (`quickExitPlace`).

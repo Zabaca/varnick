@@ -175,7 +175,10 @@ extension AppDelegate {
             // A pane asking whether to end or restart its working session takes esc and ↩ first: they must not reach Claude.
             if self.model.answerPaneQuestion(event) { return nil }
             // A key no shortcut takes may be the Edit menu's, which a Chromium page would keep from it.
-            guard let action = settings.action(for: event), self.perform(action, in: surface) else { return ChromiumPage.giveMenuKey(event) ? nil : event }
+            guard let action = settings.action(for: event), self.perform(action, in: surface) else {
+                surface.shown?.focused.typedInto = true
+                return ChromiumPage.giveMenuKey(event) ? nil : event
+            }
             return nil
         }
 
