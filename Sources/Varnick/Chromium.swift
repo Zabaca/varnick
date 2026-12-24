@@ -784,6 +784,18 @@ final class ChromiumPage: NSView {
         if question == nil, let kit, let view, !kit.isLoading(view) { asked = nil }
     }
 
+    /// The address asked for is not on its way any more though the engine may never be idle: it became a download, or the page took itself elsewhere.
+    private func forgetAsked() {
+        if question == nil { asked = nil }
+    }
+
+    /// A link or a script of the page's began a navigation of its main frame, which replaces one asked for that had not committed.
+    private func forgetAskedIfThePageLeft(_ json: String) {
+        guard let stage = Self.object(json), stage["phase"] as? String == "start", stage["mainFrame"] as? Bool == true,
+              stage["rendererInitiated"] as? Bool == true else { return }
+        forgetAsked()
+    }
+
     func reload() {
         guard let kit, let view else { return makePage() }
         ChromiumPump.shared.afterPump { [weak self] in
@@ -875,8 +887,9 @@ final class ChromiumPage: NSView {
         Self.answers[number] = nil
         NSLog("Varnick: a page didn't answer in \(Int(Self.answerWait)) s: closed and opened again")
         let hadKeys = pageHoldsKeys
-        // The address on the way, else the document that is stuck: not an address that became a download.
-        wanted = asked ?? (committed.isEmpty ? wanted : committed)
+        // The address on the way, else the document that is stuck, at the # last asked for: not an address that became a download.
+        let sameDocument = wanted.map { LoadFailure.isSame($0, as: committed) } ?? false
+        wanted = asked ?? (committed.isEmpty || sameDocument ? wanted : committed)
         discardPage(because: "its page stopped answering")
         makePageNow()
         if hadKeys { focusPage() }
@@ -1085,7 +1098,11 @@ final class ChromiumPage: NSView {
             let text = String(cString: json)
             // A popup is decided for by its opener's handler until it has its own, with the popup as the view: only the page's own view is its stages.
             nonisolated(unsafe) let from = view
-            ChromiumPage.later(data) { page in if page.owns(from) { page.onNavigation(text) } }
+            ChromiumPage.later(data) { page in
+                guard page.owns(from) else { return }
+                page.forgetAskedIfThePageLeft(text)
+                page.onNavigation(text)
+            }
         }, me)
         // Committed moves the address; committed and finished both say a page loaded, failed that a load did not (a failed load of the engine's own error
         // page is told by what its address is: only an http or https one is a page of the site, as with `checkAddress`).
@@ -1266,6 +1283,7 @@ final class ChromiumPage: NSView {
     /// holds the download for its answer (30 s), given by `reserved`.
     private func answerDownload(_ request: OpaquePointer, _ json: String) {
         guard let asked = Self.object(json), let id = asked["downloadId"] as? String else { return }
+        forgetAsked()
         let name = asked["suggestedName"] as? String ?? ""
         // The watcher on CDP hears of this download too, and adds no note over what this one says.
         DownloadWatch.hookSaw(url: asked["url"] as? String ?? "")
@@ -1313,6 +1331,7 @@ final class ChromiumPage: NSView {
     /// (`DownloadWatch`). Its file is the client's, so it is neither marked as downloaded nor removed here.
     func showWatched(_ note: PageDownloadEvents.Note, cancel: @escaping () -> Void) {
         let stage: PageDownload.Stage = note.stage == .started ? .started : note.stage == .receiving ? .receiving : .ended
+        if stage == .started { forgetAsked() }
         onDownload(PageDownload(id: "cdp-" + note.guid, stage: stage, line: note.line, fraction: note.fraction,
                                 file: note.file.map { URL(fileURLWithPath: $0) }, cancel: note.stage == .ended ? nil : cancel))
     }

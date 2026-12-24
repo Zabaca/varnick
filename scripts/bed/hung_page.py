@@ -34,6 +34,14 @@ POPUP = ("<title>popup page</title><body><h1>POPUP PAGE</h1>"
          "<p><button style='font-size:40px' onclick='for(;;){}'>hang now</button>"
          "<script>onkeydown = e => document.querySelector('h1').textContent = 'PRESSED ' + e.key.toUpperCase().repeat(3)</script></body>")
 LATER = "<title>later page</title><body><h1>LATER PAGE</h1></body>"
+# Never done loading: its two frames are pointed in turn at a picture that never comes, so one of them is always waiting.
+FRAMES = ("<title>frames page</title><body><h1>FRAMES PAGE</h1><iframe></iframe><iframe></iframe>"
+          "<script>var n = 0; setInterval(function(){ frames[n % 2].location.replace('never.png?' + n++) }, 700)</script></body>")
+# Says the # it is at.
+HASHED = ("<title>hashed page</title><body><h1></h1><button style='font-size:48px' onclick='for(;;){}'>hang now</button>"
+          "<script>function say(){ document.querySelector('h1').textContent = 'AT ' + location.hash.slice(1).toUpperCase().repeat(3) }"
+          " say(); onhashchange = say</script></body>")
+LINKS = "<title>links page</title><body><h1>LINKS PAGE</h1><a style='font-size:48px' href='later.html'>follow me</a></body>"
 APP = """import { appendFileSync } from "node:fs"
 Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch(request) {
   appendFileSync(`${process.env.HOME}/requests`, `app ${new URL(request.url).pathname}\\n`)
@@ -53,7 +61,8 @@ while (1) {
     my $line = <$client> // '';
     while (defined(my $header = <$client>)) { last if $header =~ /^\r?$/ }
     my ($path) = $line =~ m{^GET /([\w.]+)};
-    if (open my $log, '>>', "$ENV{HOME}/requests") { print $log ($path // ''), "\n" }
+    # Closed at once: left to the end of the process, the line for a page that sleeps would be written only when it wakes.
+    if (open my $log, '>>', "$ENV{HOME}/requests") { print $log ($path // ''), "\n"; close $log }
     sleep 60 if $path && ($path eq 'slow.html' || $path eq 'never.png');
     sleep 6 if $path && $path eq 'later.html';
     if ($path && $path eq 'redirect.html') { print $client "HTTP/1.1 302 Found\r\nLocation: /file.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; exit 0 }
@@ -116,11 +125,61 @@ def click(bed, what):
     bed.machine.click(*at)
 
 
+def reload_after_download(bed):
+    """A download is no page to reload, also over a page that is never idle."""
+    machine = bed.machine
+    go(machine, "frames.html")
+    shows(bed, "FRAMES PAGE", "a page that is never done loading")
+    time.sleep(3)
+    saved = requests(machine, "file.bin")
+    go(machine, "redirect.html")
+    bed.expect("another address becomes a download", lambda: requests(machine, "file.bin") > saved, timeout=30)
+    time.sleep(3)
+    before, saved = requests(machine, "frames.html"), requests(machine, "file.bin")
+    machine.key("alt-r")
+    time.sleep(8)
+    bed.check("Reload after it does not save the download again", requests(machine, "file.bin") == saved, f"{saved} -> {requests(machine, 'file.bin')}")
+    bed.check("and reloads the page that never finishes", requests(machine, "frames.html") > before, f"{before} -> {requests(machine, 'frames.html')}")
+
+
+def reload_after_link(bed):
+    """A link followed while a typed address is still on its way: Reload is of the page showing, not of the address left behind."""
+    machine = bed.machine
+    go(machine, "links.html")
+    shows(bed, "LINKS PAGE", "a page with a link")
+    time.sleep(2)
+    before = requests(machine, "slow.html")
+    go(machine, "slow.html")
+    asked_again(bed, "slow.html", before, "the typed address is asked for")
+    click(bed, "follow me")
+    time.sleep(1)
+    before, typed = requests(machine, "links.html"), requests(machine, "slow.html")
+    machine.key("alt-r")
+    time.sleep(8)
+    bed.check("Reload after a link was followed leaves the typed address", requests(machine, "slow.html") == typed,
+              f"{typed} -> {requests(machine, 'slow.html')}")
+    bed.check("and reloads the page showing", requests(machine, "links.html") > before, f"{before} -> {requests(machine, 'links.html')}")
+
+
+def hash_of_a_stuck_page(bed):
+    """A stuck page given an address that differs only in its # is opened again at the new one."""
+    machine = bed.machine
+    go(machine, "hashed.html#one")
+    shows(bed, "AT ONEONEONE", "a page at a #")
+    time.sleep(2)
+    hang(bed)
+    stuck = renderers(machine)
+    go(machine, "hashed.html#two")
+    bed.expect("the stuck page is opened again", lambda: renderers(machine) and not stuck & renderers(machine), timeout=25)
+    shows(bed, "AT TWOTWOTWO", "at the # that was typed")
+
+
 def run(bed):
     machine = bed.machine
     machine.ssh("mkdir -p .varnick/custom-apps/counter")
     for name, text in (("stuck.html", STUCK), ("good.html", GOOD), ("untouched.html", UNTOUCHED), ("hash.html", HASH), ("alert.html", ALERT),
                        ("opener.html", OPENER), ("popup.html", POPUP), ("later.html", LATER), ("serve.pl", SERVER),
+                       ("frames.html", FRAMES), ("hashed.html", HASHED), ("links.html", LINKS),
                        (".varnick/custom-apps/counter/varnick.json", MANIFEST), (".varnick/custom-apps/counter/server.ts", APP)):
         machine.ssh(f"printf %s {shlex.quote(text)} > {name}")
     serve(machine, 8000)
@@ -345,6 +404,10 @@ def run(bed):
     machine.key("alt-r")
     asked_again(bed, "app /", before, "Reload of a stuck app's page opens it again", timeout=25)
     shows(bed, "APP PAGE", "and shows it")
+
+    reload_after_download(bed)
+    reload_after_link(bed)
+    hash_of_a_stuck_page(bed)
 
     crashes = machine.ssh("ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -iE '^(Varnick|Zebkit)' || true").stdout.split()
     bed.check("no crash report of Varnick's or its page helpers'", not crashes, f"{crashes}" if crashes else "")
