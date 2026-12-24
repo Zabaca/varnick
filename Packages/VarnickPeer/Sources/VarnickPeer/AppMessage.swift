@@ -162,7 +162,7 @@ public enum AppMessage {
             return how + " It is waiting on the user, so it reads this after they answer."
         case .waiting, .unknown:
             if started { return how + " Its turn started on it." }
-            if !taken { return how + " It is queued, but the session's channel has not taken it yet. If it stays that way, restart the session's pane." }
+            if !taken { return how + " It is queued, but the session's channel has not taken it yet. If it stays that way, restart the session's pane and send it again: a restart drops the message." }
             return how + " The session has it, but no turn started within \(Int(SessionMessage.turnWait)) s, so it may not read it."
         }
     }

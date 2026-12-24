@@ -51,7 +51,8 @@ extension HeadlessPeerHost {
                 PaneFolder.writeTurn(ClaudeCommand.firstTurn(resuming: conversation, prompt: prompt), for: uuid)
                 PaneFolder.clearMessage(for: uuid)
                 // Nothing sent to an earlier run of the pane reaches this one, and the old run's channel mark goes.
-                MessageQueue.clear(for: uuid)
+                let dropped = MessageQueue.clear(for: uuid)
+                if dropped > 0 { FileHandle.standardError.write(Data("varnick-peer: a claude start dropped \(dropped) waiting message\(dropped == 1 ? "" : "s")\n".utf8)) }
             } catch {
                 failed()
                 return stateFailure(error)
