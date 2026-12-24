@@ -14,6 +14,8 @@ extension LauncherModel {
             return
         }
         session.asking = nil
+        // Another machine's Done can be refused, and the panes stay.
+        if tab.host == nil { tab.sessions.forEach { $0.closedByHand = true } }
         markDone(tab.id, from: session)
     }
 

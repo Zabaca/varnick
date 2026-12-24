@@ -2031,7 +2031,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// honour (they ignore the SIGTERM SwiftTerm's terminate() sends, which left the pane
     /// open with its input already closed). SIGKILL if it's still there a second later.
     func end() {
-        if !endsWithTab, let reason = closeGate() { return showRefusal(reason) }
+        if !endsWithTab, let reason = closeGate() {
+            closedByHand = false
+            return showRefusal(reason)
+        }
         if isShell, isOnPeer, away == nil, !finished, !endsWithTab, !endConfirmed {
             askingEnd = true
             return onNeedsConfirmation()
@@ -2132,13 +2135,24 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     @Published private(set) var askingEnd = false
     private var endConfirmed = false
 
+    /// The person at this keyboard closed the pane: ⌘W, a ×, Done, the card's End session. Not another session, Mac or automation, nor the shell's own
+    /// exit; `endedByUser` is true for those askers too.
+    var closedByHand = false
+    func endByHand() {
+        closedByHand = true
+        end()
+    }
+
     func endTerminal() {
         askingEnd = false
         endConfirmed = true
         end()
     }
 
-    func keepTerminal() { askingEnd = false }
+    func keepTerminal() {
+        askingEnd = false
+        closedByHand = false
+    }
 
     /// Closing a pane in control of a session on a peer tells its host, naming the tab: the host ends the pane as closing it there would, or
     /// the tab if it is the last (`hostEnd`). A card sends nothing; a pane with no client running asks the host first.
@@ -2174,6 +2188,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// "No" on the card's question.
     func keepSession() {
         confirmingEnd = false
+        closedByHand = false
         onKept()
     }
 

@@ -55,6 +55,8 @@ extension AppDelegate {
         // A click in a split pane (terminal, page or file) focuses that pane.
         // Every tab window is a window of Varnick's: each event acts on the window it came in (`LauncherModel.surface(for:)`).
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            // A click says where the typing goes from here (`swallowsLostName`).
+            self?.model.lostNameTypedAt = nil
             guard let self, let surface = self.model.surface(for: event.window) else { return event }
             // The hidden tabs' list closes on a click outside it; the click goes on.
             surface.strip.mouseDown(event)
@@ -79,6 +81,7 @@ extension AppDelegate {
             guard let self else { return event }
             // ⌘W and Done held down act once: a pane, and its tab, go at once, so each repeat would end the next one.
             if event.isARepeat, let held = Settings.shared.action(for: event), held == .endPane || held == .doneSession { return nil }
+            if self.model.swallowsLostName(event) { return nil }
             guard let surface = self.model.surface(for: event.window) else {
                 // The launcher's overlay is no surface: it takes none of the shortcuts that act on the tab beneath it. The one that brought it up only keeps it up.
                 guard event.window is SearchOverlayWindow else { return event }

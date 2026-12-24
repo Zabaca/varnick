@@ -55,8 +55,9 @@ extension LauncherModel {
         // The window is loading here and can't be handed to the host, so in another machine's tab the pane is this Mac's alone.
         if tab.host != nil { session.hereOnlyOpener = opener.hereOnlyOpener ?? opener.id }
         tab.add(session, beside: opener, .sideBySide)
-        // The keyboard moves only from the page's own pane while the tab is on screen: a page a session drives must not take what the user types.
-        if tab.focused === opener, isShownInVisibleWindow(tab) { tab.focus(session) }
+        // The keyboard moves only from the page's own pane while the tab is on screen: a page a session drives must not take what the user types. Nor
+        // while a field has it (the tab's name, an address): a page may open its window seconds after the click that asked for it.
+        if tab.focused === opener, isShownInVisibleWindow(tab), !opener.keyboardIsInAField() { tab.focus(session) }
         saveSessions()
     }
 

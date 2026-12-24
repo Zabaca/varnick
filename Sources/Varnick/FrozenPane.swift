@@ -395,7 +395,10 @@ struct FrozenPane: View {
 
     @ViewBuilder private var buttons: some View {
         if session.confirmingEnd {
-            Button("End session", role: .destructive) { session.endSession() }
+            Button("End session", role: .destructive) {
+                session.closedByHand = true
+                session.endSession()
+            }
             // Its esc is the key monitor's (`answerPaneQuestion`): the frozen screen holds the keyboard.
             Button("Keep running") { session.keepSession() }
         } else {
