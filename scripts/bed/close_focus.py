@@ -1,6 +1,6 @@
 """⌘W hands the keyboard on at once: what is typed straight after it reaches the pane that takes over, four quick presses close four panes, a held key
 closes one, a close that asks still asks, and after a tab's last pane the tab that shows gets the keys. A pane that ends by itself takes no keys from
-where they are going: the launcher or the board open over its tab, or another window.
+where they are going: the launcher or the board open over its tab, the field naming its tab, or another window.
 
     uv run scripts/bed/scenario.py close_focus
 """
@@ -81,6 +81,24 @@ def keys_stay(bed):
             problems.append(f"{name}: keys went to the shell beneath (a command after it gave {got!r})")
             machine.key("ctrl-c")
 
+    # A tab's name being typed: the pane that ends is one of its own, and the field is in the same window.
+    ended = ends_by_itself(bed)
+    machine.key("alt-shift-r")
+    time.sleep(1)
+    machine.type("ab")
+    ended()
+    time.sleep(1)
+    machine.type("zzzz")
+    time.sleep(1)
+    if not machine.find("abzzzz")[0]:
+        problems.append("rename: what was typed is not all in the name field")
+    machine.key("esc")
+    time.sleep(1)
+    got = ran(machine, "echo clean", "rename")
+    if got != "clean":
+        problems.append(f"rename: keys went to the shell beside it (a command after it gave {got!r})")
+        machine.key("ctrl-c")
+
     # A second window, with its own terminal; which shell a line reaches is told by its tty.
     ended = ends_by_itself(bed, 30)
     before = set(sessions(machine))
@@ -102,7 +120,7 @@ def keys_stay(bed):
     time.sleep(1)
     machine.key("alt-w")  # the empty window it leaves
     time.sleep(2)
-    bed.check("a pane ending by itself takes no keys from the launcher, the board or another window", not problems, "; ".join(problems))
+    bed.check("a pane ending by itself takes no keys from the launcher, the board, a tab's name or another window", not problems, "; ".join(problems))
 
 
 def run(bed):
@@ -165,6 +183,35 @@ def run(bed):
     ok, got = typed(bed, "max", "max")
     bed.check("typed after a maximized pane closes, it reaches the pane that shows", ok, repr(got))
     bed.expect("the maximized pane's session ends", lambda: len(sessions(machine)) == count - 1, timeout=30)
+
+    # ---- ⌘W while a tab's name is typed: the pane closes, the name field keeps the keyboard and every letter
+    split(bed, len(sessions(machine)) + 1)
+    count = len(sessions(machine))
+    machine.key("alt-shift-r")
+    time.sleep(1)
+    machine.type("ab")
+    press(machine, "alt-w")
+    machine.type("zzzz")
+    time.sleep(2)
+    named = machine.find("abzzzz")[0]
+    bed.check("⌘W during a rename closes the pane and loses no letter of the name", named and len(sessions(machine)) == count - 1,
+              f"{'all' if named else 'not all'} in the field, {len(sessions(machine))} of {count} sessions")
+    machine.key("esc")
+    time.sleep(1)
+    ok, got = typed(bed, "renamed", "renamed")
+    bed.check("and esc gives the keyboard back to the pane", ok, repr(got))
+
+    # ---- a web pane closed while its address is being typed: the field goes with it, so the pane that takes over gets the keys
+    count = len(sessions(machine))
+    machine.key("alt-shift-e")
+    browser, = bed.expect("the split picker offers Browser", lambda: (f := machine.find("Browser"))[0] and f, timeout=20)
+    machine.click(*browser)
+    bed.expect("a web pane asks for an address", lambda: machine.find("localhost:3000")[0], timeout=30)
+    time.sleep(2)
+    press(machine, "alt-w")
+    time.sleep(2)
+    ok, got = typed(bed, "web", "web")
+    bed.check("typed after closing a web pane in its address field, it reaches the pane that shows", ok and len(sessions(machine)) == count, repr(got))
 
     # ---- the last pane of a tab: the tab that shows next gets the keys
     count = len(sessions(machine))
