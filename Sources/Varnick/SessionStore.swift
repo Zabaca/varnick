@@ -241,6 +241,8 @@ struct TabRecord: Codable, Identifiable, Equatable {
     var hostHoldsDone: Bool?
     /// When it closed (an ended tab), or was last listed by its host (a remembered one).
     var lastUsed: Date
+    /// On an ended tab: its Claude ended by itself with a turn unfinished, which its card says. Optional so older files load.
+    var endedMidTurn: Bool?
     /// The conversations it held, newest first (`TabHistory`). Optional so older files load; another machine's tab keeps none here.
     var history: [HeldConversation]?
 

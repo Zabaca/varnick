@@ -60,6 +60,10 @@ extension LauncherModel {
         // Mac whose session ended without this Mac's close: another Mac or device may have marked the tab Done there (ADR 0045), which only its
         // Recent says, so the tab goes into Completed rather than Stopped.
         let waitsForRecent = !session.endedByUser && (session.isViewOfSessionControlledElsewhere || session.opensOnCard || record.host != nil)
+        // Claude gone with a turn unfinished, nobody having asked (it crashed, was killed, or quit mid-turn): its ended card says so. Read now,
+        // from the pane's own files; the watch's last reading may be a tick behind. A session on a peer is its host's to read.
+        let midTurn = session.isClaude && !session.isOnPeer && !session.endedByUser
+            && PaneFolder.turn(for: record.id).map { $0.turn != .waiting && $0.turn != .failed } == true
         // The tab as it was when its closing began, with this pane as it leaves.
         var going = held
         if var kept = held {
@@ -107,7 +111,9 @@ extension LauncherModel {
             if closed.hostHoldsDone { done.hostHoldsDone = true }
             addDone(done)
         } else if closed.leavesEnded, saved.layout.records.contains(where: \.isClaude) {
-            addClosed(TabRecord(saved: saved), waitsForRecent: closed.waitsForRecent)
+            var card = TabRecord(saved: saved)
+            card.endedMidTurn = midTurn ? true : nil
+            addClosed(card, waitsForRecent: closed.waitsForRecent)
         }
         // Done or not, a tab of this Mac that closes is the newest in Recent. One on a paired Mac is in that Mac's Recent, which this one lists.
         // Search finds its sessions under it from now on, written at once rather than at the next sync.
