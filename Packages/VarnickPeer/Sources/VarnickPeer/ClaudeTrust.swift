@@ -67,15 +67,15 @@ public enum ClaudeTrust {
 
     /// Whether settings keep Varnick's hooks from running for a session in `folder`, so that nothing it learns from one arrives. As Claude Code 2.1.358 was
     /// seen to decide: the machine's policy (its file and drop-ins, a later one winning) by `allowManagedHooksOnly` or `disableAllHooks`; else
-    /// `settings.local.json`, the repo root's before the folder's; and with neither saying, a true in the folder's `settings.json` or in the user's. A false
-    /// in those two takes nothing back.
+    /// `settings.local.json`, the repo root's before the folder's (in a linked worktree the root is the main checkout); and with neither saying, a true in the
+    /// folder's `settings.json` or in the user's. A false in those two takes nothing back.
     public static func hooksOff(in folder: String, user: URL? = nil, policy: String = ChannelPolicy.directory) -> Bool {
         let machine = ChannelPolicy.fileList(in: policy).compactMap(hookSettings)
         if machine.compactMap(\.allowManagedHooksOnly).last == true { return true }
         if let set = machine.compactMap(\.disableAllHooks).last { return set }
         func project(_ base: String, _ name: String) -> HookSettings? { hookSettings(URL(fileURLWithPath: base, isDirectory: true).appendingPathComponent(".claude/\(name)")) }
         let local = "settings.local.json"
-        if let set = project(Project.root(of: folder), local)?.disableAllHooks ?? project(folder, local)?.disableAllHooks { return set }
+        if let set = project(localSettingsRoot(of: folder), local)?.disableAllHooks ?? project(folder, local)?.disableAllHooks { return set }
         return project(folder, "settings.json")?.disableAllHooks == true || hookSettings(user ?? userSettingsFile)?.disableAllHooks == true
     }
 
@@ -85,12 +85,36 @@ public enum ClaudeTrust {
     }
 
     /// What a settings file says about hooks; nil when it says nothing that counts: not there, not JSON, or one of the two keys not a boolean, which Claude
-    /// Code rejects the file for. Read on the main thread, so only a regular file of at most a megabyte: a pipe or a huge one would hold the app.
+    /// Code rejects the file for.
     private static func hookSettings(_ file: URL) -> HookSettings? {
+        smallFile(file).flatMap { try? JSONDecoder().decode(HookSettings.self, from: $0) }
+    }
+
+    /// The repo whose `settings.local.json` Claude Code reads: the one holding `folder`, or for a linked worktree the main checkout it was made from. A
+    /// worktree's `.git` is a file naming its folder inside the shared `.git`, whose `commondir` leads there. A submodule has no `commondir`, and a bare
+    /// repository no checkout: each is its own.
+    private static func localSettingsRoot(of folder: String) -> String {
+        let root = Project.root(of: folder)
+        func line(_ file: URL) -> String? {
+            smallFile(file).map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
+        }
+        /// A path as git writes it, absolute or relative to `base`.
+        func pointed(_ path: String, from base: URL) -> URL {
+            (path.hasPrefix("/") ? URL(fileURLWithPath: path, isDirectory: true) : base.appendingPathComponent(path, isDirectory: true)).standardizedFileURL
+        }
+        let top = URL(fileURLWithPath: root, isDirectory: true)
+        guard let link = line(top.appendingPathComponent(".git")), link.hasPrefix("gitdir: ") else { return root }
+        let gitDir = pointed(String(link.dropFirst("gitdir: ".count)), from: top)
+        guard let common = line(gitDir.appendingPathComponent("commondir")).map({ pointed($0, from: gitDir) }), common.lastPathComponent == ".git" else { return root }
+        return common.deletingLastPathComponent().path
+    }
+
+    /// Read on the main thread, so only a regular file of at most a megabyte: a pipe or a huge one would hold the app.
+    private static func smallFile(_ file: URL) -> Data? {
         let file = file.resolvingSymlinksInPath()
         guard let found = try? FileManager.default.attributesOfItem(atPath: file.path), found[.type] as? FileAttributeType == .typeRegular,
-              let size = (found[.size] as? NSNumber)?.intValue, size <= 1 << 20, let data = try? Data(contentsOf: file) else { return nil }
-        return try? JSONDecoder().decode(HookSettings.self, from: data)
+              let size = (found[.size] as? NSNumber)?.intValue, size <= 1 << 20 else { return nil }
+        return try? Data(contentsOf: file)
     }
 
     /// The key's value as a flag at the top of a JSON file: false when the key is missing or not true, nil when the file can't be read or isn't an object.

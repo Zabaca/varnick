@@ -20,6 +20,16 @@ def press(machine, combo):
     machine.screen().keyPress(combo)
 
 
+def press_button(machine, at):
+    """A press with next to nothing waited for after it, where `machine.click` waits half a second. The 30 ms are the button's own: keys sent in the
+    same instant as the press can be read before it has acted."""
+    screen = machine.screen()
+    screen.mouseMove(*at)
+    time.sleep(0.2)
+    screen.mousePress(1)
+    time.sleep(0.03)
+
+
 def split(bed, count):
     """A new terminal beside the focused one, which is focused; `count` sessions then run. Returns its session's name."""
     machine = bed.machine
@@ -405,10 +415,25 @@ def run(bed):
     time.sleep(2)
     press(machine, "alt-w")
     end, = bed.expect("⌘W asks in the split", lambda: (f := machine.find("End session"))[0] and f, timeout=20)
-    machine.click(*end)
-    bed.expect("the card's pane ends", lambda: len(sessions(machine)) == count + 1, timeout=30)
-    time.sleep(2)
+    press_button(machine, end)
     ok, got = typed(bed, "card", "card")
-    bed.check("after a pane showing a card is ended, typing reaches the pane beside it", ok, repr(got))
+    bed.check("what is typed as a card's pane ends reaches the pane beside it", ok and len(sessions(machine)) == count + 1, repr(got))
+
+    # The same with the card alone in its tab: the tab that shows next gets the keys.
+    count = len(sessions(machine))
+    before = set(sessions(machine))
+    machine.key("alt-shift-t")
+    bed.expect("⌘⇧T opens a tab to hand over", lambda: len(sessions(machine)) == count + 1, timeout=45)
+    time.sleep(2)
+    alone, = set(sessions(machine)) - before
+    machine.ssh(f"{GUEST_ZMX} set {alone} varnick-control=55555555-5555-4555-8555-555555555555")
+    machine.ssh(f"pkill -P $(pgrep -x Varnick) -f 'attach.*{alone}'", check=False)
+    bed.expect("the tab's pane says another Mac controls it", lambda: machine.find("controlled on")[0], timeout=30)
+    time.sleep(2)
+    press(machine, "alt-w")
+    end, = bed.expect("⌘W asks in the tab", lambda: (f := machine.find("End session"))[0] and f, timeout=20)
+    press_button(machine, end)
+    ok, got = typed(bed, "card-tab", "card-tab")
+    bed.check("what is typed as a card's tab goes reaches the tab that shows", ok and len(sessions(machine)) == count, repr(got))
 
     page_window_leaves_the_name(bed)
