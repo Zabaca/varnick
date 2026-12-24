@@ -102,6 +102,34 @@ def killed_after_a_restart(bed, icon):
     bed.check("a used session that ends right after a Varnick restart brings nothing back", not machine.find("before it got going")[0])
 
 
+def taken_over_and_refused(bed, icon):
+    """The same question, answered "no" after Take over: another Mac had the session when Varnick came back, so the pane showed the card first."""
+    machine = bed.machine
+    close_all(machine)
+    before = set(sessions(machine))
+    welcome_step(bed, icon, "Open a Claude pane")
+    name, = bed.expect("a claude that asks first, again", lambda: set(sessions(machine)) - before, timeout=45)
+    bed.expect("is asking", lambda: machine.find("trust this folder")[0], timeout=30)
+    machine.ssh("pkill -x Varnick")
+    time.sleep(3)
+    machine.ssh(f"{GUEST_ZMX} set {name} varnick-control=55555555-5555-4555-8555-555555555555")
+    machine.ssh("open /Applications/Varnick.app")
+    bed.expect("Varnick is up again", lambda: app_pids(machine), timeout=60)
+    time.sleep(5)
+    if not machine.find("Take over")[0]:
+        machine.key("ctrl-space")
+    at, = bed.expect("its pane shows the card", lambda: (found := machine.find("Take over"))[0] and found, timeout=30)
+    machine.click(*at)
+    # The card's frozen screen shows the question too, and drops the keys: the card has to be gone and a client attached.
+    bed.expect("Take over brings the pane back", lambda: not machine.find("Take over")[0] and machine.ssh(
+        f"{GUEST_ZMX} list | grep {name} | grep -q clients=1", check=False).returncode == 0, timeout=30)
+    time.sleep(2)
+    machine.type("n\n")
+    bed.expect("and it ends", lambda: name not in sessions(machine), timeout=45)
+    time.sleep(3)
+    bed.check("taken over from its card, it is not called a failed resume either", machine.find("got going")[0] and not machine.find("resume")[0])
+
+
 def run(bed):
     machine = bed.machine
     missing(bed, "claude")
@@ -207,3 +235,5 @@ def run(bed):
     bed.expect("and it ends", lambda: name not in sessions(machine), timeout=45)
     time.sleep(3)
     bed.check("which is not called a failed resume", machine.find("got going")[0] and not machine.find("resume")[0])
+
+    taken_over_and_refused(bed, icon)

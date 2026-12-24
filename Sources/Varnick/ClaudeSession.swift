@@ -741,6 +741,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         Task { [weak self] in
             let status = await Task.detached { Zmx.status(of: id) }.value
             guard let self, !self.finished, !self.endedByUser else { return }
+            // Found running, on its card or not: this pane started nothing.
+            if status.running { self.attachedToRunning = true }
             if status.running, let control = status.control, !Zmx.sameID(control, PeerIdentity.id) {
                 self.inZmx = true
                 return self.markAway(.controlled(self.controllerName(control)), clients: status.clients)
@@ -751,10 +753,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
                 self.kept()
             }
             // A session that runs is attached to, never started: it could end before the attach.
-            if status.running {
-                self.attachedToRunning = true
-                return self.attachToLocalSession()
-            }
+            if status.running { return self.attachToLocalSession() }
             launch()
         }
     }
@@ -932,10 +931,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             case .success(let reply) where explicit:
                 // The host answers a `resume` request only once the session exists, and says which tab it put it in (ADR 0032).
                 if let tab = reply.tab.flatMap(UUID.init(uuidString:)) { self.onHostTab(tab) }
-                self.resumeClient { self.attachToHost(on: host, take: true) }
+                self.attachToResumed(on: host)
             case .success(let reply):
                 switch reply.resume ?? .started {
-                case .started: self.resumeClient { self.attachToHost(on: host, take: true) }
+                case .started: self.attachToResumed(on: host)
                 case .ended: self.conclude(nil, killSession: false)
                 // Running already (someone resumed it, or the host's pane did): look at who controls
                 // it, and take it only if the label names this Mac.
@@ -945,6 +944,13 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
                 }
             }
         }
+    }
+
+    /// The host has started claude on the conversation: the quick-death rule counts from here, and an earlier restart is that of a process gone.
+    private func attachToResumed(on host: String) {
+        restartedAt = nil
+        resumedOnHostAt = Date()
+        resumeClient { self.attachToHost(on: host, take: true) }
     }
 
     /// Reconnect on "Lost connection", Retry on "isn't reachable" and "couldn't resume": asks the host
@@ -1593,8 +1599,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     @Published private(set) var restartFailure: String?
     /// When claude was last started again by a restart; `startedAt` stays when the session began.
     private(set) var restartedAt: Date?
+    /// When its host said it had started claude again for this pane (`resumeOnHost`), which can be long after the pane opened.
+    private(set) var resumedOnHostAt: Date?
     /// When the process now running was started, for the quick-death rule (`LauncherModel.sessionExited`).
-    var launchedAt: Date { restartedAt ?? startedAt }
+    var launchedAt: Date { restartedAt ?? resumedOnHostAt ?? startedAt }
     /// Claude never got going in the process now running, however long that took: its `SessionStart` hook reported nothing (the file goes at each
     /// launch) and it wrote no transcript. Never said where settings switch hooks off, since one that was up and sent nothing has neither there, nor
     /// of a pane on a peer, which has both on that machine.
@@ -1605,7 +1613,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         return !ClaudeTrust.hooksOff(in: record.directory)
     }
     /// This pane's claude was started to resume, here or by its host, not found already running and attached to (`attachedToRunning`).
-    var startedByResuming: Bool { resuming && !attachedToRunning }
+    var startedByResuming: Bool { resumedOnHostAt != nil || (resuming && !attachedToRunning) }
 
     /// Restart works on a Claude pane in control of its session with its client attached: one that runs on this Mac, or one of a peer's
     /// tab, which its host restarts (`restartOnHost`). A pane showing a card (another machine in control, or the link lost), a restored
@@ -2151,6 +2159,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     }
 
     func endTerminal() {
+        closedByHand = true
         askingEnd = false
         endConfirmed = true
         end()
@@ -2221,14 +2230,22 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         return !(closed.map { field.isDescendant(of: $0.content) } ?? false)
     }
 
+    /// The window this pane shows in, as its terminal, page or file, or as a card, whose terminal is in none.
+    var shownWindow: NSWindow? { content.window ?? frozenContainer?.window }
+
+    /// `view` is this pane's: in its content, or in the frozen screen of its card, which holds a card's keyboard and drops what is typed.
+    private func holds(_ view: NSView) -> Bool {
+        view.isDescendant(of: content) || frozenContainer.map { view.isDescendant(of: $0) } == true
+    }
+
     /// `focus` for a pane taking over from `closed` while keys are on their way, and only where the keyboard is `closed`'s to hand on: its window is
     /// the key one, and it or nothing holds the keyboard there. Anywhere else keys are going somewhere (the launcher or the board, another window, a
     /// field or a dialog) and telling the text input system would bring them here. A view not on screen yet (another tab's, or behind a maximized
     /// pane) is laid out now, to hold the keyboard before the next key; left to itself the text input system hands the first character typed next
     /// to the view that had the keyboard.
-    func takeKeyboard(from closed: NSView, in window: NSWindow?) {
+    func takeKeyboard(from closed: ClaudeSession, in window: NSWindow?) {
         guard let window, window.isKeyWindow,
-              window.firstResponder === window || (window.firstResponder as? NSView)?.isDescendant(of: closed) == true else { return }
+              window.firstResponder === window || (window.firstResponder as? NSView).map(closed.holds) == true else { return }
         if content.window == nil { window.contentView?.layoutSubtreeIfNeeded() }
         focus()
         if let holder = window.firstResponder as? NSView, holder.isDescendant(of: content) { holder.inputContext?.activate() }
