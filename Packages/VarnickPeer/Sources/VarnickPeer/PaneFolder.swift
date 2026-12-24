@@ -39,6 +39,8 @@ public enum PaneFolder {
     }
 
     public static let turnFileName = ".varnick-turn"
+    /// Written by Claude Code's SessionEnd hook when the user ended it.
+    public static let quitFileName = ".varnick-quit"
 
     /// The `Stop` hook's input saved unparsed beside the turn file, which says which background tasks were running
     /// when a turn ended (option 01, Background work).
@@ -207,6 +209,16 @@ public enum PaneFolder {
                             + TimeInterval(time.tv_nsec) / 1_000_000_000)
         return PaneFiles.Stamp(modified: modified, size: Int64(info.st_size))
     }
+
+    public static func quitByHand(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: url(for: id).appendingPathComponent(quitFileName).path) }
+
+    /// A start is told apart from the run before it.
+    public static func clearQuit(for id: UUID) { try? FileManager.default.removeItem(at: url(for: id).appendingPathComponent(quitFileName)) }
+
+    /// Written by `Stop` and `StopFailure`, and kept for the pane's life: a first message comes back only from its first conversation.
+    static let turnDoneFileName = ".varnick-turn-done"
+
+    public static func turnDone(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: url(for: id).appendingPathComponent(turnDoneFileName).path) }
 
     /// Written by a pane that starts claude, so a session started again isn't read as its last run's turn.
     public static func writeTurn(_ turn: Turn, for id: UUID) {

@@ -5,6 +5,27 @@ import SwiftUI
 
 // What a session that ended leaves behind.
 extension LauncherModel {
+    /// A tab ended while its name was being typed: whether this key is the rest of that name. It is for nobody, least of all the shell that shows
+    /// next, whose ↩ would run it. Over at ↩ or esc (swallowed too), a click, a Varnick shortcut, or a pause of 2 s.
+    func swallowsLostName(_ event: NSEvent) -> Bool {
+        // The ↩ or esc that ended it, still held down: its repeats are the same press.
+        if event.isARepeat, event.keyCode == lostNameEndKey { return true }
+        lostNameEndKey = nil
+        guard let last = lostNameTypedAt else { return false }
+        let shortcut = Settings.shared.action(for: event)
+        // By the events' own times: an app that stalls must not take its queued keys for a pause.
+        if event.timestamp - last > 2 || (shortcut != nil && shortcut != .paste) {
+            lostNameTypedAt = nil
+            return false
+        }
+        // Other ⌘ keys edit or work the menus and type nothing into a shell; a paste does.
+        if event.modifierFlags.contains(.command), shortcut != .paste { return false }
+        let ends = [kVK_Return, kVK_ANSI_KeypadEnter, kVK_Escape].contains(Int(event.keyCode))
+        lostNameTypedAt = ends ? nil : event.timestamp
+        if ends { lostNameEndKey = event.keyCode }
+        return true
+    }
+
     func sessionExited(_ session: ClaudeSession, code: Int32?, query prompt: String) {
         guard !quitting, let index = tabs.firstIndex(where: { $0.contains(session) }) else { return }
         let tab = tabs[index]
@@ -43,6 +64,8 @@ extension LauncherModel {
         if renamingTab === tab, tab.sessions.count == 1 {
             renamingTab = nil
             home.window?.makeFirstResponder(nil)
+            // Not after a close by hand: what the person types next is for the tab that shows.
+            if !session.closedByHand, home.window?.isKeyWindow == true { lostNameTypedAt = ProcessInfo.processInfo.systemUptime }
         }
         // A pane closed in a tab that stays open leaves its conversation in the tab's history, with the last title it had. It does not reach
         // Recent: the closed tabs do. A tab on a paired Mac is that Mac's to keep, in its Recent.
@@ -64,6 +87,20 @@ extension LauncherModel {
         // Mac whose session ended without this Mac's close: another Mac or device may have marked the tab Done there (ADR 0045), which only its
         // Recent says, so the tab goes into Completed rather than Stopped.
         let waitsForRecent = !session.endedByUser && (session.isViewOfSessionControlledElsewhere || session.opensOnCard || record.host != nil)
+        // `/exit`: the person ended it, which a pane in zmx can't tell from its end.
+        let quitByHand = session.isClaude && PaneFolder.quitByHand(record.id)
+        // A first message from the box that Claude Code never kept comes back to it (`ClaudeCommand.lostPrompt`). Only the box's own text, `prompt`,
+        // which is empty for a pane anything else started: a session, an automation, another Mac. Never the record's, which any of those may have
+        // written. Nor one of a conversation the pane has since left.
+        let lost = session.isClaude && session.started && !session.isOnPeer && !session.resuming && !prompt.isEmpty && !record.prompt.isEmpty
+            && record.conversation == nil
+            && ClaudeCommand.lostPrompt(status: code, endedByUser: session.endedByUser, quitByHand: quitByHand, turnDone: PaneFolder.turnDone(record.id),
+                                        hasTranscript: session.hasTranscript, turn: PaneFolder.turn(for: record.id)?.turn)
+        // Claude gone with a turn unfinished, nobody having asked (it crashed, was killed, or quit mid-turn): its ended card says so. Read now,
+        // from the pane's own files; the watch's last reading may be a tick behind. A session on a peer is its host's to read. One whose message
+        // comes back to the box has said so there. Ending it by hand asks, mid-turn or with a command left running.
+        let midTurn = !lost && !quitByHand && session.isClaude && !session.isOnPeer && !session.endedByUser
+            && PaneFolder.turn(for: record.id).map { $0.turn != .waiting && $0.turn != .failed } == true
         // The tab as it was when its closing began, with this pane as it leaves.
         var going = held
         if var kept = held {
@@ -74,26 +111,46 @@ extension LauncherModel {
             going = kept
         }
         defer { saveSessions() }
-        // A Claude pane that ended in its first seconds says why, and `ClaudeCommand.quickExitPlace` says where.
-        let quick = session.isClaude && session.started && Date().timeIntervalSince(session.launchedAt) < 3
+        // A Claude pane that ended in its first seconds, or without ever getting going (a slow or stalled Mac sees that end long after), says why, and
+        // `ClaudeCommand.quickExitPlace` says where. So do a terminal whose shell ended as it started, and a Claude pane at any age whose message
+        // was lost.
+        let atOnce = session.started && Date().timeIntervalSince(session.launchedAt) < 3
+        let quick = session.isClaude && session.started && (atOnce || session.neverStarted) && !quitByHand
+        // zmx gives no exit status to tell an `exit` by hand from a shell that gave up, so a terminal the person has typed in says nothing.
+        let shellDied = session.isShell && atOnce && !session.isOnPeer && !session.endedByUser && !session.typedInto && code != 0
         func place(lastPane: Bool) -> ClaudeCommand.QuickExitPlace? {
+            if lost || shellDied { return lastPane ? .prompt : .pane }
             guard quick else { return nil }
             return ClaudeCommand.quickExitPlace(status: code, lastPane: lastPane, endedByUser: session.endedByUser,
                                                 restarted: session.restartedAt != nil, resumed: session.resuming, onPeer: session.isOnPeer)
         }
+        // What the program printed is not to be had: zmx clears the pane's screen as its session ends, and the session's history goes with it.
+        let lostLine = "Claude exited before answering."
+        let endedLine = shellDied ? "The shell ended as it started." : quick ? nil : lostLine
+        // Says the line: a quick exit's can change once the login shell has answered, any other is as read.
+        func say(_ show: @escaping (String) -> Void, _ followsAnswer: @escaping (String) -> Bool) {
+            if let endedLine { show(endedLine) } else { sayQuickExit(of: session, code: code, show: show, followsAnswer: followsAnswer) }
+        }
+        // A lost message that can't come back at once, over what the person is doing elsewhere, is in the box the next time it opens.
+        func keepForTheBox() {
+            if lost { unsentPrompts.append((prompt, lostLine)) }
+        }
         // Other panes remain: focus moves to a neighbour, if the tab is on screen to take it. A pane closed alone marks nothing and
         // leaves no ended card: the tab stays.
         if tab.remove(session, focusing: wasShown) {
+            // The tab's card, when it comes, says one of its panes died working, however the last one ends.
+            if midTurn { tab.diedWorking = true }
             // Claude from the split picker with no Claude Code installed: the pane is gone at once, so the pane that takes its place says the line,
             // for longer than a refusal shows since it names a page to go to. Only in the tab on screen, and not while the tab is closing. The
             // shell's answer is shown whenever it comes while that pane is still in the tab on screen, even after the first line has timed out.
+            keepForTheBox()
             if place(lastPane: false) == .pane, held == nil, wasShown {
                 let neighbour = tab.focused
-                sayQuickExit(of: session, code: code, show: { [weak neighbour] in neighbour?.showRefusal($0, seconds: 15) },
-                             followsAnswer: { [weak self, weak tab, weak neighbour] _ in
-                                 guard let self, let tab, let neighbour else { return false }
-                                 return self.surface(of: tab).shown === tab && tab.contains(neighbour)
-                             })
+                say({ [weak neighbour] in neighbour?.showRefusal($0, seconds: 15) },
+                    { [weak self, weak tab, weak neighbour] _ in
+                        guard let self, let tab, let neighbour else { return false }
+                        return self.surface(of: tab).shown === tab && tab.contains(neighbour)
+                    })
             }
             return
         }
@@ -111,7 +168,9 @@ extension LauncherModel {
             if closed.hostHoldsDone { done.hostHoldsDone = true }
             addDone(done)
         } else if closed.leavesEnded, saved.layout.records.contains(where: \.isClaude) {
-            addClosed(TabRecord(saved: saved), waitsForRecent: closed.waitsForRecent)
+            var card = TabRecord(saved: saved)
+            card.endedMidTurn = midTurn || tab.diedWorking ? true : nil
+            addClosed(card, waitsForRecent: closed.waitsForRecent)
         }
         // Done or not, a tab of this Mac that closes is the newest in Recent. One on a paired Mac is in that Mac's Recent, which this one lists.
         // Search finds its sessions under it from now on, written at once rather than at the next sync.
@@ -122,42 +181,49 @@ extension LauncherModel {
                                  databasePath: store.path)
         }
         sessionSelection = min(sessionSelection, max(0, shownTabs.count - 1))
-        guard wasShown else { return }   // a background tab ended
+        guard wasShown else { return keepForTheBox() }   // a background tab ended
         // A tab window already shows the tab that took its place, or is empty (`reconcileWindows`); the keyboard goes to it if the window has it.
         // Died on startup in a window the person is in: the retry is the launcher over that window, with the prompt kept and why it ended. A tab started from it opens in the window
-        // (`searchTarget`). Not while a card is asked or from a window the person isn't in.
-        if place(lastPane: true) == .prompt, home.window?.isKeyWindow == true, isInCurrentSpace(home), !cardIsUp {
+        // (`searchTarget`). Not while a card is asked, over a launcher already up, which may hold a draft, or from a window the person isn't in.
+        if place(lastPane: true) == .prompt, home.window?.isKeyWindow == true, isInCurrentSpace(home), !cardIsUp, !overlayLauncher {
+            // The box is this pane's: its own message, if it has one, under its own line. Those kept for other panes wait for later openings.
+            let waiting = unsentPrompts
+            unsentPrompts = []
             openSearchOverlay(over: home)
-            query = prompt
-            // The shell's answer replaces the first line, or comes to this same box if an edit has taken that line: never over a newer error or a start
-            // on its way.
+            unsentPrompts = waiting
+            // A restart offers nothing back: the pane's first message was answered long ago, unless it was lost.
+            if lost || session.restartedAt == nil { query = prompt }
+            // The shell's answer replaces the first line, or comes to this same box if an edit has taken that line: never over a newer error
+            // or a start on its way.
             let box = boxResets
-            sayQuickExit(of: session, code: code, show: { [weak self] in self?.sayRunEnded($0) },
-                         followsAnswer: { [weak self] first in
-                             guard let self else { return false }
-                             return claudeError == first || (claudeError == nil && boxResets == box && peerStarting == nil)
-                         })
+            say({ [weak self] in self?.sayRunEnded($0) },
+                { [weak self] first in
+                    guard let self else { return false }
+                    return claudeError == first || (claudeError == nil && boxResets == box && peerStarting == nil)
+                })
             focusSearchField()
             return
         }
+        keepForTheBox()
         if let next = home.shown, home.window?.isKeyWindow == true {
             if !next.focused.keyboardIsInAField(after: session) { next.focus(next.focused) }
             next.focused.takeKeyboard(from: session.content, in: home.window)
         }
     }
 
-    /// Says the line of a Claude pane that ended in its first seconds. Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is
+    /// Says the line of a Claude pane that ended in its first seconds or before it got going. Which line is `ClaudeCommand.quickExitLine`'s to say. A missing Claude Code is
     /// said so: read from the shell's "command not found", or, for a pane in zmx, which reports no exit code, from the login shell itself. The shell is
     /// asked whenever its answer would change the line, and the line the answer gives is shown in the first one's place when it differs and
     /// `followsAnswer` (given the first line) says it is still wanted.
     private func sayQuickExit(of session: ClaudeSession, code: Int32?, show: @escaping (String) -> Void, followsAnswer: @escaping (_ first: String) -> Bool) {
-        let restarted = session.restartedAt != nil, resumed = session.resuming, onPeer = session.isOnPeer, label = session.label
-        let shown = code.map(String.init) ?? "?"
+        let restarted = session.restartedAt != nil, resumed = session.startedByResuming, onPeer = session.isOnPeer, label = session.label
+        // A pane in zmx reports no status, so there is none to show.
+        let status = code.map { " (code \($0))" } ?? ""
         func line(shellFindsClaude: Bool?) -> String {
             switch ClaudeCommand.quickExitLine(status: code, restarted: restarted, resumed: resumed, onPeer: onPeer, shellFindsClaude: shellFindsClaude) {
-            case .restartFailed: "Claude ended right after restarting \"\(label)\" (code \(shown))."
-            case .resumeFailed: "Couldn't resume \"\(label)\" (code \(shown))."
-            case .exited: "Claude exited immediately (code \(shown)). Is `claude` installed and logged in?"
+            case .restartFailed: "\"\(label)\" restarted, but Claude exited before it got going\(status)."
+            case .resumeFailed: "Couldn't resume \"\(label)\"\(status)."
+            case .exited: "Claude exited before it got going\(status)."
             case .notFound: ClaudeCodeState.notFoundLine
             }
         }

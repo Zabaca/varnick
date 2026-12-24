@@ -111,6 +111,6 @@ extension LauncherModel {
 
     /// ⌘W: ends the focused pane; its exit handler picks what to show next.
     func endClaude() {
-        activeSession?.end()
+        activeSession?.endByHand()
     }
 }

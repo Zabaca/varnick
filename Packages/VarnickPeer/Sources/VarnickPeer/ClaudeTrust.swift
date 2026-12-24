@@ -65,6 +65,22 @@ public enum ClaudeTrust {
         return false
     }
 
+    /// Whether settings switch hooks off (`disableAllHooks`) for a session in `folder`, so that nothing Varnick learns from a hook arrives: what the first of
+    /// these files to set the key says, in the order Claude Code ranks them: the machine's policy, the project's local file, its shared one, the user's.
+    public static func hooksOff(in folder: String, user: URL? = nil, managed: URL? = nil) -> Bool {
+        let project = URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(".claude", isDirectory: true)
+        let policy = managed ?? URL(fileURLWithPath: ChannelPolicy.directory, isDirectory: true).appendingPathComponent(ChannelPolicy.mainFileName)
+        let ranked = [policy, project.appendingPathComponent("settings.local.json"), project.appendingPathComponent("settings.json"), user ?? userSettingsFile]
+        return ranked.lazy.compactMap { setFlag("disableAllHooks", in: $0) }.first ?? false
+    }
+
+    /// The key's value as a flag at the top of a JSON file, nil when the file can't be read, isn't an object or doesn't set it.
+    private static func setFlag(_ key: String, in file: URL) -> Bool? {
+        guard let data = try? Data(contentsOf: file),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return root[key] as? Bool
+    }
+
     /// The key's value as a flag at the top of a JSON file: false when the key is missing or not true, nil when the file can't be read or isn't an object.
     private static func topLevelFlag(_ key: String, in file: URL) -> Bool? {
         guard let data = try? Data(contentsOf: file),

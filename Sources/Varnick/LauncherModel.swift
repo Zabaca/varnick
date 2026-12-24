@@ -247,6 +247,9 @@ final class LauncherModel: ObservableObject {
     struct PromptError { var message: String; var peer: String?; var endedRun = false }
 
     @Published var promptError: PromptError?
+    /// The messages Claude panes took with them that haven't been put back in the box yet, in the order their ends were read. Not kept
+    /// across a quit.
+    var unsentPrompts: [(text: String, line: String)] = []
 
     /// Counts the times the box was emptied (`reset`, as it opens and closes), so an answer that comes late knows whether its box is still the one up.
     var boxResets = 0
@@ -349,6 +352,10 @@ final class LauncherModel: ObservableObject {
 
     /// Tab whose name is being edited in the header (⌘⇧R).
     @Published var renamingTab: ClaudeTab? { didSet { refreshStrips() } }
+    /// Set while the rest of a name whose tab has ended is still coming: when its last key was typed (`swallowsLostName`).
+    var lostNameTypedAt: TimeInterval?
+    /// The key that ended it, whose repeats are dropped too.
+    var lostNameEndKey: UInt16?
 
     let board = SessionBoard()
 

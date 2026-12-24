@@ -221,6 +221,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
                                  channelLive: channelLive())
     }
 
+    /// A key has been typed into the pane (the key monitor). A terminal the person typed in didn't end on its own.
+    var typedInto = false
+
     /// The user took this pane, so the session that opened it may no longer close it. True when it was one a session opened.
     func clearOpenedBy() -> Bool {
         guard record.openedBy != nil else { return false }
@@ -787,6 +790,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         let conversation = resumable ? record.conversationID : nil
         try? FileManager.default.removeItem(at: conversationFile)
         PaneFolder.writeTurn(ClaudeCommand.firstTurn(resuming: conversation, prompt: prompt), for: record.id)
+        PaneFolder.clearQuit(for: record.id)
         PaneFolder.clearMessage(for: record.id)
         // Nothing sent to an earlier run of the pane reaches this one, and the old run's channel mark goes.
         let dropped = MessageQueue.clear(for: record.id)
@@ -1584,6 +1588,17 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private(set) var restartedAt: Date?
     /// When the process now running was started, for the quick-death rule (`LauncherModel.sessionExited`).
     var launchedAt: Date { restartedAt ?? startedAt }
+    /// Claude never got going in the process now running, however long that took: its `SessionStart` hook reported nothing (the file goes at each
+    /// launch) and it wrote no transcript. Never said where settings switch hooks off, since one that was up and sent nothing has neither there, nor
+    /// of a pane on a peer, which has both on that machine.
+    var neverStarted: Bool {
+        guard isClaude, !isOnPeer, !FileManager.default.fileExists(atPath: conversationFile.path) else { return false }
+        let written = PaneFolder.modificationDate(TranscriptReader.path(directory: record.directory, conversation: record.conversationID))
+        guard written.map({ $0 < launchedAt }) ?? true else { return false }
+        return !ClaudeTrust.hooksOff(in: record.directory)
+    }
+    /// This pane's claude was started to resume, not attached to where it was already running (a Varnick restart).
+    var startedByResuming: Bool { resuming && attachedAt == nil }
 
     /// Restart works on a Claude pane in control of its session with its client attached: one that runs on this Mac, or one of a peer's
     /// tab, which its host restarts (`restartOnHost`). A pane showing a card (another machine in control, or the link lost), a restored
@@ -1630,7 +1645,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
 
     /// Whether the conversation has a transcript to resume: the file the hook reported if it is this conversation's, else where
     /// claude keeps it for the pane's folder.
-    private var hasTranscript: Bool {
+    var hasTranscript: Bool {
         let hooked = PaneFiles.transcriptPath(for: record.id, knowing: &files).flatMap {
             URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent == record.conversationID ? $0 : nil
         }
@@ -2016,7 +2031,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// honour (they ignore the SIGTERM SwiftTerm's terminate() sends, which left the pane
     /// open with its input already closed). SIGKILL if it's still there a second later.
     func end() {
-        if !endsWithTab, let reason = closeGate() { return showRefusal(reason) }
+        if !endsWithTab, let reason = closeGate() {
+            closedByHand = false
+            return showRefusal(reason)
+        }
         if isShell, isOnPeer, away == nil, !finished, !endsWithTab, !endConfirmed {
             askingEnd = true
             return onNeedsConfirmation()
@@ -2117,13 +2135,24 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     @Published private(set) var askingEnd = false
     private var endConfirmed = false
 
+    /// The person at this keyboard closed the pane: ⌘W, a ×, Done, the card's End session. Not another session, Mac or automation, nor the shell's own
+    /// exit; `endedByUser` is true for those askers too.
+    var closedByHand = false
+    func endByHand() {
+        closedByHand = true
+        end()
+    }
+
     func endTerminal() {
         askingEnd = false
         endConfirmed = true
         end()
     }
 
-    func keepTerminal() { askingEnd = false }
+    func keepTerminal() {
+        askingEnd = false
+        closedByHand = false
+    }
 
     /// Closing a pane in control of a session on a peer tells its host, naming the tab: the host ends the pane as closing it there would, or
     /// the tab if it is the last (`hostEnd`). A card sends nothing; a pane with no client running asks the host first.
@@ -2159,6 +2188,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// "No" on the card's question.
     func keepSession() {
         confirmingEnd = false
+        closedByHand = false
         onKept()
     }
 

@@ -12,6 +12,13 @@
 #   spin        prints until ctrl-c
 #   clear [S]   /clear (S seconds later): a new conversation in the same pane
 #   die         exits 1
+#   lost S      after S seconds prints an error and exits 1, with nothing kept of the message
+#   sit         takes the message and keeps nothing of it, staying at its prompt
+#   away M      as the first message: its transcript is kept outside ~/.claude, as with CLAUDE_CONFIG_DIR; M is the message
+#   forget M    as the first message: no transcript is kept at all; M is the message
+#   /exit       runs the SessionEnd hook and exits, as the user asking; ctrl-d at its prompt does the same
+#   busy        takes the message and stays mid-turn, still reading its prompt
+#   serve       replies and leaves a command running in the background
 #   renew       /clear, with a message already in the new conversation's transcript
 #   twice       /clear, a title for the new conversation, and /clear again
 #   back NAME   /clear, /resume of the conversation just left, /rename NAME, and /clear again
@@ -64,6 +71,7 @@ else
   fi
   source_word=startup
 fi
+[[ "$prompt" == "away "* ]] && { folder="$HOME/elsewhere/projects/${PWD//[^a-zA-Z0-9]/-}"; mkdir -p "$folder"; }
 transcript="$folder/$session.jsonl"
 print "$(date +%s) $pane $source_word $session $$" >> "$home/starts.log"
 
@@ -82,6 +90,7 @@ hook() {
 }
 
 entry() { print -r -- "$1" >> "$transcript" }
+[[ "$prompt" == "forget "* ]] && entry() { : }
 
 user_entry() {
   entry "$(jq -cn --arg s "$session" --arg c "$PWD" --arg t "$(now)" --arg x "$1" \
@@ -156,10 +165,26 @@ turn() {
     return
   fi
   [[ "$text" == die ]] && exit 1
+  if [[ "${words[1]}" == lost ]]; then
+    sleep "${words[2]:-0}"
+    print "Error: the bed lost its way"
+    exit 1
+  fi
+  [[ "$text" == sit ]] && return
+  if [[ "$text" == /exit ]]; then
+    hook SessionEnd prompt_input_exit 'reason="prompt_input_exit"'
+    exit 0
+  fi
   hook UserPromptSubmit "" "prompt=$(jq -cn --arg x "$text" '$x')"
   user_entry "$text"
   print -n "\e]0;✳ ${text[1,40]}\a"
+  [[ "${words[1]}" == (away|forget) ]] && words=(${words[2,-1]})
   case "${words[1]}" in
+    busy) return ;;
+    serve)
+      reply "started the server"
+      hook Stop "" 'stop_hook_active=false' 'background_tasks=[{"id":"b1","type":"shell","status":"running","description":"sleep 600","command":"sleep 600"}]'
+      return ;;
     work) work "${words[2]:-5}" && reply "worked ${words[2]:-5} seconds" ;;
     long)
       local i
@@ -219,3 +244,5 @@ while true; do
   print -r -- "$(date +%s) $line" >> "$home/input/$pane.log"
   [[ -n "$line" ]] && turn "$line"
 done
+# Out of the loop only on ctrl-d: the user ending it, as Claude Code says of it.
+hook SessionEnd prompt_input_exit 'reason="prompt_input_exit"'

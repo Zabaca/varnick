@@ -391,6 +391,8 @@ final class ClaudeTab: ObservableObject {
     let files = FileTree()
     /// The conversations it has held, newest first (`TabHistory`); the model keeps it (`LauncherModel.noteHistories`) and it is saved with the tab.
     var history: [HeldConversation] = []
+    /// A Claude of one of its panes died with its turn unfinished while the tab stayed (`sessionExited`). Not saved: a quit forgets it.
+    var diedWorking = false
     /// The tab window the tab is in (`TabSurface.id`); nil is a tab in none: a run nobody has opened, or one a file saved before windows held every tab. A tab is in one window at a time, and only `LauncherModel.move` sets this once the
     /// tab is open: the strips list tabs by it and `activate` shows a tab in its window.
     var windowID: UUID?
@@ -789,7 +791,7 @@ struct TerminalLeaf: View {
                     HStack(spacing: 2) {
                         if session.canRestart { RestartButton(action: session.onRestart) }
                         if session.isClaude { DoneButton(action: session.onDone) }
-                        CloseButton(help: CloseButton.paneHelp) { session.end() }
+                        CloseButton(help: CloseButton.paneHelp) { session.endByHand() }
                     }
                     .padding(2)
                     .background(Color(nsColor: NSColor(white: 0.18, alpha: 0.95)),
@@ -1009,7 +1011,7 @@ struct AddressBar: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .help("Reload")
-            CloseButton(help: CloseButton.paneHelp) { session.end() }
+            CloseButton(help: CloseButton.paneHelp) { session.endByHand() }
         }
         .font(.system(size: 12))
         .padding(.horizontal, 8)
