@@ -168,7 +168,8 @@ extension LauncherModel {
             unsentPrompts = []
             openSearchOverlay(over: home)
             unsentPrompts = waiting
-            query = prompt
+            // A restart offers nothing back: the pane's first message was answered long ago, unless it was lost.
+            if lost || session.restartedAt == nil { query = prompt }
             // The shell's answer replaces the first line, or comes to this same box if an edit has taken that line: never over a newer error
             // or a start on its way.
             let box = boxResets
@@ -192,7 +193,7 @@ extension LauncherModel {
     /// asked whenever its answer would change the line, and the line the answer gives is shown in the first one's place when it differs and
     /// `followsAnswer` (given the first line) says it is still wanted.
     private func sayQuickExit(of session: ClaudeSession, code: Int32?, show: @escaping (String) -> Void, followsAnswer: @escaping (_ first: String) -> Bool) {
-        let restarted = session.restartedAt != nil, resumed = session.resuming, onPeer = session.isOnPeer, label = session.label
+        let restarted = session.restartedAt != nil, resumed = session.startedByResuming, onPeer = session.isOnPeer, label = session.label
         // A pane in zmx reports no status, so there is none to show.
         let status = code.map { " (code \($0))" } ?? ""
         func line(shellFindsClaude: Bool?) -> String {

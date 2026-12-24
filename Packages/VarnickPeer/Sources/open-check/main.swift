@@ -484,5 +484,28 @@ expect("the host allows a session that failed or waits", TabDone.hostRefusal(con
 expect("control is told before a turn", TabDone.hostRefusal(controls: [elsewhere], asker: me, turns: [.working]) == .controlledElsewhere)
 expect("the host's words name the machine", TabDone.HostRefusal.busy.words(machine: "the desktop").contains("on the desktop") && TabDone.HostRefusal.controlledElsewhere.words(machine: "the desktop").contains("on the desktop"))
 
+// MARK: Hooks switched off (`ClaudeTrust.hooksOff`)
+
+let hooked = scratch.appendingPathComponent("hooked")
+try FileManager.default.createDirectory(at: hooked.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+let userFile = scratch.appendingPathComponent("user.json"), policyFile = scratch.appendingPathComponent("policy.json")
+func setting(_ file: URL, _ json: String?) {
+    try? FileManager.default.removeItem(at: file)
+    if let json { try? Data(json.utf8).write(to: file) }
+}
+func off(user: String? = nil, shared: String? = nil, local: String? = nil, policy: String? = nil) -> Bool {
+    setting(userFile, user)
+    setting(hooked.appendingPathComponent(".claude/settings.json"), shared)
+    setting(hooked.appendingPathComponent(".claude/settings.local.json"), local)
+    setting(policyFile, policy)
+    return ClaudeTrust.hooksOff(in: hooked.path, user: userFile, managed: policyFile)
+}
+let on = #"{"disableAllHooks":false}"#, disabled = #"{"disableAllHooks":true}"#
+expect("hooks run when no file says otherwise", !off() && !off(user: #"{"model":"x"}"#, shared: "{}"))
+expect("any one file switches hooks off", off(user: disabled) && off(shared: disabled) && off(local: disabled) && off(policy: disabled))
+expect("the project's file outranks the user's, its local one the shared one", !off(user: disabled, shared: on) && !off(shared: disabled, local: on) && off(user: on, shared: disabled))
+expect("the machine's policy outranks them all", off(shared: on, local: on, policy: disabled) && !off(local: disabled, policy: on))
+expect("a file that is not JSON says nothing", off(user: disabled, shared: "not json"))
+
 print("check-open: \(cases) cases, \(failures) failed")
 exit(failures == 0 ? 0 : 1)
