@@ -2389,6 +2389,7 @@ struct ClaudePane: View {
             .frame(height: strip.headerHeight)
             .background(WindowDragArea())
             Theme.hairline.frame(height: 1)
+            if let problem = model.saveProblem { UnsavedBar(reason: problem) }
             HStack(spacing: 0) {
                 PaneArea(tab: tab)
                     .id(tab.viewID)   // swap the whole tree when switching tabs

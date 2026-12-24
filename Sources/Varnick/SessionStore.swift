@@ -6,7 +6,7 @@ import VarnickPeer
 /// so it can always `claude --resume` the conversation the pane was last on.
 struct SessionRecord: Codable, Identifiable, Equatable {
     let id: UUID
-    let prompt: String
+    var prompt: String
     var title: String
     /// Where it started; a shell pane follows its cwd (if the shell reports it).
     var directory: String
@@ -587,6 +587,12 @@ struct SessionStore {
         var skipped: [SkippedEntry] = []
         /// The whole file didn't decode.
         var unreadable = false
+        /// The file is there and couldn't be read at all (permissions, the disk): nothing is known of what it holds, so nothing is ended
+        /// and nothing is written over it.
+        var readFailure: Error?
+        /// When the file was last written, as this load found it: the launch cleanup ends no zmx session started since (`Zmx.sweep`). Nil when
+        /// there was no file.
+        var savedAt: Date?
         /// The copy of the file as it was, when one was wanted; nil when it couldn't be written.
         var kept: URL?
         var keptWanted = false
@@ -595,11 +601,16 @@ struct SessionStore {
         static let closedKeys: Set<String> = ["recent", "recentTabs", "completed", "ended", "remembered", "completedTabs", "endedTabs", "rememberedTabs"]
 
         /// An open tab is lost: its panes' sessions may still run, and nothing can say which.
-        var lostOpenTabs: Bool { unreadable || skipped.contains { Self.openKeys.contains($0.key) } }
+        var lostOpenTabs: Bool { unreadable || readFailure != nil || skipped.contains { Self.openKeys.contains($0.key) } }
 
         /// What the user is told at the launch that lost tabs, or nil when none were: the next launch reads the rewritten file cleanly and its sweep
         /// ends the lost tabs' sessions, so the kept copy is the only way back to them.
         var notice: (title: String, text: String)? {
+            if let readFailure {
+                return ("Varnick couldn't read its saved tabs",
+                        "\(readFailure.localizedDescription) Varnick has left the file as it is and ends no session. It saves no tabs until it is restarted with the file readable: "
+                        + "\((SessionStore.fileURL.path as NSString).abbreviatingWithTildeInPath).")
+            }
             let open = skipped.filter { Self.openKeys.contains($0.key) }.count
             let closed = skipped.filter { Self.closedKeys.contains($0.key) }.count
             guard unreadable || open + closed > 0 else { return nil }
@@ -620,7 +631,18 @@ struct SessionStore {
 
     /// `load`, saying in `report` what was left out and where the file as it was is kept.
     func load(report: inout LoadReport) -> State? {
-        guard let data = try? Data(contentsOf: url) else { return State() }
+        report.savedAt = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return State()
+        } catch {
+            // Never an empty state: a launch would end every session the file names.
+            report.readFailure = error
+            NSLog("Varnick: couldn't read sessions.json, left as it is: \(error.localizedDescription)")
+            return nil
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let collected = SkippedEntries()
@@ -669,12 +691,12 @@ struct SessionStore {
         }
     }
 
-    func save(_ state: State) {
+    /// Throws when the file couldn't be written (a full disk). It is then left as it was, the write being atomic.
+    func save(_ state: State) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(state) else { return }
-        try? data.write(to: url, options: .atomic)
+        try encoder.encode(state).write(to: url, options: .atomic)
     }
 }
 

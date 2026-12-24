@@ -447,6 +447,21 @@ final class LauncherModel: ObservableObject {
     /// What the app's start tells the user when saved tabs were lost at this launch (`SessionStore.LoadReport.notice`), shown by `AppDelegate.makeModel`.
     var savedTabsNotice: (title: String, text: String)?
 
+    /// Why the tabs can't be saved just now, nil while they can; each tab window says so (`UnsavedBar`). The rest of this block is what
+    /// `LauncherModel+Unsaved` keeps.
+    @Published var saveProblem: String?
+    var saveRetry: Timer?
+    /// The panes the saved file has, as last written or read, and when it was written as this launch found it (`cleanUpAfterLastRun`).
+    var writtenPanes: Set<UUID> = []
+    /// Why the file couldn't be read at this launch: nothing is written over it until a launch that reads it.
+    var savedFileUnread: String?
+    var savedAt: Date?
+    /// The records put on zmx sessions of panes the file doesn't have (`Zmx.setUnsavedRecord`), and the one queue that puts and takes them.
+    var recordsOnSessions: [UUID: Data] = [:]
+    let sessionRecords = DispatchQueue(label: "com.zabaca.varnick.session-records", qos: .utility)
+    /// What the app's start tells the user when tabs came back from their zmx sessions, shown with `savedTabsNotice`.
+    var recoveredTabsNotice: (title: String, text: String)?
+
     /// True once the user moves the selection for the current query; refinement passes
     /// then keep their pick instead of jumping back to the new top result.
     var userPicked = false
