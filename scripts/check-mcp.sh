@@ -579,8 +579,72 @@ def channel_check(what, make_command, panes_under):
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
+# A client that stops reading while its standard input stays open (Claude Code's end of the connection gone under the server): the server ends with status 0,
+# and a channel server leaves what it couldn't push in the queue and takes its mark away. Run with SIGPIPE at its default and, only once that passes, ignored as
+# Claude Code's children get it, where a failure is an abort that leaves a crash report on this Mac.
+def reader_gone(what, make_command, panes_under, mode, arriving=False):
+    for ignored in (False, True):
+        how = "%s %s%s with SIGPIPE %s" % (what, mode, ", messages arriving after the start," if arriving else "", "ignored" if ignored else "at its default")
+        home = tempfile.mkdtemp(prefix="check-gone-")
+        server = None
+        try:
+            pane_id = "11111111-2222-4333-8444-555555555555"
+            pane_folder = os.path.join(panes_under(home), pane_id)
+            queue = os.path.join(pane_folder, "messages")
+            env = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home)
+            arguments = ["--channel", "--pane", pane_id] if mode == "--channel" else ["--mcp", "--pane", pane_id, "--notify"]
+            server = subprocess.Popen(make_command(home) + arguments, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      env=env, bufsize=0, restore_signals=not ignored)
+
+            def send(message):
+                server.stdin.write((json.dumps(message) + "\n").encode())
+
+            send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+            if not select.select([server.stdout], [], [], 10)[0] or not os.read(server.stdout.fileno(), 65536):
+                fail(how + ": no answer to initialize")
+                return
+            server.stdout.close()
+            if mode == "--channel":
+                os.makedirs(queue, mode=0o700, exist_ok=True)
+                # Arriving after the start, the push that fails is the pusher thread's, with the main thread waiting on standard input.
+                if arriving:
+                    send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+                    time.sleep(1)
+                for n in (1, 2):
+                    with open(os.path.join(queue, ".%d.tmp" % n), "w") as handle:
+                        json.dump({"from": "s1", "from_project": "croft", "text": "message %d" % n}, handle)
+                    os.rename(os.path.join(queue, ".%d.tmp" % n), os.path.join(queue, "%016d-000001.json" % n))
+                if not arriving:
+                    send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            else:
+                send({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+            try:
+                status = server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                fail(how + ": still running 10 s after its reader went")
+                return
+            if status != 0:
+                fail(how + ": ended with %s when its reader went, not 0" % status)
+                return
+            if mode == "--channel":
+                kept = sorted(name for name in os.listdir(queue) if name.endswith(".json"))
+                if len(kept) != 2:
+                    fail(how + ": the queue holds %s, not the two messages it couldn't push" % kept)
+                marks = [name for name in os.listdir(pane_folder) if name.startswith(".varnick-channel")]
+                if marks:
+                    fail(how + ": left its mark behind: %s" % marks)
+        finally:
+            if server and server.poll() is None:
+                server.kill()
+            shutil.rmtree(home, ignore_errors=True)
+
 def mac_command(home):
     return [binary]
+
+mac_panes = lambda home: os.path.join(home, "Library", "Application Support", "Varnick", "panes")
+reader_gone("Varnick", mac_command, mac_panes, "--channel")
+reader_gone("Varnick", mac_command, mac_panes, "--channel", arriving=True)
+reader_gone("Varnick", mac_command, mac_panes, "--mcp")
 
 channel_check("Varnick", mac_command, lambda home: os.path.join(home, "Library", "Application Support", "Varnick", "panes"))
 
@@ -899,7 +963,11 @@ try:
 finally:
     shutil.rmtree(relay_home, ignore_errors=True)
 
-channel_check("the relay", lambda home: [relay_in(home)], lambda home: os.path.join(home, "install", "state", "panes"))
+relay_panes = lambda home: os.path.join(home, "install", "state", "panes")
+channel_check("the relay", lambda home: [relay_in(home)], relay_panes)
+reader_gone("the relay", lambda home: [relay_in(home)], relay_panes, "--channel")
+reader_gone("the relay", lambda home: [relay_in(home)], relay_panes, "--channel", arriving=True)
+reader_gone("the relay", lambda home: [relay_in(home)], relay_panes, "--mcp")
 
 sys.exit(1 if bad else 0)
 PY

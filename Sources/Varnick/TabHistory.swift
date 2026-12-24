@@ -66,6 +66,13 @@ enum TabHistory {
         return changed ? next : nil
     }
 
+    /// `history` with `conversation`'s title `title` where it still is `before`; nil when that changes nothing.
+    static func retitling(_ history: [HeldConversation], _ conversation: String, from before: String?, to title: String) -> [HeldConversation]? {
+        let id = conversation.lowercased()
+        guard history.contains(where: { $0.conversation == id && $0.title == before }) else { return nil }
+        return holding(history, id, title: title)
+    }
+
     /// `history` without `conversation`; nil when it was not there.
     static func releasing(_ history: [HeldConversation], _ conversation: String) -> [HeldConversation]? {
         let id = conversation.lowercased()

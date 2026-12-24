@@ -43,6 +43,7 @@ extension AppDelegate {
                             + "Search fills again from Chrome's history and your Claude Code transcripts; pages Chrome no longer keeps are only in the kept file."))
         }
         if let lost = model.savedTabsNotice { notices.append(lost) }
+        if let recovered = model.recoveredTabsNotice { notices.append(recovered) }
         if !notices.isEmpty { DispatchQueue.main.async { Self.say(notices) } }
     }
 

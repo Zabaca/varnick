@@ -81,15 +81,31 @@ public enum TranscriptReader {
 
     /// The name Claude Code last gave the conversation (its `ai-title` entries), for a
     /// conversation that is no longer on screen to take its terminal title from.
+    /// A transcript can be hundreds of megabytes: off the main thread only.
     public static func title(directory: String, conversation: String) -> String? {
-        guard let text = try? String(contentsOfFile: path(directory: directory, conversation: conversation), encoding: .utf8) else { return nil }
-        return text.split(separator: "\n").reversed().lazy
-            .filter { $0.contains("\"ai-title\"") }
-            .compactMap { line in
-                (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any]
+        title(path: path(directory: directory, conversation: conversation))
+    }
+
+    /// Read from the end a `piece` at a time, so a long transcript takes no more memory than a short one. A line longer than a piece is passed
+    /// over: a title's is a few hundred bytes.
+    public static func title(path: String, piece: Int = 1 << 20) -> String? {
+        guard let handle = FileHandle(forReadingAtPath: path), var end = try? handle.seekToEnd() else { return nil }
+        defer { try? handle.close() }
+        while end > 0 {
+            let start = end > UInt64(piece) ? end - UInt64(piece) : 0
+            var title: String?
+            autoreleasepool {
+                guard let (data, midLine) = read(handle, from: start, to: end) else { return end = 0 }
+                title = lines(of: data, startsMidLine: midLine).reversed().lazy
+                    .compactMap { line in line.withUnsafeBytes { has($0, "\"ai-title\"") ? object($0)?["aiTitle"] as? String : nil } }
+                    .first
+                // The line this piece begins inside is read whole as the last of the next one, further back.
+                let cut = midLine ? data.firstIndex(of: 0x0A).map { start + UInt64($0 - data.startIndex) + 1 } : nil
+                end = cut.flatMap { $0 < end ? $0 : nil } ?? start
             }
-            .compactMap { $0["aiTitle"] as? String }
-            .first
+            if let title { return title }
+        }
+        return nil
     }
 
     /// `folder` is the transcript's folder name under `~/.claude/projects`.
@@ -795,3 +811,8 @@ extension TranscriptReader {
         }
     }
 }
+
+#if !canImport(Darwin)
+/// Linux's Foundation has no autorelease pool, and nothing there waits for one.
+private func autoreleasepool<Result>(_ body: () throws -> Result) rethrows -> Result { try body() }
+#endif

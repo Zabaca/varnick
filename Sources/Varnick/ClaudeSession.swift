@@ -433,8 +433,18 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         }
         // A title Varnick generated, saved with the pane: Claude's own replaces it, so neither shows nor is saved again.
         if let generated = record.titleRecord?.title {
-            if record.title == generated { self.record.title = record.transcriptTitle ?? "" }
             self.record.titleRecord?.title = nil
+            if record.title == generated {
+                self.record.title = ""
+                Task { [weak self] in
+                    // Unless the pane has a title or another conversation by then.
+                    guard let title = await record.transcriptTitle(), let self, self.record.title.isEmpty,
+                          self.record.conversationID == record.conversationID else { return }
+                    objectWillChange.send()
+                    self.record.title = title
+                    onLabelChange()
+                }
+            }
         }
     }
 
@@ -779,7 +789,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         PaneFolder.writeTurn(ClaudeCommand.firstTurn(resuming: conversation, prompt: prompt), for: record.id)
         PaneFolder.clearMessage(for: record.id)
         // Nothing sent to an earlier run of the pane reaches this one, and the old run's channel mark goes.
-        MessageQueue.clear(for: record.id)
+        let dropped = MessageQueue.clear(for: record.id)
+        if dropped > 0 { NSLog("Varnick: a claude start dropped \(dropped) waiting message\(dropped == 1 ? "" : "s")") }
         if restarting { PaneFolder.clearStop(for: record.id) }
         // claude exits on an unknown --agent, so a session whose agent file has since gone
         // resumes without it.
@@ -1431,9 +1442,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             left.dontAsk = record.dontAsk
             left.allowedTools = record.allowedTools
         }
-        // Recent keeps the name the pane showed for it, and the record.
+        // Recent keeps the name the pane showed for it, and the record. Claude's own title is read from the transcript afterwards
+        // (`takeTranscriptTitle`); until then what is held for the conversation stands, or the title Varnick wrote when Claude gave none.
         left.titleRecord = record.currentTitleRecord
-        left.title = left.titleRecord?.name ?? left.transcriptTitle ?? writtenTitle ?? ""
+        left.title = left.titleRecord?.name ?? (claudeTitled ? nil : writtenTitle) ?? ""
         record.titleRecord = nil
         // The title written, and the title of Claude's seen, were the conversation's it left, and so may the names last read have been
         // kept for: the next look searches the transcript again.
@@ -2389,6 +2401,7 @@ struct ClaudePane: View {
             .frame(height: strip.headerHeight)
             .background(WindowDragArea())
             Theme.hairline.frame(height: 1)
+            if let problem = model.saveProblem { UnsavedBar(reason: problem) }
             HStack(spacing: 0) {
                 PaneArea(tab: tab)
                     .id(tab.viewID)   // swap the whole tree when switching tabs
