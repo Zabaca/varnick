@@ -99,8 +99,8 @@ final class SessionBoard: ObservableObject {
             case resumes
             /// Marked done, when.
             case done(at: Date)
-            /// The tab closed without Done, when: kept in Stopped until marked done or opened.
-            case ended(at: Date)
+            /// The tab closed without Done, when, and whether Claude ended with a turn unfinished: kept in Stopped until marked done or opened.
+            case ended(at: Date, midTurn: Bool = false)
         }
 
         /// One Claude session of the tab, with its turn.
@@ -133,7 +133,7 @@ final class SessionBoard: ObservableObject {
                 case .turn(_, let since): since
                 case .unknown(let lastUsed): lastUsed
                 case .resumes: nil
-                case .done(let at), .ended(let at): at
+                case .done(let at), .ended(let at, _): at
                 }
                 return BoardOrder.updated([standingDate, written])
             }
@@ -152,7 +152,7 @@ final class SessionBoard: ObservableObject {
             }
 
             /// "Working 12m", "Waiting 4m", "1 background agent 3m", "Turn not known" with when it was last used, "Resumes when opened",
-            /// "Ended 4m ago", or on a Completed card "Done 4m ago".
+            /// "Ended 4m ago" ("Ended while working 4m ago" for a turn that never finished), or on a Completed card "Done 4m ago".
             func turnText(at now: Date) -> String {
                 switch standing {
                 case .turn(let turn, let since):
@@ -164,8 +164,9 @@ final class SessionBoard: ObservableObject {
                     "Resumes when opened"
                 case .done(let at):
                     "Done " + Card.duration(now.timeIntervalSince(at)) + " ago"
-                case .ended(let at):
-                    now.timeIntervalSince(at) < 5 ? "Ended just now" : "Ended " + Card.duration(now.timeIntervalSince(at)) + " ago"
+                case .ended(let at, let midTurn):
+                    (midTurn ? "Ended while working " : "Ended ")
+                        + (now.timeIntervalSince(at) < 5 ? "just now" : Card.duration(now.timeIntervalSince(at)) + " ago")
                 }
             }
         }
@@ -569,7 +570,7 @@ final class SessionBoard: ObservableObject {
             record.host.map { id in PeerManager.shared.peers.contains { $0.id == id } } ?? true
         }
         for record in model.ended where paired(record) && !next.contains(where: { $0.id == record.id }) {
-            if let card = card(for: record, closed: .ended(at: record.lastUsed), note: model.hostAsk[record.id]?.text, model) { next.append(card) }
+            if let card = card(for: record, closed: .ended(at: record.lastUsed, midTurn: record.endedMidTurn == true), note: model.hostAsk[record.id]?.text, model) { next.append(card) }
         }
         for record in model.completed where paired(record) {
             if let card = card(for: record, closed: .done(at: record.completedAt ?? record.lastUsed), note: model.completedNote(for: record), model) {

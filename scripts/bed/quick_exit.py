@@ -39,7 +39,7 @@ def shows(machine, shot, wanted):
 
 def box_is_back(bed):
     """The box over the pane that just ended, with the first line: the shell has not answered yet."""
-    bed.expect("the box comes back saying claude exited, before the shell has answered", lambda: bed.machine.find("exited immediately")[0], timeout=15)
+    bed.expect("the box comes back saying claude exited, before the shell has answered", lambda: bed.machine.find("before it got going")[0], timeout=15)
 
 
 def open_slow_pane(bed, icon):
@@ -66,7 +66,7 @@ def typed_and_taken_back(bed):
     machine.key("bsp")
     # The empty field's placeholder has "commands" in it. The lines are judged on the screen that first shows it: a later one may have the answer.
     _, first, late = bed.expect("the field empties again",
-                                lambda: (f := machine.find("commands", "exited immediately", "wasn't found", label="emptied"))[0] and f, timeout=10)
+                                lambda: (f := machine.find("commands", "before it got going", "wasn't found", label="emptied"))[0] and f, timeout=10)
     # The first line gone and the second not yet there: the answer is still out, or what follows proves nothing.
     if late:
         return False, "the answer was in before the field was seen empty", slow
@@ -126,21 +126,21 @@ def run(bed):
     box_is_back(bed)
     machine.type("x")
     # The empty field's placeholder ("commands" is a word of it) tells the typed screen from the one before the key arrived.
-    bed.expect("a typed letter keeps how the run ended", lambda: (f := machine.find("exited immediately", "commands"))[0] and not f[1], timeout=20)
+    bed.expect("a typed letter keeps how the run ended", lambda: (f := machine.find("before it got going", "commands"))[0] and not f[1], timeout=20)
     machine.key("bsp")
-    bed.expect("emptying the field takes it away", lambda: (f := machine.find("commands", "exited immediately"))[0] and not f[1], timeout=20)
+    bed.expect("emptying the field takes it away", lambda: (f := machine.find("commands", "before it got going"))[0] and not f[1], timeout=20)
 
     # ---- never got going, and seen to have ended long after it started
     close_all(machine)
     machine.ssh(f"printf '#!/bin/sh\\nsleep {SLOW_DEATH}\\nexit 1\\n' > ~/bed-bin/claude")
     open_slow_pane(bed, icon)
-    bed.check("a claude that never got going says so, however late", machine.find("exited immediately")[0])
+    bed.check("a claude that never got going says so, however late", machine.find("before it got going")[0])
 
     # ---- no hooks, but it was up and kept its conversation
     close_all(machine)
     machine.ssh("cat > ~/bed-bin/claude", input=UNHOOKED)
     open_slow_pane(bed, icon)
-    bed.check("one with no hooks that kept a conversation brings nothing back", not machine.find("exited immediately")[0])
+    bed.check("one with no hooks that kept a conversation brings nothing back", not machine.find("before it got going")[0])
 
     # ---- started, used, and quit
     close_all(machine)
@@ -152,4 +152,4 @@ def run(bed):
     machine.type("die\n")
     bed.expect("and ends", lambda: name not in sessions(machine), timeout=45)
     time.sleep(3)
-    bed.check("a session that was used and then ended brings nothing back", not machine.find("exited immediately")[0])
+    bed.check("a session that was used and then ended brings nothing back", not machine.find("before it got going")[0])

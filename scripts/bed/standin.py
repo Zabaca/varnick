@@ -35,6 +35,13 @@ def open_claude(bed, prompt, expected, key=True):
     return name
 
 
+def kill_claude(machine, name):
+    """SIGKILL to the stand-in of the pane whose zmx session is `name`, so no hook runs. Killing the zmx session instead hangs up its terminal,
+    which the stand-in can read as ctrl-d."""
+    pid = machine.ssh(f"grep -i ' {name.removeprefix('varnick-')} ' ~/standin/starts.log | tail -1 | awk '{{print $NF}}'").stdout.strip()
+    machine.ssh(f"kill -9 {pid}")
+
+
 def starts(machine):
     """The stand-in's log, one line per start: (pane, "startup" or "resume", conversation)."""
     lines = machine.ssh("cat ~/standin/starts.log", check=False).stdout.splitlines()

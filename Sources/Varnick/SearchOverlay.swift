@@ -301,6 +301,12 @@ extension LauncherModel {
         // The tab on screen under it is the row the list has highlighted.
         if let active = surface.shown, let i = shownTabs.firstIndex(where: { $0 === active }) { sessionSelection = i }
         reset()
+        // The first message still waiting of those Claude panes took with them (`sessionExited`): one an opening, into the box just emptied.
+        if !unsentPrompts.isEmpty {
+            let unsent = unsentPrompts.removeFirst()
+            query = unsent.text
+            sayRunEnded(unsent.line)
+        }
         startSummaryTicker()
         refreshPeerOpenSessions(minInterval: 5)
         refreshPeerRecent(minInterval: 5)

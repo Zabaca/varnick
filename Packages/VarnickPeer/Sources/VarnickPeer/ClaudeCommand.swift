@@ -21,12 +21,13 @@ public enum ClaudeCommand {
             .init(matcher: matcher, command: turnCommand(turn))
         }
         var hooks: [String: [HookSettings.Entry]] = [
+            "SessionEnd": [.init(matcher: "prompt_input_exit|logout", command: quitCommand)],
             "SessionStart": [.init(command: #"cat > "$VARNICK_SESSION_FILE""#),
                              .init(matcher: "clear", command: clearCommand), .init(matcher: "clear", command: messageClearCommand),
                              turn(.waiting, matcher: "resume")],
             "UserPromptSubmit": [.init(command: promptCommand), .init(command: leadEndedCommand(.working)), .init(command: messageClearCommand)],
-            "Stop": [turn(.waiting), .init(command: stopInputCommand), .init(command: leadEndedCommand(.waiting))],
-            "StopFailure": [turn(.waiting), .init(command: stopInputKeepCommand), .init(command: leadEndedCommand(.waiting))],
+            "Stop": [turn(.waiting), .init(command: stopInputCommand), .init(command: leadEndedCommand(.waiting)), .init(command: turnDoneCommand)],
+            "StopFailure": [turn(.waiting), .init(command: stopInputKeepCommand), .init(command: leadEndedCommand(.waiting)), .init(command: turnDoneCommand)],
             "Notification": [turn(.waiting, matcher: "idle_prompt")],
             "PostToolUse": [turn(.working, matcher: "\(question)|\(plan)"), .init(matcher: messageMatcher, command: messageInputCommand)],
             "PostToolBatch": [.init(command: answeredCommand)],
@@ -174,6 +175,12 @@ public enum ClaudeCommand {
     /// the file at working.
     static let promptCommand = writeCommand(choosing: "", word: Turn.working.rawValue, always: true)
 
+    /// `/exit`, ctrl-d and `/logout`: the user ended Claude, which a pane in zmx can't tell from its end.
+    static let quitCommand = #"[ -n "$VARNICK_SESSION_FILE" ] && : > "${VARNICK_SESSION_FILE%/*}/\#(PaneFolder.quitFileName)"; exit 0"#
+
+    /// `Stop` and `StopFailure`: a turn has ended in this pane, so claude has had its first message.
+    static let turnDoneCommand = #"[ -n "$VARNICK_SESSION_FILE" ] && : > "${VARNICK_SESSION_FILE%/*}/\#(PaneFolder.turnDoneFileName)"; exit 0"#
+
     /// `/clear` writes waiting, except over a plan: approving it with "clear context" resolves the plan as a
     /// denial, so no `PostToolUse` follows, and Claude goes on working in the new conversation.
     static let clearCommand = writeCommand(choosing: #"w=waiting; [ "$(cat "$f" 2>/dev/null)" = plan ] && w=working; "#,
@@ -210,13 +217,14 @@ public enum ClaudeCommand {
         return status == commandNotFoundStatus || (status & 0x7f == 0 && (status >> 8) & 0xff == commandNotFoundStatus)
     }
 
-    /// The line a Claude pane that ended in its first seconds shows (`quickExitLine`), on the prompt or over a pane (`quickExitPlace`).
+    /// The line a Claude pane that ended in its first seconds, or before it got going, shows (`quickExitLine`), on the prompt or over a pane
+    /// (`quickExitPlace`). Each is true however long the end took to be seen.
     public enum QuickExitLine: Equatable {
-        /// "Claude ended right after restarting …"
+        /// "… restarted, but Claude exited before it got going."
         case restartFailed
         /// "Couldn't resume …"
         case resumeFailed
-        /// "Claude exited immediately (code …). Is `claude` installed and logged in?"
+        /// "Claude exited before it got going."
         case exited
         /// Claude Code was not found, with the install page.
         case notFound
@@ -235,6 +243,13 @@ public enum ClaudeCommand {
         if shellFoundNoClaude(status: status) { return shellFindsClaude == true ? .exited : .notFound }
         if status == nil { return shellFindsClaude == false ? .notFound : .exited }
         return .exited
+    }
+
+    /// Whether a Claude pane's first message went with it: it ended without anyone asking, before Claude Code kept anything of it. Age has no part,
+    /// since a `claude` can sit for minutes on a sign-in and then fail. `status` is nil for a pane in zmx, so a `/exit` is told by its hook instead
+    /// (`quitByHand`). A turn that has ended (`turnDone`, or the word it left) had the message, wherever its transcript is.
+    public static func lostPrompt(status: Int32?, endedByUser: Bool, quitByHand: Bool, turnDone: Bool, hasTranscript: Bool, turn: Turn?) -> Bool {
+        status != 0 && !endedByUser && !quitByHand && !turnDone && !hasTranscript && turn != .waiting && turn != .failed && turn != .background
     }
 
     /// Where the line of a Claude pane that ended in its first seconds shows (`quickExitPlace`).

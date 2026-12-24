@@ -214,8 +214,8 @@ func quickLine(_ status: Int32?, shell: Bool?, restarted: Bool = false, resumed:
 }
 // A pane in zmx reports no status (zmx's client exits 0 however its session ended), so the shell's answer is all there is.
 expect("no status and a shell that finds no claude gives the not-found line", quickLine(nil, shell: false) == .notFound)
-expect("no status and a shell that finds claude gives the code ? line", quickLine(nil, shell: true) == .exited)
-expect("no status, before the shell has answered, gives the code ? line", quickLine(nil, shell: nil) == .exited)
+expect("no status and a shell that finds claude gives the plain line", quickLine(nil, shell: true) == .exited)
+expect("no status, before the shell has answered, gives the plain line", quickLine(nil, shell: nil) == .exited)
 // A pane outside zmx reports the shell's status: the not-found line at once, taken back when the shell finds a claude after all.
 expect("the not-found status gives the not-found line before the shell has answered", quickLine(127, shell: nil) == .notFound && quickLine(127 << 8, shell: nil) == .notFound)
 expect("the not-found status and a shell that finds no claude gives the not-found line", quickLine(127, shell: false) == .notFound)
@@ -250,6 +250,19 @@ expect("a pane that ended cleanly says nothing anywhere", quickPlace(0, lastPane
 expect("a pane the person closed says nothing over its neighbour", statuses.allSatisfy { quickPlace($0, lastPane: false, endedByUser: true) == nil })
 expect("a resumed, a restarted and a peer's pane say nothing in a tab that stays",
        statuses.allSatisfy { quickPlace($0, lastPane: false, resumed: true) == nil && quickPlace($0, lastPane: false, restarted: true) == nil && quickPlace($0, lastPane: false, onPeer: true) == nil })
+
+// A first message goes with the pane when nobody ended it and Claude Code kept nothing of it, however long it ran.
+func lost(_ status: Int32?, endedByUser: Bool = false, quitByHand: Bool = false, turnDone: Bool = false, hasTranscript: Bool = false,
+          turn: Turn? = .working) -> Bool {
+    ClaudeCommand.lostPrompt(status: status, endedByUser: endedByUser, quitByHand: quitByHand, turnDone: turnDone, hasTranscript: hasTranscript, turn: turn)
+}
+expect("a pane in zmx that ends with nothing kept lost its message", lost(nil) && lost(1) && lost(nil, turn: nil))
+expect("one that ended cleanly did not", !lost(0))
+expect("one the person closed did not", !lost(nil, endedByUser: true))
+expect("one the person ended with /exit did not", !lost(nil, quitByHand: true))
+expect("one with a transcript is resumed, not sent again", !lost(nil, hasTranscript: true))
+expect("one a turn has ended on had the message, though it is working again", !lost(nil, turnDone: true))
+expect("one whose turn ended had the message, wherever its transcript is", !lost(nil, turn: .waiting) && !lost(nil, turn: .failed) && !lost(nil, turn: .background))
 
 // MARK: Whether a session may mark a tab Done (option 06)
 
