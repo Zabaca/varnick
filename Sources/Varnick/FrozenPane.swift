@@ -306,11 +306,14 @@ struct FrozenPane: View {
                 .padding(.trailing, 3)
                 .padding(.vertical, 5)
         }
+        // A bar taller than a small pane is cut at its foot, never at its head or drawn over the pane below.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .background(Color(nsColor: NSColor(white: 0.1, alpha: 1)))
     }
 
     /// One row where the line naming the Mac fits beside the buttons (the note takes what room is left, and is cut first); else everything
-    /// stacked and wrapped, as in a narrow split.
+    /// stacked and wrapped, as in a narrow split; else, in a very small pane, the whole width with the buttons above the note, which is cut first.
     private var bar: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
@@ -325,25 +328,34 @@ struct FrozenPane: View {
                 Spacer(minLength: 8)
                 buttons
             }
+            .padding(.trailing, Self.corner)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 icon
                 VStack(alignment: .leading, spacing: 4) {
                     title
                     if let note { noteText(note) }
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { buttons }
-                        VStack(alignment: .leading, spacing: 4) { buttons }
-                    }
+                    answers
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                // Under this width the text is a few letters a line and the buttons are pushed out of the pane.
+                .frame(minWidth: 0, idealWidth: 150, maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, 6)
+            .padding(.trailing, Self.corner)
+            VStack(alignment: .leading, spacing: 4) {
+                // Done and × show over the pane's top corner while hovered: the buttons start below them.
+                title.lineLimit(3)
+                    .frame(minHeight: 28, alignment: .topLeading)
+                answers
+                if let note { noteText(note) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+            .padding(.trailing, 10)
         }
         .controlSize(.small)
         .padding(.leading, 10)
-        // Clear of the Done and × a terminal pane shows over its corner while hovered (`TerminalLeaf`).
-        .padding(.trailing, DoneButton.reserved)
         .frame(minHeight: Self.barHeight)
         .fixedSize(horizontal: false, vertical: true)
         .background(Theme.tileFill)
@@ -352,6 +364,16 @@ struct FrozenPane: View {
         .environment(\.colorScheme, .dark)
         .contentShape(Rectangle())
         .onTapGesture(perform: onClick)
+    }
+
+    /// Clear of the Done and × a terminal pane shows over its corner while hovered (`TerminalLeaf`).
+    private static let corner = DoneButton.reserved
+
+    private var answers: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { buttons }
+            VStack(alignment: .leading, spacing: 4) { buttons }
+        }
     }
 
     private var icon: some View {

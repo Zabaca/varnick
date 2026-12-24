@@ -1,4 +1,5 @@
-"""The card of a terminal another Mac controls, in a narrow split: all of its text is on screen, and `esc` answers its "End this session?".
+"""The card of a terminal another Mac controls, in a narrow split: all of its text is on screen, and `esc` answers its "End this session?". In a very
+small pane its buttons are on screen, whatever is cut of its text.
 
     uv run scripts/bed/scenario.py controlled_card
 """
@@ -15,6 +16,60 @@ def missing_from_screen(machine, *wanted):
     machine.screen().mouseMove(300, 400)
     time.sleep(0.5)
     return [text for text, at in zip(wanted, machine.find(*wanted)) if not at]
+
+
+def tiny_pane(bed):
+    """A tab split down to a column of panes about 170 by 180 points. Returns the session of the middle one, which has a pane under it."""
+    machine = bed.machine
+    count = len(sessions(machine))
+    machine.key("alt-shift-t")
+    bed.expect("⌘⇧T opens a tab to split small", lambda: len(sessions(machine)) == count + 1, timeout=45)
+    time.sleep(2)
+    splits = [("alt-shift-e", "Split side by side")] * 3 + [("alt-shift-o", "Split top and")] * 2
+    made = []
+    for combo, offer in splits:
+        count, before = len(sessions(machine)), set(sessions(machine))
+        machine.key(combo)
+        bed.expect("a split is offered", lambda: machine.find(offer)[0], timeout=20)
+        machine.key("enter")
+        bed.expect("the split makes a terminal", lambda: len(sessions(machine)) == count + 1, timeout=45)
+        time.sleep(2)
+        made += set(sessions(machine)) - before
+    return made[-2]
+
+
+def take_control(bed, name):
+    """Another Mac takes the session over: its pane shows the card."""
+    machine = bed.machine
+    machine.ssh(f"{GUEST_ZMX} set {name} varnick-control=55555555-5555-4555-8555-555555555555")
+    machine.ssh(f"pkill -P $(pgrep -x Varnick) -f 'attach.*{name}'", check=False)
+
+
+def small(bed):
+    machine, problems = bed.machine, []
+    take_control(bed, tiny_pane(bed))
+    time.sleep(10)
+    machine.screen().mouseMove(300, 400)
+    time.sleep(1)
+    machine.shot("small")
+    at, = machine.find("Take over")
+    if not at:
+        problems.append("Take over is not on screen")
+    else:
+        machine.click(at[0], at[1] + 35)  # under the button: the pane takes focus
+        time.sleep(1)
+        count = len(sessions(machine))
+        machine.key("alt-w")
+        time.sleep(3)
+        cut = missing_from_screen(machine, "End this", "End session", "Keep running")
+        machine.shot("small-asking")
+        if cut:
+            problems.append(f"asked to end: {cut} not on screen")
+        machine.key("esc")
+        time.sleep(3)
+        if len(sessions(machine)) != count or not machine.find("Take over")[0]:
+            problems.append(f"after esc: {len(sessions(machine))} of {count} sessions, or no card")
+    bed.check("in a very small pane the card's buttons are on screen", not problems, "; ".join(problems))
 
 
 def run(bed):
@@ -58,3 +113,5 @@ def run(bed):
     elif len(sessions(machine)) != 3 or not machine.find("Take over")[0]:
         problems.append(f"after esc: {len(sessions(machine))} sessions, or no card")
     bed.check("the card of a session controlled elsewhere reads in a narrow split, and esc keeps it", not problems, "; ".join(problems))
+
+    small(bed)
