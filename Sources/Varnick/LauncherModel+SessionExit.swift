@@ -208,7 +208,7 @@ extension LauncherModel {
         keepForTheBox()
         if let next = home.shown, home.window?.isKeyWindow == true {
             if !next.focused.keyboardIsInAField(after: session) { next.focus(next.focused) }
-            next.focused.takeKeyboard(from: session.content, in: home.window)
+            next.focused.takeKeyboard(from: session, in: home.window)
         }
     }
 

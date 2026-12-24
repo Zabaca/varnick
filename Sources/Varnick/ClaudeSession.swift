@@ -2225,14 +2225,22 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         return !(closed.map { field.isDescendant(of: $0.content) } ?? false)
     }
 
+    /// The window this pane shows in, as its terminal, page or file, or as a card, whose terminal is in none.
+    var shownWindow: NSWindow? { content.window ?? frozenContainer?.window }
+
+    /// `view` is this pane's: in its content, or in the frozen screen of its card, which holds a card's keyboard and drops what is typed.
+    private func holds(_ view: NSView) -> Bool {
+        view.isDescendant(of: content) || frozenContainer.map { view.isDescendant(of: $0) } == true
+    }
+
     /// `focus` for a pane taking over from `closed` while keys are on their way, and only where the keyboard is `closed`'s to hand on: its window is
     /// the key one, and it or nothing holds the keyboard there. Anywhere else keys are going somewhere (the launcher or the board, another window, a
     /// field or a dialog) and telling the text input system would bring them here. A view not on screen yet (another tab's, or behind a maximized
     /// pane) is laid out now, to hold the keyboard before the next key; left to itself the text input system hands the first character typed next
     /// to the view that had the keyboard.
-    func takeKeyboard(from closed: NSView, in window: NSWindow?) {
+    func takeKeyboard(from closed: ClaudeSession, in window: NSWindow?) {
         guard let window, window.isKeyWindow,
-              window.firstResponder === window || (window.firstResponder as? NSView)?.isDescendant(of: closed) == true else { return }
+              window.firstResponder === window || (window.firstResponder as? NSView).map(closed.holds) == true else { return }
         if content.window == nil { window.contentView?.layoutSubtreeIfNeeded() }
         focus()
         if let holder = window.firstResponder as? NSView, holder.isDescendant(of: content) { holder.inputContext?.activate() }
