@@ -376,7 +376,7 @@ def stuck_form_result(bed):
     shows(bed, "FORM PAGE", "a page with forms, once more")
     before = requests(machine, "POST stuck.html")
     click(bed, "to a stuck page")
-    shows(bed, "STUCK PAGE LOADED", "a result that can get stuck")
+    shows(bed, "LOADED", "a result that can get stuck")  # an earlier download's toast may cover the rest
     time.sleep(2)
     hang(bed)
     again = restarts(machine)
@@ -384,9 +384,9 @@ def stuck_form_result(bed):
     time.sleep(12)
     sent = requests(machine, "POST stuck.html") - before
     bed.check("Reload of a stuck form result sends it once and leaves the page", sent == 2 and restarts(machine) == again, f"{sent} posts with the first")
-    go(machine, "good.html")
+    go(machine, "keys.html")
     reopened(bed, again, "an address typed then has the page opened again")
-    shows(bed, "GOOD PAGE", "at that address")
+    shows(bed, "KEYS PAGE", "at that address")
     bed.check("and the form wasn't sent again", requests(machine, "POST stuck.html") - before == 2)
 
 
