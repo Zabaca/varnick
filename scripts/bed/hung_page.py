@@ -75,7 +75,7 @@ KEYS = ("<title>keys page</title><body style='padding-top:150px'><h1>KEYS PAGE</
         "setInterval(function(){ document.getElementById('k').textContent = document.hasFocus() ? 'HASKEYS' : 'NOKEYS' }, 300)</script></body>")
 # Alive, but busy for longer than a load is given to arrive.
 BUSY = ("<title>busy page</title><body style='padding-top:150px'><h1>BUSY PAGE</h1><button style='font-size:48px' onclick='setTimeout(function(){"
-        " var end = Date.now() + 5500; while (Date.now() < end) {} }, 100)'>be busy</button></body>")
+        " var end = Date.now() + 6500; while (Date.now() < end) {} }, 100)'>be busy</button></body>")
 APP = """import { appendFileSync } from "node:fs"
 Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch(request) {
   appendFileSync(`${process.env.HOME}/requests`, `app ${new URL(request.url).pathname}\\n`)
