@@ -83,8 +83,8 @@ extension AppDelegate {
             hotKey = HotKey(id: Self.toggleHotKeyID, keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { [weak self] in
                 // Once used, the first-launch line under the empty launcher is not shown again (`LauncherModel.showsFirstRunHint`).
                 if !settings.hotkeyUsed { settings.hotkeyUsed = true }
-                // A global key never reaches the key monitor, so it ends the dropping here (`swallowsLostName`).
-                self?.model.lostNameTypedAt = nil
+                // A global key never reaches the key monitor, so it ends the dropping here (`swallowsStrayTyping`).
+                self?.model.choseWhereToType()
                 self?.toggle()
             }
             showItem?.title = "Show Varnick (\(combo.label))"
@@ -115,7 +115,7 @@ extension AppDelegate {
         for digit in Spaces.registeredKeys(spaceCount: model.spaces.count) {
             guard let action = ShortcutAction.allCases.first(where: { $0.spaceDigit == digit }), let combo = Settings.shared.combo(action) else { continue }
             spaceHotKeys.append(HotKey(id: Self.spaceHotKeyBase + UInt32(digit), keyCode: Int(combo.keyCode), modifiers: combo.carbonModifiers) { [weak self] in
-                self?.model.lostNameTypedAt = nil
+                self?.model.choseWhereToType()
                 self?.goToSpace(digit: digit)
             })
             ScreenKeys.registeredSpaceDigits.append(digit)

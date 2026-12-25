@@ -2234,7 +2234,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     var shownWindow: NSWindow? { content.window ?? frozenContainer?.window }
 
     /// `view` is this pane's: in its content, or in the frozen screen of its card, which holds a card's keyboard and drops what is typed.
-    private func holds(_ view: NSView) -> Bool {
+    func holds(_ view: NSView) -> Bool {
         view.isDescendant(of: content) || frozenContainer.map { view.isDescendant(of: $0) } == true
     }
 

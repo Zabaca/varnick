@@ -5,25 +5,66 @@ import SwiftUI
 
 // What a session that ended leaves behind.
 extension LauncherModel {
-    /// A tab ended while its name was being typed: whether this key is the rest of that name. It is for nobody, least of all the shell that shows
-    /// next, whose ↩ would run it. Over at ↩ or esc (swallowed too), a click, a Varnick shortcut, or a pause of 2 s.
-    func swallowsLostName(_ event: NSEvent) -> Bool {
-        // The ↩ or esc that ended it, still held down: its repeats are the same press.
-        if event.isARepeat, event.keyCode == lostNameEndKey { return true }
-        lostNameEndKey = nil
-        guard let last = lostNameTypedAt else { return false }
+    /// Keys that are still coming for something that has gone. They are for nobody, least of all the shell that shows next, whose ↩ would run them.
+    struct StrayTyping {
+        /// When the last of them was typed: a pause of 2 s ends the run, and so do a click and a Varnick shortcut.
+        var lastAt: TimeInterval
+        /// The rest of a tab's name, over at its ↩ or esc (dropped too). Typing into a pane goes on past them.
+        var isName: Bool
+    }
+
+    /// Whether this key is more of what was being typed into something that has gone (`strayTyping`), and so goes nowhere.
+    func swallowsStrayTyping(_ event: NSEvent) -> Bool {
+        // A key a session pressed (`keys`) is not the person's typing, and is never dropped.
+        if PanelAccess.shared.isPosted(event) { return false }
+        // The ↩ or esc that ended a name, still held down: its repeats are the same press.
+        if event.isARepeat, event.keyCode == strayEndKey { return true }
+        strayEndKey = nil
+        guard var stray = strayTyping else { return false }
         let shortcut = Settings.shared.action(for: event)
         // By the events' own times: an app that stalls must not take its queued keys for a pause.
-        if event.timestamp - last > 2 || (shortcut != nil && shortcut != .paste) {
-            lostNameTypedAt = nil
+        if event.timestamp - stray.lastAt > 2 || (shortcut != nil && shortcut != .paste) {
+            strayTyping = nil
             return false
         }
         // Other ⌘ keys edit or work the menus and type nothing into a shell; a paste does.
         if event.modifierFlags.contains(.command), shortcut != .paste { return false }
-        let ends = [kVK_Return, kVK_ANSI_KeypadEnter, kVK_Escape].contains(Int(event.keyCode))
-        lostNameTypedAt = ends ? nil : event.timestamp
-        if ends { lostNameEndKey = event.keyCode }
+        // The launcher and a field being typed in keep what is typed there.
+        if !stray.isName {
+            guard let surface = surface(for: event.window), !((event.window?.firstResponder as? NSTextView)?.isFieldEditor == true) else { return false }
+            // Said on the pane it would have gone to, and never over another line there.
+            if let next = surface.shown?.focused, next.splitRefusal == nil {
+                next.showRefusal("The pane you were typing in closed. What you typed went nowhere.")
+            }
+        }
+        let ends = stray.isName && [kVK_Return, kVK_ANSI_KeypadEnter, kVK_Escape].contains(Int(event.keyCode))
+        stray.lastAt = event.timestamp
+        strayTyping = ends ? nil : stray
+        if ends { strayEndKey = event.keyCode }
         return true
+    }
+
+    /// A key that goes on to whatever holds the keyboard: remembers the pane it is typed into, or that it is typed into none.
+    func noteTyped(_ event: NSEvent) {
+        if PanelAccess.shared.isPosted(event) { return }
+        let shortcut = Settings.shared.action(for: event)
+        if let shortcut, shortcut != .paste { return lastTyped = nil }
+        if event.modifierFlags.contains(.command), shortcut != .paste { return }
+        guard let window = event.window, let tab = surface(for: window)?.shown else { return lastTyped = nil }
+        let holder = window.firstResponder as? NSView
+        // An address bar is drawn outside its pane's view and goes with the pane.
+        guard let pane = tab.focused.editingAddress ? tab.focused : holder.flatMap({ view in tab.sessions.first { $0.holds(view) } })
+            ?? (window.firstResponder === window ? tab.focused : nil) else { return lastTyped = nil }
+        // ↩ or ctrl-d may be what ends a program: then the pane's end is the person's own doing. A card runs nothing they type.
+        let enter = [kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(event.keyCode))
+        let controlD = Int(event.keyCode) == kVK_ANSI_D && event.modifierFlags.contains(.control)
+        lastTyped = (pane.id, event.timestamp, pane.away == nil && (enter || controlD))
+    }
+
+    /// A click, or a global key, which no key monitor sees: where the typing goes from here is the person's choice.
+    func choseWhereToType() {
+        strayTyping = nil
+        lastTyped = nil
     }
 
     func sessionExited(_ session: ClaudeSession, code: Int32?, query prompt: String) {
@@ -65,7 +106,9 @@ extension LauncherModel {
             renamingTab = nil
             home.window?.makeFirstResponder(nil)
             // Not after a close by hand: what the person types next is for the tab that shows.
-            if !session.closedByHand, home.window?.isKeyWindow == true { lostNameTypedAt = ProcessInfo.processInfo.systemUptime }
+            if !session.closedByHand, home.window?.isKeyWindow == true {
+                strayTyping = StrayTyping(lastAt: ProcessInfo.processInfo.systemUptime, isName: true)
+            }
         }
         // A pane closed in a tab that stays open leaves its conversation in the tab's history, with the last title it had. It does not reach
         // Recent: the closed tabs do. A tab on a paired Mac is that Mac's to keep, in its Recent.
@@ -89,6 +132,13 @@ extension LauncherModel {
         let waitsForRecent = !session.endedByUser && (session.isViewOfSessionControlledElsewhere || session.opensOnCard || record.host != nil)
         // `/exit`: the person ended it, which a pane in zmx can't tell from its end.
         let quitByHand = session.isClaude && PaneFolder.quitByHand(record.id)
+        // What the person is still typing was for this pane, and reaches no other. Not after a close by their own hand, and what they typed into it that
+        // ended it is that too: `/exit` in Claude, which its hook tells; in a terminal, a page or a paired Mac's pane, which tell nothing, ↩ or ctrl-d.
+        if let last = lastTyped, last.pane == session.id {
+            let theirs = session.closedByHand || quitByHand || (last.mayEndIt && (!session.isClaude || session.isOnPeer))
+            if !theirs { strayTyping = StrayTyping(lastAt: last.at, isName: false) }
+            lastTyped = nil
+        }
         // A first message from the box that Claude Code never kept comes back to it (`ClaudeCommand.lostPrompt`). Only the box's own text, `prompt`,
         // which is empty for a pane anything else started: a session, an automation, another Mac. Never the record's, which any of those may have
         // written. Nor one of a conversation the pane has since left.
