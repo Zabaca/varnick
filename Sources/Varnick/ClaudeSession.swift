@@ -797,6 +797,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         try? FileManager.default.removeItem(at: conversationFile)
         PaneFolder.writeTurn(ClaudeCommand.firstTurn(resuming: conversation, prompt: prompt), for: record.id)
         PaneFolder.clearQuit(for: record.id)
+        FileManager.default.createFile(atPath: quitHookMark.path, contents: nil)
         PaneFolder.clearMessage(for: record.id)
         // Nothing sent to an earlier run of the pane reaches this one, and the old run's channel mark goes.
         let dropped = MessageQueue.clear(for: record.id)
@@ -1434,6 +1435,12 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private var conversationFile: URL {
         PaneFolder.sessionFile(for: record.id)
     }
+
+    /// Made at each start of claude, whose `SessionEnd` hook then says when the person quits. A claude started by a Varnick from before that hook runs
+    /// on with none.
+    private var quitHookMark: URL { PaneFolder.url(for: record.id).appendingPathComponent(".varnick-quit-hook") }
+    /// The running claude can say that the person quit it: it was given the hook, and settings don't switch hooks off.
+    var reportsQuit: Bool { FileManager.default.fileExists(atPath: quitHookMark.path) && !ClaudeTrust.hooksOff(in: record.directory) }
 
     /// Follows the pane to the conversation the hook last reported, read here and now: a start and the pane's end take a switch the watch
     /// has not read yet.
@@ -2234,7 +2241,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     var shownWindow: NSWindow? { content.window ?? frozenContainer?.window }
 
     /// `view` is this pane's: in its content, or in the frozen screen of its card, which holds a card's keyboard and drops what is typed.
-    private func holds(_ view: NSView) -> Bool {
+    func holds(_ view: NSView) -> Bool {
         view.isDescendant(of: content) || frozenContainer.map { view.isDescendant(of: $0) } == true
     }
 

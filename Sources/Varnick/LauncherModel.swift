@@ -352,10 +352,12 @@ final class LauncherModel: ObservableObject {
 
     /// Tab whose name is being edited in the header (⌘⇧R).
     @Published var renamingTab: ClaudeTab? { didSet { refreshStrips() } }
-    /// Set while the rest of a name whose tab has ended is still coming: when its last key was typed (`swallowsLostName`).
-    var lostNameTypedAt: TimeInterval?
-    /// The key that ended it, whose repeats are dropped too.
-    var lostNameEndKey: UInt16?
+    /// Set while keys are still coming for something that has gone: the rest of a tab's name, or of what was typed into a pane (`swallowsStrayTyping`).
+    var strayTyping: StrayTyping?
+    /// The key that ended a stray name, whose repeats are dropped too.
+    var strayEndKey: UInt16?
+    /// The last key typed into a pane, to know at its end whether the person was typing into it (`noteTyped`).
+    var lastTyped: (pane: UUID, at: TimeInterval, mayEndIt: Bool)?
 
     let board = SessionBoard()
 

@@ -7,6 +7,7 @@
 #   mute     `status` gets no answer
 #   slow     the seconds each `status` takes, until a session is started
 #   log      one line per request
+#   keys     what an attached pane typed
 dir=$HOME/fakehost
 req=$(printf '%s' "$SSH_ORIGINAL_COMMAND" | sed "s/.*--peer '\([^']*\)'.*/\1/" | base64 -d)
 op=$(printf '%s' "$req" | jq -r .op)
@@ -32,7 +33,11 @@ case $op in
       rm -f "$dir/lives" "$dir/running"
       exit 1
     fi
-    while [ -f "$dir/running" ] && [ ! -f "$dir/drop" ]; do sleep 0.3; done ;;
+    stty raw -echo
+    dd bs=1 of="$dir/keys" 2>/dev/null </dev/tty &
+    while [ -f "$dir/running" ] && [ ! -f "$dir/drop" ]; do sleep 0.3; done
+    kill $! 2>/dev/null
+    stty sane ;;
   end) rm -f "$dir/running"; reply '{}' ;;
   *) printf '%s' "$req" | jq -c '{v: .v, ok: false, error: "the fake host does not do that"}' ;;
 esac
