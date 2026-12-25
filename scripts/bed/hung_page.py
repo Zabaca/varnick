@@ -603,7 +603,6 @@ def run(bed):
     reload_of_a_slow_page(bed)
     reload_to_a_sign_in(bed)
     reload_of_a_busy_form_result(bed)
-    stuck_form_result(bed)
 
     # ---- an address, then the page's alert, then another address: the last one is where the pane goes
     go(machine, "alert.html")
@@ -774,6 +773,7 @@ def run(bed):
     reload_after_download(bed)
     reload_after_link(bed)
     hash_of_a_stuck_page(bed)
+    stuck_form_result(bed)
     for page, title, what in (("refresh.html", "REFRESH PAGE", "a page that refreshes every 2 s"),
                               ("sets.html", "SETS PAGE", "a page that sets its own address every 1.5 s"),
                               ("once.html", "ONCE PAGE", "a page that refreshes once while the address loads")):
