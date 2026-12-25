@@ -125,12 +125,15 @@ while (1) {
     }
     sleep 60 if $path && ($path eq 'slow.html' || $path eq 'never.png');
     sleep 6 if $path && $path eq 'later.html';
+    # A form's result that sends the browser on: elsewhere, or back to its own address.
+    if ($post && ($path eq 'see.html' || $path eq 'self.html')) { my $to = $path eq 'see.html' ? 'good.html' : $path; print $client "HTTP/1.1 303 See Other\r\nLocation: /$to\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; exit 0 }
     if ($path && $path eq 'redirect.html') { print $client "HTTP/1.1 302 Found\r\nLocation: /file.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; exit 0 }
     if ($path && $path eq 'big.bin') { $client->autoflush(1); print $client "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment\r\nContent-Length: 4099\r\nConnection: close\r\n\r\n", "x" x 4096; sleep 20; print $client "bed"; exit 0 }
     if ($path && $path eq 'file.bin') { print $client "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment\r\nContent-Length: 3\r\nConnection: close\r\n\r\nbed"; exit 0 }
     my $body = '';
     if ($path && open my $file, '<', "$ENV{HOME}/$path") { local $/; $body = <$file> }
-    print $client "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: ", length($body), "\r\nConnection: close\r\n\r\n", $body;
+    my $keep = $path && $path =~ /^kept/ ? 'max-age=600' : 'no-store';
+    print $client "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: $keep\r\nContent-Length: ", length($body), "\r\nConnection: close\r\n\r\n", $body;
     exit 0;
 }
 """
@@ -296,8 +299,33 @@ def dialogs_of_an_asked_page(bed):
     shows(bed, "GOOD PAGE", "an address typed over it arrives", timeout=25)
 
 
+# Varnick's question before a form is sent again, which `form_resend` checks.
+ASKS = "Send the form again"
+
+
+def squeeze(text):
+    return re.sub(r"\s+", "", text).lower()
+
+
+def up(machine):
+    return bool(machine.find(ASKS, label="page")[0])
+
+
+def asks(bed, name, timeout=10):
+    bed.expect(name, lambda: up(bed.machine), timeout=timeout)
+
+
+def choose(bed, button):
+    """A button of the question: the lowest place its words show, since the text above names one of them."""
+    lines = bed.machine.read(bed.machine.shot("question"))
+    places = [(y, x) for text, x, y in lines if squeeze(button) in squeeze(text)]
+    bed.check(f"the question offers {button!r}", bool(places), f"{[text for text, _, _ in lines]}")
+    y, x = max(places)
+    bed.machine.click(x, y)
+
+
 def reload_of_a_slow_form_result(bed):
-    """A form's result that the server takes 5 s to send is reloaded with one POST."""
+    """A form's result that the server takes 5 s to send is reloaded, once the user says to send it, with one POST."""
     machine = bed.machine
     go(machine, "form.html")
     shows(bed, "FORM PAGE", "a page with forms")
@@ -305,6 +333,8 @@ def reload_of_a_slow_form_result(bed):
     click(bed, "send form")
     shows(bed, "RESULT PAGE", "a form's result, slow in coming", timeout=25)
     machine.key("alt-r")
+    asks(bed, "Reload of it asks first")
+    choose(bed, "Send again")
     time.sleep(12)
     sent = requests(machine, "POST result.html") - before
     bed.check("Reload of it sends the form once", sent == 2 and questions(machine) == asked, f"{sent} posts with the first, {questions(machine) - asked} questions")
@@ -364,13 +394,15 @@ def reload_of_a_busy_form_result(bed):
     asked = questions(machine)
     click(bed, "be busy")
     machine.key("alt-r")
+    asks(bed, "the question shows over a busy page")
+    choose(bed, "Send again")
     time.sleep(12)
     sent = requests(machine, "POST busyform.html") - before
     bed.check("Reload of it while it is busy sends the form once", sent == 2 and questions(machine) == asked, f"{sent} posts with the first")
 
 
 def stuck_form_result(bed):
-    """Reload of a stuck page showing a form's result doesn't send the form again by itself; an address typed then opens the page again."""
+    """A form sent again over a stuck page goes once; an address typed then opens the page again, sending nothing."""
     machine = bed.machine
     go(machine, "form.html")
     shows(bed, "FORM PAGE", "a page with forms, once more")
@@ -381,9 +413,11 @@ def stuck_form_result(bed):
     hang(bed)
     again = restarts(machine)
     machine.key("alt-r")
+    asks(bed, "the question shows over a stuck page")
+    choose(bed, "Send again")
     time.sleep(12)
     sent = requests(machine, "POST stuck.html") - before
-    bed.check("Reload of a stuck form result sends it once and leaves the page", sent == 2 and restarts(machine) == again, f"{sent} posts with the first")
+    bed.check("\"Send again\" over a stuck form result sends it once and leaves the page", sent == 2 and restarts(machine) == again, f"{sent} posts with the first")
     go(machine, "keys.html")
     reopened(bed, again, "an address typed then has the page opened again")
     shows(bed, "KEYS PAGE", "at that address")

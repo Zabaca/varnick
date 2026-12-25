@@ -482,6 +482,7 @@ struct Zebkit {
     static let downloadCancel: Int32 = 1
     static let fullscreenDeny: Int32 = 1
     static let navigationContinue: Int32 = 0
+    static let navigationCancel: Int32 = 1
 
     let engineVersion: @convention(c) () -> UnsafePointer<CChar>
     let free: @convention(c) (UnsafeMutableRawPointer?) -> Void
@@ -497,6 +498,8 @@ struct Zebkit {
     let loadURL: @convention(c) (View, UnsafePointer<CChar>) -> Void
     let reload: @convention(c) (View) -> Void
     let stop: @convention(c) (View) -> Void
+    let goBack: @convention(c) (View) -> Void
+    let goForward: @convention(c) (View) -> Void
     let isLoading: @convention(c) (View) -> Bool
     let focus: @convention(c) (View) -> Void
     let close: @convention(c) (View) -> Void
@@ -547,6 +550,8 @@ struct Zebkit {
         loadURL = try symbol("zebkit_view_load_url")
         reload = try symbol("zebkit_view_reload")
         stop = try symbol("zebkit_view_stop")
+        goBack = try symbol("zebkit_view_go_back")
+        goForward = try symbol("zebkit_view_go_forward")
         isLoading = try symbol("zebkit_view_is_loading")
         focus = try symbol("zebkit_view_focus")
         close = try symbol("zebkit_view_close")
@@ -652,6 +657,8 @@ final class ChromiumPage: NSView {
     /// When each download's progress was last told, so a note changes at most twice a second (the engine reports every bytes received).
     private var progressTold: [String: Date] = [:]
     private var showingMenu = false
+    /// The items of the menu asked for last, as the engine gave them.
+    private var menuItems: [[String: Any]] = []
     /// What the pane shows in place of the page, when it has none it can make: for `pane_read` too.
     var problem: String? { note.isHidden ? nil : note.stringValue }
     /// The committed address and the title, as the page changes them.
@@ -751,6 +758,7 @@ final class ChromiumPage: NSView {
 
     func showCard(_ message: String) {
         cardLabel.stringValue = message
+        dismissResend()
         card.isHidden = false
         layoutCard()
         addSubview(card, positioned: .above, relativeTo: nil)
@@ -774,6 +782,8 @@ final class ChromiumPage: NSView {
     }
 
     func load(_ url: String) {
+        dismissResend()
+        approved = false
         wanted = url
         // A `#` of the document showing is a jump inside it, which commits nothing: there is no new page to wait for.
         asked = LoadFailure.isSame(url, as: committed) ? nil : url
@@ -898,10 +908,123 @@ final class ChromiumPage: NSView {
         ChromiumPump.shared.afterPump { [weak self] in
             guard let self, self.view == view else { return }
             self.forgetEndedLoad()
+            // Asked before anything is sent, so the question shows at once over a page that is stuck too.
+            if self.asked == nil, self.document?.sentForm == true { return self.askResend() }
             self.send { [weak self] in
                 // Another page on its way (or stopped for the question) is asked for by its address, since a reload would give the one being left.
                 // A page that was only still loading is reloaded; its address may have a `#`, which loading it again would only jump to.
                 if let url = self?.asked { kit.loadURL(view, url) } else { kit.reload(view) }
+            }
+        }
+    }
+
+    // MARK: A form is not sent again without the user's word
+
+    /// What a navigation of the main frame brings: its address, and whether a form went with it, which a reload would send again.
+    private struct Document {
+        var address: String
+        var sentForm: Bool
+    }
+    /// The one showing, the ones on their way by the engine's id, and the last of those to be answered, which the next commit shows.
+    private var document: Document?
+    private var navigations: [String: Document] = [:]
+    private var answeredNavigation: Document?
+    /// The user picked "Send again", and the reload has not begun. And Back or Forward was picked: it sends nothing (the engine has a form's
+    /// result from its cache or not at all), though it may look like a reload.
+    private var approved = false
+    private var travelling = false
+    private var resendQuestion: PageDialog?
+
+    /// Keeps track of what each navigation brings, and says of one that is beginning whether to refuse it: it would send the form of the
+    /// document showing again, which only a reload does, whoever asked for it (the menu, a CDP client). Inside the engine's callback.
+    private func refusesResend(_ json: String) -> Bool {
+        guard let stage = Self.object(json), stage["mainFrame"] as? Bool == true, let phase = stage["phase"] as? String,
+              let id = stage["navigationId"] as? String else { return false }
+        let address = (stage["redirectChain"] as? [String])?.last ?? stage["url"] as? String ?? ""
+        let posted = stage["method"] as? String == "POST"
+        switch phase {
+        case "start":
+            let allowed = approved || travelling
+            approved = false
+            travelling = false
+            // A form the page sends, its own reload and its own Back are the page's (`rendererInitiated`): left to the engine.
+            if !allowed, posted, stage["rendererInitiated"] as? Bool != true,
+               document.map({ $0.sentForm && LoadFailure.isSame(address, as: $0.address) }) ?? true { return true }
+            navigations[id] = Document(address: address, sentForm: posted)
+        case "redirect":
+            navigations[id]?.address = address
+            // A 307 and a 308 send the form on. After any other the browser asks with a GET, which the stages go on calling a POST.
+            if let status = stage["responseStatus"] as? Int, status != 307, status != 308 { navigations[id]?.sentForm = false }
+        case "response", "failure":
+            guard stage["netError"] as? Int != LoadFailure.abortedCode else { return false }
+            var arriving = navigations[id] ?? Document(address: address, sentForm: posted)
+            arriving.address = address
+            navigations[id] = arriving
+            answeredNavigation = arriving
+        // Back to a page the engine kept whole: it shows with no commit to say so.
+        case "activation":
+            document = Document(address: address, sentForm: posted)
+            travelling = false
+        default: break
+        }
+        return false
+    }
+
+    /// A new document shows: the question about the last one goes. Inside the engine's callback, so what the next navigation is held against is
+    /// there before it asks.
+    private func documentCommitted() {
+        guard let answeredNavigation else { return }
+        document = answeredNavigation
+        self.answeredNavigation = nil
+        navigations = [:]
+        travelling = false
+        ChromiumPump.shared.afterPump { [weak self] in self?.dismissResend() }
+    }
+
+    /// Drawn by Varnick over the page, once: asked again while it is up, it stays and nothing is sent.
+    private func askResend() {
+        guard resendQuestion == nil, !closed, view != nil, card.isHidden else { return }
+        let hadKeys = pageHoldsKeys || window?.firstResponder === self
+        let question = PageDialog.resend { [weak self] choice in self?.answerResend(choice) }
+        question.frame = bounds
+        addSubview(question, positioned: .above, relativeTo: nil)
+        resendQuestion = question
+        if hadKeys { question.takeKeys() }
+    }
+
+    private func dismissResend() {
+        guard let question = resendQuestion else { return }
+        let held = question.holdsKeys
+        question.removeFromSuperview()
+        resendQuestion = nil
+        guard held, !closed else { return }
+        window?.makeFirstResponder(self)
+        if window?.isKeyWindow == true { focusPage() }
+    }
+
+    private func answerResend(_ choice: ResendChoice) {
+        dismissResend()
+        guard let kit, let view else { return }
+        switch choice {
+        case .cancel: break
+        case .send:
+            ChromiumPump.shared.afterPump { [weak self] in
+                guard let self, self.view == view else { return }
+                self.send { [weak self] in
+                    self?.approved = true
+                    kit.reload(view)
+                    ChromiumPump.shared.wake(afterMilliseconds: 0)
+                }
+            }
+        case .openWithout:
+            // Without the `#`, which alone would only jump inside the page showing.
+            guard var address = URLComponents(string: self.address) else { return }
+            address.fragment = nil
+            guard let url = address.string else { return }
+            ChromiumPump.shared.afterPump { [weak self] in
+                guard let self, self.view == view else { return }
+                self.load(url)
+                ChromiumPump.shared.wake(afterMilliseconds: 0)
             }
         }
     }
@@ -1079,7 +1202,7 @@ final class ChromiumPage: NSView {
     }
 
     func focusPage() {
-        if let dialogView { return dialogView.takeKeys() }
+        if let shown = resendQuestion ?? dialogView { return shown.takeKeys() }
         guard let kit, let view, card.isHidden else { window?.makeFirstResponder(self); return }
         kit.focus(view)
     }
@@ -1096,6 +1219,12 @@ final class ChromiumPage: NSView {
         question = nil
         onceAnswered = nil
         arrived()
+        dismissResend()
+        document = nil
+        navigations = [:]
+        answeredNavigation = nil
+        approved = false
+        travelling = false
         guard let kit, let view else { return }
         holdView(nil)
         for (id, file) in saving {
@@ -1165,6 +1294,7 @@ final class ChromiumPage: NSView {
         note.frame = bounds.insetBy(dx: 20, dy: max(0, bounds.height / 2 - 60))
         layoutCard()
         dialogView?.frame = bounds
+        resendQuestion?.frame = bounds
         guard let kit, let view, newSize.width >= 1, newSize.height >= 1 else { return makePage() }
         kit.setBounds(view, 0, 0, Int32(newSize.width), Int32(newSize.height))
     }
@@ -1229,11 +1359,16 @@ final class ChromiumPage: NSView {
         // reads the main frame's stages for its card (`LoadFailure`).
         kit.onNavigation(view, { view, request, json, data in
             guard let data else { return }
-            if let request { ChromiumPage.now(data) { page in _ = page.kit?.navigationRespond(request, Zebkit.navigationContinue, nil, nil) } }
-            guard let json else { return }
-            let text = String(cString: json)
+            let text = json.map { String(cString: $0) } ?? ""
             // A popup is decided for by its opener's handler until it has its own, with the popup as the view: only the page's own view is its stages.
             nonisolated(unsafe) let from = view
+            nonisolated(unsafe) var refused = false
+            ChromiumPage.now(data) { page in
+                refused = page.owns(from) && page.refusesResend(text)
+                if let request { _ = page.kit?.navigationRespond(request, refused ? Zebkit.navigationCancel : Zebkit.navigationContinue, nil, nil) }
+            }
+            if refused { return ChromiumPage.later(data) { $0.askResend() } }
+            guard json != nil else { return }
             ChromiumPage.later(data) { page in
                 guard page.owns(from) else { return }
                 page.noteArrival(text)
@@ -1249,6 +1384,7 @@ final class ChromiumPage: NSView {
             let isPage = text.hasPrefix("http://") || text.hasPrefix("https://")
             // What was sent has arrived, also when it is the engine's error page, which only tells that it finished.
             if event == Zebkit.loadCommitted || event == Zebkit.loadFinished && text.hasPrefix("chrome-error:") {
+                ChromiumPage.now(data) { $0.documentCommitted() }
                 ChromiumPage.later(data) { $0.arrived() }
             }
             switch event {
@@ -1311,6 +1447,7 @@ final class ChromiumPage: NSView {
                 page.dialogs = []
             }
             ChromiumPage.later(data) { page in
+                page.dismissResend()
                 page.showDialog()
                 if let leave = page.onClosedItself { leave() } else { page.show("The page closed itself. Reload to open it again.") }
             }
@@ -1359,8 +1496,11 @@ final class ChromiumPage: NSView {
         }, me)
         // With a function set the engine shows no menu of its own: the menu is shown after the pump (`showMenu`).
         kit.onContextMenu(view, { _, json, data in
-            guard let json, let data, let id = (ChromiumPage.object(String(cString: json))?["menuId"] as? NSNumber)?.uint64Value else { return }
+            guard let json, let data, let menu = ChromiumPage.object(String(cString: json)), let id = (menu["menuId"] as? NSNumber)?.uint64Value else { return }
+            let items = menu["items"] as? [[String: Any]] ?? []
+            nonisolated(unsafe) let taken = items
             ChromiumPage.now(data) { page in
+                page.menuItems = taken
                 ChromiumPump.shared.afterPump { [weak page] in page?.showMenu(id) }
             }
         }, me)
@@ -1369,7 +1509,7 @@ final class ChromiumPage: NSView {
     /// Draws the oldest waiting dialog over the page, or takes down one that is answered. It takes the keyboard only from its own page, never from
     /// another pane, and gives it back.
     private func showDialog() {
-        if let shown = dialogView, shown.request.id != dialogs.first?.id {
+        if let shown = dialogView, shown.request?.id != dialogs.first?.id {
             let held = shown.holdsKeys
             shown.removeFromSuperview()
             dialogView = nil
@@ -1380,10 +1520,11 @@ final class ChromiumPage: NSView {
             }
         }
         guard !closed, dialogView == nil, let request = dialogs.first else { return }
-        let hadKeys = pageHoldsKeys || window?.firstResponder === self
+        let hadKeys = resendQuestion == nil && (pageHoldsKeys || window?.firstResponder === self)
         let dialog = PageDialog(request) { [weak self] accept, text in self?.answerDialog(request.id, accept, text) }
         dialog.frame = bounds
-        addSubview(dialog, positioned: .above, relativeTo: nil)
+        // Varnick's own question stays on top.
+        addSubview(dialog, positioned: resendQuestion == nil ? .above : .below, relativeTo: resendQuestion)
         dialogView = dialog
         if hadKeys { dialog.takeKeys() }
     }
@@ -1403,8 +1544,40 @@ final class ChromiumPage: NSView {
         showingMenu = true
         defer { showingMenu = false }
         var error: UnsafeMutablePointer<CChar>?
-        if !kit.showContextMenu(view, id, nil, nil, nil, &error) {
+        // On a form's result the engine's Reload does nothing, saying nothing, so it is Varnick's there; Back and Forward too, to be known for what
+        // they are (`travelling`). An item under another name than the engine's is given to the function and does nothing else.
+        let ours = document?.sentForm == true ? Self.ownMenu(menuItems) : nil
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        let chosen: Zebkit.JSONFunc = { _, picked, data in
+            guard let picked, let data else { return }
+            let item = String(cString: picked)
+            ChromiumPage.later(data) { $0.menuChose(item) }
+        }
+        let shown = ours.map { items in items.withCString { kit.showContextMenu(view, id, $0, chosen, me, &error) } } ?? kit.showContextMenu(view, id, nil, nil, nil, &error)
+        if !shown {
             NSLog("Varnick: Chromium's context menu didn't show: " + kit.take(error, or: "no reason given"))
+        }
+    }
+
+    private static let ownItem = "varnick."
+
+    /// The engine's menu items as JSON with Reload, Back and Forward under Varnick's names; nil when they can't be written.
+    private static func ownMenu(_ items: [[String: Any]]) -> String? {
+        let renamed = items.map { item in
+            guard let id = item["id"] as? String, ["reload", "back", "forward"].contains(id) else { return item }
+            return item.merging(["id": ownItem + id]) { $1 }
+        }
+        guard !renamed.isEmpty, let data = try? JSONSerialization.data(withJSONObject: renamed) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func menuChose(_ item: String) {
+        guard let kit, let view, item.hasPrefix(Self.ownItem) else { return }
+        switch item.dropFirst(Self.ownItem.count) {
+        case "reload": reload()
+        case "back": ChromiumPump.shared.afterPump { [weak self] in self?.travelling = true; kit.goBack(view) }
+        case "forward": ChromiumPump.shared.afterPump { [weak self] in self?.travelling = true; kit.goForward(view) }
+        default: break
         }
     }
 
