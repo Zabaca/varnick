@@ -17,8 +17,39 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private(set) var fileViewer: FileViewer?
     /// File panes showing Markdown: the source instead of the rendered page.
     @Published var showsSource = false { didSet { fileViewer?.showsSource = showsSource } }
-    /// Web panes: the address bar has focus (new pane, or ⌘L).
-    @Published var editingAddress = false
+    /// Web panes: the address bar shows its field in place of the address (new pane, ⌘L, a click).
+    @Published var editingAddress = false {
+        didSet {
+            guard editingAddress, !oldValue else { return }
+            pageHadKeysLast = false
+            addressField?.open(record.url ?? "")
+        }
+    }
+    /// The page has had the keyboard since the open bar did: whoever left from a box in the page comes back to the box, not to the bar (`focus()`).
+    var pageHadKeysLast = false
+    /// The address bar's field, once it has shown one, and the bar it shows in (`AddressBar`).
+    private(set) var addressField: AddressField?
+    weak var addressBox: NSView?
+
+    func makeAddressField() -> AddressField {
+        if let addressField { return addressField }
+        let field = AddressField(session: self)
+        field.open(record.url ?? "")
+        addressField = field
+        return field
+    }
+
+    /// ⌘L, or a click on the address: the bar opens with all of it selected and takes the keyboard, from another field too.
+    func editAddress() {
+        editingAddress = true
+        pageHadKeysLast = false
+        let field = makeAddressField()
+        if field.window == nil, let window = hostingWindow, (window.firstResponder as? NSTextView)?.isFieldEditor == true {
+            window.makeFirstResponder(nil)
+        }
+        field.takeKeys()
+        field.currentEditor()?.selectAll(nil)
+    }
     private var retry: DispatchWorkItem?
     /// The page last asked for failed to load and hasn't loaded since, while its card is up: a proxied address that returns tries again at once.
     private var loadFailed = false
@@ -1875,6 +1906,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         // An app's server runs whether or not its page can be shown: its address is the way to it from another browser.
         if isApp, record.host == nil { page.unavailableHint = "This app's server is still running: its address is in the address bar (⌘L), and opens in another browser." }
         page.setZoom(pageZoom)
+        page.onKeys = { [weak self] in self?.pageHadKeysLast = true }
         page.onTitle = { [weak self] title in self?.webChanged(title: title) }
         page.onURL = { [weak self] text in self?.webChanged(url: URL(string: text)) }
         page.onDownload = { [weak self] download in self?.showDownload(download) }
@@ -2230,19 +2262,19 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// view being rebuilt, is nobody's wish and leaves it alone: taken from a tab's name it ends the rename and puts the rest of the name into a
     /// shell. A field that goes with `closed` doesn't count.
     func keyboardIsInAField(after closed: ClaudeSession? = nil) -> Bool {
-        // The address bar is drawn outside its pane's view, and goes with the pane.
-        if closed?.editingAddress == true { return false }
         let window = content.window ?? frozenContainer?.window ?? closed?.content.window
         guard let field = window?.firstResponder as? NSTextView, field.isFieldEditor else { return false }
-        return !(closed.map { field.isDescendant(of: $0.content) } ?? false)
+        return !(closed?.holds(field) ?? false)
     }
 
     /// The window this pane shows in, as its terminal, page or file, or as a card, whose terminal is in none.
     var shownWindow: NSWindow? { content.window ?? frozenContainer?.window }
 
-    /// `view` is this pane's: in its content, or in the frozen screen of its card, which holds a card's keyboard and drops what is typed.
+    /// `view` is this pane's: in its content, in its address field, or in the frozen screen of its card, which holds a card's keyboard and drops
+    /// what is typed.
     func holds(_ view: NSView) -> Bool {
-        view.isDescendant(of: content) || frozenContainer.map { view.isDescendant(of: $0) } == true
+        view.isDescendant(of: content) || addressField.map { view.isDescendant(of: $0) } == true
+            || frozenContainer.map { view.isDescendant(of: $0) } == true
     }
 
     /// `focus` for a pane taking over from `closed` while keys are on their way, and only where the keyboard is `closed`'s to hand on: its window is
@@ -2255,11 +2287,13 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
               window.firstResponder === window || (window.firstResponder as? NSView).map(closed.holds) == true else { return }
         if content.window == nil { window.contentView?.layoutSubtreeIfNeeded() }
         focus()
-        if let holder = window.firstResponder as? NSView, holder.isDescendant(of: content) { holder.inputContext?.activate() }
+        if let holder = window.firstResponder as? NSView, holds(holder) { holder.inputContext?.activate() }
     }
 
     func focus() {
-        guard !editingAddress else { return }   // the address field takes focus itself
+        // An open bar takes the keyboard, unless the page had it since: then it goes back to the page, below. A page reloaded or dead since
+        // still counts: what is typed for a page never lands in the address.
+        if editingAddress, !pageHadKeysLast, away == nil { return makeAddressField().takeKeys() }
         // A pane showing a card has no terminal to focus. Focus goes to the frozen screen's
         // container, which drops every key but ↩ (Take over), and otherwise to nobody: a neighbour
         // pane's live Claude must not get what is typed here.
@@ -2280,7 +2314,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         guard away == nil, let page = chromiumPage, page.cardText == nil else {
             return DispatchQueue.main.async { [weak self] in self?.focus() }
         }
-        if !page.pageHoldsKeys { focus() }
+        // A click on a page under an open address bar takes the keyboard for the page itself; `focus()` would put it in the bar.
+        if !page.pageHoldsKeys, !editingAddress { focus() }
     }
 
     /// ⌘V. SwiftTerm only pastes text, so for a clipboard image send Ctrl+V (0x16):

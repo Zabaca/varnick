@@ -973,32 +973,19 @@ struct HostCard: View {
 /// Web pane address bar: shows the page; ⌘L (or a new pane) edits it, ↩ loads, esc cancels.
 struct AddressBar: View {
     @ObservedObject var session: ClaudeSession
-    @State private var text = ""
-    @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "globe").font(.system(size: 11)).foregroundStyle(Theme.sourceColor("web"))
             if session.editingAddress {
-                TextField("localhost:3000 or a URL", text: $text)
-                    .textFieldStyle(.plain)
-                    .focused($focused)
-                    .onSubmit { session.load(text) }
-                    .onKeyPress(.escape) {
-                        if !(session.record.url ?? "").isEmpty { session.editingAddress = false; session.focus() }
-                        return .handled
-                    }
-                    .onAppear {
-                        text = session.record.url ?? ""
-                        DispatchQueue.main.async { focused = true }
-                    }
+                AddressFieldHost(session: session)
             } else {
                 Text(session.record.url ?? "")
                     .foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .onTapGesture { session.editingAddress = true }
+                    .onTapGesture { session.editAddress() }
             }
             // The page's zoom while it isn't 100%; a click puts it back.
             if let zoom = PageZoom.label(session.pageZoom) {
@@ -1021,6 +1008,151 @@ struct AddressBar: View {
         // address was dark on a dark bar (seen 2026-12-02).
         .environment(\.colorScheme, .dark)
         .padding(.bottom, 4)
+    }
+}
+
+/// The field of a web pane's address bar. The session's own, as its page is: what is typed in it, and where, outlast the bar, which is built again
+/// when the pane beside it goes.
+final class AddressField: NSTextField, NSTextFieldDelegate {
+    private weak var session: ClaudeSession?
+    /// Where the typing was when it last gave up the keyboard. Nil selects all, as a field just opened does.
+    private var selection: NSRange?
+    /// It takes the keyboard where it shows next, unless another field has it by then: it had it when it was taken down, or its pane took over
+    /// before it was up.
+    private var owesKeyboard = false
+
+    init(session: ClaudeSession) {
+        self.session = session
+        super.init(frame: .zero)
+        delegate = self
+        isBordered = false
+        drawsBackground = false
+        focusRingType = .none
+        font = .systemFont(ofSize: 12)
+        textColor = .labelColor
+        placeholderString = "localhost:3000 or a URL"
+        usesSingleLineMode = true
+        cell?.wraps = false
+        cell?.isScrollable = true
+        // Dark in both appearances, as the bar is (`AddressBar`).
+        appearance = NSAppearance(named: .darkAqua)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+    /// Holds `address`, all of it selected when it next has the keyboard.
+    func open(_ address: String) {
+        stringValue = address
+        selection = nil
+    }
+
+    /// Takes the keyboard, now or where it shows next.
+    func takeKeys() {
+        guard let window else { return owesKeyboard = true }
+        if currentEditor() == nil { window.makeFirstResponder(self) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let took = super.becomeFirstResponder()
+        if took { session?.pageHadKeysLast = false }
+        if took, let selection { currentEditor()?.selectedRange = selection }
+        return took
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        selection = currentEditor()?.selectedRange
+        super.textDidEndEditing(notification)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        // Taken down while being typed in: the bar is being built again, or its tab is no longer shown. Ending the edit here keeps the text.
+        if currentEditor() != nil, session?.editingAddress == true {
+            owesKeyboard = true
+            window?.makeFirstResponder(nil)
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard owesKeyboard, let window else { return }
+        owesKeyboard = false
+        // Never from another field: the rest of a tab's name would be typed here, and its ↩ would open it as an address.
+        if (window.firstResponder as? NSTextView)?.isFieldEditor != true, session?.pageHadKeysLast != true { window.makeFirstResponder(self) }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard let session else { return false }
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            session.load(textView.string)
+        case #selector(NSResponder.cancelOperation(_:)):
+            if !(session.record.url ?? "").isEmpty { session.editingAddress = false; session.focus() }
+        default:
+            return false
+        }
+        return true
+    }
+}
+
+/// Shows the session's address field, in the newest of the bars built for it (as `TerminalHost` does its content).
+private struct AddressFieldHost: NSViewRepresentable {
+    let session: ClaudeSession
+
+    func makeNSView(context: Context) -> Box {
+        let box = Box(session: session)
+        session.addressBox = box
+        box.adopt()
+        return box
+    }
+
+    func updateNSView(_ box: Box, context: Context) { box.adopt() }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Box, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 200, height: session.makeAddressField().intrinsicContentSize.height)
+    }
+
+    static func dismantleNSView(_ box: Box, coordinator: ()) {
+        if box.session?.addressBox === box { box.session?.addressBox = nil }
+    }
+
+    final class Box: NSView {
+        weak var session: ClaudeSession?
+
+        init(session: ClaudeSession) {
+            self.session = session
+            super.init(frame: .zero)
+        }
+
+        required init?(coder: NSCoder) { fatalError("not from a nib") }
+
+        /// Puts the field in this box, if this is the one that claimed it. A box on screen takes a field whose claimant was discarded.
+        func adopt() {
+            guard let session else { return }
+            if session.addressBox == nil, window != nil { session.addressBox = self }
+            guard session.addressBox === self else { return }
+            let field = session.makeAddressField()
+            guard field.superview !== self else { return }
+            // Not before this box is on screen: taken out of the window it has no keyboard until the box is up, and a key in between is lost.
+            guard window != nil || field.window == nil else { return }
+            let typing = field.currentEditor() != nil
+            field.removeFromSuperview()
+            field.frame = bounds
+            field.autoresizingMask = [.width, .height]
+            addSubview(field)
+            // The move itself takes the keyboard from it.
+            if typing { window?.makeFirstResponder(field) }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { adopt() }
+        }
+
+        override func layout() {
+            super.layout()
+            subviews.first?.frame = bounds
+        }
     }
 }
 

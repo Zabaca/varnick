@@ -53,10 +53,8 @@ extension LauncherModel {
         if event.modifierFlags.contains(.command), shortcut != .paste { return }
         guard let window = event.window, let tab = surface(for: window)?.shown else { return lastTyped = nil }
         let holder = window.firstResponder as? NSView
-        // An address bar is drawn outside its pane's view and goes with the pane: its field is in no pane's, and neither is the tab's name.
-        let inAddress = tab.focused.editingAddress && renamingTab == nil && (holder as? NSTextView)?.isFieldEditor == true
         guard let pane = holder.flatMap({ view in tab.sessions.first { $0.holds(view) } })
-            ?? (inAddress || window.firstResponder === window ? tab.focused : nil) else { return lastTyped = nil }
+            ?? (window.firstResponder === window ? tab.focused : nil) else { return lastTyped = nil }
         // ↩ or ctrl-d may be what ends a program: then the pane's end is the person's own doing. A card runs nothing they type.
         let enter = [kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(event.keyCode))
         let controlD = Int(event.keyCode) == kVK_ANSI_D && event.modifierFlags.contains(.control)
