@@ -782,26 +782,27 @@ final class ChromiumPage: NSView {
     }
 
     /// Sends the page somewhere at once. A page is asked whether it answers only when what was sent doesn't arrive (`askUnarrived`), since the
-    /// engine's automation, once called on a view, can leave its page believing it has the keyboard (where-it-breaks). A load has not arrived when
-    /// 3 s after the server answered it (or refused) the page hasn't taken it; one the engine hasn't begun in 3 s (a jump inside the document, with
-    /// no server to answer), when the engine is still at it; a Reload, after 3 s whatever it waits for. So a slow server is left to itself. While a
-    /// question is out, what is sent takes its place.
-    private func send(reload: Bool = false, _ act: @escaping @MainActor () -> Void) {
+    /// engine's automation, once called on a view, can leave its page believing it has the keyboard (where-it-breaks). A load or a Reload has not
+    /// arrived when 3 s after the server answered it (or refused) the page hasn't taken it; one the engine hasn't begun in 3 s (a jump inside the
+    /// document, with no server to answer), when the engine is still at it. So a slow server is left to itself, and so is one waiting on a
+    /// sign-in. While a question is out, what is sent takes its place.
+    private func send(_ act: @escaping @MainActor () -> Void) {
         guard question == nil else { return onceAnswering(act) }
         Self.lastWait += 1
         let number = Self.lastWait
         arriving = processGone ? nil : Arriving(number: number, address: asked, again: act)
         let sent = wanted
         act()
-        lookAtSent(number, sent, reload: reload)
+        lookAtSent(number, sent)
+        // An answer the page never took (a form's result, which isn't sent twice): what is sent after it waits behind it.
+        if let untaken { lookAtUntaken(untaken) }
     }
 
-    /// The look at a Reload, or at a load the engine may not have begun. A jump the address already shows has landed, however long the document
-    /// goes on loading.
-    private func lookAtSent(_ number: Int, _ sent: String?, reload: Bool) {
+    /// The look at a load the engine may not have begun. A jump the address already shows has landed, however long the document goes on loading.
+    private func lookAtSent(_ number: Int, _ sent: String?) {
         look { page in
-            guard let load = page.arriving, load.number == number, reload || !load.begun && !page.shows(sent) else { return }
-            page.askUnarrived { $0.lookAtSent(number, sent, reload: reload) }
+            guard let load = page.arriving, load.number == number, !load.begun, !page.shows(sent) else { return }
+            page.askUnarrived { $0.lookAtSent(number, sent) }
         }
     }
 
@@ -823,7 +824,10 @@ final class ChromiumPage: NSView {
         guard let stage = Self.object(json), stage["mainFrame"] as? Bool == true, let phase = stage["phase"] as? String else { return }
         switch phase {
         // "commit" says only that the engine is about to hand the page what it has: a stuck page's jump inside its document is told of it too.
-        case "start": arriving?.begun = true
+        case "start":
+            arriving?.begun = true
+            // Only a Reload of a form's result is a POST of Varnick's: a form the page sends is its own (`rendererInitiated`).
+            if stage["method"] as? String == "POST", stage["rendererInitiated"] as? Bool != true { arriving?.posts = true }
         // The server's answer, or its refusal: the page has only to take it. An aborted one (a download, a load another replaced) is not.
         case "response", "failure":
             guard arriving != nil, stage["netError"] as? Int != LoadFailure.abortedCode, untaken == nil else { return }
@@ -838,7 +842,8 @@ final class ChromiumPage: NSView {
     /// be told.
     private func lookAtUntaken(_ number: Int) {
         look { page in
-            guard page.untaken == number else { return }
+            // A form's result isn't asked about, and the answer stays untaken until the page takes it or the load ends.
+            guard page.untaken == number, page.arriving?.posts != true else { return }
             page.untaken = nil
             page.askUnarrived { page in
                 page.untaken = number
@@ -855,7 +860,8 @@ final class ChromiumPage: NSView {
     /// Asks a page what was sent it hasn't arrived at, and sends it again when it answers. A page on a dialog, its own or a window's it shares a
     /// process with, runs nothing: `later` looks again.
     private func askUnarrived(later: (ChromiumPage) -> Void) {
-        guard let load = arriving, question == nil, !closed, !processGone, let kit, let view else { return }
+        // Sending a form's result again would send the form again: it is left to the page, however long it takes.
+        guard let load = arriving, !load.posts, question == nil, !closed, !processGone, let kit, let view else { return }
         if waitsOnDialog || family.contains(where: { -$0.dialogClosedAt.timeIntervalSinceNow < Self.answerWait }) { return later(self) }
         arriving = nil
         // No longer loading: it arrived with no load event to say so (a jump), became a download, or there was nothing to show.
@@ -868,7 +874,9 @@ final class ChromiumPage: NSView {
     /// However a load ends (committed, failed, made a download, cancelled), the engine is then idle, and there is no address on the way. One waiting
     /// on the question hasn't been sent, so it stays. Not inside a pump.
     private func forgetEndedLoad() {
-        if question == nil, let kit, let view, !kit.isLoading(view) { asked = nil }
+        guard question == nil, let kit, let view, !kit.isLoading(view) else { return }
+        asked = nil
+        untaken = nil
     }
 
     /// The address asked for is not on its way any more though the engine may never be idle: it became a download, or the page took itself elsewhere.
@@ -890,7 +898,7 @@ final class ChromiumPage: NSView {
         ChromiumPump.shared.afterPump { [weak self] in
             guard let self, self.view == view else { return }
             self.forgetEndedLoad()
-            self.send(reload: true) { [weak self] in
+            self.send { [weak self] in
                 // Another page on its way (or stopped for the question) is asked for by its address, since a reload would give the one being left.
                 // A page that was only still loading is reloaded; its address may have a `#`, which loading it again would only jump to.
                 if let url = self?.asked { kit.loadURL(view, url) } else { kit.reload(view) }
@@ -909,6 +917,7 @@ final class ChromiumPage: NSView {
         let address: String?
         let again: @MainActor () -> Void
         var begun = false
+        var posts = false
     }
     private var arriving: Arriving?
     /// Set from the server's answer until the page takes it: the number of that wait.

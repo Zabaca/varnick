@@ -76,6 +76,17 @@ KEYS = ("<title>keys page</title><body style='padding-top:150px'><h1>KEYS PAGE</
 # Alive, but busy for longer than a load is given to arrive.
 BUSY = ("<title>busy page</title><body style='padding-top:150px'><h1>BUSY PAGE</h1><button style='font-size:48px' onclick='setTimeout(function(){"
         " var end = Date.now() + 6500; while (Date.now() < end) {} }, 100)'>be busy</button></body>")
+# Forms whose results are pages: one the server takes 5 s to send, one that can be busy, one that can get stuck.
+FORM = ("<title>form page</title><body style='padding-top:150px'><h1>FORM PAGE</h1>"
+        "<form method=post action=result.html><button style='font-size:40px'>send form</button></form>"
+        "<form method=post action=busyform.html><button style='font-size:40px'>to a busy page</button></form>"
+        "<form method=post action=stuck.html><button style='font-size:40px'>to a stuck page</button></form></body>")
+RESULT = "<title>result page</title><body><h1>RESULT PAGE</h1></body>"
+# Busy for longer than a load is given to arrive, and free before a question put then would give up.
+BUSYFORM = ("<title>busy result</title><body style='padding-top:150px'><h1>BUSY RESULT</h1><button style='font-size:48px' onclick='"
+            "var end = Date.now() + 5000; while (Date.now() < end) {} document.querySelector(\"h1\").textContent = \"FREE AGAIN\"'>be busy</button></body>")
+FIVE = "<title>five page</title><body><h1>FIVE PAGE</h1></body>"
+AUTH = "<title>auth page</title><body><h1>AUTH PAGE</h1></body>"
 APP = """import { appendFileSync } from "node:fs"
 Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch(request) {
   appendFileSync(`${process.env.HOME}/requests`, `app ${new URL(request.url).pathname}\\n`)
@@ -86,6 +97,7 @@ Bun.serve({ hostname: "127.0.0.1", port: Number(process.env.PORT), fetch(request
 MANIFEST = '{"name": "Counter", "key": "k", "entry": "server.ts"}'
 # Perl, which the guest has, since it has no Python.
 SERVER = r"""use IO::Socket::INET;
+use MIME::Base64;
 $SIG{CHLD} = 'IGNORE';
 my $port = shift // 8000;
 my $server = IO::Socket::INET->new(LocalAddr => '127.0.0.1', LocalPort => $port, Listen => 20, ReuseAddr => 1) or die "listen: $!";
@@ -93,10 +105,24 @@ while (1) {
     my $client = $server->accept or next;
     if (fork) { close $client; next }
     my $line = <$client> // '';
-    while (defined(my $header = <$client>)) { last if $header =~ /^\r?$/ }
-    my ($path) = $line =~ m{^GET /([\w.]+)};
+    my ($length, $given);
+    while (defined(my $header = <$client>)) {
+        last if $header =~ /^\r?$/;
+        $length = $1 if $header =~ /^Content-Length: (\d+)/i;
+        $given = decode_base64($1) if $header =~ /^Authorization: Basic (\S+)/i;
+    }
+    read $client, my $sent, $length if $length;
+    my ($method, $path) = $line =~ m{^(GET|POST) /([\w.]+)};
+    my $post = ($method // '') eq 'POST';
     # Closed at once: left to the end of the process, the line for a page that sleeps would be written only when it wakes.
-    if (open my $log, '>>', "$ENV{HOME}/requests") { print $log ($path // ''), "\n"; close $log }
+    if (open my $log, '>>', "$ENV{HOME}/requests") { print $log ($post ? 'POST ' : ''), ($path // ''), "\n"; close $log }
+    sleep 5 if $path && ($path eq 'five.html' || $post && $path eq 'result.html');
+    # Asks for a sign-in until given the password in the file `pass`, so a page can be made to ask again.
+    if ($path && $path eq 'auth.html') {
+        my $word = '';
+        if (open my $file, '<', "$ENV{HOME}/pass") { $word = <$file> // '' }
+        if (($given // '') ne "bed:$word") { print $client "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"bed\"\r\nContent-Type: text/html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; exit 0 }
+    }
     sleep 60 if $path && ($path eq 'slow.html' || $path eq 'never.png');
     sleep 6 if $path && $path eq 'later.html';
     if ($path && $path eq 'redirect.html') { print $client "HTTP/1.1 302 Found\r\nLocation: /file.bin\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; exit 0 }
@@ -270,6 +296,100 @@ def dialogs_of_an_asked_page(bed):
     shows(bed, "GOOD PAGE", "an address typed over it arrives", timeout=25)
 
 
+def reload_of_a_slow_form_result(bed):
+    """A form's result that the server takes 5 s to send is reloaded with one POST."""
+    machine = bed.machine
+    go(machine, "form.html")
+    shows(bed, "FORM PAGE", "a page with forms")
+    before, asked = requests(machine, "POST result.html"), questions(machine)
+    click(bed, "send form")
+    shows(bed, "RESULT PAGE", "a form's result, slow in coming", timeout=25)
+    machine.key("alt-r")
+    time.sleep(12)
+    sent = requests(machine, "POST result.html") - before
+    bed.check("Reload of it sends the form once", sent == 2 and questions(machine) == asked, f"{sent} posts with the first, {questions(machine) - asked} questions")
+
+
+def reload_of_a_slow_page(bed):
+    """A page the server takes 5 s to send is reloaded with one request."""
+    machine = bed.machine
+    go(machine, "five.html")
+    shows(bed, "FIVE PAGE", "a page slow in coming", timeout=25)
+    before, asked = requests(machine, "five.html"), questions(machine)
+    machine.key("alt-r")
+    time.sleep(12)
+    sent = requests(machine, "five.html") - before
+    bed.check("Reload of it asks the server once", sent == 1 and questions(machine) == asked, f"{sent} requests, {questions(machine) - asked} questions")
+
+
+def sign_in(machine, password):
+    machine.key("tab")
+    machine.type(password)
+    machine.key("enter")
+
+
+def reload_to_a_sign_in(bed):
+    """A sign-in box a Reload brought up stays while the user types in it: the server hasn't answered."""
+    machine = bed.machine
+    machine.ssh("printf one > pass")
+    go(machine, "auth.html")
+    shows(bed, "asks you to sign in", "a page that asks for a sign-in")
+    time.sleep(1)
+    machine.type("bed")
+    sign_in(machine, "one")
+    shows(bed, "AUTH PAGE", "signed in")
+    machine.ssh("printf two > pass")
+    before, asked = requests(machine, "auth.html"), questions(machine)
+    machine.key("alt-r")
+    shows(bed, "asks you to sign in", "Reload asks to sign in again")
+    time.sleep(1)
+    machine.type("bed")
+    time.sleep(10)  # still at it
+    found = machine.find("asks you to sign in", label="page")[0]
+    bed.check("the box stays while the user types", bool(found) and requests(machine, "auth.html") == before + 1 and questions(machine) == asked,
+              f"{found}, {requests(machine, 'auth.html') - before} requests")
+    sign_in(machine, "two")
+    shows(bed, "AUTH PAGE", "and takes what was typed")
+
+
+def reload_of_a_busy_form_result(bed):
+    """A busy page isn't sent its form's result again: it takes the answer when it is free."""
+    machine = bed.machine
+    go(machine, "form.html")
+    shows(bed, "FORM PAGE", "a page with forms, again")
+    before = requests(machine, "POST busyform.html")
+    click(bed, "to a busy page")
+    shows(bed, "BUSY RESULT", "a result that can be busy")
+    time.sleep(2)
+    asked = questions(machine)
+    click(bed, "be busy")
+    machine.key("alt-r")
+    time.sleep(12)
+    sent = requests(machine, "POST busyform.html") - before
+    bed.check("Reload of it while it is busy sends the form once", sent == 2 and questions(machine) == asked, f"{sent} posts with the first")
+
+
+def stuck_form_result(bed):
+    """Reload of a stuck page showing a form's result doesn't send the form again by itself; an address typed then opens the page again."""
+    machine = bed.machine
+    go(machine, "form.html")
+    shows(bed, "FORM PAGE", "a page with forms, once more")
+    before = requests(machine, "POST stuck.html")
+    click(bed, "to a stuck page")
+    shows(bed, "STUCK PAGE LOADED", "a result that can get stuck")
+    time.sleep(2)
+    hang(bed)
+    again = restarts(machine)
+    machine.key("alt-r")
+    time.sleep(12)
+    sent = requests(machine, "POST stuck.html") - before
+    bed.check("Reload of a stuck form result sends it once and leaves the page", sent == 2 and restarts(machine) == again, f"{sent} posts with the first")
+    go(machine, "good.html")
+    reopened(bed, again, "an address typed then has the page opened again")
+    shows(bed, "GOOD PAGE", "at that address")
+    bed.check("and the form wasn't sent again", requests(machine, "POST stuck.html") - before == 2)
+
+
 def download_a_session_takes(bed):
     """A download that a session's CDP client takes is told of in the pane once or twice. The first of those forgets the address, which Reload
     must not ask again; a later one doesn't, or it would drop an address typed since."""
@@ -322,9 +442,11 @@ def download_a_session_takes(bed):
     bed.check("the page got stuck meanwhile", busy(machine))
     before, again = requests(machine, "slow.html"), restarts(machine)
     machine.key("alt-r")
-    bed.expect("Reload has the stuck page closed for not answering", lambda: restarts(machine) > again, timeout=25)
-    time.sleep(3)
-    asked_again(bed, "slow.html", before, "the download's end leaves the address typed since: the stuck page is opened again at it")
+    asked_again(bed, "slow.html", before, "the download's end leaves the address typed since: Reload of the stuck page is of it")
+    time.sleep(10)
+    bed.check("a stuck page whose server is slow waits for it", restarts(machine) == again)
+    bed.expect("and is closed for not answering once the server has", lambda: restarts(machine) > again, timeout=75)
+    bed.expect("and opened again at that address", lambda: requests(machine, "slow.html") >= before + 2, timeout=20)
     machine.ssh("pkill -f client.js", check=False)
 
 
@@ -385,6 +507,7 @@ def run(bed):
                        ("frames.html", FRAMES), ("hashed.html", HASHED), ("links.html", LINKS),
                        ("refresh.html", REFRESH), ("sets.html", SETS), ("once.html", ONCE), ("clicked.html", CLICKED),
                        ("leave.html", LEAVE), ("confirm.html", CONFIRM), ("soon.html", SOON), ("keys.html", KEYS), ("busy.html", BUSY),
+                       ("form.html", FORM), ("result.html", RESULT), ("busyform.html", BUSYFORM), ("five.html", FIVE), ("auth.html", AUTH),
                        (".varnick/custom-apps/counter/varnick.json", MANIFEST), (".varnick/custom-apps/counter/server.ts", APP)):
         machine.ssh(f"printf %s {shlex.quote(text)} > {name}")
     serve(machine, 8000)
@@ -474,6 +597,13 @@ def run(bed):
     shows(bed, "LATER PAGE", "a slow address arrives", timeout=25)
     bed.check("asked for once, with no question to the page", (requests(machine, "later.html"), questions(machine), restarts(machine)) == (before + 1, asked, again),
               f"{requests(machine, 'later.html') - before} requests, {questions(machine) - asked} questions")
+
+    # ---- a Reload the server is slow to answer goes once, and a form's result is never sent a second time by Varnick
+    reload_of_a_slow_form_result(bed)
+    reload_of_a_slow_page(bed)
+    reload_to_a_sign_in(bed)
+    reload_of_a_busy_form_result(bed)
+    stuck_form_result(bed)
 
     # ---- an address, then the page's alert, then another address: the last one is where the pane goes
     go(machine, "alert.html")
