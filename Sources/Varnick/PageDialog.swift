@@ -32,13 +32,20 @@ struct PageDialogRequest {
     }
 }
 
+/// What the user picks at Varnick's question before a Reload that would send a form again.
+enum ResendChoice { case send, openWithout, cancel }
+
 /// The dialog, drawn over its own page only, so every other pane stays usable. Not an `NSAlert`: a modal one would run a loop inside the engine's
 /// pump, and a sheet would block the whole window. No button has a key equivalent, which the window would fire while the user types in another
-/// pane: Return and Esc are read only while the keyboard is in here.
+/// pane: Return and Esc are read only while the keyboard is in here. It draws Varnick's own question before a form is sent again too
+/// (`resend`), since the page may be stuck and can draw nothing.
 @MainActor
 final class PageDialog: NSView, NSTextFieldDelegate {
-    let request: PageDialogRequest
+    /// The page's dialog this draws; nil for Varnick's own question.
+    let request: PageDialogRequest?
     private let answer: (Bool, String) -> Void
+    private let text: String
+    private var choose: ((ResendChoice) -> Void)?
     private let scrim = NSBox()
     private let box = NSBox()
     private let title = NSTextField(labelWithString: "")
@@ -48,9 +55,40 @@ final class PageDialog: NSView, NSTextFieldDelegate {
     private let ok = NSButton(title: "OK", target: nil, action: nil)
     private let cancel = NSButton(title: "Cancel", target: nil, action: nil)
 
-    init(_ request: PageDialogRequest, answer: @escaping (Bool, String) -> Void) {
+    convenience init(_ request: PageDialogRequest, answer: @escaping (Bool, String) -> Void) {
+        self.init(request: request, title: request.title, message: request.message, defaultText: request.defaultText, answer: answer)
+        ok.target = self
+        ok.action = #selector(accept)
+        cancel.target = self
+        cancel.action = #selector(dismiss)
+        cancel.isHidden = request.kind == .alert
+    }
+
+    /// Cancel is the default: Return and Esc both leave the page as it is, so nothing is sent without a click on "Send again".
+    static func resend(_ choose: @escaping (ResendChoice) -> Void) -> PageDialog {
+        let dialog = PageDialog(request: nil, title: "Send the form again?",
+                                message: "This page came from a form that was sent. Reloading it sends the form again, which could repeat an order or a payment.\n\n"
+                                    + "\"Open without sending\" opens the same address afresh and sends nothing. The page may then look different.",
+                                defaultText: "", answer: { _, _ in })
+        dialog.choose = choose
+        dialog.ok.title = "Cancel"
+        dialog.cancel.title = "Send again"
+        let without = NSButton(title: "Open without sending", target: dialog, action: #selector(openWithout))
+        dialog.ok.target = dialog
+        dialog.ok.action = #selector(keep)
+        dialog.cancel.target = dialog
+        dialog.cancel.action = #selector(sendAgain)
+        dialog.box.addSubview(without)
+        dialog.more = without
+        return dialog
+    }
+
+    private var more: NSButton?
+
+    private init(request: PageDialogRequest?, title heading: String, message text: String, defaultText: String, answer: @escaping (Bool, String) -> Void) {
         self.request = request
         self.answer = answer
+        self.text = text
         super.init(frame: .zero)
         scrim.boxType = .custom
         scrim.borderWidth = 0
@@ -63,10 +101,10 @@ final class PageDialog: NSView, NSTextFieldDelegate {
         box.fillColor = .windowBackgroundColor
         box.contentViewMargins = .zero
         addSubview(box)
-        title.stringValue = request.title
+        title.stringValue = heading
         title.font = .boldSystemFont(ofSize: 13)
         title.lineBreakMode = .byTruncatingMiddle
-        message.string = request.message
+        message.string = text
         message.font = .systemFont(ofSize: 13)
         message.textColor = .labelColor
         message.drawsBackground = false
@@ -80,17 +118,12 @@ final class PageDialog: NSView, NSTextFieldDelegate {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        field.stringValue = request.defaultText
-        field.isHidden = request.kind != .prompt
+        field.stringValue = defaultText
+        field.isHidden = request?.kind != .prompt
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.delegate = self
-        ok.target = self
-        ok.action = #selector(accept)
         ok.bezelColor = .controlAccentColor
-        cancel.target = self
-        cancel.action = #selector(dismiss)
-        cancel.isHidden = request.kind == .alert
         for view in [title, scroll, field, cancel, ok] { box.addSubview(view) }
     }
 
@@ -105,18 +138,23 @@ final class PageDialog: NSView, NSTextFieldDelegate {
     var holdsKeys: Bool { (window?.firstResponder as? NSView)?.isDescendant(of: self) == true }
 
     func takeKeys() {
-        window?.makeFirstResponder(request.kind == .prompt ? field : self)
+        window?.makeFirstResponder(request?.kind == .prompt ? field : self)
     }
 
     override func layout() {
         super.layout()
         scrim.frame = bounds
         let width = min(420, max(220, bounds.width - 32)), inner = width - 40
-        let textHeight = (request.message as NSString).boundingRect(
+        let textHeight = (text as NSString).boundingRect(
             with: NSSize(width: inner, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: NSFont.systemFont(ofSize: 13)]).height.rounded(.up) + 2
         let fieldSpace: CGFloat = field.isHidden ? 0 : 34
-        let fixed: CGFloat = 16 + 18 + 8 + fieldSpace + 14 + 30 + 14
+        // Buttons in one row from the right, or one under another where the pane is too narrow for that.
+        let shownButtons = [ok, cancel, more].compactMap { $0 }.filter { !$0.isHidden }
+        let widths = shownButtons.map { max(80, $0.intrinsicContentSize.width.rounded(.up) + 8) }
+        let stacked = widths.reduce(0, +) + 8 * CGFloat(widths.count - 1) > inner
+        let rows = CGFloat(stacked ? widths.count : 1)
+        let fixed: CGFloat = 16 + 18 + 8 + fieldSpace + 14 + 30 * rows + 4 * (rows - 1) + 14
         let shown = min(textHeight, max(18, min(240, bounds.height - fixed - 24)))
         let height = fixed + shown
         box.frame = NSRect(x: ((bounds.width - width) / 2).rounded(), y: max(8, ((bounds.height - height) / 3).rounded()), width: width, height: height)
@@ -136,8 +174,16 @@ final class PageDialog: NSView, NSTextFieldDelegate {
             top += fieldSpace
         }
         top += 14
-        place(ok, 30, x: width - 20 - 80, width: 80)
-        place(cancel, 30, x: width - 20 - 168, width: 80)
+        var right = width - 20
+        for (button, wide) in zip(shownButtons, widths) {
+            if stacked {
+                place(button, 30, x: 20, width: inner)
+                top += 34
+            } else {
+                place(button, 30, x: right - wide, width: wide)
+                right -= wide + 8
+            }
+        }
     }
 
     /// Return and Esc at an alert or a confirm, which has the keyboard itself: AppKit sends neither as a key equivalent. Every other key goes
@@ -145,8 +191,8 @@ final class PageDialog: NSView, NSTextFieldDelegate {
     override func keyDown(with event: NSEvent) {
         guard !event.isARepeat, event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return }
         switch event.keyCode {
-        case 36, 76: accept()
-        case 53: dismiss()
+        case 36, 76: choose.map { $0(.cancel) } ?? accept()
+        case 53: choose.map { $0(.cancel) } ?? dismiss()
         default: break
         }
     }
@@ -166,5 +212,8 @@ final class PageDialog: NSView, NSTextFieldDelegate {
 
     @objc private func accept() { answer(true, field.stringValue) }
     /// Cancel, or an alert's Esc, which is its OK.
-    @objc private func dismiss() { answer(request.kind == .alert, "") }
+    @objc private func dismiss() { answer(request?.kind == .alert, "") }
+    @objc private func keep() { choose?(.cancel) }
+    @objc private func sendAgain() { choose?(.send) }
+    @objc private func openWithout() { choose?(.openWithout) }
 }
