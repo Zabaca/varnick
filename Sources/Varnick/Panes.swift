@@ -1133,10 +1133,15 @@ private struct AddressFieldHost: NSViewRepresentable {
             guard session.addressBox === self else { return }
             let field = session.makeAddressField()
             guard field.superview !== self else { return }
+            // Not before this box is on screen: taken out of the window it has no keyboard until the box is up, and a key in between is lost.
+            guard window != nil || field.window == nil else { return }
+            let typing = field.currentEditor() != nil
             field.removeFromSuperview()
             field.frame = bounds
             field.autoresizingMask = [.width, .height]
             addSubview(field)
+            // The move itself takes the keyboard from it.
+            if typing { window?.makeFirstResponder(field) }
         }
 
         override func viewDidMoveToWindow() {
