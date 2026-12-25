@@ -19,8 +19,14 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     @Published var showsSource = false { didSet { fileViewer?.showsSource = showsSource } }
     /// Web panes: the address bar shows its field in place of the address (new pane, ⌘L, a click).
     @Published var editingAddress = false {
-        didSet { if editingAddress, !oldValue { addressField?.open(record.url ?? "") } }
+        didSet {
+            guard editingAddress, !oldValue else { return }
+            pageHadKeysLast = false
+            addressField?.open(record.url ?? "")
+        }
     }
+    /// The page has had the keyboard since the open bar did: whoever left from a box in the page comes back to the box, not to the bar (`focus()`).
+    var pageHadKeysLast = false
     /// The address bar's field, once it has shown one, and the bar it shows in (`AddressBar`).
     private(set) var addressField: AddressField?
     weak var addressBox: NSView?
@@ -36,6 +42,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// ⌘L, or a click on the address: the bar opens with all of it selected and takes the keyboard, from another field too.
     func editAddress() {
         editingAddress = true
+        pageHadKeysLast = false
         let field = makeAddressField()
         if field.window == nil, let window = hostingWindow, (window.firstResponder as? NSTextView)?.isFieldEditor == true {
             window.makeFirstResponder(nil)
@@ -1899,6 +1906,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         // An app's server runs whether or not its page can be shown: its address is the way to it from another browser.
         if isApp, record.host == nil { page.unavailableHint = "This app's server is still running: its address is in the address bar (⌘L), and opens in another browser." }
         page.setZoom(pageZoom)
+        page.onKeys = { [weak self] in self?.pageHadKeysLast = true }
         page.onTitle = { [weak self] title in self?.webChanged(title: title) }
         page.onURL = { [weak self] text in self?.webChanged(url: URL(string: text)) }
         page.onDownload = { [weak self] download in self?.showDownload(download) }
@@ -2283,7 +2291,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     }
 
     func focus() {
-        if editingAddress, away == nil { return makeAddressField().takeKeys() }
+        // An open bar takes the keyboard, unless the page had it since: then it goes back to the page, below. A page reloaded or dead since
+        // still counts: what is typed for a page never lands in the address.
+        if editingAddress, !pageHadKeysLast, away == nil { return makeAddressField().takeKeys() }
         // A pane showing a card has no terminal to focus. Focus goes to the frozen screen's
         // container, which drops every key but ↩ (Take over), and otherwise to nobody: a neighbour
         // pane's live Claude must not get what is typed here.

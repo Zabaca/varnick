@@ -74,22 +74,15 @@ def press(machine, key):
 
 
 def type_through(bed, end, count, after=3, keys=STREAM):
-    """Keys of `keys`, round and round, one every 0.2 s; `end` is called after `after` of them, and the typing goes on to `count`. Returns
-    screenshots taken on the way, for what shows only for a while."""
-    shots = []
+    """Keys of `keys`, round and round, one every 0.2 s; `end` is called after `after` of them, and the typing goes on to `count`. Returns the
+    screen as the last key left it: the app says its note again at any key it drops once the last one has gone (8 s). A screenshot between keys
+    holds them up, and more than the app's 2 s pause ends the run it drops."""
     for n in range(count):
         if n == after:
             end()
         press(bed.machine, keys[n % len(keys)])
         time.sleep(0.2)
-        if n > after and n % 5 == 4:
-            shots.append(bed.machine.shot("typing"))
-    return shots
-
-
-def said(machine, shots):
-    """The note was up. It goes after 8 s, which the typing can outlast, so it is looked for on what was on screen while typing, and now."""
-    return any(shows(machine, shot, SAID) for shot in reversed(shots)) or bool(machine.find(SAID, label="said")[0])
+    return bed.machine.shot("typed")
 
 
 def new_pane(bed, combo, offer=None):
@@ -123,10 +116,10 @@ def a_card(bed, name):
     time.sleep(2)
 
 
-def judged(bed, what, neighbour, shots):
+def judged(bed, what, neighbour, typed_to):
     """After the pane has gone under the typing: the neighbour got nothing, the line says so, and after a pause the neighbour is typed into again."""
     machine = bed.machine
-    noted = said(machine, shots)
+    noted = shows(machine, typed_to, SAID)
     time.sleep(2.5)
     got = neighbour.got()
     bed.check(f"{what}: nothing typed reaches the pane that shows next", got == "", f"got {got!r}")
@@ -143,9 +136,9 @@ def card_ends(bed, where, open_pane):
     name = open_pane(bed)
     a_card(bed, name)
     # A card asks after its session every 5 s.
-    shots = type_through(bed, lambda: machine.ssh(f"{GUEST_ZMX} kill {name}", check=False), 40)
+    last = type_through(bed, lambda: machine.ssh(f"{GUEST_ZMX} kill {name}", check=False), 40)
     bed.expect(f"the card {where} has gone", lambda: not machine.find("controlled on")[0], timeout=20)
-    judged(bed, f"a card {where}", neighbour, shots)
+    judged(bed, f"a card {where}", neighbour, last)
     neighbour.stop()
 
 
@@ -156,11 +149,11 @@ def shell_exits(bed, where, open_pane):
     mine = f"/tmp/dying-{Recorder.count}"
     machine.type(f"stty raw -echo; dd bs=1 of={mine} 2>/dev/null; exit\n")
     time.sleep(1.5)
-    shots = type_through(bed, lambda: machine.ssh(f"pkill -f 'of={mine}$'", check=False), 30, keys=UNTOLD)
+    last = type_through(bed, lambda: machine.ssh(f"pkill -f 'of={mine}$'", check=False), 30, keys=UNTOLD)
     bed.expect(f"the terminal {where} has gone", lambda: name not in sessions(machine), timeout=30)
     typed = machine.ssh(f"cat {mine}", check=False).stdout
     bed.check(f"a terminal {where}: the typing was its own until it went", typed.startswith("abc"), repr(typed))
-    judged(bed, f"a terminal {where}", neighbour, shots)
+    judged(bed, f"a terminal {where}", neighbour, last)
     neighbour.stop()
 
 
@@ -290,11 +283,11 @@ def address_bar(bed):
     machine.type(f"stty raw -echo; dd bs=1 of={mine} 2>/dev/null; exit\n")
     time.sleep(1.5)
     # One ↩, at the end: with it the bar would open what it was given.
-    shots = type_through(bed, lambda: machine.ssh(f"pkill -f 'of={mine}$'", check=False), 31, keys=[*"secretword" * 3, "enter"])
+    last = type_through(bed, lambda: machine.ssh(f"pkill -f 'of={mine}$'", check=False), 31, keys=[*"secretword" * 3, "enter"])
     bed.expect("the terminal beside a browser has gone", lambda: name not in sessions(machine), timeout=30)
     typed = machine.ssh(f"cat {mine}", check=False).stdout
     bed.check("a terminal before a browser's tab: the typing was its own until it went", typed.startswith("sec"), repr(typed))
-    noted = said(machine, shots)
+    noted = shows(machine, last, SAID)
     time.sleep(2.5)
     empty, typed_there = machine.find(ADDRESS, "secret", label="bar")
     bed.check("a terminal before a browser's tab: nothing typed reaches its address bar", bool(empty) and not typed_there)
@@ -344,11 +337,11 @@ def paired_pane(bed):
     neighbour = Recorder(bed)
     paired_exit.open_on_host(bed, "typed words")
     time.sleep(2)
-    shots = type_through(bed, lambda: machine.ssh("rm -f ~/fakehost/running"), 24, keys=UNTOLD)
+    last = type_through(bed, lambda: machine.ssh("rm -f ~/fakehost/running"), 24, keys=UNTOLD)
     bed.expect("the paired Mac's pane has gone", lambda: not machine.find(paired_exit.ON_THE_HOST)[0], timeout=30)
     typed = machine.ssh("cat ~/fakehost/keys", check=False).stdout
     bed.check("a paired Mac's pane: the typing was its own until it went", typed.startswith("abc"), repr(typed))
-    judged(bed, "a paired Mac's pane", neighbour, shots)
+    judged(bed, "a paired Mac's pane", neighbour, last)
     neighbour.stop()
 
 

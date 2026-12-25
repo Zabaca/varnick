@@ -1054,6 +1054,7 @@ final class AddressField: NSTextField, NSTextFieldDelegate {
 
     override func becomeFirstResponder() -> Bool {
         let took = super.becomeFirstResponder()
+        if took { session?.pageHadKeysLast = false }
         if took, let selection { currentEditor()?.selectedRange = selection }
         return took
     }
@@ -1077,7 +1078,7 @@ final class AddressField: NSTextField, NSTextFieldDelegate {
         guard owesKeyboard, let window else { return }
         owesKeyboard = false
         // Never from another field: the rest of a tab's name would be typed here, and its ↩ would open it as an address.
-        if (window.firstResponder as? NSTextView)?.isFieldEditor != true { window.makeFirstResponder(self) }
+        if (window.firstResponder as? NSTextView)?.isFieldEditor != true, session?.pageHadKeysLast != true { window.makeFirstResponder(self) }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

@@ -1251,8 +1251,19 @@ final class ChromiumPage: NSView {
         kit.close(view)
     }
 
+    /// The page, or what Varnick shows over it (a card, a dialog), has just been given the keyboard, by a click or by any `focus()`.
+    var onKeys: () -> Void = {}
+    private var keysWatch: NSKeyValueObservation?
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // The window is what hears of every way the keyboard can come here: a click is the engine view's own, which Varnick doesn't see taken.
+        keysWatch = window?.observe(\.firstResponder) { [weak self] window, _ in
+            MainActor.assumeIsolated {
+                guard let self, let holder = window.firstResponder as? NSView, holder.isDescendant(of: self) else { return }
+                self.onKeys()
+            }
+        }
         makePage()
         // A page shown again (its tab was left and is back) is told its bounds once more, which makes it draw (unverified: the engine's view outlives its superview).
         if window != nil, let kit, let view, bounds.width >= 1, bounds.height >= 1 { kit.setBounds(view, 0, 0, Int32(bounds.width), Int32(bounds.height)) }
