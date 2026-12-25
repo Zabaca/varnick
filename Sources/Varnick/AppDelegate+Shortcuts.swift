@@ -59,7 +59,7 @@ extension AppDelegate {
         case .swapRight where inSession: model.swapPane(.right)
         // A tab with one pane has nothing to maximize: the key goes on to the pane.
         case .maximizePane where inSession: return model.toggleMaximize()
-        case .webAddress: return model.webAction { $0.editingAddress = true }
+        case .webAddress: return model.webAction { $0.editAddress() }
         case .webReload: return model.webAction(includingRemoteFiles: true) { $0.reload() }
         // In a page pane this Mac shows the text keys zoom the page (`ClaudeSession.zoomPage`); in any other pane they size the text of terminals and files.
         case .fontBigger: if !model.webAction({ $0.zoomPage(.bigger) }) { Settings.shared.adjustFont(0.5) }
