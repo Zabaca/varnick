@@ -29,12 +29,13 @@ extension LauncherModel {
         }
         // Other ⌘ keys edit or work the menus and type nothing into a shell; a paste does.
         if event.modifierFlags.contains(.command), shortcut != .paste { return false }
-        // The launcher and a field being typed in keep what is typed there.
+        // The launcher keeps what is typed there. A field in a tab window has no such claim: the person was typing into the pane, so a field that
+        // has the keyboard now, such as the address bar of a browser that took over, was only just handed it.
         if !stray.isName {
-            guard let surface = surface(for: event.window), !((event.window?.firstResponder as? NSTextView)?.isFieldEditor == true) else { return false }
+            guard let surface = surface(for: event.window) else { return false }
             // Said on the pane it would have gone to, and never over another line there.
             if let next = surface.shown?.focused, next.splitRefusal == nil {
-                next.showRefusal("The pane you were typing in closed. What you typed went nowhere.")
+                next.showRefusal("That pane closed, so your typing went nowhere. Pause or click to type here.")
             }
         }
         let ends = stray.isName && [kVK_Return, kVK_ANSI_KeypadEnter, kVK_Escape].contains(Int(event.keyCode))
@@ -52,9 +53,10 @@ extension LauncherModel {
         if event.modifierFlags.contains(.command), shortcut != .paste { return }
         guard let window = event.window, let tab = surface(for: window)?.shown else { return lastTyped = nil }
         let holder = window.firstResponder as? NSView
-        // An address bar is drawn outside its pane's view and goes with the pane.
-        guard let pane = tab.focused.editingAddress ? tab.focused : holder.flatMap({ view in tab.sessions.first { $0.holds(view) } })
-            ?? (window.firstResponder === window ? tab.focused : nil) else { return lastTyped = nil }
+        // An address bar is drawn outside its pane's view and goes with the pane: its field is in no pane's, and neither is the tab's name.
+        let inAddress = tab.focused.editingAddress && renamingTab == nil && (holder as? NSTextView)?.isFieldEditor == true
+        guard let pane = holder.flatMap({ view in tab.sessions.first { $0.holds(view) } })
+            ?? (inAddress || window.firstResponder === window ? tab.focused : nil) else { return lastTyped = nil }
         // ↩ or ctrl-d may be what ends a program: then the pane's end is the person's own doing. A card runs nothing they type.
         let enter = [kVK_Return, kVK_ANSI_KeypadEnter].contains(Int(event.keyCode))
         let controlD = Int(event.keyCode) == kVK_ANSI_D && event.modifierFlags.contains(.control)
@@ -133,9 +135,11 @@ extension LauncherModel {
         // `/exit`: the person ended it, which a pane in zmx can't tell from its end.
         let quitByHand = session.isClaude && PaneFolder.quitByHand(record.id)
         // What the person is still typing was for this pane, and reaches no other. Not after a close by their own hand, and what they typed into it that
-        // ended it is that too: `/exit` in Claude, which its hook tells; in a terminal, a page or a paired Mac's pane, which tell nothing, ↩ or ctrl-d.
+        // ended it is that too: `/exit` in Claude, which its hook tells. Where nothing can tell it, ↩ or ctrl-d counts as theirs: a terminal, a page, a
+        // paired Mac's pane, a claude that never got going ("No, exit" at the trust question) or whose hooks can't say (`reportsQuit`).
         if let last = lastTyped, last.pane == session.id {
-            let theirs = session.closedByHand || quitByHand || (last.mayEndIt && (!session.isClaude || session.isOnPeer))
+            let untold = !session.isClaude || session.isOnPeer || session.neverStarted || !session.reportsQuit
+            let theirs = session.closedByHand || quitByHand || (last.mayEndIt && untold)
             if !theirs { strayTyping = StrayTyping(lastAt: last.at, isName: false) }
             lastTyped = nil
         }

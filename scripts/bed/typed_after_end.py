@@ -1,6 +1,7 @@
 """A pane that goes without the person closing it takes what they are still typing with it: none of it reaches another pane, until they pause or choose
 one. For a card whose session ends, a terminal whose shell exits, a window a page closes and a paired Mac's pane (`fake-host.sh`), with a pane beside it
-and with the next tab taking over. Each pane records what it is given.
+and with the next tab taking over, and with a browser whose open address bar is handed the keyboard. Each pane records what it is given. Also the ends
+of a Claude pane that are the person's own though no hook says so.
 
     uv run scripts/bed/scenario.py typed_after_end
 """
@@ -11,11 +12,15 @@ import paired_exit
 from bed import GUEST_ZMX, wait_for
 from first_run import launch
 from smoke import sessions
+from standin import PANES, install
 
 # What is typed while the pane goes: letters, and the keys that do something in a shell. ↩ is among them, and never the first.
 STREAM = ["a", "b", "c", "d", "enter", "e", "tab", "f", "up", "g", "ctrl-u", "h", "enter", "i", "j", "k"]
 SITE = "http://127.0.0.1:8000"
-SAID = "went nowhere"
+SAID = "your typing went"
+ADDRESS = "localhost:3000 or a URL"
+# A claude still asking something before it starts, as at the trust question: "no" ends it, and no hook has run.
+ASKS = "#!/bin/sh\necho 'do you trust this folder'\nread answer\nexit 1\n"
 # The opening page and the window it opens say every key they are given to the server. The window closes itself soon after its first letter.
 OPENER = ("<title>opener page</title><body style='padding-top:100px'><h1>OPENER PAGE</h1>"
           "<button style='font-size:40px' onclick='window.open(\"popup.html\")'>open window</button>"
@@ -64,12 +69,12 @@ def press(machine, key):
     machine.screen().keyPress(key)
 
 
-def type_through(bed, end, count, after=3):
-    """Keys of `STREAM`, one every 0.2 s; `end` is called after `after` of them, and the typing goes on to `count`."""
+def type_through(bed, end, count, after=3, keys=STREAM):
+    """Keys of `keys`, round and round, one every 0.2 s; `end` is called after `after` of them, and the typing goes on to `count`."""
     for n in range(count):
         if n == after:
             end()
-        press(bed.machine, STREAM[n % len(STREAM)])
+        press(bed.machine, keys[n % len(keys)])
         time.sleep(0.2)
 
 
@@ -209,6 +214,81 @@ def chooses(bed):
     neighbour.stop()
 
 
+def claude_ends(bed, what, end, theirs, script=None, older=False):
+    """A Claude pane beside a recording terminal, ended by `end`, and two letters typed at once after. `theirs`: the person ended it, so the letters
+    are for the terminal. `script` stands in for claude; `older`: a session started by a Varnick that gave no SessionEnd hook."""
+    machine = bed.machine
+    neighbour = Recorder(bed)
+    if older:
+        machine.ssh("sed -i '' 's/hook SessionEnd prompt_input_exit/true/' ~/.local/bin/claude")
+    if script:
+        machine.ssh("cat > ~/.local/bin/claude", input=script)
+    before = set(sessions(machine))
+    machine.key("alt-shift-e")
+    time.sleep(2)
+    machine.type("c")
+    name, = bed.expect(f"{what}: a Claude pane beside it", lambda: set(sessions(machine)) - before, timeout=45)
+    time.sleep(5)
+    if older:
+        # What a Varnick from before the hook left: no word of it in the pane's folder.
+        machine.ssh(f"rm -f '{PANES}/{name.removeprefix('varnick-')}/.varnick-quit-hook'")
+    end()
+    # Well inside the pause, and after the pane has gone.
+    time.sleep(0.8)
+    machine.type("zz")
+    bed.expect(f"{what}: it has ended", lambda: name not in sessions(machine), timeout=30)
+    time.sleep(1)
+    got = neighbour.got()
+    if theirs:
+        bed.check(f"{what}: what is typed next goes to the pane that shows", got == "zz", repr(got))
+    else:
+        bed.check(f"{what}: what is typed next goes nowhere", got == "", repr(got))
+    neighbour.stop()
+    install(machine)
+
+
+def claude_exits(bed):
+    machine = bed.machine
+    time.sleep(2.5)
+    claude_ends(bed, "a claude that dies just after a ↩", lambda: machine.type("die\n"), False)
+    time.sleep(2.5)
+    claude_ends(bed, "/exit with no hook to say so", lambda: machine.type("/exit\n"), True, older=True)
+    claude_ends(bed, "ctrl-d with no hook to say so", lambda: machine.key("ctrl-d"), True, older=True)
+    claude_ends(bed, "\"no\" at the question before it starts", lambda: machine.type("n\n"), True, script=ASKS)
+
+
+def address_bar(bed):
+    """A tab of one browser, its address bar open, takes over from the tab being typed in, and its bar is handed the keyboard: what was being
+    typed stays out of it, ↩ with it."""
+    machine = bed.machine
+    tab(bed)
+    machine.key("alt-shift-e")
+    bed.expect("the picker offers a browser", lambda: machine.find("Browser")[0], timeout=20)
+    machine.type("b")
+    bed.expect("its address bar is open", lambda: machine.find(ADDRESS)[0], timeout=20)
+    # The terminal beside it is closed, which leaves the browser alone in its tab.
+    machine.key("alt-shift-h")
+    time.sleep(1.5)
+    machine.key("alt-w")
+    time.sleep(2)
+    name = tab(bed)
+    mine = "/tmp/dying-address"
+    machine.type(f"stty raw -echo; dd bs=1 of={mine} 2>/dev/null; exit\n")
+    time.sleep(1.5)
+    # One ↩, at the end: with it the bar would open what it was given.
+    type_through(bed, lambda: machine.ssh(f"pkill -f 'of={mine}$'", check=False), 31, keys=[*"secretword" * 3, "enter"])
+    bed.expect("the terminal beside a browser has gone", lambda: name not in sessions(machine), timeout=30)
+    typed = machine.ssh(f"cat {mine}", check=False).stdout
+    bed.check("a terminal before a browser's tab: the typing was its own until it went", typed.startswith("sec"), repr(typed))
+    said = bool(machine.find(SAID, label="said")[0])
+    time.sleep(2.5)
+    empty, typed_there = machine.find(ADDRESS, "secret", label="bar")
+    bed.check("a terminal before a browser's tab: nothing typed reaches its address bar", bool(empty) and not typed_there)
+    bed.check("a terminal before a browser's tab: it is said", said)
+    machine.type("afterpause")
+    bed.expect("a terminal before a browser's tab: after a pause the typing goes to the bar", lambda: machine.find("afterpause")[0], timeout=15)
+
+
 def page_window(bed):
     machine = bed.machine
     neighbour = Recorder(bed)
@@ -261,6 +341,7 @@ def paired_pane(bed):
 def run(bed):
     machine = bed.machine
     paired_exit.install(machine)
+    install(machine)
     for name, text in (("opener.html", OPENER), ("popup.html", POPUP), ("serve.pl", SERVER)):
         machine.ssh(f"cat > {name}", input=text)
     machine.ssh("nohup perl serve.pl >/tmp/serve.log 2>&1 </dev/null &")
@@ -275,5 +356,7 @@ def run(bed):
     shell_exits(bed, "beside another", split)
     shell_exits(bed, "alone in its tab", tab)
     chooses(bed)
+    claude_exits(bed)
     paired_pane(bed)
     page_window(bed)
+    address_bar(bed)
