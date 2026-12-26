@@ -551,7 +551,7 @@ final class FavoritesStore {
 
     /// Quote every term so FTS5 operators in user input can't break the query;
     /// last term gets a prefix `*` for search-as-you-type. A term few rows hold also matches the common words
-    /// one edit from it (two for a long one), so "husdon" finds "hudson"; it still matches itself.
+    /// one edit from it (two for a long one), so "gadren" finds "garden"; it still matches itself.
     private func match(_ input: String) -> String? {
         if let last = lastMatch, last.input == input { return last.match }
         let terms = input
