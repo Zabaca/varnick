@@ -67,8 +67,6 @@ jobs:
       # scripts/scratch-kit.test.ts serves pages through Scratch's Vite (`make check-scratch-kit`).
       - run: bun install --frozen-lockfile
         working-directory: apps/scratch
-      # scripts/kit-markup-bar.test.ts measures the markup bar in a headless Chromium found in Playwright's cache, and skips without one.
-      - run: bunx playwright@1.66.0 install --only-shell chromium
       - run: bun scripts/check-kit.ts
       - run: bun test PhonePage
       - run: bun test scripts

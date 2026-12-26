@@ -18,9 +18,11 @@ is, and [`docs/guide.md`](docs/guide.md) what it needs.
   has, unless `CHECK_BUILD=1`, which runs every step but the zip and stops the image before the notary service (it
   writes `Varnick-check.dmg`, never `Varnick.dmg`). Neither the identity nor the credential goes in a tracked file.
   Publishing the files as a release is a separate step by hand: [`docs/releasing.md`](docs/releasing.md).
-- **`bun test`**, run in `PhonePage/`, tests the Phone page's server and its page.
+- **A test earns its place** by guarding against someone acting as the user, a secret leaking, lost work, or an update that
+  isn't ours or won't start. Small breakages (wording, layout, timing, rare combinations) get no test: check them once by hand.
+- **`bun test`**, run in `PhonePage/`, tests the Phone page's server.
 - **`make check-apps`** checks every entry of the catalog in `apps/`, offline. `make app` runs it first.
-- **`make check-kit`** checks that Scratch's kit only grows (nothing a page may use is removed or renamed) and freezing, offline; `make app` runs it too. **`make check-scratch-kit`** starts Scratch's server against a temporary project and asks it for the kit over HTTP; it fetches Vite and React, so it is a local check.
+- **`make check-kit`** checks that Scratch's kit only grows (nothing a page may use is removed or renamed), offline; `make app` runs it too. **`make check-scratch-kit`** starts Scratch's server against a temporary project and asks it for the kit over HTTP; it fetches Vite and React, so it is a local check.
 - **`make check-mcp`** checks, after `make build`, what `Varnick --mcp` lists for each set of tools and what it refuses,
   with no running Varnick.
 - **`make bed`** builds the app, runs it in a throwaway macOS virtual machine and checks the basics: launch,

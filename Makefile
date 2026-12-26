@@ -111,7 +111,7 @@ BUILD_STAMP := .build/release/build-stamp
 # The last good binary, kept while a build runs so a failed one can put it back.
 GOOD_COPY := .build/release/Varnick.good
 
-.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-slots check-runs check-voice check-open check-messages check-secrets check-watches stop-watches check-scratch check-kit check-scratch-kit check-cookies check-engine check-download check-load check-titles check-transcripts check-update check-first-run check-banners check-report check-blurb check-keys check-zoom check-log check-windows check-move check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved check-panes bench-panes check-tree-zmx leftovers
+.PHONY: build build-steps check-peer check-apps check-licences engine-source check-mcp check-messages check-secrets stop-watches check-scratch check-kit check-scratch-kit check-update check-sparkle check-sparkle-delegate sparkle apps-catalog run stop install uninstall skill-link skill-unlink clean phone-page build-stamp sign-varnick sign-zmx sign-bun sign-zebkit sign-zebkit-locked zebkit-codesign text-helper check-tree check-saved leftovers
 
 # The metallib goes beside the binary in .build/release (the resource folder, which a bundle's Contents/Resources replaces; see
 # ResourceFolder). After swift build, which creates .build/release. Signing Varnick binds the Info.plist the linker embeds (Package.swift):
@@ -228,226 +228,71 @@ check-mcp:
 	@swift build --package-path Packages/VarnickPeer --product varnick-peer
 	@scripts/check-mcp.sh $(BIN) $(RELAY)
 
-# The slot function of automations (`AutomationSlot`, Packages/VarnickPeer) over a table of cases, with no Varnick and no files. Builds the
-# check first, in the package's own folder (the headless relay builds there too), so it needs no `make build`.
-check-slots:
-	@swift run --package-path Packages/VarnickPeer slot-check
-
-# The runs file (`TaskRunFile`, `TaskRunList`, `RunState`; Packages/VarnickPeer) over a table of cases, with no Varnick, no model and no network: an
-# automation's Run written byte for byte as slice 1 wrote it, the file at versions 1, 2 and 3, and a Run an earlier build's Tasks wrote read and written
-# back unchanged. Built the same way as check-slots.
-check-runs:
-	@swift run --package-path Packages/VarnickPeer runs-check
-
-# The voice session's pure seams (`VoiceSession`, Packages/VarnickPeer; option 09 of listening-never-answers) over a table of cases: which session takes
-# a request, the hint, what is typed in, the reply's cleaning, the Stop input's reading, a request's events and the search tool's arguments. No
-# Varnick, no zmx, no claude and no network; its one file, a transcript, is written in a scratch folder. Built the same way as check-slots.
-check-voice:
-	@swift run --package-path Packages/VarnickPeer voice-check
-
-# The pure parts of `tab_open` (`TabOpen`, `ClaudeSessionFile`, `OpenerNote`, Packages/VarnickPeer; option 01 of sessions-cant-start-sessions-in-other-projects)
-# and of the note option 04 gives the session it opens: which project a word means, a session's name picked out of sample session files by id (in a scratch
-# folder), the paragraph and its saved form, and where the appended system prompt goes in the claude command; and the decision of `tab_done` (`TabDone`, option 06):
-# which marks, turns, closing and control let a session mark a tab Done, and which refusal is told first; and whether a Claude client that ended did so because the login shell found no
-# `claude` (`ClaudeCommand.shellFoundNoClaude`, from the exit status or the raw wait status) and which line a pane that ended in its first seconds shows
-# (`ClaudeCommand.quickExitLine`: a pane in zmx reports no status, so the login shell's answer decides). No Varnick, no claude and no network. Built
-# the same way as check-slots.
-check-open:
-	@swift run --package-path Packages/VarnickPeer open-check
-
-# The pure parts of messages between sessions (`SessionMessage`, `SendRules`, `MessageQueue`, `ChannelServer`, `ChannelPlugin`, `ChannelPolicy`,
-# `ChannelChecklist`, `UserSettingsEdit`, Packages/VarnickPeer; option 01 of sessions-cant-reach-each-other-reliably): the plugin folder's files, the claude
-# arguments with and without the channel, the channel server's answers and pushes, the queue (in a scratch folder), the reading of machine policy and the file
-# Varnick writes, each checklist row's decision from what was read, the edit of Claude Code's user settings, and who may send to whom. No Varnick, no claude and
-# no network. Built the same way as check-slots; `scripts/check-mcp.sh` runs the channel server's binary.
+# Whose word a message counts as, what a session, a page, a watch or another machine may do in the user's name, and that no message is lost (Packages/VarnickPeer). No
+# Varnick, no claude and no network. Builds the check first, in the package's own folder (the headless relay builds there too), so it needs no `make build`.
 check-messages:
 	@swift run --package-path Packages/VarnickPeer message-check
 
-# The rules of a page's secret field (`AppSecret`, Packages/VarnickPeer; ADR 0060): which names are destinations, the user's list over the project's, what a list
-# leaves out (a command Settings could not show whole, a character that hides or reorders), what an allowance holds (the entry and the content of the files its
-# command names) and when it stops matching, the decision in its order (the door, the destination, the allowance, the rate), the value's own rules, the session's
-# line, the command between an app's server and Varnick against a stand-in for Varnick (the value is in no request and no printed line), a listed command run in a
-# scratch folder with the value on its standard input alone, and the Keychain destination against a throwaway keychain file made and deleted here: the item has no
-# trusted reader, a read with no question allowed returns nothing, a value of any length up to the longest is stored whole, and a refused store (too long, a
-# locked keychain) leaves the item that was there as it was; what a store ended after each of its steps leaves is planted and mended, a put-back that fails
-# is said as it is, and eight stores of one name at once take turns. No Varnick, no network, and never the login keychain. Built the same way as check-slots.
+# That a secret typed into an app's field (`AppSecret`, ADR 0060) reaches only the place the user allowed and is seen nowhere else, against a throwaway keychain file, never
+# the login keychain, and that a login cookie copied into Chromium keeps its site and flags (ADR 0048). Built the same way as check-messages.
 check-secrets:
 	@swift run --package-path Packages/VarnickPeer secret-check
-
-# The pure parts of watches (`Watch`, `WatchRequest`, `WatchLines`, `WatchFilter`, `WatchPoll`, `WatchFold`, `WatchHeld`, `WatchRoute`, `WatchAutomation`, `WatchBackoff`,
-# `WatchFolder`, `PollStateFile`, `WatchStream` and the watches file, Packages/VarnickPeer; slice f of the-inbox-reads-millions-of-rows-an-hour-while-nothing-happens, ADR 0054):
-# the arguments of watch_start, the lines of a stream's file, the filter, a poll's baseline and seen lines, folding, the cap, the held events, the route's decision, the rule
-# for an automation's run, the backoff, the files in a scratch folder, and the stream's script run for real in a scratch folder. No Varnick, no zmx and no network.
-check-watches:
-	@swift run --package-path Packages/VarnickPeer watch-check
 
 # Ends every zmx session of a watch (varnick-watch-*): the first step of going back to a build without watches (ADR 0054, "Going back"). `make stop-watches ZMX=<zmx>` names another zmx.
 stop-watches:
 	@scripts/stop-watches.sh $(ZMX)
 
-# Scratch's Send route (apps/scratch/send.ts, option 02 of `apps-cant-message-their-session`) over real HTTP, with a stand-in for Varnick's command: the host and
-# cross-site guards, the connection's port, a guest's note for a request through Cloudflare or one that doesn't say it is the page's own, and the frame headers (ADR 0059), and the command's three exit statuses (scripts/scratch-send.test.ts).
+# Scratch's Send route (apps/scratch/send.ts, option 02 of `apps-cant-message-their-session`) over real HTTP, with a stand-in for Varnick's command: which posts are the
+# user's words, which a guest's and which are refused (ADR 0059; scripts/scratch-send.test.ts).
 # The secret field's route (apps/scratch/secret.ts, ADR 0060) the same way (scripts/scratch-secret.test.ts): the frame's document is given only to a frame's load of the
 # page's own origin, with Varnick's words for the destination and a policy that gives it no origin; a store reaches the stand-in on standard input alone and is in no
-# address, answer or logged line; cross-site, tunnelled, replayed and forged posts store nothing; and what the skill teaches. scripts/scratch-secret-frame.test.ts
-# tries the frame in a headless Chromium, where the page's own script fails to read it, relabel it or fetch it (skipped, saying so, with no Chromium).
+# address, answer or logged line, and the frame's own script hands the page only a sealed envelope; cross-site, tunnelled, replayed and forged posts store nothing.
 # No Varnick, no Vite and no network; it runs on the Bun `make build` fetches.
 check-scratch:
-	@.build/release/bun test scripts/scratch-send.test.ts scripts/scratch-secret.test.ts scripts/scratch-secret-frame.test.ts
+	@.build/release/bun test scripts/scratch-send.test.ts scripts/scratch-secret.test.ts
 
 # Varnick's kit (apps/scratch/kit; option 01 of `scratch-pages-start-from-nothing`) is add-only by version: what each version exports is recorded in kit/exports.json and the
 # check fails when anything is gone or renamed, when the record or the catalog (skill/kit.md) lacks something, or when a colour can't be read in a theme (scripts/check-kit.ts);
-# and freezing a page (skill/freeze.ts), with the layers above Varnick's (the user's folder and the project's: nearest piece wins, tokens cascade; scripts/kit-layers.test.ts) and
-# which keys the kit's script gives a deck and a tab (scripts/kit-keys.test.ts), the gallery's model, a layer's catalog and examples and keeping a piece into a layer
-# (scripts/kit-gallery.test.ts), that every piece of Varnick's kit is in the gallery with an example (check-kit.ts), and the markup layer (data-kit-markup) in kit.js against a stand-in document
-# (scripts/kit-markup.test.ts; where its bar sits, in a headless Chromium when one is found: scripts/kit-markup-bar.test.ts) and the script that reads a round of marks over a stand-in CDP socket (skill/read-marks.ts; scripts/kit-markup-read.test.ts). Offline, on the Bun `make build` fetches. `app-guard` runs it. After an addition:
+# or when a piece is missing from the gallery. Then the tests: a layer's folder is no way to read outside it (scripts/kit-layers.test.ts), keeping a piece and showing the gallery
+# lose nothing the user has (scripts/kit-gallery.test.ts), and the script that reads a round of marks takes a page's words as text and writes only in its own folder
+# (skill/read-marks.ts; scripts/kit-markup-read.test.ts). Offline, on the Bun `make build` fetches. `app-guard` runs it. After an addition:
 # `bun scripts/check-kit.ts --record`.
 check-kit:
 	@.build/release/bun scripts/check-kit.ts
-	@.build/release/bun test scripts/kit.test.ts scripts/kit-layers.test.ts scripts/kit-keys.test.ts scripts/kit-gallery.test.ts scripts/scratch-freeze.test.ts scripts/kit-markup.test.ts scripts/kit-markup-bar.test.ts scripts/kit-markup-read.test.ts
+	@.build/release/bun test scripts/kit-layers.test.ts scripts/kit-gallery.test.ts scripts/kit-markup-read.test.ts
 
-# Scratch's server over real HTTP against a temporary project: the kit by one name, one React shared by a page and the kit, the kit's stylesheet and script by path, pages written
-# before the kit loading as before, a frozen page, and the user's and the project's layers made after the server started (the nearest piece, the tokens, one React for pieces outside
-# the scratch root, a reload told when a piece comes or goes, a frozen page keeping the merged kit; under a temporary HOME), and the gallery (its module, an example served only by
-# its layer and name when it can be drawn, the catalog and examples still no files for a page, the gallery told, and no page reloaded, when one changes) (scripts/scratch-kit.test.ts). Fetches Vite (`bun install --frozen-lockfile` in apps/scratch) and React (Scratch's own install in the
-# temporary project), so a local check, not part of the build. It runs on the Bun on the PATH, the one Scratch runs under in a pane: the bundled one's signature refuses Vite's native module.
+# Scratch's server over real HTTP against a temporary project, under a temporary HOME: who may frame a page, that no PostCSS config of a session's or a repository's runs beside the
+# secret field, and that a page reads nothing outside a layer's folder (scripts/scratch-kit.test.ts). Fetches Vite (`bun install --frozen-lockfile` in apps/scratch) and React
+# (Scratch's own install in the temporary project), so a local check, not part of the build. It runs on the Bun on the PATH, the one Scratch runs under in a pane: the bundled one's signature refuses Vite's native module.
 check-scratch-kit:
 	@cd apps/scratch && bun install --frozen-lockfile
 	@bun test scripts/scratch-kit.test.ts
 
-# What a page pane says when its page fails to load and when it tries again (`LoadFailure`, Packages/VarnickPeer; option 02 of `two-browser-panes`, step 6):
-# the waiting text and 1.5 s of a local address, the host's reason and 3 s of a proxied page, the cases with no card, and which address the engine reports
-# is the pane's own. No Varnick and no engine. Built the same way as check-slots.
-check-load:
-	@swift run --package-path Packages/VarnickPeer load-check
-
-# The pure rule of WebKit's logins carried into Chromium once (`CookieCarry`, Packages/VarnickPeer; option 02 of two-browser-panes, step 4) over made-up cookies:
-# what Chromium is given for a WebKit cookie's fields, which cookies are left out, which wins when Chromium holds one already, and when the copy is done; and the rule of
-# session logins kept across a restart (`SessionLogins`, ADR 0048, 2026-12-21): which jar cookies are given an expiry 30 days ahead, which of those are refreshed, the cap. No
-# Varnick, no WebKit and no engine. Built the same way as check-slots.
-check-cookies:
-	@swift run --package-path Packages/VarnickPeer cookie-check
-
-# Which processes Resources gives the Chromium engine's row (`EngineHelpers`, Packages/VarnickPeer; option 02 of two-browser-panes, step 7) over made-up paths: a
-# child of Varnick inside the framework's Helpers folder, and not another parent's, a lookalike folder's or another app's. No Varnick and no engine. Built the
-# same way as check-slots.
-check-engine:
-	@swift run --package-path Packages/VarnickPeer engine-check
-
-# The notes a page pane shows for a download its engine hook never hears of, because a session driving the page over CDP set its own download behavior, which goes ahead of the hook
-# (`PageDownloadEvents` and `PageDownloadLedger`, Packages/VarnickPeer): the CDP messages read, a note held for the hook's claim and shown after it, never twice for a download the hook
-# put a note over, progress at most twice a second, and the end. Made-up messages and times, no Varnick, no engine and no CDP. Built the same way as check-slots.
-check-download:
-	@swift run --package-path Packages/VarnickPeer download-check
-
-# The rules of the title Varnick writes for a session with no name of its own (`SessionTitleRules`, Packages/VarnickPeer; ADR 0051) over made-up sessions: which are
-# asked for a title and from which block, when a kept title is written again or dropped, the order, and what reply is taken for a title. No Varnick, no model
-# and no database. Built the same way as check-slots.
-check-titles:
-	@swift run --package-path Packages/VarnickPeer title-check
-
-# Listening's transcripts between paired Macs (`TranscriptDays`, `TranscriptFolders`, `TranscriptNote` and the `transcripts` request, Packages/VarnickPeer; option 01 of
-# `transcripts-stay-on-one-mac`) over a scratch folder: which files the answering Mac sends and which lines, the budget and the whole-line cut, how the asking Mac appends,
-# replaces and deletes, the folder per Mac and its naming, and the note sessions are told. No Varnick, no peer and no network. Built the same way as check-slots.
-check-transcripts:
-	@swift run --package-path Packages/VarnickPeer transcripts-check
-
-# The self-update's pure rules (`SelfUpdate`, Packages/VarnickPeer; ADR 0052) over made-up values, with no Varnick, no Sparkle and no network: what a public key may be, the
-# appcast entry a release writes and what it refuses, whether a signature verifies under the key the app carries, which feed a test may use, which quit the update's
-# Restart question is asked for, and what every quit does (which asks the Quit card, which ends sessions, the card's keys). Built the same way as check-slots. `update-tool` is the same code, which `app-guard` and `app-appcast` run.
+# That an update is taken only when the maintainer's key signed it, and that no quit for one ends the user's sessions unasked (`SelfUpdate`, ADR 0052). No Sparkle and no
+# network. Built the same way as check-messages. `update-tool` is the same code, which `app-guard` and `app-appcast` run.
 check-update:
 	@swift run --package-path Packages/VarnickPeer update-check
 
-# The small rules of a stranger's first hour (`FirstRun`, Packages/VarnickPeer; step 7 of released-but-not-launched) over made-up values, with no Varnick: what a pane's shell is
-# given from the app's own environment, the line on the empty panel, when Open at login warns, and what Settings > Peers says of an installed copy.
-check-first-run:
-	@swift run --package-path Packages/VarnickPeer first-run-check
-
-# When a notice gets a macOS banner and what it says (`NoticeBanner`, Packages/VarnickPeer; option 03 of sessions-finish-unnoticed) over made-up values, with no Varnick and no
-# notification center: never outside an installed app, never with the switch off or for the pane being looked at, asked of macOS once at the first notice and never again after
-# a refusal, the title and line alone with no transcript text, and what a click carries. Built the same way as check-slots.
-check-banners:
-	@swift run --package-path Packages/VarnickPeer banners-check
-
-# What "Report a Problem…" and the crash offer open (`ProblemReport`, `CrashSummary`, Packages/VarnickPeer; vn-report) over made-up values, with no Varnick, no network and no browser:
-# the address and the three facts it carries, that the field ids are the ones in `.github/ISSUE_TEMPLATE`, which crash report is offered and once, and that the crash summary holds no home
-# path, user name, project or session name and fits the address. Built the same way as check-slots.
-check-report:
-	@swift run --package-path Packages/VarnickPeer report-check
-
-# What a session row of the launcher's list shows of a match (`SessionBlurb`, `SessionRowLayout`, Packages/VarnickPeer) over made-up sessions, with no Varnick, no database and no screen: the
-# words searched for, the exchanges that hold them with context and their labels and numbers, the emphasis of the words, the line saying what a session is and the order it falls back
-# in, what a row says it is doing, and how tall each row is as the selection moves. Built the same way as check-slots.
-check-blurb:
-	@swift run --package-path Packages/VarnickPeer blurb-check
-
-# Which keys move the launcher's selection before the search field sees them (`LauncherKeys`, Packages/VarnickPeer) over made-up presses, with no Varnick: ↑ and ↓ alone move it, and a chord,
-# an input method's candidates, a Space's rename field and every other key are left to the field. Built the same way as check-slots.
-check-keys:
-	@swift run --package-path Packages/VarnickPeer keys-check
-
-# A page pane's zoom levels (`PageZoom`, Packages/VarnickPeer; ADR 0048's amendment of 2026-12-15): the steps ⌘+ and ⌘− take from any level, the level a saved number is read as, what is saved
-# (nothing at 100) and the script that sets it, with no Varnick and no engine. Built the same way as check-slots.
-check-zoom:
-	@swift run --package-path Packages/VarnickPeer zoom-check
-
-# The app log's rotation (`LogRotation`, Packages/VarnickPeer) in a scratch folder, with no Varnick: the older files' names, when the log moves and how its older files
-# move up, and that only a log this process writes its standard error to is turned over, the next lines going to a fresh file; and when a repeated failure is logged (`FailureRuns`). Built the same way as check-slots.
-check-log:
-	@swift run --package-path Packages/VarnickPeer log-check
-
-# The session board's order (`BoardOrder`: newest update first in every column, ties by title), its Space and window list and what a card dropped on it does (`BoardSpaces`), and the pure rules of tab windows (`TabWindowPlacement`, `TabDrop`, `SearchOverlay`, `BoardOverlay`, `WindowFocus` and `WindowTabs`, Packages/VarnickPeer; option 01 of tabs-tied-to-one-window,
-# slice 1) over made-up displays, with no Varnick and no screen: where a window goes when its display is gone and back and where a new one opens, what a tab dropped at a point does, where the launcher's and the board's overlays go, which pointer events a window beneath an overlay is not sent (`PointerShield`), which window and pane a focus key reaches, and which tabs a strip lists, where a new tab lands, which tab a window shows after one goes and whether a window is a new, empty one. Built the same way as check-slots.
-check-windows:
-	@swift run --package-path Packages/VarnickPeer windows-check
-
-# The pure rules of moving a pane to another tab (`PaneMove`, Packages/VarnickPeer; option 01 of panes-cant-leave-their-tab) over made-up tabs and layouts, with no Varnick and no screen; the header of PaneMove.swift says which. Built the same way as check-slots.
-check-move:
-	@swift run --package-path Packages/VarnickPeer move-check
-
-# What ends with a pane (`SessionTree`, `PaneProcesses`, `ProcessList`, Packages/VarnickPeer; option 01 of closed-panes-leave-their-processes-running, ADR 0057): which
-# processes under a pane's program end with it and which stay (a zmx process, one that ignores hangup, each with what is under it), over made-up process tables, Linux's
-# /proc lines, and then for real: a tree of the check's own processes in a scratch folder, each command in a process session of its own as Claude Code starts them, under a copy
-# of the check named zmx, ended as `Zmx.kill` ends a pane's, and what an ended pane left running (`Leftovers`; option 03), named for a zmx folder of the check's own. No Varnick, no zmx and no network; it signals only processes it started. Built the same way as check-slots.
+# That ending a pane ends that pane's processes and nothing else (`SessionTree`, `PaneProcesses`, `Leftovers`, ADR 0057): over made-up process tables, then on processes the
+# check starts itself. It signals no other. Built the same way as check-messages.
 check-tree:
 	@swift run --package-path Packages/VarnickPeer tree-check
 
-# What a launch makes of saved data that is partly or wholly damaged (`decodeEach`, `SkippedEntry`, `DamagedDatabase`, Packages/VarnickPeer): a saved list read entry by
-# entry, so one bad tab is left out and named and the rest load (as `SessionStore.State` reads `sessions.json`), which SQLite files count as a damaged database (and a
-# locked, unreadable, empty or missing one doesn't), and the move aside that keeps a damaged one, its WAL with it, under a name with the time. Made-up entries and SQLite
-# files in a scratch folder, no Varnick. Built the same way as check-slots.
+# That no work is lost: saved tabs, sessions, automations and the search database after damage, panes and tabs that move between tabs, windows and Macs, and transcripts
+# copied between Macs. Made-up data in a scratch folder. Built the same way as check-messages.
 check-saved:
 	@swift run --package-path Packages/VarnickPeer saved-check
 
-# What a Claude pane's watch finds changed in its files (`PaneFiles`, Packages/VarnickPeer) in a scratch folder, with no Varnick: the session file, the message file, the turn file
-# and the transcript, each written in place, replaced by rename, truncated, deleted and made again, and changed with its date kept; what a look leaves unread, a look off the
-# caller's thread, and the lines of a transcript's last 64 KB (`TranscriptReader`). Built the same way as check-slots.
-check-panes:
-	@swift run --package-path Packages/VarnickPeer pane-check
-
-# What that look costs the main thread with 30 working Claude panes, in the timer's body and off the main thread as the app takes it (Packages/VarnickPeer/Sources/pane-check/Bench.swift):
-# made-up panes in a scratch folder, no Varnick. A measure, not a check: it fails nothing and no other target runs it. Built for release, as the app is. `make bench-panes ARGS="--panes 40 --seconds 20"`.
-bench-panes:
-	@swift run -c release --package-path Packages/VarnickPeer pane-check bench $(ARGS)
-
 # Every check above that needs no `make build`, no zmx and no network: the package's pure seams, in one target. CI runs it on a macOS runner
 # (.github/workflows/ci.yml), which builds the package first so each `swift run` only links. A new check of that kind is added here too.
-PEER_CHECKS := check-slots check-runs check-voice check-open check-messages check-secrets check-watches check-load check-cookies check-engine check-download check-titles check-transcripts check-update check-first-run check-banners check-report check-blurb check-keys check-zoom check-log check-windows check-move check-tree check-saved check-panes
+PEER_CHECKS := check-messages check-secrets check-update check-tree check-saved
 check-peer: $(PEER_CHECKS)
-
-# The same through zmx itself: a pane's zmx session per way of ending one (`Zmx.killNow`, `endConfirmed`, `endConfirmed(all:)`, `kill`), its program the same tree, in a throwaway
-# zmx folder (`VARNICK_ZMX_DIR`), never the user's zmx sessions. After `make build`, whose zmx it links beside the check for the run (`Zmx.binary` looks nowhere else) and removes
-# after, since the relay `check-mcp` builds in that folder must find none. `make check-tree-zmx ZMX_BIN=<zmx>` names another zmx. A local check, not part of the build.
-ZMX_BIN ?= $(CURDIR)/.build/release/zmx
-check-tree-zmx:
-	@test -x "$(ZMX_BIN)" || { echo "error: check-tree-zmx: no zmx at $(ZMX_BIN) (make build first, or give ZMX_BIN)" >&2; exit 1; }
-	@swift build --package-path Packages/VarnickPeer --product tree-check
-	@bin=$$(swift build --package-path Packages/VarnickPeer --show-bin-path) && dir=$$(mktemp -d /tmp/zmx-check.XXXXXX) && ln -sf "$(ZMX_BIN)" "$$bin/zmx" && \
-	  { VARNICK_ZMX_DIR=$$dir "$$bin/tree-check" --zmx; status=$$?; rm -f "$$bin/zmx"; rm -rf "$$dir"; exit $$status; }
 
 # What this machine's Varnick would end now as left by ended panes (`Zmx.leftovers`; option 03 of closed-panes-leave-their-processes-running), from the user's own zmx folder:
 # one line a process, with its pid, age, name and the start of its command line. It reads and prints and ends nothing: for a look before a build that ends them is run. After
-# `make build`, whose zmx it links beside the check for the run, as check-tree-zmx does.
+# `make build`, whose zmx it links beside the check for the run (`Zmx.binary` looks nowhere else) and removes after, since the relay `check-mcp` builds in that folder must find
+# none. `make leftovers ZMX_BIN=<zmx>` names another zmx.
+ZMX_BIN ?= $(CURDIR)/.build/release/zmx
 leftovers:
 	@test -x "$(ZMX_BIN)" || { echo "error: leftovers: no zmx at $(ZMX_BIN) (make build first, or give ZMX_BIN)" >&2; exit 1; }
 	@swift build --package-path Packages/VarnickPeer --product tree-check

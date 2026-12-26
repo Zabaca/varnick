@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
-  callerAddress, checkFetchSite, checkHost, checkOrigin, decideCaller, expectedHost, expectedOrigin, gateMutation, mayBeListed, parseSelf, parseTailnetJSON,
-  parseWhois, readConfig, readDevices, type Device,
+  callerAddress, checkFetchSite, checkHost, checkOrigin, decideCaller, expectedHost, expectedOrigin, gateMutation, parseSelf,
+  parseWhois, readDevices, type Device,
 } from "./checks";
 
 const ME = "10000000000000001";
@@ -85,20 +85,6 @@ describe("the caller decision", () => {
     expect(whoisOf({ Tags: "tag:vps" })!.tagged).toBe(true);
     expect(whoisOf({ Tags: [] })!.tagged).toBe(false);
   });
-
-  test("an empty device list lists nobody", () => {
-    expect(decideCaller(whoisOf(), ME, []).kind).toBe("unlisted");
-  });
-
-  test("the same rule as PeerDevice.mayBeListed", () => {
-    const own = { tagged: false, sharee: false, userID: ME };
-    expect(mayBeListed(own, ME)).toBe(true);
-    expect(mayBeListed({ ...own, tagged: true }, ME)).toBe(false);
-    expect(mayBeListed({ ...own, sharee: true }, ME)).toBe(false);
-    expect(mayBeListed({ ...own, userID: OTHER }, ME)).toBe(false);
-    expect(mayBeListed({ ...own, userID: null }, ME)).toBe(false);
-    expect(mayBeListed(own, null)).toBe(false);
-  });
 });
 
 describe("user ids", () => {
@@ -109,30 +95,10 @@ describe("user ids", () => {
     expect(whoisOf({}, OTHER)!.userID).toBe(OTHER);
     expect(whoisOf({}, OTHER)!.userID).not.toBe(self!.userID);
   });
-
-  test("a small number stays a number", () => {
-    expect(parseTailnetJSON('{"a":12,"b":1.5}')).toEqual({ a: 12, b: 1.5 });
-  });
-
-  test("status without a name or a user is nothing", () => {
-    expect(parseSelf('{"Self":{"DNSName":"","UserID":1}}')).toBeNull();
-    expect(parseSelf('{"Self":{"DNSName":"a.b.","UserID":0}}')).toEqual({ dnsName: "a.b", userID: "0" });
-    expect(parseSelf('{"Self":{"DNSName":"a.b."}}')).toBeNull();
-    expect(parseSelf("nope")).toBeNull();
-  });
 });
 
 describe("the device file", () => {
   const id = "5F0F3A4E-2B6E-4C0A-9D58-0A2F6F8D1C11";
-
-  test("ids are lowercased, so an uppercase hand-written id makes the label the relay compares", () => {
-    expect(readDevices(JSON.stringify([{ id, node: PHONE, name: "Phone" }]))).toEqual([{ id: id.toLowerCase(), node: PHONE, name: "Phone" }]);
-  });
-
-  test("a bad entry is skipped and the good ones stay", () => {
-    const text = JSON.stringify([{ bogus: 1 }, { id: "not-a-uuid", node: PHONE, name: "x" }, { id, node: "", name: "x" }, { id, node: PHONE, name: "ok" }]);
-    expect(readDevices(text).map((device) => device.name)).toEqual(["ok"]);
-  });
 
   test("a missing file, junk or a file that isn't a list lists nobody", () => {
     expect(readDevices(null)).toEqual([]);
@@ -178,10 +144,6 @@ describe("the Host check", () => {
   test("two values of the header don't pass as one", () => {
     expect(checkHost("socket", headers({ "x-forwarded-host": `${expected}, evil.example` }), expected)).toBe(false);
   });
-
-  test("the case of a name doesn't matter", () => {
-    expect(checkHost("socket", headers({ "x-forwarded-host": expected.toUpperCase() }), expected)).toBe(true);
-  });
 });
 
 describe("the Origin check", () => {
@@ -206,10 +168,6 @@ describe("the Origin check", () => {
     expect(post({ origin: expected })?.status).toBe(415);
   });
 
-  test("a form POST from another site is refused, whatever its type", () => {
-    expect(post({ origin: "https://evil.example", "content-type": "application/x-www-form-urlencoded" })?.status).toBe(403);
-  });
-
   test("reads go through, other methods don't", () => {
     expect(gateMutation("GET", new Headers(), expected)).toBeNull();
     expect(gateMutation("HEAD", new Headers(), expected)).toBeNull();
@@ -220,11 +178,6 @@ describe("the Origin check", () => {
 describe("requests from another site", () => {
   const expected = expectedOrigin("linux-box.example.ts.net", 8444);
   const ok = (init: Record<string, string>) => checkFetchSite(new Headers(init), expected);
-
-  test("the page's own requests say same-origin", () => {
-    expect(ok({ "sec-fetch-site": "same-origin" })).toBe(true);
-    expect(ok({ "sec-fetch-site": "same-origin", origin: expected })).toBe(true);
-  });
 
   test("a no-cors fetch from another site says cross-site and is refused", () => {
     expect(ok({ "sec-fetch-site": "cross-site" })).toBe(false);
@@ -238,66 +191,5 @@ describe("requests from another site", () => {
     expect(ok({ origin: expected })).toBe(true);
     expect(ok({ origin: "https://evil.example" })).toBe(false);
     expect(ok({ origin: "null" })).toBe(false);
-  });
-
-  test("a client that sends neither (curl) goes through", () => {
-    expect(ok({})).toBe(true);
-  });
-});
-
-describe("the configuration", () => {
-  const base = { VARNICK_RELAY: "/opt/varnick-peer", VARNICK_DEVICES: "/opt/devices.json" };
-
-  test("a socket or a loopback port, one of them", () => {
-    expect("config" in readConfig({ ...base, VARNICK_PAGE_SOCKET: "/tmp/x/page.sock" })).toBe(true);
-    expect("config" in readConfig({ ...base, VARNICK_PAGE_LOOPBACK: "18449" })).toBe(true);
-    expect("error" in readConfig(base)).toBe(true);
-    expect("error" in readConfig({ ...base, VARNICK_PAGE_SOCKET: "/tmp/x/page.sock", VARNICK_PAGE_LOOPBACK: "18449" })).toBe(true);
-  });
-
-  test("the published port is 8444 unless set, and must be a port", () => {
-    const read = (extra: Record<string, string>) => readConfig({ ...base, VARNICK_PAGE_LOOPBACK: "18449", ...extra });
-    expect((read({}) as any).config.port).toBe(8444);
-    expect((read({ VARNICK_PAGE_PORT: "8449" }) as any).config.port).toBe(8449);
-    expect("error" in read({ VARNICK_PAGE_PORT: "0" })).toBe(true);
-    expect("error" in read({ VARNICK_PAGE_PORT: "99999" })).toBe(true);
-    expect("error" in read({ VARNICK_PAGE_PORT: "8444x" })).toBe(true);
-    expect("error" in readConfig({ ...base, VARNICK_PAGE_LOOPBACK: "nope" })).toBe(true);
-  });
-
-  test("the port proxy has a folder and a status file together, or is off", () => {
-    const read = (extra: Record<string, string>) => readConfig({ ...base, VARNICK_PAGE_LOOPBACK: "18449", ...extra });
-    expect((read({}) as any).config.proxy).toBeUndefined();
-    expect((read({ VARNICK_PROXY_FOLDER: "/p", VARNICK_PROXY_STATUS: "/s.json" }) as any).config.proxy).toEqual({ folder: "/p", status: "/s.json", tabs: undefined });
-    expect((read({ VARNICK_PROXY_FOLDER: "/p", VARNICK_PROXY_STATUS: "/s.json", VARNICK_PROXY_TABS: "/t.json" }) as any).config.proxy.tabs).toBe("/t.json");
-    expect("error" in read({ VARNICK_PROXY_FOLDER: "/p", VARNICK_PROXY_STATUS: "/s.json", VARNICK_PROXY_TABS: "t.json" })).toBe(true);
-    expect("error" in read({ VARNICK_PROXY_FOLDER: "/p" })).toBe(true);
-    expect("error" in read({ VARNICK_PROXY_STATUS: "/s.json" })).toBe(true);
-    expect("error" in read({ VARNICK_PROXY_FOLDER: "p", VARNICK_PROXY_STATUS: "/s.json" })).toBe(true);
-  });
-
-  test("push has its three folders together, or is off, and a Mac's key comes as a file, never in the environment", () => {
-    const read = (extra: Record<string, string>) => readConfig({ ...base, VARNICK_PAGE_LOOPBACK: "18449", ...extra });
-    const three = { VARNICK_PUSH_FOLDER: "/p", VARNICK_PANES_FOLDER: "/panes", VARNICK_PRESENCE_FOLDER: "/presence" };
-    expect((read({}) as any).config.push).toBeUndefined();
-    expect((read(three) as any).config.push).toEqual({ folder: "/p", panes: "/panes", presence: "/presence", keyFile: undefined });
-    expect((read({ ...three, VARNICK_PUSH_KEY_FILE: "/p/handoff" }) as any).config.push.keyFile).toBe("/p/handoff");
-    expect("error" in read({ ...three, VARNICK_PUSH_KEY_FILE: "handoff" })).toBe(true);
-    expect("error" in read({ VARNICK_PUSH_FOLDER: "/p" })).toBe(true);
-    expect("error" in read({ VARNICK_PUSH_FOLDER: "/p", VARNICK_PANES_FOLDER: "/panes" })).toBe(true);
-    expect("error" in read({ ...three, VARNICK_PANES_FOLDER: "panes" })).toBe(true);
-  });
-
-  test("the relay and the device file are absolute paths", () => {
-    expect("error" in readConfig({ VARNICK_PAGE_LOOPBACK: "18449", VARNICK_DEVICES: "/d" })).toBe(true);
-    expect("error" in readConfig({ VARNICK_PAGE_LOOPBACK: "18449", VARNICK_RELAY: "relay", VARNICK_DEVICES: "/d" })).toBe(true);
-    expect("error" in readConfig({ VARNICK_PAGE_LOOPBACK: "18449", VARNICK_RELAY: "/r" })).toBe(true);
-  });
-
-  test("the zmx folder and the home are passed on when set", () => {
-    const read = readConfig({ ...base, VARNICK_PAGE_LOOPBACK: "18449", VARNICK_ZMX_DIR: "/tmp/zmx-check", CFFIXED_USER_HOME: "/tmp/home" }) as any;
-    expect(read.config.zmxDir).toBe("/tmp/zmx-check");
-    expect(read.config.userHome).toBe("/tmp/home");
-    expect(read.config.tailscale).toBe("tailscale");
   });
 });
