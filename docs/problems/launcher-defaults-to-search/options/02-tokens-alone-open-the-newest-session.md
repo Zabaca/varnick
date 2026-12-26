@@ -1,7 +1,7 @@
 ---
 problem: launcher-defaults-to-search
 title: Tokens with no message open their newest session
-summary: As option 01, except for one case. When the tokens have no message after them and the list has a session, the highlight starts on the first session instead of the prompt line. `#leeandco` and ↩ then goes back to that project's open or most recent session. ↑ and ↩ starts an empty session there. Once a message is typed, the highlight is on the prompt line as in option 01.
+summary: As option 01, except for one case. When the tokens have no message after them and the list has a session, the highlight starts on the first session instead of the prompt line. `#webshop` and ↩ then goes back to that project's open or most recent session. ↑ and ↩ starts an empty session there. Once a message is typed, the highlight is on the prompt line as in option 01.
 status: abandoned
 reason: Option 01 shipped without it, where tokens alone list their sessions for ↓ ↩. Raise it as its own problem if use shows the gap.
 ---
@@ -12,8 +12,8 @@ Everything is as option 01 except where the highlight starts when the query is o
 
 ## Trade-offs
 
-- **Getting back to a project is two keys shorter:** `#leeandco` and ↩ goes back to where the user left off, with no ↓.
-- **↩ changes meaning as the user types.** `#leeandco` and ↩ opens a session, but `#leeandco fix` and ↩ starts one. Completing a suggestion with ↩ leaves `#leeandco ` with the highlight on a session, so a second ↩ resumes an old session where the user may have meant to start an empty one. That is today's `>#leeandco` and ↩, which starts one.
+- **Getting back to a project is two keys shorter:** `#webshop` and ↩ goes back to where the user left off, with no ↓.
+- **↩ changes meaning as the user types.** `#webshop` and ↩ opens a session, but `#webshop fix` and ↩ starts one. Completing a suggestion with ↩ leaves `#webshop ` with the highlight on a session, so a second ↩ resumes an old session where the user may have meant to start an empty one. That is today's `>#webshop` and ↩, which starts one.
 - **Starting an empty session in a project takes ↑ first,** which the prompt line's highlight doesn't hint at.
 - **The highlight can jump.** The matches for tokens alone come from a store query and may arrive just after the keystroke. The highlight moves from the prompt line to the first session when they do, so an ↩ pressed in that gap starts a session.
 
@@ -21,7 +21,7 @@ Everything is as option 01 except where the highlight starts when the query is o
 
 As option 01's, with story 7 replaced:
 
-7. As a Launchy user, I want `#leeandco` and ↩ to take me to that project's open or latest session, so that I can get back to it with one word.
+7. As a Launchy user, I want `#webshop` and ↩ to take me to that project's open or latest session, so that I can get back to it with one word.
 
 ## Implementation Decisions
 

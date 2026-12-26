@@ -18,7 +18,7 @@ Typing starts a session. What is typed shows on the **prompt line** under the fi
 
 Below the prompt line, under a "Sessions" label, up to 5 sessions that match the message are listed, this Mac's open ones first. They are matched by keyword and by meaning, as the Sessions section of search matches them today. ↓ moves into the list and ↩ opens the highlighted session as a session result opens today. That means switching to its pane, opening it on its Mac's card, or resuming it. Typing moves the highlight back to the prompt line.
 
-Resolved tokens filter the list. `#leeandco` keeps that project's sessions, `^air` keeps the Air's, and `@agent` keeps that agent's. The words can come in any order, so `#leeandco ^air fix the deploy` starts on the Air in its leeandco project. With tokens and no message, the list holds their sessions, newest first. ↩ on the prompt line still starts an empty session there, as `>#leeandco` and ↩ does today.
+Resolved tokens filter the list. `#webshop` keeps that project's sessions, `^air` keeps the Air's, and `@agent` keeps that agent's. The words can come in any order, so `#webshop ^air fix the deploy` starts on the Air in its webshop project. With tokens and no message, the list holds their sessions, newest first. ↩ on the prompt line still starts an empty session there, as `>#webshop` and ↩ does today.
 
 A leading `?` is today's search, unchanged. A leading `!` is today's commands. An empty field shows today's session list, and ↩ opens the highlighted row as it does now. `>` is no longer a prefix: typed at the start, it is part of the message like any other character.
 
@@ -29,7 +29,7 @@ A leading `?` is today's search, unchanged. A leading `!` is today's commands. A
   - The highlight leaves it only when the user presses ↓.
   - Matches that arrive later never move the highlight.
   - A session started by mistake closes with ⌘W.
-- **Search habits break.** A site name and ↩ now starts a session; it needs `?` first. A `>` typed from habit goes into the message. `>#leeandco fix` starts in the default folder with `>#leeandco` in the message, because tokens are read only at the start. The cue is the prompt line, which shows no project badge.
+- **Search habits break.** A site name and ↩ now starts a session; it needs `?` first. A `>` typed from habit goes into the message. `>#webshop fix` starts in the default folder with `>#webshop` in the message, because tokens are read only at the start. The cue is the prompt line, which shows no project badge.
 - **A message that starts with `?` or `!` needs a leading space.**
 - **Prompts never reach the relevance filter.** Nothing typed goes to TypeSafe or the local reranker unless it starts with `?`. Today any query of 3 characters or more does, after a pause, including a prompt typed without `>`.
 - **The embedder now reads prompts.** Each pause in typing embeds the message on this Mac to match sessions by meaning, as a search query is embedded today. The embedding stays on this Mac. A long pasted message is cut first (decisions below).
@@ -40,12 +40,12 @@ A leading `?` is today's search, unchanged. A leading `!` is today's commands. A
 ## User Stories
 
 1. As a Launchy user, I want to type a message and press ↩ to start a Claude session, so that the thing I do most needs no prefix.
-2. As a Launchy user, I want `#project`, `^host` and `@agent` to work at the start of what I type, in any order, so that `#leeandco ^air fix the deploy` starts that session on the Air.
+2. As a Launchy user, I want `#project`, `^host` and `@agent` to work at the start of what I type, in any order, so that `#webshop ^air fix the deploy` starts that session on the Air.
 3. As a Launchy user, I want the prompt line to show the Mac, project and agent my words resolved to, so that I can see where the session will start before I press ↩.
 4. As a Launchy user, I want sessions that match what I'm typing listed below the prompt line, so that I notice when one already covers what I'm about to ask.
 5. As a Launchy user, I want ↓ then ↩ to open a listed session, and ↩ alone always to start a new one, so that ↩ never surprises me.
 6. As a Launchy user, I want my open sessions listed first, so that I go back to a running session rather than start a second one.
-7. As a Launchy user, I want `#leeandco` alone to list that project's sessions, newest first, so that I can pick one up with ↓ ↩ or start fresh with ↩.
+7. As a Launchy user, I want `#webshop` alone to list that project's sessions, newest first, so that I can pick one up with ↓ ↩ or start fresh with ↩.
 8. As a Launchy user, I want `^air` alone to list the Air's sessions, so that I can see what is on that Mac.
 9. As a Launchy user, I want `?` to give me today's search, so that History, bookmarks and the relevance filter are one key away.
 10. As a Launchy user, I want a message that ends in `?` to be a message, so that I can ask Claude a question.
@@ -164,7 +164,7 @@ A leading `?` is today's search, unchanged. A leading `!` is today's commands. A
 - By hand, after the user restarts Launchy:
   - `fix the deploy` and ↩ starts a session in the default folder with that message.
   - `#launchy` and ↩ starts an empty session in the project. Before ↩, the list shows the project's sessions, open ones first.
-  - `#leeandco ^air fix the deploy` shows the Air and leeandco badges, and ↩ starts on the Air in that folder. Swap the words and the result is the same.
+  - `#webshop ^air fix the deploy` shows the Air and webshop badges, and ↩ starts on the Air in that folder. Swap the words and the result is the same.
   - Type words from an old session's prompt, ↓ and ↩: it resumes. Do the same with an open session's words: ↩ switches to its pane.
   - With matches arriving after the pause, the highlight stays on the prompt line, and ↩ starts a session.
   - `?github` gives today's results, preview and footer, and ↩ opens the top row. `?` alone shows the hint line.

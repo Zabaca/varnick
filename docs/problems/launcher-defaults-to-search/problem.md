@@ -13,7 +13,7 @@ These were read in the code.
 
 - **Typing searches.** Any query that doesn't start with `>` or `!` searches. At most 3 Claude sessions show under Sessions, this Mac's open ones first, and up to 40 pages show under Pages, with a preview pane and a footer. ↩ opens the top row. Once the typing pauses, a query of 3 characters or more goes to the relevance filter, on TypeSafe or on this Mac.
 - **`>` asks Claude.** The text after `>` shows on the ask row. Its leading `^host`, `#project` and `@agent` words become badges, and suggestions show while such a word is being typed. ↩ starts the session, on this Mac or on the named one. No sessions or pages are listed in this mode.
-- **`^host` counts only as the first word.** In `>#leeandco ^air fix the deploy`, `#leeandco` resolves among this Mac's projects and `^air` is sent as part of the message, so the session starts on this Mac.
+- **`^host` counts only as the first word.** In `>#webshop ^air fix the deploy`, `#webshop` resolves among this Mac's projects and `^air` is sent as part of the message, so the session starts on this Mac.
 - **`!` lists Launchy's commands.**
 - **An empty field** lists the open tabs, the paired Macs' open sessions and 5 Recent sessions. ↩ opens the highlighted one. After ⌘N, the highlight is on the tab just left.
 
@@ -21,14 +21,14 @@ These were read in the code.
 
 1. **Claude is the default.** Typed text and ↩ start a new Claude session.
 2. **`>` is removed entirely.** It isn't kept as a prefix that is accepted and ignored.
-3. **`#`, `^` and `@` work directly, without `>`.** For example, `#leeandco ^air fix the deploy` and ↩ starts that session.
+3. **`#`, `^` and `@` work directly, without `>`.** For example, `#webshop ^air fix the deploy` and ↩ starts that session.
 4. **`?` is the search prefix.** A leading `?` switches to today's search "across history pages and favorites" (the user's words), and ↩ opens the top result. Only a leading `?` counts: a question that ends in `?` is a prompt.
 5. **Matching sessions still list as you type** in the default mode, below the prompt line. ↩ starts a new session, and ↓ then ↩ opens a listed one. The open sessions stay first.
 6. **`!` commands are unchanged.**
 
 ## Left to decide
 
-- What ↩ does when tokens are typed with no text after them, as in `#leeandco` alone, and whether tokens filter the session list.
+- What ↩ does when tokens are typed with no text after them, as in `#webshop` alone, and whether tokens filter the session list.
 - What the default mode lists: sessions only, or sessions and some pages, and how many of each.
 - How the prompt line and the list look and move. The highlight starts on the prompt line, and ↓ moves into the list.
 - What an empty field shows.
