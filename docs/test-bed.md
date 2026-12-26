@@ -22,7 +22,7 @@ The bed's app is laid out as the release is and signed otherwise: Varnick, zmx a
 of the release's entitlements, and bun keeps its publisher's signature. A fault that only the hardened runtime or an entitlement causes does not
 show here.
 
-## Explore, or write a scenario
+## Explore, or prove a fix
 
 ```sh
 uv run scripts/bed/bed.py up                               # in the background: holds a machine with the app open
@@ -30,11 +30,12 @@ uv run scripts/bed/bed.py do read                          # screenshot, and eve
 uv run scripts/bed/bed.py do key alt-shift-t               # also: type <text>, click <x> <y>, ssh <command>, shot, down
 ```
 
-A scenario is a module like `scripts/bed/smoke.py`, and one beside it runs as `uv run scripts/bed/scenario.py <name> [--app <Varnick.app>]`, with the same
-machine, report and exit status (`make bed` runs only the smoke one). In it, act through keys and clicks as a person would, check the guest's own facts (processes, `zmx list`,
-files the typed commands write) and the screen's text, and put what you measured in `bed.times` and `bed.numbers`. A check earns its place by failing:
-break the behaviour in a build and watch it go red. (A restart that lost every zmx session recreated them under the same names; only comparing the shells'
-pids caught it.)
+**The smoke scenario (`scripts/bed/smoke.py`) is the only one kept.** To prove a fix, drive a held machine with `do`, or write a throwaway script and
+delete it when the change merges: 19 scenarios written fix by fix came to about 4,500 lines with their helpers, and hours a run, before they were removed
+(2026-12-26; they are in git at 27400a1f). Add to the smoke scenario only what loses a person's work or sessions, in place of something it checks now, and
+keep it under two minutes. Act through keys and clicks as a person would, and check the guest's own facts (processes, `zmx list`, files the typed commands
+write) and the screen's text. A check earns its place by failing: break the behaviour in a build and watch it go red. (A restart that lost every zmx session
+recreated them under the same names; only comparing the shells' pids caught it.)
 
 ## Gotchas
 
