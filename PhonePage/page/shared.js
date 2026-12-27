@@ -114,7 +114,7 @@ function receive(message) {
       select(message);
       break;
     case "chooser":
-      chooser(message.multiple === true);
+      chooser(message.ask, message.multiple === true);
       break;
     case "clipboard":
       taken = message.text || null;
@@ -463,7 +463,10 @@ function select(message) {
 }
 $("select-cancel").addEventListener("click", closeSelect);
 
-function chooser(multiple) {
+/** Which of the page's questions for a file the sheet is showing: a send for an earlier one stops. */
+let ask = 0;
+function chooser(number, multiple) {
+  ask = number;
   $("files").value = "";
   $("files").multiple = multiple;
   $("files").hidden = false;
@@ -484,21 +487,22 @@ $("files").addEventListener("change", async () => {
   if (files.length > 20 || files.reduce((sum, file) => sum + file.size, 0) > 200_000_000) return toast("At most 20 files and 200 MB can be sent to a shared page.");
   $("files").hidden = true;
   const upload = socket;
+  const answering = ask;
   for (const file of files) {
     for (let from = 0; from === 0 || from < file.size; from += pieceBytes) {
       const piece = new Uint8Array(await file.slice(from, from + pieceBytes).arrayBuffer());
-      // Cancelled, or the channel went: nothing is uploaded in part.
-      if (socket !== upload || $("chooser").hidden) return;
       while (socket?.bufferedAmount > 1 << 20) await new Promise((resolve) => setTimeout(resolve, 20));
-      send({ t: "file", name: file.name.slice(-200), data: base64(piece), start: from === 0 });
+      // Cancelled, asked again, or the channel went: nothing is uploaded in part.
+      if (socket !== upload || ask !== answering || $("chooser").hidden) return;
+      send({ t: "file", ask: answering, name: file.name.slice(-200), data: base64(piece), start: from === 0 });
       $("chooser-text").textContent = `Sending ${file.name}…`;
     }
   }
-  send({ t: "files", cancel: false });
+  send({ t: "files", ask: answering, cancel: false });
   $("chooser").hidden = true;
 });
 $("chooser-cancel").addEventListener("click", () => {
-  send({ t: "files", cancel: true });
+  send({ t: "files", ask, cancel: true });
   $("chooser").hidden = true;
 });
 

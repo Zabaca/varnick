@@ -63,7 +63,7 @@ describe("what a viewer may send", () => {
     expect(parse(mouse)).toEqual(mouse);
     for (const change of [{ x: -1 }, { x: "10" }, { kind: "drag" }, { button: "back" }, { buttons: 1.5 }, { mods: 16 }]) expect(parse({ ...mouse, ...change })).toBeNull();
     expect(parse({ t: "text", text: "a".repeat(100_001) })).toBeNull();
-    expect(parse({ t: "file", name: "a", data: "not base64!", start: true })).toBeNull();
+    expect(parse({ t: "file", ask: 1, name: "a", data: "not base64!", start: true })).toBeNull();
     expect(parse({ t: "dialog", id: "1); x", accept: true, text: "" })).toBeNull();
   });
 

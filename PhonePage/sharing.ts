@@ -99,9 +99,9 @@ export function parseViewerMessage(text: string): Json | null {
     case "select":
       return built("select", { index: whole(m.index, -1, 100_000) });
     case "file":
-      return built("file", { name: string(m.name, 300), data: typeof m.data === "string" && m.data.length <= longestPiece && /^[A-Za-z0-9+/]*={0,2}$/.test(m.data) ? m.data : null, start: flag(m.start) });
+      return built("file", { ask: whole(m.ask, 0, 1_000_000_000), name: string(m.name, 300), data: typeof m.data === "string" && m.data.length <= longestPiece && /^[A-Za-z0-9+/]*={0,2}$/.test(m.data) ? m.data : null, start: flag(m.start) });
     case "files":
-      return built("files", { cancel: flag(m.cancel) });
+      return built("files", { ask: whole(m.ask, 0, 1_000_000_000), cancel: flag(m.cancel) });
     default:
       return null;
   }
