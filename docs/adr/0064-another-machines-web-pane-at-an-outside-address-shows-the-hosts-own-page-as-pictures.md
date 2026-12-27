@@ -29,6 +29,6 @@ A second load is a second page. The viewer is not signed in where the host is, a
 - **A viewer acts as the user on any signed-in site of a shared pane,** as someone at the host would. The lists of devices and Macs are the whole of the protection.
 - **A session driving the viewing Mac's pane drives the host's page through it,** as it can type into any page it is given. A host admits only Macs it lists itself.
 - **Every engine now has a DevTools pipe,** shared or not. Only Varnick's process holds it. Code running inside Varnick could already drive the pages.
-- **The host needs the Phone page on,** with Tailscale's operator set, as the port proxy does.
+- **The host needs the Phone page on, and nothing more.** Shared pages travel on the page's own port, so they don't wait for the certificate the port proxy needs.
 - **Not in the picture:** date, time and colour pickers, autofill lists and tooltips, which Chromium draws as windows of its own on the host. Sound and video with protection don't travel. A site's own Copy button writes the host's clipboard, and a download saves on the host.
 - **A folder upload is not supported,** and a "send this form again?" question is asked at the host only.
