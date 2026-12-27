@@ -512,9 +512,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     private func askShared() {
         guard showsShared, let page = chromiumPage else { return }
         // A document that finished loading with no viewer in it is an error the host's server answered with (502 while it restarts, 403 while it
-        // doesn't list this Mac yet): said once for each such document.
+        // doesn't list this Mac yet): said once for each such document. The blank one a page holds while a slow host has yet to answer is none.
         let script = "window.varnickShared ? (varnickShared.zoom(\(Double(pageZoom) / 100)), varnickShared.state())"
-            + " : document.readyState === 'complete' && !window.varnickAbsent"
+            + " : document.readyState === 'complete' && location.href !== 'about:blank' && !window.varnickAbsent"
             + " ? (window.varnickAbsent = true, { absent: true, unlisted: Boolean(document.body && document.body.innerText.includes(\"isn't listed\")) }) : null"
         page.ask(script) { [weak self, weak page] answer in
             guard let self, page === self.chromiumPage, self.showsShared, let answer,

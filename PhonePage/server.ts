@@ -34,6 +34,7 @@ import { askFields, audioFields, HeldAsks, parseAskBody, parseAudioBody, parseSt
 export const PROTOCOL_VERSION = 35;
 
 const whoisLifetime = 60_000;
+const whoisFailureLifetime = 3_000;
 /** How long the other hosts' links are kept, and how long a failure to read them is. */
 const linksLifetime = 60_000;
 const linksFailureLifetime = 10_000;
@@ -166,24 +167,29 @@ async function main(): Promise<void> {
   const wantOrigin = expectedOrigin(self.dnsName, config.port);
   const loopback = config.mode === "loopback";
 
-  // whois answers, failures included, for a minute per address.
-  const whoisCache = new Map<string, { at: number; node: Promise<WhoisNode | null> }>();
+  // whois answers for a minute per address; a failure for a few seconds, so a Mac that has just woken is asked again soon. A failure admits nobody.
+  const whoisCache = new Map<string, { at: number; ttl: number; node: Promise<WhoisNode | null> }>();
   const whoisSlots = new Slots(4, 1);
   function whois(address: string): Promise<WhoisNode | null> {
     const now = Date.now();
     const cached = whoisCache.get(address);
-    if (cached && now - cached.at < whoisLifetime) return cached.node;
+    if (cached && now - cached.at < cached.ttl) return cached.node;
     if (whoisCache.size >= whoisCacheLimit) {
-      for (const [key, entry] of whoisCache) if (now - entry.at >= whoisLifetime) whoisCache.delete(key);
+      for (const [key, entry] of whoisCache) if (now - entry.at >= entry.ttl) whoisCache.delete(key);
       if (whoisCache.size >= whoisCacheLimit) whoisCache.delete(whoisCache.keys().next().value!);
     }
     // Only a few whois processes at once: with every slot taken the caller is unknown for now, and that isn't cached.
     if (!whoisSlots.acquire(address)) return Promise.resolve(null);
-    const node = capture([config.tailscale, "whois", "--json", address], 10_000)
-      .then((text) => (text ? parseWhois(text) : null))
+    const entry = { at: now, ttl: whoisLifetime, node: Promise.resolve<WhoisNode | null>(null) };
+    entry.node = capture([config.tailscale, "whois", "--json", address], 10_000)
+      .then((text) => {
+        const node = text ? parseWhois(text) : null;
+        if (!node) Object.assign(entry, { at: Date.now(), ttl: whoisFailureLifetime });
+        return node;
+      })
       .finally(() => whoisSlots.release(address));
-    whoisCache.set(address, { at: now, node });
-    return node;
+    whoisCache.set(address, entry);
+    return entry.node;
   }
 
   // The links to the other hosts' pages: the hosts this one lists (the relay's `hosts`, names and addresses) read against the

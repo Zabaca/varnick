@@ -283,6 +283,9 @@ final class SharedPage {
     private var applied: (width: Int, height: Int, scale: Double)?
     /// How often in a row the override was set again for a picture of another shape.
     private var relaid = 0
+    /// The size the screencast gave for `cast`, and until when a still is being taken (`capture`).
+    private var castSize = (width: 0, height: 0)
+    private var shootingUntil = Date.distantPast
     private var drivenAt = Date.distantPast
     private var takenBackAt = Date.distantPast
     private var state: [String: Any] = [:]
@@ -293,6 +296,8 @@ final class SharedPage {
     /// The `<select>` the viewer is choosing in, as the engine's handle to it.
     private var select: String?
     private var chooser: Int?
+    /// The viewer the chooser went to: the one whose files it takes.
+    private weak var uploader: SharedViewer?
     private var upload: Upload?
     /// The mouse buttons the viewer holds, as DevTools counts them.
     private var buttons = 0
@@ -325,12 +330,14 @@ final class SharedPage {
                 guard let self, let viewport = result?["cssVisualViewport"] as? [String: Any], let width = (viewport["clientWidth"] as? NSNumber)?.intValue,
                       let height = (viewport["clientHeight"] as? NSNumber)?.intValue else { return }
                 let size = self.applied.map { (width: $0.width, height: $0.height) } ?? (width: width, height: height)
-                self.command("Page.captureScreenshot", ["format": "jpeg", "quality": Self.casts[self.step].quality, "optimizeForSpeed": true]) { [weak self] result in
-                    guard let self, !self.shutIfWithheld(), self.frame == nil, let data = result?["data"] as? String else { return }
+                let asked = self.step
+                self.capture(quality: Self.casts[asked].quality) { [weak self] result in
+                    guard let self, !self.shutIfWithheld(), self.frame == nil, self.step == asked, let data = result?["data"] as? String else { return }
                     if data.utf8.count > Self.mostPicture {
                         guard self.step < Self.casts.count - 1 else { return }
                         self.step += 1
-                        return self.shootSoon()
+                        self.command("Page.stopScreencast")
+                        return self.startCast()
                     }
                     let shot = Frame(data: data, width: size.width, height: size.height)
                     self.frame = shot
@@ -362,6 +369,11 @@ final class SharedPage {
     func remove(_ viewer: SharedViewer) {
         viewers.removeAll { $0 === viewer }
         if owner === viewer { owner = nil }
+        // What it had sent in part would be attached with the next one's.
+        if uploader === viewer {
+            abandonUpload()
+            chooser = nil
+        }
         guard viewers.isEmpty else {
             if owner == nil { owner = viewers.last { $0.size != nil } }
             return layOut()
@@ -472,7 +484,12 @@ final class SharedPage {
                     return command("Page.screencastFrameAck", ["sessionId": ack])
                 }
             }
-            guard data != cast else { return command("Page.screencastFrameAck", ["sessionId": ack]) }
+            // Taking a still at another scale than this screen's has the screencast send the same page at that scale too. Sent on, each would be
+            // taken for a change and photographed again, without end.
+            // One at the size just laid out is a viewer's new size, and may be all a page at rest sends of it.
+            let laidOut = applied.map { ($0.width, $0.height) == (width, height) } ?? false
+            let ownStill = Date() < shootingUntil && frame != nil && (width, height) != castSize && !laidOut
+            guard !ownStill, data != cast else { return command("Page.screencastFrameAck", ["sessionId": ack]) }
             // Too much to send: the screencast starts again a step smaller, which ends what was still to be acknowledged of this one.
             if data.utf8.count > Self.mostPicture, step < Self.casts.count - 1 {
                 step += 1
@@ -481,6 +498,7 @@ final class SharedPage {
                 return startCast()
             }
             cast = data
+            castSize = (width, height)
             let size = points(width, height)
             let next = Frame(data: data, width: size.width, height: size.height)
             frame = next
@@ -490,7 +508,9 @@ final class SharedPage {
             sharpenSoon()
         case "Page.fileChooserOpened":
             guard !shutIfWithheld(), let node = params["backendNodeId"] as? Int, let owner else { return }
+            abandonUpload()
             chooser = node
+            uploader = owner
             owner.channel.send(["t": "chooser", "multiple": params["mode"] as? String == "selectMultiple"])
         default:
             break
@@ -530,23 +550,39 @@ final class SharedPage {
         }
     }
 
+    private func capture(quality: Int, done: @escaping @MainActor ([String: Any]?) -> Void) {
+        // Bounded, for a capture the engine never answers: a viewer's new size would otherwise never be shown.
+        shootingUntil = Date().addingTimeInterval(3)
+        command("Page.captureScreenshot", ["format": "jpeg", "quality": quality, "optimizeForSpeed": true]) { [weak self] result in
+            // The screencast's last picture of the still can come just after it.
+            self?.shootingUntil = Date().addingTimeInterval(0.2)
+            done(result)
+        }
+    }
+
     /// The screencast's pictures are a point a pixel. Once the page is still, a viewer on a sharper screen is sent one at the screen's own scale.
     private func sharpenSoon() {
         still?.cancel()
         guard viewers.contains(where: { ($0.size?.scale ?? 1) > 1 }) else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, let shown = self.frame else { return }
-            let before = self.cast
-            self.command("Page.captureScreenshot", ["format": "jpeg", "quality": 85, "optimizeForSpeed": true]) { [weak self] result in
-                guard let self, !self.shutIfWithheld(), self.cast == before, let data = result?["data"] as? String,
-                      data.utf8.count <= Self.mostPicture else { return }
-                let sharp = Frame(data: data, width: shown.width, height: shown.height)
-                self.frame = sharp
-                for viewer in self.viewers where (viewer.size?.scale ?? 1) > 1 { self.deliver(sharp, to: viewer) }
-            }
-        }
+        let work = DispatchWorkItem { [weak self] in self?.sharpen(quality: 85) }
         still = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
+
+    /// One too large is taken again at a lower quality; one too large at the lowest is left, the screencast's picture standing.
+    private func sharpen(quality: Int) {
+        guard let shown = frame else { return }
+        let before = cast
+        capture(quality: quality) { [weak self] result in
+            guard let self, !self.shutIfWithheld(), self.cast == before, let data = result?["data"] as? String else { return }
+            if data.utf8.count > Self.mostPicture {
+                if quality > 25 { self.sharpen(quality: quality - 30) }
+                return
+            }
+            let sharp = Frame(data: data, width: shown.width, height: shown.height)
+            self.frame = sharp
+            for viewer in self.viewers where (viewer.size?.scale ?? 1) > 1 { self.deliver(sharp, to: viewer) }
+        }
     }
 
     // MARK: Size
@@ -658,8 +694,10 @@ final class SharedPage {
         case "select":
             choose(Int(number("index", -1...100_000)))
         case "file":
+            guard viewer === uploader else { break }
             receive(text("name", 300), data: message["data"] as? String ?? "", starts: message["start"] as? Bool == true)
         case "files":
+            guard viewer === uploader else { break }
             finishUpload(cancelled: message["cancel"] as? Bool == true, from: viewer)
         default:
             break
