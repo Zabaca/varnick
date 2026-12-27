@@ -8,6 +8,11 @@ const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const stage = $("stage"), canvas = $("screen"), context = canvas.getContext("2d"), keys = $("keys");
 const unreachable = "The host isn't answering: it may be asleep or offline. This comes back by itself.";
 const unlisted = "This machine isn't listed on the host, so it can't see the page.";
+const gones = {
+  unlisted,
+  local: "The page is now at an address on the host, which is shown another way.",
+  private: "The host's pane shows something that isn't shared, such as a file on it.",
+};
 /** A character nothing types: it keeps Backspace from being lost in an empty box. */
 const filler = "\u200b";
 
@@ -49,8 +54,9 @@ function connect() {
   next.onmessage = (event) => {
     if (socket !== next) return;
     heard = Date.now();
-    retries = 0;
     if (typeof event.data === "string") return receive(JSON.parse(event.data));
+    // Only a picture ends the back-off: a refused view hears why on every try.
+    retries = 0;
     frame(event.data);
   };
   next.onclose = (event) => {
@@ -99,7 +105,7 @@ function receive(message) {
     case "gone":
       gone = message.reason;
       if (message.url) state = { ...state, url: message.url };
-      status(message.reason === "unlisted" ? unlisted : message.reason === "local" ? "The page is now at an address on the host, which is shown another way." : "The page isn't open on the host any more.");
+      status(gones[message.reason] ?? "The page isn't open on the host any more.");
       break;
     case "dialog":
       dialog(message);

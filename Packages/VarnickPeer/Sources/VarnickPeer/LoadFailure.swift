@@ -32,10 +32,11 @@ public enum LoadFailure {
         return nil
     }
 
-    /// The card for a shared page (ADR 0064) whose viewer page didn't load: its host serves it, so the host is away.
-    public static func card(forShared hostName: String?) -> Card {
+    /// The card for a shared page (ADR 0064) whose viewer page didn't load: its host serves it, so the host is away, or doesn't list this Mac.
+    public static func card(forShared hostName: String?, unlisted: Bool = false) -> Card {
         let host = hostName ?? "The host"
-        return Card(message: "\(host) isn't answering: it may be asleep or offline, or its Phone page is off.", retryAfter: hostRetry)
+        return Card(message: unlisted ? "\(host) doesn't list this Mac, so it can't show the page."
+                        : "\(host) isn't answering: it may be asleep or offline, or its Phone page is off.", retryAfter: hostRetry)
     }
 
     /// Whether two spellings are one address: scheme and host in any case, the default port left out, an empty path the root, the fragment ignored.

@@ -663,17 +663,21 @@ Peers pair over SSH, with your own keys (ADR 0007). The boundary is:
 ### Shared pages
 
 A web page at an outside address, in a tab of yours, can be seen and used from your paired Macs and listed devices as it
-is on the host (ADR 0064). It needs the host's Phone page on.
+is on the host (ADR 0064). It needs the host's Phone page on. Your Macs, listed devices and the programs running as you
+are one trusted environment; unlisted devices and other websites are kept out.
 
 - **Whoever can view it acts as you on that site,** signed in as the host is: they see the page, click, type, open
   addresses, upload files to it and copy text from it. Only your listed devices and paired Macs can, checked by Tailscale
   as the port proxy checks them, and access ends at once when you remove a device or unpair a Mac. Every web pane of an
-  open tab at an outside address is offered this way; there is no switch for one pane.
+  open tab at an outside address is offered this way; there is no switch for one pane. A file of the host's that such a
+  pane turns to is not shown.
 - **The pictures and your typing go between your own machines over your tailnet.** Varnick logs neither, only that a view
   opened and closed. Copying sends the selection to the viewer that asked, and nothing from a password field. Files sent
-  for a page to upload are kept on the host until Varnick next starts.
+  for a page to upload are kept on the host until that page moves on, its pane closes or Varnick quits.
 - **Varnick holds a private DevTools line to its browser engine** to do this: a pipe inside its own process, which no
   other program can connect to. It does not turn on the password-less CDP endpoint that sessions use.
+- **Any program running as you on the host can open `share.sock`,** the file the Phone page server reaches Varnick
+  through, and so use shared pages.
 - In **loopback mode** (below), any program on the Mac can pose as a listed device, and so use these pages too.
 
 **Known weakness: loopback mode.** The server listens either on a Unix socket in a folder only your account can

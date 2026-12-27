@@ -19,13 +19,14 @@ export const shareSocketPath = (devicesPath: string): string => join(dirname(dev
 export type ViewerIdentity = { kind: "device"; id: string } | { kind: "mac"; node: string };
 
 /**
- * Who may view: a listed device, or a Mac this host lists, both the user's own untagged nodes (`decideProxyCaller`, the port proxy's rule). `peers` is
- * null while the host's Macs can't be read, which lists none. `key` is what the caps count by.
+ * Who may view: a listed device, or a Mac this host lists, both the user's own untagged nodes (`decideProxyCaller`, the port proxy's rule). Null is a
+ * caller who may not. "unknown", as for the port proxy, is one who can't be told this time (`tailscale whois` failed, or the host's Macs couldn't be
+ * read): not admitted, and a view already open stays. `key` is what the caps count by.
  */
 export function decideViewer(node: WhoisNode | null, selfUserID: string | null, devices: Device[], peers: ReadonlySet<string> | null):
-  { identity: ViewerIdentity; key: string; label: string } | null {
+  { identity: ViewerIdentity; key: string; label: string } | "unknown" | null {
   const admitted = decideProxyCaller(node, selfUserID, devices, peers ?? new Set());
-  if (!admitted.admitted) return null;
+  if (!admitted.admitted) return admitted.reason === "unknown" || (admitted.reason === "not-listed" && peers === null) ? "unknown" : null;
   const caller = decideCaller(node, selfUserID, devices);
   const identity: ViewerIdentity = caller.kind === "device" ? { kind: "device", id: caller.device.id } : { kind: "mac", node: node!.dnsName! };
   return { identity, key: admitted.key, label: admitted.label ?? "unknown" };
@@ -90,10 +91,9 @@ export function parseViewerMessage(text: string): Json | null {
       return built("text", { text: string(m.text, longestText) });
     case "copy":
       return built("copy", { cut: flag(m.cut) });
-    case "navigate": {
-      const url = string(m.url, 8000);
-      return url !== null && isWebAddress(url) ? { t: "navigate", url } : null;
-    }
+    // Any text: one that isn't a web address is answered in words (`Shares.pass`), not by ending the view.
+    case "navigate":
+      return built("navigate", { url: string(m.url, 8000) });
     case "dialog":
       return built("dialog", { id: typeof m.id === "string" && /^[0-9]{1,20}$/.test(m.id) ? m.id : null, accept: flag(m.accept), text: string(m.text, longestText) });
     case "select":
@@ -138,6 +138,10 @@ export interface SharedData {
   opened: number;
   frames: number;
   closed: boolean;
+  /** A picture is on its way and the viewer hasn't said it drew it. */
+  drawing: boolean;
+  /** The newest picture since, which waits for that. */
+  waiting?: Uint8Array;
   app?: UnixSocket<undefined>;
   /** What the app's socket hasn't taken yet: bytes, since a write may take part of a line. */
   unsent: Uint8Array;
@@ -155,7 +159,7 @@ export class Shares {
   admit(pane: string | null, viewer: { identity: ViewerIdentity; key: string; label: string }, still: () => Promise<boolean>): SharedData | null {
     if (pane === null || !uuidPattern.test(pane)) return null;
     const admission = this.admissions.admit({ id: viewer.key });
-    return admission && { kind: "shared", pane: pane.toLowerCase(), label: viewer.label, identity: viewer.identity, admission, still, opened: Date.now(), frames: 0, closed: false, unsent: new Uint8Array(0) };
+    return admission && { kind: "shared", pane: pane.toLowerCase(), label: viewer.label, identity: viewer.identity, admission, still, opened: Date.now(), frames: 0, closed: false, unsent: new Uint8Array(0), drawing: false };
   }
 
   handlers(): Pick<WebSocketHandler<SharedData>, "open" | "message" | "close" | "drain"> {
@@ -216,6 +220,11 @@ export class Shares {
   private pass(ws: Socket, message: Json): void {
     // Answered here: a viewer that hears nothing knows its host is gone.
     if (message.t === "ping") return void ws.send('{"t":"pong"}');
+    if (message.t === "navigate" && !isWebAddress(message.url as string)) return void ws.send(JSON.stringify({ t: "note", text: "Only http and https addresses can be opened." }));
+    if (message.t === "ack") {
+      ws.data.drawing = false;
+      this.picture(ws);
+    }
     this.write(ws.data, `${JSON.stringify(message)}\n`);
     // An app that reads nothing has a viewer typing into the dark. Room for the pieces of a file sent faster than they are written.
     if (ws.data.unsent.length > 64_000_000) this.finish(ws, closeCode.failed, "The host isn't taking input");
@@ -248,11 +257,24 @@ export class Shares {
     if (!isObject(message)) return;
     if (message.t === "frame") {
       if (typeof message.d !== "string" || typeof message.w !== "number" || typeof message.h !== "number") return;
-      ws.data.frames += 1;
-      ws.send(frameBytes(message.w, message.h, Buffer.from(message.d, "base64")));
+      ws.data.waiting = frameBytes(message.w, message.h, Buffer.from(message.d, "base64"));
+      this.picture(ws);
     } else {
       ws.send(line);
     }
+  }
+
+  /**
+   * One picture at a time: never one behind another the viewer hasn't drawn, so a slow link gets fewer pictures and no queue (the app sends a new one
+   * after 2 s without an answer, which takes the waiting one's place here).
+   */
+  private picture(ws: Socket): void {
+    const { waiting } = ws.data;
+    if (ws.data.drawing || !waiting || ws.data.closed) return;
+    ws.data.waiting = undefined;
+    ws.data.drawing = true;
+    ws.data.frames += 1;
+    ws.send(waiting);
   }
 
   private finish(ws: Socket, code: number, reason: string): void {

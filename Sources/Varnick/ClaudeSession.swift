@@ -424,8 +424,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
 
     /// This pane shows its host's own page: the viewer page the host serves, which draws it and passes on what is done in it.
     var showsShared: Bool { record.host != nil && record.isWeb && record.share != nil && record.ownCopy != true }
-    /// The host shares this pane's page, whichever of the two is shown.
-    var canShare: Bool { record.host != nil && (record.share != nil || record.ownCopy == true) }
+    /// The host's page can be gone to or from: it shares it, or, from this Mac's own copy, it has moved to a local address the port proxy serves.
+    var canShare: Bool { record.host != nil && (record.share != nil || (record.ownCopy == true && record.proxy != nil)) }
     /// What the viewer page says of the host's page, for the address bar; nil until it has.
     @Published private(set) var sharedHistory: (back: Bool, forward: Bool)?
     private var sharedPoll: Timer?
@@ -455,6 +455,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         guard canShare else { return }
         objectWillChange.send()
         record.ownCopy = own ? true : nil
+        // A host that moved to a local address shares nothing: its page is the proxied one, not this Mac's own copy loaded again.
+        if !own, record.share == nil, let proxy = record.proxy { record.url = proxy }
         replacePage()
         onLabelChange()
     }
@@ -464,6 +466,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         objectWillChange.send()
         record.ownCopy = true
         replacePage()
+        onLabelChange()
     }
 
     /// Closes the page there is and makes the one the record now asks for, if any.
@@ -508,11 +511,28 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// viewer page's size: the host's page is laid out that much smaller and drawn that much larger.
     private func askShared() {
         guard showsShared, let page = chromiumPage else { return }
-        page.ask("window.varnickShared ? (varnickShared.zoom(\(Double(pageZoom) / 100)), varnickShared.state()) : null") { [weak self, weak page] answer in
+        // A document that finished loading with no viewer in it is an error the host's server answered with (502 while it restarts, 403 while it
+        // doesn't list this Mac yet): said once for each such document.
+        let script = "window.varnickShared ? (varnickShared.zoom(\(Double(pageZoom) / 100)), varnickShared.state())"
+            + " : document.readyState === 'complete' && !window.varnickAbsent"
+            + " ? (window.varnickAbsent = true, { absent: true, unlisted: Boolean(document.body && document.body.innerText.includes(\"isn't listed\")) }) : null"
+        page.ask(script) { [weak self, weak page] answer in
             guard let self, page === self.chromiumPage, self.showsShared, let answer,
                   let state = (try? JSONSerialization.jsonObject(with: Data(answer.utf8))) as? [String: Any] else { return }
+            if state["absent"] as? Bool == true { return self.viewerAbsent(unlisted: state["unlisted"] as? Bool == true) }
+            if self.loadFailed { self.dismissFailure() }
             self.takeShared(state)
         }
+    }
+
+    /// The card over a viewer page the server didn't send, and another try. Under it, Reload asks for the page again.
+    private func viewerAbsent(unlisted: Bool) {
+        guard let page = chromiumPage, let share = record.share.flatMap(URL.init(string:)) else { return }
+        let card = LoadFailure.card(forShared: hostName, unlisted: unlisted)
+        loadFailed = true
+        page.showCard(card.message)
+        retry?.cancel()
+        scheduleRetry(of: share, after: card.retryAfter)
     }
 
     private func takeShared(_ state: [String: Any]) {
@@ -2217,7 +2237,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         case .none:
             break
         case .dismiss:
-            dismissFailure()
+            // An error the server answers with is a response too: a shared page's card goes only once the viewer is seen (`askShared`).
+            if !showsShared { dismissFailure() }
         case .showCard:
             guard let target = URL(string: address), let card = failureCard(for: target) else { return dismissFailure() }
             loadFailed = true

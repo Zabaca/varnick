@@ -38,7 +38,8 @@ final class SharedPages {
     /// Held while anyone watches: an idle Mac stays awake, and macOS doesn't slow a Varnick whose windows are out of sight.
     private var activity: NSObjectProtocol?
 
-    /// Files a viewer sent for a page to upload, kept until Varnick is next started: a form may read them long after they were chosen.
+    /// Files a viewer sent for a page to upload. A folder goes when its page moves on or closes (`ChromiumPage.uploads`); what a quit leaves, at
+    /// quit and at the next launch.
     static var uploadsFolder: URL { SupportFolder.url.appendingPathComponent("shared-uploads", isDirectory: true) }
 
     func start(model: LauncherModel) {
@@ -77,13 +78,12 @@ final class SharedPages {
     private func admit(_ channel: SharedPageSocket.Channel, pane: UUID, identity: SharedViewerIdentity) {
         guard let early = arriving.removeValue(forKey: ObjectIdentifier(channel)) else { return }
         guard identity.isListed else { return refuse(channel) }
-        let session = hosted(pane, for: identity)
-        if let address = session?.record.url, let reason = Self.refusal(of: address) {
-            channel.send(["t": "gone", "reason": reason])
+        guard let session = hosted(pane, for: identity) else {
+            channel.send(["t": "gone", "reason": "closed"])
             return channel.close()
         }
-        guard let session else {
-            channel.send(["t": "gone", "reason": "closed"])
+        if let withheld = Self.withheld(session) {
+            channel.send(["t": "gone", "reason": withheld.reason])
             return channel.close()
         }
         let page = panes[pane] ?? SharedPage(session: session)
@@ -104,12 +104,31 @@ final class SharedPages {
         return session
     }
 
-    /// Why a page at `address` isn't shown to another machine, nil when it is: only an outside http or https one is (a local one is the port proxy's). A pane
-    /// with no address yet, or a blank page, has nothing to keep back.
+    /// Why a page at `address` isn't shown to another machine, nil when it is: only an outside http or https one is (a local one is the port proxy's, and
+    /// anything else, a file say, is the host's alone). A pane with no address yet, a blank page and the engine's error page have nothing to keep back.
     static func refusal(of address: String) -> String? {
-        if address.isEmpty || address.hasPrefix("about:") { return nil }
+        if address.isEmpty || address.hasPrefix("about:") || address.hasPrefix("chrome-error:") { return nil }
+        // A blob is its page's own content, judged by the page's address.
+        let address = address.hasPrefix("blob:") ? String(address.dropFirst(5)) : address
         if PeerProxyAddress.isProxiable(address) { return "local" }
-        return isShown(address) ? nil : "closed"
+        return isShown(address) ? nil : "private"
+    }
+
+    /// Why what the pane shows now isn't a viewer's to see, nil when it is: by the document the engine has committed, which a Back can turn into a
+    /// file the pane's saved address never says, and by the address the pane is headed for.
+    static func withheld(_ session: ClaudeSession) -> (reason: String, address: String)? {
+        if let committed = session.chromiumPage?.committedAddress, refusal(of: committed) == "private" { return ("private", committed) }
+        let address = session.record.url ?? ""
+        return refusal(of: address).map { ($0, address) }
+    }
+
+    /// Ends every view of a page: its pane closed, or what it shows isn't shared, such as a local address, which the viewer then loads through the
+    /// port proxy.
+    func end(_ page: SharedPage, _ reason: String, at address: String = "") {
+        for viewer in page.viewers {
+            viewer.channel.send(["t": "gone", "reason": reason, "url": reason == "local" ? address : ""])
+            drop(viewer)
+        }
     }
 
     static func isShown(_ address: String) -> Bool {
@@ -126,6 +145,7 @@ final class SharedPages {
               let message = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return }
         // Removed or unpaired since the last look: nothing more is taken from it.
         guard viewer.identity.isListed else { return shutOut(viewer) }
+        guard !page.shutIfWithheld() else { return }
         page.take(message, from: viewer)
     }
 
@@ -187,14 +207,8 @@ final class SharedPages {
     private func tick() {
         for viewer in Array(channels.values) where !viewer.identity.isListed { shutOut(viewer) }
         for (id, page) in panes {
-            // Closed, or gone somewhere that isn't shared, such as a local address, which the viewer then loads through the port proxy.
-            let session = page.viewers.first.flatMap { hosted(id, for: $0.identity) }
-            let address = session?.record.url ?? ""
-            if let reason = session === page.session ? Self.refusal(of: address) : "closed" {
-                for viewer in page.viewers {
-                    viewer.channel.send(["t": "gone", "reason": reason, "url": reason == "local" ? address : ""])
-                    drop(viewer)
-                }
+            guard page.viewers.first.flatMap({ hosted(id, for: $0.identity) }) === page.session else {
+                end(page, "closed")
                 continue
             }
             page.tick()
@@ -267,6 +281,8 @@ final class SharedPage {
     /// The viewer whose size the page is laid out at: the last one to do something in it.
     private weak var owner: SharedViewer?
     private var applied: (width: Int, height: Int, scale: Double)?
+    /// How often in a row the override was set again for a picture of another shape.
+    private var relaid = 0
     private var drivenAt = Date.distantPast
     private var takenBackAt = Date.distantPast
     private var state: [String: Any] = [:]
@@ -289,6 +305,40 @@ final class SharedPage {
     }
 
     private static let mostUploadBytes = 200_000_000, mostUploadFiles = 20
+    /// The most a picture may be, as base64 (a little over 1 MB of JPEG): what a slow link still takes within the ten seconds a viewer waits to
+    /// hear anything, and far under what the page server's socket holds.
+    private static let mostPicture = 1_400_000
+    /// The screencast's quality and longest side, stepped down while a page's picture is over `mostPicture`.
+    private static let casts = [(quality: 80, side: 4096), (quality: 45, side: 4096), (quality: 25, side: 2048), (quality: 25, side: 1280), (quality: 20, side: 800)]
+    private var step = 0
+
+    private func startCast() {
+        command("Page.startScreencast", ["format": "jpeg", "quality": Self.casts[step].quality, "maxWidth": Self.casts[step].side, "maxHeight": Self.casts[step].side])
+        shootSoon()
+    }
+
+    /// The screencast owes no picture until the page changes, so a page at rest would leave a viewer with none: taken here when none has come.
+    private func shootSoon() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, !self.viewers.isEmpty, self.frame == nil else { return }
+            self.command("Page.getLayoutMetrics") { [weak self] result in
+                guard let self, let viewport = result?["cssVisualViewport"] as? [String: Any], let width = (viewport["clientWidth"] as? NSNumber)?.intValue,
+                      let height = (viewport["clientHeight"] as? NSNumber)?.intValue else { return }
+                let size = self.applied.map { (width: $0.width, height: $0.height) } ?? (width: width, height: height)
+                self.command("Page.captureScreenshot", ["format": "jpeg", "quality": Self.casts[self.step].quality, "optimizeForSpeed": true]) { [weak self] result in
+                    guard let self, !self.shutIfWithheld(), self.frame == nil, let data = result?["data"] as? String else { return }
+                    if data.utf8.count > Self.mostPicture {
+                        guard self.step < Self.casts.count - 1 else { return }
+                        self.step += 1
+                        return self.shootSoon()
+                    }
+                    let shot = Frame(data: data, width: size.width, height: size.height)
+                    self.frame = shot
+                    for viewer in self.viewers { self.deliver(shot, to: viewer) }
+                }
+            }
+        }
+    }
 
     init(session: ClaudeSession) {
         self.session = session
@@ -303,7 +353,7 @@ final class SharedPage {
         // Made and loaded as showing it would, when this Mac never has.
         if !session.started { session.start() }
         session.chromiumPage?.isShared = true
-        if let frame { deliver(frame, to: viewer) }
+        if let frame, SharedPages.withheld(session) == nil { deliver(frame, to: viewer) }
         if !state.isEmpty { viewer.channel.send(state) }
         sentDialog = nil
         tick()
@@ -341,8 +391,17 @@ final class SharedPage {
         for viewer in viewers { viewer.channel.send(message) }
     }
 
+    /// Ends every view when what the pane shows now isn't shared; true when it did. Asked before every picture and every message, both ways.
+    @discardableResult
+    func shutIfWithheld() -> Bool {
+        guard let withheld = SharedPages.withheld(session) else { return false }
+        SharedPages.shared.end(self, withheld.reason, at: withheld.address)
+        return true
+    }
+
     /// Attaches to the page there is now, and tells the viewers what changed.
     func tick() {
+        guard !shutIfWithheld() else { return }
         guard let page = session.chromiumPage else { return report(unavailable: "There is no page for this pane.") }
         page.isShared = true
         guard let target = page.targetID, page.isOpen else { return report(unavailable: page.problem ?? "The page isn't open yet.") }
@@ -374,7 +433,8 @@ final class SharedPage {
             self.devtools = (target, id)
             self.state = [:]
             EnginePipe.shared.listen(to: id) { [weak self] method, params in self?.event(method, params) }
-            self.command("Page.startScreencast", ["format": "jpeg", "quality": 80, "maxWidth": 4096, "maxHeight": 4096])
+            self.step = 0
+            self.startCast()
             if self.owner == nil { self.owner = self.viewers.last { $0.size != nil } }
             self.layOut()
             if self.owner != nil { self.intercept(true) }
@@ -399,8 +459,27 @@ final class SharedPage {
         case "Page.screencastFrame":
             guard let data = params["data"] as? String, let ack = params["sessionId"] as? Int, let about = params["metadata"] as? [String: Any],
                   let width = (about["deviceWidth"] as? NSNumber)?.intValue, let height = (about["deviceHeight"] as? NSNumber)?.intValue else { return }
-            // The pane's address can turn to one that isn't shared a moment before the viewers are told: no picture of it is sent meanwhile.
-            guard data != cast, SharedPages.refusal(of: session.record.url ?? "") == nil else { return command("Page.screencastFrameAck", ["sessionId": ack]) }
+            // The page can turn to one that isn't shared between two looks: no picture of it is sent.
+            guard !shutIfWithheld() else { return }
+            // A host pane that is resized (a popup opens beside it) takes its own size back under the override: the picture then has the pane's shape,
+            // the page in a corner of it. The override is set again and that picture isn't sent; a shape that stays is sent as it is.
+            if let applied {
+                if Self.shaped(width, height, like: applied) {
+                    relaid = 0
+                } else if relaid < 3 {
+                    relaid += 1
+                    override(applied)
+                    return command("Page.screencastFrameAck", ["sessionId": ack])
+                }
+            }
+            guard data != cast else { return command("Page.screencastFrameAck", ["sessionId": ack]) }
+            // Too much to send: the screencast starts again a step smaller, which ends what was still to be acknowledged of this one.
+            if data.utf8.count > Self.mostPicture, step < Self.casts.count - 1 {
+                step += 1
+                frame = nil
+                command("Page.stopScreencast")
+                return startCast()
+            }
             cast = data
             let size = points(width, height)
             let next = Frame(data: data, width: size.width, height: size.height)
@@ -410,7 +489,7 @@ final class SharedPage {
             if taken { command("Page.screencastFrameAck", ["sessionId": ack]) } else { owedAck = ack }
             sharpenSoon()
         case "Page.fileChooserOpened":
-            guard let node = params["backendNodeId"] as? Int, let owner else { return }
+            guard !shutIfWithheld(), let node = params["backendNodeId"] as? Int, let owner else { return }
             chooser = node
             owner.channel.send(["t": "chooser", "multiple": params["mode"] as? String == "selectMultiple"])
         default:
@@ -421,8 +500,12 @@ final class SharedPage {
     /// The page's size in its own points, which input is given in. Under an emulated scale that isn't this screen's the engine reports the picture's size
     /// times the ratio of the two, so a picture of the emulated shape is taken at the emulated size.
     private func points(_ width: Int, _ height: Int) -> (width: Int, height: Int) {
-        guard let applied, abs(width * applied.height - height * applied.width) <= 2 * max(width, height) else { return (width, height) }
+        guard let applied, Self.shaped(width, height, like: applied) else { return (width, height) }
         return (applied.width, applied.height)
+    }
+
+    private static func shaped(_ width: Int, _ height: Int, like size: (width: Int, height: Int, scale: Double)) -> Bool {
+        abs(width * size.height - height * size.width) <= 2 * max(width, height)
     }
 
     /// Sends a frame unless the viewer is still drawing the last one, which then gets the newest once it has.
@@ -455,7 +538,8 @@ final class SharedPage {
             guard let self, let shown = self.frame else { return }
             let before = self.cast
             self.command("Page.captureScreenshot", ["format": "jpeg", "quality": 85, "optimizeForSpeed": true]) { [weak self] result in
-                guard let self, self.cast == before, let data = result?["data"] as? String else { return }
+                guard let self, !self.shutIfWithheld(), self.cast == before, let data = result?["data"] as? String,
+                      data.utf8.count <= Self.mostPicture else { return }
                 let sharp = Frame(data: data, width: shown.width, height: shown.height)
                 self.frame = sharp
                 for viewer in self.viewers where (viewer.size?.scale ?? 1) > 1 { self.deliver(sharp, to: viewer) }
@@ -477,6 +561,11 @@ final class SharedPage {
         }
         guard applied.map({ $0 != size }) ?? true else { return }
         applied = size
+        relaid = 0
+        override(size)
+    }
+
+    private func override(_ size: (width: Int, height: Int, scale: Double)) {
         command("Emulation.setDeviceMetricsOverride", ["width": size.width, "height": size.height, "deviceScaleFactor": size.scale, "mobile": false])
     }
 
@@ -645,29 +734,41 @@ final class SharedPage {
 
     /// What is selected in the page, to the viewer that asked and no other. A password field gives nothing.
     private func copy(for viewer: SharedViewer, cut: Bool) {
-        let script = "(() => { \(Self.focused) if (e && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA')) {"
+        // A frame of another site can't be read from the page: it says so, in place of copying nothing.
+        let script = "(() => { \(Self.focused) if (e && (e.tagName === 'IFRAME' || e.tagName === 'FRAME')) return { frame: true };"
+            + " if (e && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA')) {"
             + " if (e.type === 'password') return ''; try { return e.value.substring(e.selectionStart, e.selectionEnd) } catch { return '' } }"
             + " return String(d.getSelection()) })()"
         evaluate(script) { [weak self] value in
+            guard let self, !self.shutIfWithheld() else { return }
+            if (value as? [String: Any])?["frame"] != nil {
+                viewer.channel.send(["t": "note", "text": "This part of the page is a frame from another site: copy from it at the host."])
+            }
             let text = String((value as? String ?? "").prefix(1_000_000))
             viewer.channel.send(["t": "clipboard", "text": text])
             if cut, !text.isEmpty {
-                self?.key("Backspace", code: "Backspace", keyCode: 8, text: "", modifiers: 0, down: true)
-                self?.key("Backspace", code: "Backspace", keyCode: 8, text: "", modifiers: 0, down: false)
+                self.key("Backspace", code: "Backspace", keyCode: 8, text: "", modifiers: 0, down: true)
+                self.key("Backspace", code: "Backspace", keyCode: 8, text: "", modifiers: 0, down: false)
             }
         }
     }
 
     /// A menu the viewer's input opened has been closed here. A `<select>`'s choices go to the viewer to pick from.
     func menuClosed() {
-        command("Runtime.evaluate", ["expression": "(() => { \(Self.focused) return e && e.tagName === 'SELECT' ? e : null })()"]) { [weak self] result in
-            guard let self, let handle = (result?["result"] as? [String: Any])?["objectId"] as? String else { return }
+        let found = "(() => { \(Self.focused) return e && e.tagName === 'SELECT' ? e : e && (e.tagName === 'IFRAME' || e.tagName === 'FRAME') ? 'frame' : null })()"
+        command("Runtime.evaluate", ["expression": found]) { [weak self] result in
+            guard let self, !self.shutIfWithheld(), let element = result?["result"] as? [String: Any] else { return }
+            if element["value"] as? String == "frame" {
+                self.owner?.channel.send(["t": "note", "text": "A menu inside a frame from another site can only be used at the host."])
+                return
+            }
+            guard let handle = element["objectId"] as? String else { return }
             self.select = handle
             let list = "function () { return { selected: this.selectedIndex, options: Array.from(this.options).slice(0, 2000).map(o => ({"
                 + " label: o.label.slice(0, 300), group: o.parentElement.tagName === 'OPTGROUP' ? o.parentElement.label.slice(0, 300) : '',"
                 + " disabled: o.disabled || (o.parentElement.tagName === 'OPTGROUP' && o.parentElement.disabled) })) } }"
             self.command("Runtime.callFunctionOn", ["objectId": handle, "functionDeclaration": list, "returnByValue": true]) { [weak self] result in
-                guard let self, var choices = (result?["result"] as? [String: Any])?["value"] as? [String: Any] else { return }
+                guard let self, !self.shutIfWithheld(), var choices = (result?["result"] as? [String: Any])?["value"] as? [String: Any] else { return }
                 choices["t"] = "select"
                 self.owner?.channel.send(choices)
             }
@@ -717,9 +818,10 @@ final class SharedPage {
     private func finishUpload(cancelled: Bool, from viewer: SharedViewer) {
         guard let node = chooser else { return }
         chooser = nil
-        guard !cancelled, let done = upload, !done.files.isEmpty else { return abandonUpload() }
+        guard !cancelled, let done = upload, !done.files.isEmpty, let holder = session.chromiumPage else { return abandonUpload() }
         try? done.writing?.close()
         upload = nil
+        holder.uploads.append(done.folder)
         drivenAt = Date()
         command("DOM.setFileInputFiles", ["files": done.files.map(\.path), "backendNodeId": node]) { result in
             if result == nil { viewer.channel.send(["t": "note", "text": "The page didn't take the file."]) }
@@ -749,6 +851,13 @@ final class SharedPage {
         // The history's title for the address showing: a Back within the engine's cache tells the page no title again.
         let title = history.address == address && !history.title.isEmpty ? history.title : page.title
         let next: [String: Any] = ["t": "state", "url": address, "title": title, "back": history.back, "forward": history.forward, "fields": fields]
+        // Another page is tried at full quality again.
+        if step > 0, let last = state["url"] as? String, last != address {
+            step = 0
+            frame = nil
+            command("Page.stopScreencast")
+            startCast()
+        }
         if !NSDictionary(dictionary: next).isEqual(to: state) {
             state = next
             tellAll(next)

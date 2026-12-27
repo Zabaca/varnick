@@ -157,6 +157,7 @@ function markShown(t) {
 
 /** Shows `pane`: a pane that runs is the session view, any other a note. */
 function showPane(t, pane) {
+  if (t.pane && t.pane !== pane?.id) t.from = t.pane;
   t.pane = pane?.id ?? null;
   history.replaceState(null, "", tabHash(t.id, t.pane));
   markShown(t);
@@ -202,6 +203,16 @@ function showFrame(t, pane) {
   const view = $("frame-view");
   view.setAttribute("sandbox", `allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads${shared ? " allow-popups-to-escape-sandbox" : ""}`);
   view.setAttribute("allow", shared ? "clipboard-read; clipboard-write" : "");
+  // A shared page the server answered with an error (restarting, or this phone not listed yet) has no viewer in it: asked for again until it has.
+  view.onload = shared ? () => {
+    let there = false;
+    try { there = Boolean(view.contentWindow?.varnickShared); } catch { /* the browser's own error page */ }
+    if (there) return;
+    // An answer with no words, a server's 502 among them, would leave the frame blank.
+    const body = view.contentDocument?.body;
+    if (body && !body.textContent.trim()) body.textContent = "The page isn't answering. Trying again.";
+    setTimeout(() => { if (view.isConnected && view.getAttribute("src") === address) view.src = address; }, 3000);
+  } : null;
   view.src = address;
 }
 
@@ -270,7 +281,8 @@ async function load(t) {
   t.data = result.tab;
   t.host = result.host || t.host;
   paintDone(t);
-  const now = choosePane(t.data, t.pane);
+  // A pane that is gone, such as a popup that closed itself, gives way to the one shown before it: the page that opened it.
+  const now = choosePane(t.data, t.data.panes.some((pane) => pane.id === t.pane) ? t.pane : t.from);
   const changed = first || !samePanes(before, t.data.panes) || offersAdd(t.data) !== t.add;
   if (changed) renderSwitcher(t);
   // Add pane is the phone's only while it is in control: a form open when it isn't any more is closed.

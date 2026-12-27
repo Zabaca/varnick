@@ -1,5 +1,7 @@
 # Remote web and app panes go through a port proxy in each host's Phone page server
 
+Amended by [ADR 0064](0064-another-machines-web-pane-at-an-outside-address-shows-the-hosts-own-page-as-pictures.md): a web pane at an outside address shows the host's own page as pictures, which this set aside; the port proxy stays for everything local.
+
 Amends [ADR 0011](0011-each-host-serves-the-phone-page-behind-tailscale-serve.md) (one door, 8444, through `tailscale serve`) and [ADR 0007](0007-varnick-peers-reach-each-other-over-ssh.md) ("No listening port"), and ends the line of [ADR 0034](0034-a-tab-lives-on-one-host-which-keeps-its-layout-panes-and-mark-and-other-devices-view-or-take-over-the-tab-whole.md) that left an app and a web pane at a local address on a card "until option 04". A tab's web and app panes run on its host, at its localhost, where nothing else reaches them. The problem and the option are in `docs/problems/work-is-tracked-by-session-not-tab/` (option 04, with its spike). [ADR 0062's amendment of 2026-12-22](0062-an-apps-page-brings-up-a-session-only-from-a-click-in-its-pane-on-this-mac.md) adds to what follows: for a request that changes something on a custom app's port, the proxy makes the connection to the server itself and records which device sent it.
 
 The page server of each host also runs a reverse proxy. Another machine's pane loads `https://<the host's tailnet name>:<port>/` where the host's pane has `http://localhost:<port>/`:

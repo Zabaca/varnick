@@ -103,8 +103,8 @@ type SocketData = TerminalData | WatchData | SharedData;
  * Bun.serve takes one set of websocket options for every socket, so the channels live under these, and each kind's own limits sit
  * below them: a terminal message is at most `inputLimitBytes`, a watch's first message at most 1 KB, and a watch's messages to the page
  * at most `longestMessage` plus what `sendHighWater` lets wait, which is under `backpressureLimit` (a socket whose unsent bytes pass
- * it is closed). Keep that true when changing any of them: `watch.test.ts` checks it against a real server. A shared page has at most two
- * pictures unsent, each waiting for the viewer to draw the one before (sharing.ts, `SharedPage.deliver`).
+ * it is closed). Keep that true when changing any of them: `watch.test.ts` checks it against a real server. A shared page sends one picture
+ * at a time, after the viewer drew the one before (sharing.ts `picture`), each about 1 MB at most (`SharedPage.mostPicture`).
  */
 export const socketOptions = {
   maxPayloadLength: inputLimitBytes,
@@ -364,13 +364,16 @@ async function main(): Promise<void> {
     "/shared.css": { file: "page/shared.css", type: "text/css; charset=utf-8" },
   };
   const isViewerPath = (path: string) => path === "/ws/shared" || Object.hasOwn(viewerFiles, path) || path.startsWith("/shared/");
+  // A refusal of the viewer page is framed like the page, so the phone's tab view shows its words and sees that no viewer came.
+  const viewerText = (status: number, text: string) => new Response(`${text}\n`, { status, headers: { ...viewerSecurity, "content-type": "text/plain; charset=utf-8" } });
 
   async function handleShared(request: Request, path: string, name: { value: string }, server: Bun.Server<SocketData>): Promise<Response | null> {
     const viewerNow = async () => decideViewer(await callerNode(request), self!.userID, listedDevices(), await pairedMacs());
     const viewer = await viewerNow();
+    if (viewer === "unknown") return viewerText(503, "Try again");
     if (!viewer) {
       name.value = "unlisted";
-      return plain(403, "This machine isn't listed here");
+      return viewerText(403, "This machine isn't listed here");
     }
     name.value = viewer.label;
     if (path === "/ws/shared") {
@@ -390,7 +393,7 @@ async function main(): Promise<void> {
     return new Response(body, { status: 200, headers: { ...viewerSecurity, "content-type": served.type } });
   }
 
-  /** Null when the request was upgraded to a terminal websocket. */
+  /** Null when the request was upgraded to a websocket. */
   async function handle(request: Request, name: { value: string }, server: Bun.Server<SocketData>): Promise<Response | null> {
     const path = new URL(request.url).pathname;
     // The Host check comes first, on every request and path.
@@ -412,7 +415,7 @@ async function main(): Promise<void> {
     // Another site open on the phone can send a request that carries the phone's identity: a read from it (`no-cors`)
     // would still run a relay, so `/api/*` answers only the page itself.
     if (path.startsWith("/api/") && !checkFetchSite(request.headers, wantOrigin)) return plain(403, "cross-site");
-    // The two websockets, the terminal's and the live screen's, pass the caller, Host and Origin checks as a mutation does,
+    // The terminal's websocket and the live screen's pass the caller, Host and Origin checks as a mutation does,
     // before anything is spawned.
     if (path === "/ws/terminal" || path === "/ws/watch") {
       const refusedUpgrade = gateUpgrade(request.method, request.headers, wantOrigin);

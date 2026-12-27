@@ -699,6 +699,23 @@ final class ChromiumPage: NSView {
         ChromiumPump.shared.wake(afterMilliseconds: 0)
     }
 
+    /// Where the engine's page is, by the engine's own word: the last document committed. `address` and the pane's record move only for http and
+    /// https, so a Back to a file shows there. Nil before the page has a document.
+    var committedAddress: String? {
+        guard let kit, let view, !closed, let raw = kit.getURL(view) else { return nil }
+        defer { kit.free(raw) }
+        let text = String(cString: raw)
+        return text.isEmpty ? nil : text
+    }
+
+    /// Folders of files another machine sent for this page to upload (`SharedPage`). They go when the page moves to another document or closes, not
+    /// before: a form reads its files as it is sent.
+    var uploads: [URL] = []
+    private func dropUploads() {
+        for folder in uploads { try? FileManager.default.removeItem(at: folder) }
+        uploads = []
+    }
+
     /// Back, forward and reload as another machine asked for them: what the pane's own menu does (`menuChose`).
     func travel(back: Bool) {
         ChromiumPump.shared.afterPump { [weak self] in
@@ -1321,6 +1338,7 @@ final class ChromiumPage: NSView {
         answeredNavigation = nil
         approved = false
         travelling = false
+        dropUploads()
         guard let kit, let view else { return }
         holdView(nil)
         parked = nil
@@ -1498,7 +1516,10 @@ final class ChromiumPage: NSView {
             // What was sent has arrived, also when it is the engine's error page, which only tells that it finished.
             if event == Zebkit.loadCommitted || event == Zebkit.loadFinished && text.hasPrefix("chrome-error:") {
                 ChromiumPage.now(data) { $0.documentCommitted() }
-                ChromiumPage.later(data) { $0.arrived() }
+                ChromiumPage.later(data) {
+                    $0.arrived()
+                    $0.dropUploads()
+                }
             }
             switch event {
             case Zebkit.loadCommitted:
@@ -1561,6 +1582,7 @@ final class ChromiumPage: NSView {
                 page.dialogs = []
             }
             ChromiumPage.later(data) { page in
+                page.dropUploads()
                 page.dismissResend()
                 page.showDialog()
                 if let leave = page.onClosedItself { leave() } else { page.show("The page closed itself. Reload to open it again.") }

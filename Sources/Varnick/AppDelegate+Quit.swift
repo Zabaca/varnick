@@ -173,5 +173,7 @@ extension AppDelegate {
         // Saved audio's open files, or the run in progress is unreadable; a screen recording is asked to stop too.
         SavedAudio.closeAll()
         ChromiumEngine.shutdown()
+        // Files other machines sent for pages to upload (ADR 0064). A SIGTERM skips this; the next launch removes them then.
+        try? FileManager.default.removeItem(at: SharedPages.uploadsFolder)
     }
 }

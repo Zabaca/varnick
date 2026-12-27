@@ -306,8 +306,8 @@ A tab shows one pane at a time, with a switcher between its panes. While the pho
 tab of one pane: it adds a Claude session (with an agent of the shown pane's folder and a prompt, both optional), a terminal, a custom app, a page or a file beside the
 pane you are looking at, and switches to it. **App** lists the custom apps of the shown pane's folder, Scratch among them; **Page** takes an address
 (`localhost:3000` or `example.com`); **File** browses the shown pane's folder one level at a time, and Up stops at that folder. On the host the new pane
-sits beside that pane (a file goes where the file tree puts it). A page at an outside address shows as a note with an Open button, since the phone doesn't frame
-it; a page at the host's own address and an app are framed. On a headless host Add pane offers Claude and Terminal only. On a tab you left on the Mac there is
+sits beside that pane (a file goes where the file tree puts it). A page at an outside address shows the host's own page (above), or, where the host can't share it,
+a note with an Open button; a page at the host's own address and an app are framed. On a headless host Add pane offers Claude and Terminal only. On a tab you left on the Mac there is
 no +: Take over first, which detaches the Mac. Beside + a **×** closes the pane you are looking at (after you confirm), in a tab of more than one pane; to close the only pane, End the tab. The host decides whether the pane was the tab's last, as when you close it on the Mac.
 
 **Done**, in the same menu, finishes the whole tab from the phone: it asks first, and then the host closes every pane of the tab (terminals and pages included, the Claude sessions
