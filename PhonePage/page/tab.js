@@ -10,7 +10,7 @@ import { element, notListed, postJSON } from "/dom.js";
 import { closeAdd, openAdd } from "/add.js";
 import { confirmClose, confirmDone, confirmEnd, holdsForRestart, markVoice, offerRestart, openSession, releaseSession, tell } from "/session.js";
 import {
-  choosePane, closeQuestion, doneQuestion, framedAddress, hasSession, isLocalAddress, isOpenable, isVoiceSession, kindWord, offersAdd, offersClose, offersDone, offersRestart, offersTake, paneLabel, paneNote, readyToShow, samePanes, showsSwitcher, tabHash, tabTitle,
+  choosePane, closeQuestion, doneQuestion, framedAddress, framing, hasSession, isLocalAddress, isOpenable, isShared, isVoiceSession, kindWord, offersAdd, offersClose, offersDone, offersRestart, offersTake, paneLabel, paneNote, readyToShow, samePanes, showsSwitcher, tabHash, tabTitle,
 } from "/tabrules.js";
 
 const $ = (id) => document.getElementById(id);
@@ -193,10 +193,16 @@ function showFrame(t, pane) {
   setEnd(!t.data.mine);
   header(t, kindWord(pane.kind));
   const address = framedAddress(pane);
+  const shared = isShared(pane);
   $("frame").hidden = false;
+  // A shared page brings its own bar, with the host page's address in it; "Use my own copy" opens a tab that is the phone's, not the frame's.
+  $("frame-bar").hidden = shared;
   $("frame-address").textContent = address;
   $("frame-open").href = address;
-  $("frame-view").src = address;
+  const view = $("frame-view");
+  view.setAttribute("sandbox", `allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads${shared ? " allow-popups-to-escape-sandbox" : ""}`);
+  view.setAttribute("allow", shared ? "clipboard-read; clipboard-write" : "");
+  view.src = address;
 }
 
 function showNote(t, pane) {
@@ -273,7 +279,7 @@ async function load(t) {
   if (!fresh && t.open && Date.now() >= t.openUntil) dropAdded(t);
   // The pane stays unless it is gone, or it began or stopped running.
   // A page or an app is shown again when the host begins or stops proxying it; a new address of the same pane is the viewer's own browsing.
-  const framingChanged = shown && Boolean(framedAddress(shown)) !== Boolean(framedAddress(now ?? shown));
+  const framingChanged = shown && framing(shown) !== framing(now ?? shown);
   // A Restart takes the pane down and brings it back, and session.js attaches again: a listing asked before it settled may show the pane down, and
   // that must not tear the terminal down (nor take Restart away).
   const restarting = holdsForRestart(asked);

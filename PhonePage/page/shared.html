@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>Shared page</title>
+  <link rel="stylesheet" href="/shared.css">
+</head>
+<body>
+  <header id="bar" hidden>
+    <form id="go">
+      <button type="button" id="back" aria-label="Back">&#8249;</button>
+      <button type="button" id="forward" aria-label="Forward">&#8250;</button>
+      <button type="button" id="reload" aria-label="Reload">&#8635;</button>
+      <input id="address" type="text" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Address">
+    </form>
+    <div class="tools">
+      <button type="button" id="keyboard">Keyboard</button>
+      <button type="button" id="copy">Copy</button>
+      <button type="button" id="paste">Paste</button>
+      <a id="own" target="_blank" rel="noopener noreferrer">Use my own copy</a>
+    </div>
+  </header>
+  <main id="stage">
+    <canvas id="screen"></canvas>
+    <p id="status" class="cover" role="status">Connecting…</p>
+    <p id="toast" role="status" hidden></p>
+    <div id="dialog" class="cover sheet" hidden>
+      <form id="dialog-form">
+        <p id="dialog-title"></p>
+        <p id="dialog-message"></p>
+        <input id="dialog-value" type="text" aria-label="Answer">
+        <div class="buttons"><button type="button" id="dialog-cancel">Cancel</button><button type="submit">OK</button></div>
+      </form>
+    </div>
+    <div id="select" class="cover sheet" hidden>
+      <div>
+        <div id="options"></div>
+        <div class="buttons"><button type="button" id="select-cancel">Cancel</button></div>
+      </div>
+    </div>
+    <div id="chooser" class="cover sheet" hidden>
+      <div>
+        <p id="chooser-text">The page asks for a file.</p>
+        <input id="files" type="file">
+        <div class="buttons"><button type="button" id="chooser-cancel">Cancel</button></div>
+      </div>
+    </div>
+  </main>
+  <textarea id="keys" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" aria-label="Type into the page"></textarea>
+  <script type="module" src="/shared.js"></script>
+</body>
+</html>

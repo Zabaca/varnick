@@ -280,16 +280,20 @@ public struct PeerPane: Codable, Equatable, Sendable {
     /// path, or why there is none. The relay fills them in from the page server's status (`PeerProxyStatus`).
     public var proxy: String?
     public var proxyNote: String?
+    /// Web at an outside address: where another machine sees and drives the host's own page (ADR 0064), or why it can't. A host that sends neither runs an
+    /// earlier build. Filled in by the relay as `proxy` is.
+    public var share: String?
+    public var shareNote: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, kindWord = "kind", title, folder, running, clients, control, controlName, agent, conversation, turnWord = "turn", turnAge,
-             failureWord = "failure", esc, message, titleIsPrompt, note, url, app, port, file, proxy, proxyNote
+             failureWord = "failure", esc, message, titleIsPrompt, note, url, app, port, file, proxy, proxyNote, share, shareNote
     }
 
     public init(id: String, kind: PeerPaneKind, title: String, folder: String, running: Bool? = nil, clients: Int? = nil, control: String? = nil,
                 controlName: String? = nil, agent: String? = nil, conversation: String? = nil, turn: Turn? = nil, turnAge: Int? = nil,
                 failure: TurnFailure? = nil, esc: Bool? = nil, message: PeerMessage? = nil, titleIsPrompt: Bool? = nil, note: String? = nil, url: String? = nil, app: String? = nil,
-                port: Int? = nil, file: String? = nil, proxy: String? = nil, proxyNote: String? = nil) {
+                port: Int? = nil, file: String? = nil, proxy: String? = nil, proxyNote: String? = nil, share: String? = nil, shareNote: String? = nil) {
         self.id = id
         self.kindWord = kind.rawValue
         self.title = title
@@ -313,6 +317,8 @@ public struct PeerPane: Codable, Equatable, Sendable {
         self.file = file
         self.proxy = proxy
         self.proxyNote = proxyNote
+        self.share = share
+        self.shareNote = shareNote
     }
 
     /// Takes in a host's reading of the pane's turn.

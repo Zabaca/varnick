@@ -282,6 +282,9 @@ if let i = CommandLine.arguments.firstIndex(of: "--search-eval") {
     }
 }
 
+// The descriptors the engine's private DevTools pipe uses (ADR 0064), taken before this launch opens anything.
+EnginePipe.shared.reserve()
+
 // The app's start, in this order (where-it-breaks, One Varnick per account): the log, the move offer, the bundle id check, the lock.
 // Every mode above has exited. In Varnick.app, standard output and error go to the log first, so every line below lands there; only
 // here, since the relay, the MCP server and the command-line modes above write their reply to standard output. The log lives in

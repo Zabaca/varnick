@@ -34,6 +34,9 @@ extension LauncherModel {
         record.proxy = proxy.address
         record.proxyNote = proxy.note
         if let address = proxy.address { record.url = address }
+        let share = trustedShare(of: pane, on: peer)
+        record.share = share.address
+        record.shareNote = share.note
         let session = makeSession(record, resuming: false, query: "")
         session.opensOnCard = kind.runsInZmx
         session.opensUnavailable = kind.runsInZmx && pane.running != true
@@ -51,6 +54,18 @@ extension LauncherModel {
         // Until the tailnet has been read once the address can't be told from another's.
         return (nil, TailnetNodes.shared.nodes.isEmpty ? "Checking the address \(PeerManager.shared.name(of: host)) listed…"
                 : "The address \(PeerManager.shared.name(of: host)) listed isn't one of its own.")
+    }
+
+    /// Where a listing says a web pane at an outside address is shared (ADR 0064), if it names that pane on the host itself (`PeerProxyAddress.acceptsShare`);
+    /// else why it can't be shown. Both nil for every other pane, and for a headless host's, which has no page to share: this Mac loads those itself.
+    private func trustedShare(of pane: PeerPane, on host: String) -> (address: String?, note: String?) {
+        guard pane.kind == .web, !PeerPane.isLocalAddress(pane.url ?? ""), let peer = PeerManager.shared.peers.first(where: { $0.id == host }),
+              peer.info?.headless != true else { return (nil, nil) }
+        let name = PeerManager.shared.name(of: host)
+        guard let address = pane.share else { return (nil, pane.shareNote.map { "\(name): \($0)" } ?? "\(name) runs an older Varnick, which can't share its pages.") }
+        TailnetNodes.shared.refreshIfStale()
+        if PeerProxyAddress.acceptsShare(address, pane: pane.id, forPeer: peer.address, in: TailnetNodes.shared.nodes) { return (address, nil) }
+        return (nil, TailnetNodes.shared.nodes.isEmpty ? "Checking the address \(name) listed…" : "The address \(name) listed isn't one of its own.")
     }
 
     /// A listing's layout with the panes this build can show: one it can't is left out, and one the layout has no place for goes beside the last.
@@ -202,6 +217,9 @@ extension LauncherModel {
             if pane.kind == .terminal, session.updateHostFolder(pane.folder) { changed = true }
             if pane.kind?.runsInZmx == true, pane.running == true { session.hostSaysRunning() }
             if pane.kind == .web || pane.kind == .app {
+                // The share first: the proxy's address or reason counts only for a pane that isn't shared.
+                let share = trustedShare(of: pane, on: peer.id)
+                if session.applyHostShare(share.address, note: share.note, at: pane.url) { changed = true }
                 let proxy = trustedProxy(of: pane, on: peer.id)
                 if session.applyHostProxy(proxy.address, note: proxy.note) { changed = true }
             }
@@ -423,6 +441,10 @@ struct RemotePaneCard: View {
                         .font(.system(size: 11.5, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
+                }
+                if session.record.shareNote != nil, session.record.ownCopy != true, session.record.host != nil, session.record.url?.isEmpty == false,
+                   !session.isApp, !PeerPane.isLocalAddress(session.record.url ?? "") {
+                    Button("Use my own copy") { session.useOwnCopyWithoutShare() }
                 }
             }
             .padding(16)

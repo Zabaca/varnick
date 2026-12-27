@@ -219,6 +219,10 @@ _Avoid_: Idle, online, active (a session is active)
 The reverse proxy in a **Host**'s **Phone page** server that lets another Mac or a **Device** load the host's web and app panes, which run at the host's localhost. It listens on the host's tailnet addresses, one TLS listener for each port an open tab's web or app pane uses, only while that pane's server answers, and only for the user's listed devices and paired Macs. The host's `tabs` listing gives each such pane its proxied address, or says why it has none.
 _Avoid_: Tunnel, forward (a forward is one request through it)
 
+**Shared page**:
+A **Host**'s own page in a web pane at an outside address, as another Mac or a **Device** sees it: pictures of the page as it changes, with clicks, scrolling, typing, the address bar, dropdowns, dialogs, file choosers, copy and paste passed back to it. It is the one page, signed in as it is on the host and drivable by a session at the same time, not a second load. It is shown only to the user's listed devices and paired Macs, needs the host's Phone page, and costs nothing while nobody is looking. **Use my own copy** swaps it, on that viewer alone, for the page loaded there. A localhost page and a custom app are not shared pages: the **Port proxy** carries those. [ADR 0064](docs/adr/0064-another-machines-web-pane-at-an-outside-address-shows-the-hosts-own-page-as-pictures.md)
+_Avoid_: Screen sharing, mirror, remote browser, stream
+
 **Host**:
 The machine where a session's Claude process runs, kept alive by its zmx: a Mac, or a **Headless host**. A session's host never changes, and a **Tab**'s is the machine its panes run on. The host keeps the tab's layout, its panes and its done mark, and lists its open tabs whole to the other machines and devices.
 _Avoid_: Server, remote

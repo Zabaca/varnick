@@ -114,13 +114,15 @@ enum ChromiumEngine {
                 // A page takes the system's light or dark.
                 "appearance": ["follow": true],
             ] as [String: Any]), encoding: .utf8)!
-            let arguments = [CommandLine.arguments.first ?? "Varnick"] + ScreenReader.pageAccessibilitySwitches
+            let arguments = [CommandLine.arguments.first ?? "Varnick"] + ScreenReader.pageAccessibilitySwitches + EnginePipe.shared.engineSwitches
             var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
             var error: UnsafeMutablePointer<CChar>?
             let status = argv.withUnsafeMutableBufferPointer { kit.initWithSettings(Int32(arguments.count), $0.baseAddress, settings, &error) }
             guard status == 0 else { throw ChromiumFailure("the engine didn't start: " + kit.take(error, or: "code \(status)")) }
             state = .running(kit)
-            NSLog("Varnick: Chromium \(String(cString: kit.engineVersion())) started, no CDP until a session reads a Chromium pane" + (arguments.count > 1 ? ", page accessibility asked for" : ""))
+            EnginePipe.shared.startReading()
+            NSLog("Varnick: Chromium \(String(cString: kit.engineVersion())) started, no CDP is served until a session reads a Chromium pane"
+                + (ScreenReader.pageAccessibilitySwitches.isEmpty ? "" : ", page accessibility asked for"))
             ChromiumPump.shared.wake(afterMilliseconds: 0)
             ChromiumSessionLogins.begin(kit)
             // Must stay the last statement of the `do`: it sets the page hold, and `abandon()` below releases nothing, so a line that throws after it would
@@ -628,6 +630,7 @@ final class ChromiumPage: NSView {
     /// acted on only when it changes to an http or https one. `zebkit_automation_on_event`'s "Frame.navigated" may replace this: untried (ADR 0048).
     private func checkAddress() {
         guard !closed, !VarnickApplication.isPumping, let kit, let view else { return }
+        if isShared || parked != nil { settleHolder() }
         forgetEndedLoad()
         guard let raw = kit.getURL(view) else { return }
         defer { kit.free(raw) }
@@ -641,6 +644,93 @@ final class ChromiumPage: NSView {
         onURL(text)
     }
     private var kit: Zebkit?
+
+    // MARK: Shared with another machine (ADR 0064)
+
+    /// Another machine is watching this page (`SharedPage`). The engine draws a page only in a window that would be seen, so while this pane isn't on
+    /// screen the engine's view is put in a window of the pane's own that is never ordered front, which Chromium counts as shown; it comes back when the
+    /// pane does. A page not made yet is made there.
+    var isShared = false {
+        didSet {
+            guard isShared != oldValue else { return }
+            settleHolder()
+            if isShared { makePage() }
+        }
+    }
+    /// The never-shown window, while the engine's view is in it.
+    private var parked: NSWindow?
+    /// The size a page made or parked off screen gets when the pane has none of its own.
+    private static let unshownSize = NSSize(width: 1200, height: 800)
+
+    /// Whether the user can see this pane now: a window ordered out, covered or on a sleeping display shows nothing.
+    var isSeen: Bool { window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false }
+
+    /// A window that is never ordered front, holding one view of its own.
+    private func makeParking() -> NSWindow {
+        let size = bounds.width >= 1 && bounds.height >= 1 ? bounds.size : Self.unshownSize
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSView(frame: NSRect(origin: .zero, size: size))
+        return window
+    }
+
+    /// Where the engine's view belongs now.
+    private var wantsParking: Bool { isShared && !isSeen }
+
+    /// Moves the engine's view between this view and the parking window as `wantsParking` says. Also asked once a second while shared, since covering
+    /// a window and a sleeping display tell nothing of this view.
+    func settleHolder() {
+        guard let kit, let view, !closed, wantsParking != (parked != nil) else { return }
+        // Attaching runs inside the engine, which an engine callback under way must not be asked to do.
+        guard !VarnickApplication.isPumping else { return ChromiumPump.shared.afterPump { [weak self] in self?.settleHolder() } }
+        let parking = wantsParking ? makeParking() : nil
+        let holder: NSView = parking?.contentView ?? self
+        let size = holder.bounds.size
+        guard size.width >= 1, size.height >= 1 else { return }
+        var error: UnsafeMutablePointer<CChar>?
+        let move = {
+            kit.attachNative(view, UInt(bitPattern: Unmanaged.passUnretained(holder).toOpaque()), 0, 0, Int32(size.width), Int32(size.height), &error)
+        }
+        // The keyboard stays where it is, whatever attaching does with it (`TabWindow.stayingOpen`).
+        guard (window as? TabWindow).map({ $0.stayingOpen(move) }) ?? move() else {
+            return NSLog("Varnick: Chromium couldn't move a shared page's view: " + kit.take(error, or: "no reason given"))
+        }
+        parked = parking
+        ChromiumPump.shared.wake(afterMilliseconds: 0)
+    }
+
+    /// Back, forward and reload as another machine asked for them: what the pane's own menu does (`menuChose`).
+    func travel(back: Bool) {
+        ChromiumPump.shared.afterPump { [weak self] in
+            guard let self, let kit = self.kit, let view = self.view else { return }
+            self.travelling = true
+            back ? kit.goBack(view) : kit.goForward(view)
+            ChromiumPump.shared.wake(afterMilliseconds: 0)
+        }
+    }
+
+    /// Select all, undo or redo while the page has the keyboard, for a pane that takes them itself (a shared page's); true when taken.
+    var onEditKey: (String) -> Bool = { _ in false }
+    private static var asked: [Int: @MainActor (String?) -> Void] = [:]
+    private static var lastAsked = 0
+
+    /// Runs `script` in the page and gives its value as JSON, nil for none. It counts as the user's click, so it is for a page of Varnick's own.
+    func ask(_ script: String, _ done: @escaping @MainActor (String?) -> Void) {
+        Self.lastAsked += 1
+        let number = Self.lastAsked
+        ChromiumPump.shared.afterPump { [weak self] in
+            guard let self, let kit = self.kit, let view = self.view, !self.closed else { return }
+            Self.asked[number] = done
+            script.withCString { source in
+                kit.evaluate(view, source, { _, json, _, data in
+                    let number = Int(bitPattern: data), value = json.map { String(cString: $0) }
+                    MainActor.assumeIsolated { ChromiumPage.asked.removeValue(forKey: number)?(value) }
+                }, UnsafeMutableRawPointer(bitPattern: number))
+            }
+            ChromiumPump.shared.wake(afterMilliseconds: 0)
+        }
+    }
+
     /// The page to load once the view is made, or the last one asked for.
     private var wanted: String?
     /// The address the page is to be on its way to, while a load of it waits on the question or the engine is at it (`forgetEndedLoad`), and the
@@ -1190,7 +1280,13 @@ final class ChromiumPage: NSView {
         var view: NSView? = responder
         while let above = view, !(above is ChromiumPage) { view = above.superview }
         // The pane itself has the keyboard while its card is up: nothing goes to the page under it.
-        guard view is ChromiumPage, responder !== view else { return false }
+        guard let page = view as? ChromiumPage, responder !== page else { return false }
+        if event.type == .keyDown, let key = event.charactersIgnoringModifiers?.lowercased(), !event.modifierFlags.contains(.control),
+           !event.modifierFlags.contains(.option) {
+            let shift = event.modifierFlags.contains(.shift)
+            let name: String? = key == "a" && !shift ? "selectAll" : key == "z" ? (shift ? "redo" : "undo") : nil
+            if let name, page.onEditKey(name) { return true }
+        }
         return NSApp.mainMenu?.performKeyEquivalent(with: event) ?? false
     }
 
@@ -1227,6 +1323,7 @@ final class ChromiumPage: NSView {
         travelling = false
         guard let kit, let view else { return }
         holdView(nil)
+        parked = nil
         for (id, file) in saving {
             _ = id.withCString { kit.cancelDownload(view, $0) }
             // Its own pane is going; an opener's pane that shows it too is told.
@@ -1257,6 +1354,7 @@ final class ChromiumPage: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if isShared { settleHolder() }
         // The window is what hears of every way the keyboard can come here: a click is the engine view's own, which Varnick doesn't see taken.
         keysWatch = window?.observe(\.firstResponder) { [weak self] window, _ in
             MainActor.assumeIsolated {
@@ -1266,7 +1364,7 @@ final class ChromiumPage: NSView {
         }
         makePage()
         // A page shown again (its tab was left and is back) is told its bounds once more, which makes it draw (unverified: the engine's view outlives its superview).
-        if window != nil, let kit, let view, bounds.width >= 1, bounds.height >= 1 { kit.setBounds(view, 0, 0, Int32(bounds.width), Int32(bounds.height)) }
+        if window != nil, parked == nil, let kit, let view, bounds.width >= 1, bounds.height >= 1 { kit.setBounds(view, 0, 0, Int32(bounds.width), Int32(bounds.height)) }
     }
 
     /// Made on the next turn of the main queue, never inside the layout pass or the view move that asked: the engine's first pump may call back
@@ -1307,11 +1405,12 @@ final class ChromiumPage: NSView {
         dialogView?.frame = bounds
         resendQuestion?.frame = bounds
         guard let kit, let view, newSize.width >= 1, newSize.height >= 1 else { return makePage() }
-        kit.setBounds(view, 0, 0, Int32(newSize.width), Int32(newSize.height))
+        // A parked view is in another window, whose size it keeps until it comes back.
+        if parked == nil { kit.setBounds(view, 0, 0, Int32(newSize.width), Int32(newSize.height)) }
     }
 
     private func makePageNow() {
-        guard view == nil, !closed, window != nil, bounds.width >= 1, bounds.height >= 1, let url = wanted, !url.isEmpty else { return }
+        guard view == nil, !closed, isShared || (window != nil && bounds.width >= 1 && bounds.height >= 1), let url = wanted, !url.isEmpty else { return }
         // The engine is asked for once while it starts: every layout pass lands here.
         guard !waitingForEngine else { return }
         switch ChromiumEngine.engine(whenSettled: { [weak self] in
@@ -1344,19 +1443,22 @@ final class ChromiumPage: NSView {
         }
     }
 
-    /// A new page at `url`, in this view at its size, or nil with the reason shown.
+    /// A new page at `url`, in this view at its size or in its parking window (`wantsParking`), or nil with the reason shown.
     private func attachedView(_ kit: Zebkit, _ url: String) -> Zebkit.View? {
-        let width = Int32(bounds.width), height = Int32(bounds.height)
+        let parking = wantsParking || bounds.width < 1 || bounds.height < 1 ? makeParking() : nil
+        let holder: NSView = parking?.contentView ?? self
+        let width = Int32(holder.bounds.width), height = Int32(holder.bounds.height)
         guard let view = kit.viewNew(url, width, height) else {
             show("Chromium couldn't open a page.")
             return nil
         }
         var error: UnsafeMutablePointer<CChar>?
-        guard kit.attachNative(view, UInt(bitPattern: Unmanaged.passUnretained(self).toOpaque()), 0, 0, width, height, &error) else {
+        guard kit.attachNative(view, UInt(bitPattern: Unmanaged.passUnretained(holder).toOpaque()), 0, 0, width, height, &error) else {
             show("Chromium couldn't be put in the pane: " + kit.take(error, or: "no reason given"))
             kit.close(view)
             return nil
         }
+        parked = parking
         return view
     }
 
@@ -1452,6 +1554,7 @@ final class ChromiumPage: NSView {
             guard let data else { return }
             ChromiumPage.now(data) { page in
                 page.holdView(nil)
+                page.parked = nil
                 ChromiumPage.watchForWrites(page.saving, origin: page.wanted, told: page.onDownload)
                 page.saving = [:]
                 page.progressTold = [:]
@@ -1540,7 +1643,7 @@ final class ChromiumPage: NSView {
         if hadKeys { dialog.takeKeys() }
     }
 
-    private func answerDialog(_ id: UInt64, _ accept: Bool, _ text: String) {
+    func answerDialog(_ id: UInt64, _ accept: Bool, _ text: String) {
         guard let kit, let view else { return }
         _ = text.withCString { kit.dialogRespond(view, id, accept, $0) }
         dialogs.removeAll { $0.id == id }

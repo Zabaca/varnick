@@ -660,6 +660,22 @@ Peers pair over SSH, with your own keys (ADR 0007). The boundary is:
   take over and type in a terminal, and mark any tab of the host Done, which closes every pane of it (terminals and dev servers
   included), whoever controls it or started it. Not the search sync, upgrades or restarts. List only devices you control.
 
+### Shared pages
+
+A web page at an outside address, in a tab of yours, can be seen and used from your paired Macs and listed devices as it
+is on the host (ADR 0064). It needs the host's Phone page on.
+
+- **Whoever can view it acts as you on that site,** signed in as the host is: they see the page, click, type, open
+  addresses, upload files to it and copy text from it. Only your listed devices and paired Macs can, checked by Tailscale
+  as the port proxy checks them, and access ends at once when you remove a device or unpair a Mac. Every web pane of an
+  open tab at an outside address is offered this way; there is no switch for one pane.
+- **The pictures and your typing go between your own machines over your tailnet.** Varnick logs neither, only that a view
+  opened and closed. Copying sends the selection to the viewer that asked, and nothing from a password field. Files sent
+  for a page to upload are kept on the host until Varnick next starts.
+- **Varnick holds a private DevTools line to its browser engine** to do this: a pipe inside its own process, which no
+  other program can connect to. It does not turn on the password-less CDP endpoint that sessions use.
+- In **loopback mode** (below), any program on the Mac can pose as a listed device, and so use these pages too.
+
 **Known weakness: loopback mode.** The server listens either on a Unix socket in a folder only your account can
 enter (socket mode), or on `127.0.0.1:18444` (loopback mode). In loopback mode any process on the Mac, other
 accounts' included, can send the headers the server trusts, pose as a listed device, and so start and drive

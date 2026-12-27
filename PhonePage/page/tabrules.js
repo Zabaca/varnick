@@ -73,8 +73,14 @@ export function samePanes(a, b) {
   return a.length === b.length && a.every((pane, index) => pane.id === b[index].id && paneLabel(pane) === paneLabel(b[index]) && isOpenable(pane) === isOpenable(b[index]));
 }
 
-/** The address the tab view frames a web or app pane at, through the host's port proxy, or null when the pane has none. */
-export const framedAddress = (pane) => ((pane.kind === "web" || pane.kind === "app") && pane.proxy ? pane.proxy : null);
+/** Whether a pane is shown as the host's own page: a web pane at an outside address the host shares. */
+export const isShared = (pane) => pane.kind === "web" && !pane.proxy && Boolean(pane.share);
+
+/** The address the tab view frames a web or app pane at (through the host's port proxy, or the shared page with its bar), or null when the pane has none. */
+export const framedAddress = (pane) => (isShared(pane) ? `${pane.share}?bar=1` : (pane.kind === "web" || pane.kind === "app") && pane.proxy ? pane.proxy : null);
+
+/** How a pane is framed: a pane that changes how is framed again. */
+export const framing = (pane) => (framedAddress(pane) === null ? "" : isShared(pane) ? "shared" : "proxy");
 
 /**
  * Whether an address can't be loaded from another machine: none yet, one that doesn't parse, a scheme other than http and https (`about:`,

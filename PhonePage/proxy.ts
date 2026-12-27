@@ -149,10 +149,12 @@ export interface ProxyStatus {
   ports: number[];
   /** Each web or app pane's proxied address, or why it has none. */
   panes: Record<string, { url: string } | { note: string }>;
+  /** Where a pane's page is shared from (sharing.ts), a pane's id to be added to it; absent on a host with no pages to share. */
+  share?: string;
 }
 
 export function buildStatus(input: {
-  now: number; dnsName: string; certificate: string | null; command: string | null; aims: PaneAim[]; plan: PortPlan; held: ReadonlySet<number>;
+  now: number; dnsName: string; certificate: string | null; command: string | null; aims: PaneAim[]; plan: PortPlan; held: ReadonlySet<number>; share?: string;
 }): ProxyStatus {
   const panes: ProxyStatus["panes"] = {};
   for (const aim of input.aims) {
@@ -160,7 +162,7 @@ export function buildStatus(input: {
     else if (input.held.has(aim.port) && !input.plan.close.includes(aim.port)) panes[aim.pane] = { url: proxiedAddress(input.dnsName, aim.port, aim.path) };
     else panes[aim.pane] = { note: input.plan.notes.get(aim.port) ?? notes.down };
   }
-  return { at: Math.floor(input.now / 1000), name: input.dnsName, note: input.certificate, command: input.command, ports: [...input.held].sort((a, b) => a - b), panes };
+  return { at: Math.floor(input.now / 1000), name: input.dnsName, note: input.certificate, command: input.command, ports: [...input.held].sort((a, b) => a - b), panes, ...(input.share ? { share: input.share } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -224,7 +224,7 @@ public enum PeerRelay {
             // The host holding every running pane is a name; a mix of holders is nobody's.
             let held = tab.control != nil || tab.runningPanes.allSatisfy { $0.control == nil }
             tab.controlName = tab.runningPanes.isEmpty || !held ? nil : names.name(of: tab.control)
-            tab = tab.settingProxy(from: proxy)
+            tab = tab.settingViewAddresses(from: proxy)
             return device.map { tab.hiding(from: $0, keepingControllers: keepingControllers) } ?? tab
         }
         return reply

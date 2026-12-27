@@ -392,6 +392,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         if isApp {
             return ("\(record.app ?? label) runs on \(host)", "Its server is on \(host), where only \(host) can reach it." + reason, record.url)
         }
+        if record.ownCopy != true, let note = record.shareNote, !PeerPane.isLocalAddress(record.url ?? "") {
+            return ("\(host)'s page can't be shown here", note, record.url)
+        }
         return ("This page runs on \(host)", "It is at an address only \(host) can reach." + reason, record.url)
     }
 
@@ -400,6 +403,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     @discardableResult
     func applyHostProxy(_ address: String?, note: String?) -> Bool {
         guard record.host != nil, record.isWeb, record.proxy != address || record.proxyNote != note else { return false }
+        // A pane shown as its host's page has no local address to be proxied; the listing that says otherwise gives no share address either.
+        if record.share != nil, address == nil { return false }
         objectWillChange.send()
         record.proxy = address
         record.proxyNote = note
@@ -415,6 +420,130 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         }
         return true
     }
+    // MARK: A shared page (ADR 0064)
+
+    /// This pane shows its host's own page: the viewer page the host serves, which draws it and passes on what is done in it.
+    var showsShared: Bool { record.host != nil && record.isWeb && record.share != nil && record.ownCopy != true }
+    /// The host shares this pane's page, whichever of the two is shown.
+    var canShare: Bool { record.host != nil && (record.share != nil || record.ownCopy == true) }
+    /// What the viewer page says of the host's page, for the address bar; nil until it has.
+    @Published private(set) var sharedHistory: (back: Bool, forward: Bool)?
+    private var sharedPoll: Timer?
+
+    /// The host's listing of a web pane at an outside address: where its page is shared, or why it isn't, and the address its page is at
+    /// (`page`), which the pane takes as the share comes or goes. True when the record changed.
+    @discardableResult
+    func applyHostShare(_ address: String?, note: String?, at page: String?) -> Bool {
+        guard record.host != nil, record.isWeb, record.share != address || record.shareNote != note else { return false }
+        objectWillChange.send()
+        let was = (showsShared, staysOnHost, record.share)
+        record.share = address
+        record.shareNote = note
+        if record.ownCopy != true, was.2 != address, let page, !page.isEmpty { record.url = page }
+        // The page is shared now: what the proxy said of an earlier local address is over.
+        if address != nil {
+            record.proxy = nil
+            record.proxyNote = nil
+        }
+        // What is shown changes with it: the host's page, this Mac's own, or the card. A card that stays needs no page.
+        if record.ownCopy != true, was.0 != showsShared || was.2 != record.share || (chromiumPage != nil) == record.staysOnHost { replacePage() }
+        return true
+    }
+
+    /// "Use my own copy" and back, on this Mac alone. The copy starts where the shared page is now.
+    func useOwnCopy(_ own: Bool) {
+        guard canShare else { return }
+        objectWillChange.send()
+        record.ownCopy = own ? true : nil
+        replacePage()
+        onLabelChange()
+    }
+
+    /// "Use my own copy" from the card, where the host can't share the page at all.
+    func useOwnCopyWithoutShare() {
+        objectWillChange.send()
+        record.ownCopy = true
+        replacePage()
+    }
+
+    /// Closes the page there is and makes the one the record now asks for, if any.
+    private func replacePage() {
+        retry?.cancel()
+        loadFailed = false
+        loadWatch.reset()
+        sharedPoll?.invalidate()
+        sharedPoll = nil
+        sharedHistory = nil
+        chromiumPage?.close()
+        chromiumPage?.removeFromSuperview()
+        chromiumPage = nil
+        guard !record.staysOnHost, !finished else { return }
+        makeChromiumPage()
+        // The pane's view holds the new page at once: SwiftUI need not update it for a change inside the session.
+        container?.adopt()
+        if started { openPage() }
+    }
+
+    /// Loads the pane's page: the host's shared one, or the address itself.
+    private func openPage() {
+        if showsShared, let share = record.share {
+            _ = loadWatch.handle(.requested, target: share)
+            chromiumPage?.load(share)
+            watchShared()
+        } else if let url = record.url, !url.isEmpty {
+            load(url)
+        } else {
+            editingAddress = true
+        }
+    }
+
+    private func watchShared() {
+        sharedPoll?.invalidate()
+        sharedPoll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.askShared() }
+        }
+    }
+
+    /// Reads what the viewer page holds of the host's: the address, the history and whether the page is shared no more. The zoom goes the other way, as the
+    /// viewer page's size: the host's page is laid out that much smaller and drawn that much larger.
+    private func askShared() {
+        guard showsShared, let page = chromiumPage else { return }
+        page.ask("window.varnickShared ? (varnickShared.zoom(\(Double(pageZoom) / 100)), varnickShared.state()) : null") { [weak self, weak page] answer in
+            guard let self, page === self.chromiumPage, self.showsShared, let answer,
+                  let state = (try? JSONSerialization.jsonObject(with: Data(answer.utf8))) as? [String: Any] else { return }
+            self.takeShared(state)
+        }
+    }
+
+    private func takeShared(_ state: [String: Any]) {
+        let history = (state["back"] as? Bool == true, state["forward"] as? Bool == true)
+        if sharedHistory.map({ $0 != history }) ?? true { sharedHistory = history }
+        if let named = state["title"] as? String, !named.isEmpty, named != title {
+            title = named
+            onLabelChange()
+        }
+        guard let address = state["url"] as? String, !address.isEmpty, Self.httpURL(from: address) != nil else { return }
+        if record.url != address {
+            objectWillChange.send()
+            record.url = address
+            onLabelChange()
+        }
+        // The host's page went to a local address: the port proxy's from here, once the listing gives it.
+        if state["gone"] as? String == "local", PeerPane.isLocalAddress(address) {
+            objectWillChange.send()
+            record.share = nil
+            record.shareNote = nil
+            replacePage()
+        }
+    }
+
+    /// One of the bar's commands, run in the viewer page for the host's page.
+    func sharedCommand(_ name: String, _ argument: String = "") {
+        guard showsShared, let data = try? JSONSerialization.data(withJSONObject: [name, argument]) else { return }
+        let pair = String(decoding: data, as: UTF8.self)
+        chromiumPage?.ask("window.varnickShared && varnickShared.command(...\(pair))") { _ in }
+    }
+
     /// The card shows another machine in control of the pane's session.
     var isHeldElsewhere: Bool {
         if case .controlled = away { true } else { false }
@@ -492,6 +621,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         startedAt = Date()
         // A card says where the pane runs and starts nothing.
         if staysOnHost { return }
+        if isWeb, showsShared {
+            openPage()
+            return
+        }
         if isWeb {
             let runsApp = isApp && customApp != nil && record.host == nil
             // A restored pane reconnects to its server if the session is still there.
@@ -1905,7 +2038,13 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         let page = popup ?? ChromiumPage(frame: NSRect(x: 0, y: 0, width: 760, height: 520))
         // An app's server runs whether or not its page can be shown: its address is the way to it from another browser.
         if isApp, record.host == nil { page.unavailableHint = "This app's server is still running: its address is in the address bar (⌘L), and opens in another browser." }
-        page.setZoom(pageZoom)
+        page.setZoom(showsShared ? PageZoom.standard : pageZoom)
+        // Select all and undo are the Edit menu's, which the viewer page would not hear of: they go to the host's page as commands.
+        page.onEditKey = { [weak self] name in
+            guard let self, self.showsShared else { return false }
+            self.sharedCommand(name)
+            return true
+        }
         page.onKeys = { [weak self] in self?.pageHadKeysLast = true }
         page.onTitle = { [weak self] title in self?.webChanged(title: title) }
         page.onURL = { [weak self] text in self?.webChanged(url: URL(string: text)) }
@@ -1968,9 +2107,16 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
 
     private func webChanged(title new: String? = nil, url: URL? = nil) {
         let before = label
-        if let new { title = new }
+        // A shared page's title is the host page's, from the viewer page's state (`takeShared`), not the viewer page's own.
+        if let new, !showsShared { title = new }
+        // The viewer page's own address is never the pane's: that is the host page's, which the viewer page reports.
+        if let url, let share = record.share, url.absoluteString == share { return onLabelChange() }
         // Error pages are loaded with the failed URL as base, so this stays the real target.
-        if let url, url.scheme != "about" { record.url = url.absoluteString }
+        if let url, url.scheme != "about", record.url != url.absoluteString {
+            // Told by itself: a Back within the engine's cache tells no title, and the bar would keep the old address.
+            objectWillChange.send()
+            record.url = url.absoluteString
+        }
         if label != before || url != nil { onLabelChange() }
     }
 
@@ -1978,6 +2124,12 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     func load(_ input: String) {
         let text = input.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, let url = Self.url(from: text) else { return }
+        // Typed into the bar of the host's page, it goes there, as typed at the host; an address it wouldn't open leaves the bar as it was.
+        if showsShared {
+            if Self.httpURL(from: text) != nil { sharedCommand("navigate", text) }
+            editingAddress = false
+            return focus()
+        }
         retry?.cancel()
         // Another address: a card for the one before goes at once, and what is asked for next is judged afresh.
         loadFailed = false
@@ -2006,6 +2158,12 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
         if let viewer = fileViewer, viewer.remote != nil { return viewer.load() }
         if appExited, isWeb { return restartApp() }
         guard let chromiumPage else { return }
+        // The host's page is reloaded there; a viewer page that never loaded is asked for again below.
+        if showsShared, !loadFailed { return sharedCommand("reload") }
+        if showsShared, let share = record.share.flatMap(URL.init(string:)) {
+            retry?.cancel()
+            return tryAgain(at: share)
+        }
         // Under a card the page never loaded, so it is asked for again by address.
         if loadFailed, let url = record.url.flatMap(URL.init(string:)) {
             retry?.cancel()
@@ -2025,7 +2183,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// What a failed load of `target` says and when it is tried again (`LoadFailure`). A load refused for a page of another machine's tab
     /// means its server, or the host's Phone page server, stopped; the host's own reason wins.
     private func failureCard(for target: URL) -> LoadFailure.Card? {
-        LoadFailure.card(for: target.absoluteString, isHostProxy: isHostProxy(target), hostName: hostName, proxyNote: record.proxyNote)
+        if showsShared { return LoadFailure.card(forShared: hostName) }
+        return LoadFailure.card(for: target.absoluteString, isHostProxy: isHostProxy(target), hostName: hostName, proxyNote: record.proxyNote)
     }
 
     private func scheduleRetry(of target: URL, after seconds: TimeInterval?) {
@@ -2053,7 +2212,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// What the engine's events say of the page's load. A card only for a local address or a host's proxy, over Chromium's own error page; any other address
     /// keeps the engine's page, which says why.
     private func chromiumEvent(_ event: LoadFailure.Event) {
-        guard let page = chromiumPage, let address = record.url else { return }
+        guard let page = chromiumPage, let address = showsShared ? record.share : record.url else { return }
         switch loadWatch.handle(event, target: address) {
         case .none:
             break

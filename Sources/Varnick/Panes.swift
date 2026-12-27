@@ -973,9 +973,12 @@ struct HostCard: View {
 /// Web pane address bar: shows the page; ⌘L (or a new pane) edits it, ↩ loads, esc cancels.
 struct AddressBar: View {
     @ObservedObject var session: ClaudeSession
+    /// Under this width a shared page's words are symbols, and its arrows go, so the address keeps room.
+    private static let narrow: CGFloat = 380, narrowest: CGFloat = 240
+    @State private var width: CGFloat = narrow
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: width < Self.narrow ? 6 : 8) {
             Image(systemName: "globe").font(.system(size: 11)).foregroundStyle(Theme.sourceColor("web"))
             if session.editingAddress {
                 AddressFieldHost(session: session)
@@ -986,6 +989,28 @@ struct AddressBar: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { session.editAddress() }
+            }
+            // Another machine's page: whose it is, and the switch to this Mac's own copy and back (ADR 0064).
+            if session.showsShared, width >= Self.narrowest {
+                Button { session.sharedCommand("back") } label: { Image(systemName: "chevron.left") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).disabled(session.sharedHistory?.back != true).help("Back")
+                Button { session.sharedCommand("forward") } label: { Image(systemName: "chevron.right") }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).disabled(session.sharedHistory?.forward != true).help("Forward")
+            }
+            if session.canShare {
+                let title = session.showsShared ? "Use my own copy" : "Show \(session.hostName ?? "the host")'s page"
+                Button { session.useOwnCopy(session.showsShared) } label: {
+                    if width < Self.narrow {
+                        Image(systemName: session.showsShared ? "laptopcomputer" : "rectangle.on.rectangle").accessibilityLabel(title)
+                    } else {
+                        Text(title)
+                    }
+                }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1).fixedSize()
+                    .help(session.showsShared ? "Use my own copy: this is \(session.hostName ?? "the host")'s own page, and this loads one on this Mac" : "Show the page as it is on \(session.hostName ?? "the host") again")
             }
             // The page's zoom while it isn't 100%; a click puts it back.
             if let zoom = PageZoom.label(session.pageZoom) {
@@ -1004,6 +1029,7 @@ struct AddressBar: View {
         .padding(.horizontal, 8)
         .frame(height: 26)
         .background(Theme.tileFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // The bar is drawn on the pane's ground, dark in both appearances, so its text and fill are the dark appearance's: in light the
         // address was dark on a dark bar (seen 2026-12-02).
         .environment(\.colorScheme, .dark)

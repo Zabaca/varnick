@@ -35,7 +35,9 @@ extension LauncherModel {
     /// is, still linked to its page where it was, which a site's sign-in needs. A tab that can't take a pane, or one with no room, says so on the page's pane.
     func openPageWindow(_ page: ChromiumPage, from opener: ClaudeSession) {
         guard let tab = tabs.first(where: { $0.contains(opener) }) else { return page.close() }
-        if let reason = layoutLockReason(of: tab) {
+        // Another machine is driving the page that opened it (ADR 0064): the window, a sign-in's say, is its doing, so neither the lock nor the room holds it back.
+        let driven = tab.host == nil && SharedPages.shared.isDriven(opener.id)
+        if let reason = layoutLockReason(of: tab), !driven {
             opener.showRefusal("A page tried to open a window, which this tab can't show: \(reason)")
             return page.close()
         }
@@ -44,7 +46,7 @@ extension LauncherModel {
         let home = surface(of: tab)
         let panes = home.paneWidth
             - (tab.showsFiles ? FileTreeView.width + 1 : 0) - 2
-        if let leaf = tab.root.leaf(for: opener), (leaf.width(in: panes) - PaneView.divider) / 2 < PaneView.minPane.width {
+        if !driven, let leaf = tab.root.leaf(for: opener), (leaf.width(in: panes) - PaneView.divider) / 2 < PaneView.minPane.width {
             opener.showRefusal("A page tried to open another window, but there is no room beside it: close a pane first.")
             return page.close()
         }

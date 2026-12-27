@@ -50,6 +50,8 @@ export interface ProxyOptions {
   reserved: number[];
   /** The Phone page's own origin, whose tab view frames a proxied pane: added to a response that lets only its own origin frame it (`downstreamHeaders`). None in a check. */
   pageOrigin?: string;
+  /** Where the panes' shared pages are served (sharing.ts), written into the status file; none on a headless host, which has no pages. */
+  share?: string;
   /** The owner-only folder where the status file is written. */
   statusPath: string;
   /** A folder that is the user's alone, for the sockets of `openPipe`. */
@@ -592,7 +594,7 @@ export class PortProxy {
     const missing = this.missingCertificate();
     const status = buildStatus({
       now: Date.now(), dnsName: this.options.dnsName, certificate: missing?.note ?? null, command: missing?.command ?? null, aims: this.aims, plan,
-      held: new Set(this.listeners.keys()),
+      held: new Set(this.listeners.keys()), share: this.options.share,
     });
     const temp = `${this.options.statusPath}.${process.pid}.tmp`;
     try {

@@ -18,6 +18,12 @@ struct SessionRecord: Codable, Identifiable, Equatable {
     /// Web pane: the page it shows ("" = not chosen yet). nil for terminals.
     var url: String?
 
+    /// Web pane of another machine's tab: where its host shares the page (ADR 0064), or why it can't, from the host's listing; and whether this Mac shows its
+    /// own copy instead, which the user asked. Never sent to a peer. Optional so older saved records still load.
+    var share: String?
+    var shareNote: String?
+    var ownCopy: Bool?
+
     /// Web pane: how far the page is zoomed, in percent (`PageZoom`); nil is 100. Kept with the pane, not the site, so it comes back after a restart. Never sent to a peer
     /// (`MacPeerHost` lists a pane field by field). Optional so older saved records still load, and an older build ignores it.
     var zoom: Int?
@@ -180,6 +186,9 @@ struct SessionRecord: Codable, Identifiable, Equatable {
         if isLiveTranscript { return true }
         if proxy != nil { return false }
         if isApp { return true }
+        // A listed share says the host's page is at an outside address, whatever address this pane last had.
+        if ownCopy != true, share != nil { return false }
+        if ownCopy != true, shareNote != nil { return true }
         return isWeb && (proxyNote != nil || PeerPane.isLocalAddress(url ?? ""))
     }
 

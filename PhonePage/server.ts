@@ -23,6 +23,7 @@ import { uuidPattern } from "./json";
 import { decideOpen, endText, isSessionName, parseEndBody, parseTabBody } from "./terminal";
 import { certificateFiles, PortProxy, type CertificateResult, type ProxyWorld } from "./portproxy";
 import { certificateFailure, parseSelfAddresses, parseServePorts } from "./proxy";
+import { decideViewer, Shares, shareSocketPath, type SharedData } from "./sharing";
 import { appTitleTag, appTitleToken, iconFiles, isWorkerFetch, manifestFor, pageContentPolicy, workerSource } from "./webapp";
 import { presenceMarker, pushPaths, pushRoute, pushStatus, setupPush, takeKeyFile, type Push } from "./pushserver";
 import { Shared } from "./pushwatch";
@@ -96,13 +97,14 @@ function socketAnswers(path: string): Promise<boolean> {
   });
 }
 
-type SocketData = TerminalData | WatchData;
+type SocketData = TerminalData | WatchData | SharedData;
 
 /**
- * Bun.serve takes one set of websocket options for every socket, so both channels live under these, and each kind's own limits sit
+ * Bun.serve takes one set of websocket options for every socket, so the channels live under these, and each kind's own limits sit
  * below them: a terminal message is at most `inputLimitBytes`, a watch's first message at most 1 KB, and a watch's messages to the page
  * at most `longestMessage` plus what `sendHighWater` lets wait, which is under `backpressureLimit` (a socket whose unsent bytes pass
- * it is closed). Keep that true when changing any of them: `watch.test.ts` checks it against a real server.
+ * it is closed). Keep that true when changing any of them: `watch.test.ts` checks it against a real server. A shared page has at most two
+ * pictures unsent, each waiting for the viewer to draw the one before (sharing.ts, `SharedPage.deliver`).
  */
 export const socketOptions = {
   maxPayloadLength: inputLimitBytes,
@@ -112,8 +114,8 @@ export const socketOptions = {
 };
 
 /** Each socket's data says which channel it is; its handlers are that kind's. */
-export function socketHandlers(terminals: Terminals, watches: Watches): Bun.WebSocketHandler<SocketData> {
-  const kinds = { terminal: terminals.handlers(), watch: watches.handlers() };
+export function socketHandlers(terminals: Terminals, watches: Watches, shares: Shares): Bun.WebSocketHandler<SocketData> {
+  const kinds = { terminal: terminals.handlers(), watch: watches.handlers(), shared: shares.handlers() };
   // One handler is looked up by the socket's kind, so a third channel adds one entry above.
   const of = (ws: Bun.ServerWebSocket<SocketData>) => kinds[ws.data.kind] as Record<string, (...args: unknown[]) => void>;
   return {
@@ -207,14 +209,41 @@ async function main(): Promise<void> {
     return linksFetch;
   }
 
-  async function identify(request: Request): Promise<Caller> {
+  // The device file is read on every request, so adding a device needs no restart.
+  const listedDevices = (): Device[] => {
+    try { return readDevices(readFileSync(config.devices, "utf8")); } catch { return []; }
+  };
+  const callerNode = async (request: Request): Promise<WhoisNode | null> => {
     const address = callerAddress(request.headers.get("x-forwarded-for"), (text) => isIP(text) !== 0);
-    const node = address ? await whois(address) : null;
-    // The device file is read on every request, so adding a device needs no restart.
-    let file: string | null = null;
-    try { file = readFileSync(config.devices, "utf8"); } catch { file = null; }
-    return decideCaller(node, self!.userID, readDevices(file));
+    return address ? whois(address) : null;
+  };
+
+  async function identify(request: Request): Promise<Caller> {
+    return decideCaller(await callerNode(request), self!.userID, listedDevices());
   }
+
+  // The Macs this host lists, by tailnet name, for the port proxy and the shared pages: asked of the relay as the host itself. One ask is shared by
+  // every request that comes while it runs, and its answer is kept for a minute, a failure for ten seconds, like the other hosts' links.
+  // A fetch that fails keeps the last good set, and with none yet the answer is null: a paired Mac is asked to come back, not cut off.
+  let peersCache: { at: number; ttl: number; names: Set<string> | null } | null = null;
+  let peersFetch: Promise<Set<string> | null> | null = null;
+  const pairedMacs = (): Promise<Set<string> | null> => {
+    if (!ownID) return Promise.resolve(null);
+    if (peersCache && Date.now() - peersCache.at < peersCache.ttl) return Promise.resolve(peersCache.names);
+    peersFetch ??= (async () => {
+      try {
+        const [listed, statusNow] = await Promise.all([relay.ask("hosts", ownID, {}, undefined, "proxy-hosts"), capture([config.tailscale, "status", "--json"], 10_000)]);
+        const nodes = statusNow ? parseNodeNames(statusNow) : new Set<string>();
+        const ok = listed.ok && nodes.size > 0;
+        const names = ok ? new Set(hostNodes(listed.reply, self!.dnsName, nodes).map((node) => node.dns)) : (peersCache?.names ?? null);
+        peersCache = { at: Date.now(), ttl: ok ? linksLifetime : linksFailureLifetime, names };
+        return names;
+      } finally {
+        peersFetch = null;
+      }
+    })();
+    return peersFetch;
+  };
 
   const security = {
     "cache-control": "no-store",
@@ -281,11 +310,6 @@ async function main(): Promise<void> {
   if (config.proxy && ownID && hostTabs) {
     const { folder, status } = config.proxy;
     const certFiles = certificateFiles(folder);
-    // The Macs this host lists, by tailnet name: asked of the relay as the host itself. One ask is shared by every request that comes while it runs,
-    // and its answer is kept for a minute, a failure for ten seconds, like the other hosts' links.
-    // A fetch that fails keeps the last good set, and with none yet the answer is null: a paired Mac is asked to come back, not cut off.
-    let peersCache: { at: number; ttl: number; names: Set<string> | null } | null = null;
-    let peersFetch: Promise<Set<string> | null> | null = null;
     const world: ProxyWorld = {
       tabs: () => hostTabs.get(),
       tabsStamp,
@@ -309,28 +333,11 @@ async function main(): Promise<void> {
         }
       },
       whois,
-      devices: () => {
-        try { return readDevices(readFileSync(config.devices, "utf8")); } catch { return []; }
-      },
-      peers: () => {
-        if (peersCache && Date.now() - peersCache.at < peersCache.ttl) return Promise.resolve(peersCache.names);
-        peersFetch ??= (async () => {
-          try {
-            const [listed, statusNow] = await Promise.all([relay.ask("hosts", ownID, {}, undefined, "proxy-hosts"), capture([config.tailscale, "status", "--json"], 10_000)]);
-            const nodes = statusNow ? parseNodeNames(statusNow) : new Set<string>();
-            const ok = listed.ok && nodes.size > 0;
-            const names = ok ? new Set(hostNodes(listed.reply, self!.dnsName, nodes).map((node) => node.dns)) : (peersCache?.names ?? null);
-            peersCache = { at: Date.now(), ttl: ok ? linksLifetime : linksFailureLifetime, names };
-            return names;
-          } finally {
-            peersFetch = null;
-          }
-        })();
-        return peersFetch;
-      },
+      devices: listedDevices,
+      peers: pairedMacs,
       log,
     };
-    proxy = new PortProxy(world, { dnsName: self.dnsName, userID: self.userID, reserved: [config.port, ...(config.mode === "loopback" ? [config.loopbackPort] : [])], pageOrigin: wantOrigin, statusPath: status, folder });
+    proxy = new PortProxy(world, { dnsName: self.dnsName, userID: self.userID, reserved: [config.port, ...(config.mode === "loopback" ? [config.loopbackPort] : [])], pageOrigin: wantOrigin, statusPath: status, folder, share: host.headless ? undefined : `${wantOrigin}/shared/` });
   }
   // Push notifications, where the environment gives the folders and the host has a key (pushserver.ts).
   const push: Push | null = config.push && ownID && hostTabs
@@ -343,13 +350,52 @@ async function main(): Promise<void> {
   if (!push && config.push) presenceMarker(config.push.folder)(false);
   const terminals = new Terminals(config, relay, PROTOCOL_VERSION, homedir(), log, push?.openPanes);
   const watches = new Watches(config, PROTOCOL_VERSION, homedir(), log, push?.openPanes);
+  const shares = new Shares(shareSocketPath(config.devices), log);
   const json = (value: unknown, status = 200) => respond(JSON.stringify(value), status, "application/json; charset=utf-8");
+
+  // Shared pages (sharing.ts): the one part of the page a paired Mac may reach as a listed device does, so it is decided apart, before the device check.
+  // The viewer page may be framed by this page alone, and talks to nothing but its own channel.
+  const viewerSecurity = {
+    ...security,
+    "content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://${wantHost}; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`,
+  };
+  const viewerFiles: Record<string, { file: string; type: string }> = {
+    "/shared.js": { file: "page/shared.js", type: js },
+    "/shared.css": { file: "page/shared.css", type: "text/css; charset=utf-8" },
+  };
+  const isViewerPath = (path: string) => path === "/ws/shared" || Object.hasOwn(viewerFiles, path) || path.startsWith("/shared/");
+
+  async function handleShared(request: Request, path: string, name: { value: string }, server: Bun.Server<SocketData>): Promise<Response | null> {
+    const viewerNow = async () => decideViewer(await callerNode(request), self!.userID, listedDevices(), await pairedMacs());
+    const viewer = await viewerNow();
+    if (!viewer) {
+      name.value = "unlisted";
+      return plain(403, "This machine isn't listed here");
+    }
+    name.value = viewer.label;
+    if (path === "/ws/shared") {
+      const refused = gateUpgrade(request.method, request.headers, wantOrigin);
+      if (refused) return plain(refused.status, refused.reason);
+      const data = shares.admit(new URL(request.url).searchParams.get("pane"), viewer, async () => (await viewerNow()) !== null);
+      if (!data) return plain(429, "Too many shared pages open");
+      if (server.upgrade(request, { data })) return null;
+      data.admission.giveBack();
+      return plain(400, "Upgrade failed");
+    }
+    if (request.method !== "GET" && request.method !== "HEAD") return plain(405, "method");
+    const page = path.startsWith("/shared/") && uuidPattern.test(path.slice("/shared/".length)) ? { file: "page/shared.html", type: "text/html; charset=utf-8" } : null;
+    const served = page ?? viewerFiles[path];
+    if (!served) return plain(404, "Not found");
+    const body = request.method === "HEAD" ? null : await Bun.file(new URL(served.file, import.meta.url)).text();
+    return new Response(body, { status: 200, headers: { ...viewerSecurity, "content-type": served.type } });
+  }
 
   /** Null when the request was upgraded to a terminal websocket. */
   async function handle(request: Request, name: { value: string }, server: Bun.Server<SocketData>): Promise<Response | null> {
     const path = new URL(request.url).pathname;
     // The Host check comes first, on every request and path.
     if (!checkHost(config.mode, request.headers, wantHost)) return plain(421, "Misdirected request");
+    if (isViewerPath(path)) return handleShared(request, path, name, server);
 
     const caller = await identify(request);
     if (caller.kind === "unlisted") {
@@ -582,7 +628,7 @@ async function main(): Promise<void> {
     idleTimeout: 30,
     // A prompt may be up to 60,000 bytes (launch.ts), and JSON escaping can double that.
     maxRequestBodySize: 256 << 10,
-    websocket: socketHandlers(terminals, watches),
+    websocket: socketHandlers(terminals, watches, shares),
     async fetch(request, server) {
       const started = Date.now();
       const name = { value: "-" };

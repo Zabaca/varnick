@@ -285,6 +285,14 @@ the arrows, a sticky Ctrl and Enter). It is off by default (Settings › Serve t
 only, and each device you list on a host is identified by Tailscale. [Privacy and security](privacy-and-security.md#the-phone-page) explains what
 that does and does not protect, including a mode in which any program on the Mac can reach it.
 
+**Pages you are signed in to.** When another Mac or the phone shows a tab of this Mac, a web pane at an outside address
+shows this Mac's own page, live: the same sign-ins, the same half-filled form, whatever a session is doing in it. Click,
+scroll, type, use its address bar, pick from its menus, copy, paste and upload as you would at the Mac. **Use my own
+copy** in the pane's bar loads the page on the machine you are at instead, and switches back (on the phone it opens in
+the browser). Pages on `localhost` and custom apps are carried as before, by their address. It needs the Phone page on
+here, and nothing to set up. Date and colour pickers and autofill lists open at the host only, a download saves there,
+and a site's own Copy button fills the host's clipboard.
+
 On the phone the page installs as an app, one for each host, named for it and opening full screen without the browser's bars. In Chrome
 on Android the foot of the home page offers an Install button (or use Chrome's menu); in Safari on an iPhone, use Share › Add to Home
 Screen. If the phone can't reach the host (Tailscale is off on it, or the host is asleep), the app says so instead of showing the

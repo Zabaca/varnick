@@ -32,6 +32,8 @@ export interface HomePane {
   app: string | null;
   port: number | null;
   file: string | null;
+  /** Web at an outside address on a Mac: where the host shares its own page of it (sharing.ts), which the tab view frames. */
+  share: string | null;
   /** Web at a local address, and app: the address the tab view frames it at, through the host's port proxy (an https address), when it has one. */
   proxy: string | null;
   /** Why it has none, in the host's words. */
@@ -163,6 +165,7 @@ export function shapePane(pane: Record<string, unknown>, device: Device): HomePa
     file: optional(pane.file),
     proxy: httpsAddress(pane.proxy),
     proxyNote: optional(pane.proxyNote),
+    share: httpsAddress(pane.share),
     message: kind === "claude" ? shapeMessage(pane.message) : null,
     turn,
     turnAge: turn !== null && typeof pane.turnAge === "number" && Number.isInteger(pane.turnAge) && pane.turnAge >= 0 ? pane.turnAge : null,

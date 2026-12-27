@@ -34,6 +34,7 @@ extension AppDelegate {
         PeerManager.shared.model = model
         PeerManager.shared.onRemoved = { [weak self] in Task { await self?.syncHistory() } }
         PeerManager.shared.start()
+        SharedPages.shared.start(model: model)
         // After the peer link is refreshed: the server's first request is a hello through it.
         PhonePageServer.shared.apply()
         model.onDismiss = { [weak self] in self?.hide() }

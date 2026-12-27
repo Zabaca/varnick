@@ -17,6 +17,8 @@ public struct PeerProxyStatus: Codable, Equatable, Sendable {
     public var ports: [Int]
     /// Each web or app pane the server looked at, by pane id: its proxied address, or why it has none.
     public var panes: [String: Pane]
+    /// Where a pane's page is shared from (ADR 0064), a pane's id to be added to it; absent from a server that shares none.
+    public var share: String?
 
     public struct Pane: Codable, Equatable, Sendable {
         public var url: String?
@@ -28,13 +30,14 @@ public struct PeerProxyStatus: Codable, Equatable, Sendable {
         }
     }
 
-    public init(at: Int, name: String, note: String? = nil, command: String? = nil, ports: [Int] = [], panes: [String: Pane] = [:]) {
+    public init(at: Int, name: String, note: String? = nil, command: String? = nil, ports: [Int] = [], panes: [String: Pane] = [:], share: String? = nil) {
         self.at = at
         self.name = name
         self.note = note
         self.command = command
         self.ports = ports
         self.panes = panes
+        self.share = share
     }
 
     /// Older than this, the server is not running; so is a file dated further ahead than this, which no clock skew explains.
@@ -54,6 +57,8 @@ public struct PeerProxyStatus: Codable, Equatable, Sendable {
     public static let stoppedNote = "The Phone page server isn't running on that machine."
     /// A pane that appeared since the server last looked.
     public static let unseenNote = "The Phone page server hasn't looked at this pane yet."
+    /// A server that is running and can't share: a headless host, which has no pages, or one whose app it can't reach.
+    public static let noShareNote = "Its Phone page server can't share pages."
 }
 
 /// What the port proxy records while it forwards a request that changes something to a custom app's server (`proxy-callers.json` in `SupportFolder`, ADR 0062's amendment):
@@ -120,15 +125,31 @@ public extension PeerPane {
             proxyNote = PeerProxyStatus.unseenNote
         }
     }
+
+    /// Whether another machine sees this pane as the host's own page: a web pane at an outside http or https address. A local one is the port proxy's.
+    var isShareable: Bool { kind == .web && !PeerPane.isLocalAddress(url ?? "") }
+
+    /// Fills in `share` or `shareNote` from the page server's status, for a shareable pane.
+    mutating func settleShare(from status: PeerProxyStatus?) {
+        share = nil
+        shareNote = nil
+        guard isShareable else { return }
+        if let base = status?.share {
+            share = base + id.lowercased()
+        } else {
+            shareNote = status == nil ? PeerProxyStatus.stoppedNote : PeerProxyStatus.noShareNote
+        }
+    }
 }
 
 public extension PeerTab {
-    /// The tab with each host-local web and app pane told its proxied address or why it has none.
-    func settingProxy(from status: PeerProxyStatus?) -> PeerTab {
+    /// The tab with each web and app pane told the address another machine shows it at, or why it has none.
+    func settingViewAddresses(from status: PeerProxyStatus?) -> PeerTab {
         var tab = self
         tab.panes = tab.panes.map { pane in
             var pane = pane
             pane.settleProxy(from: status)
+            pane.settleShare(from: status)
             return pane
         }
         return tab
@@ -162,6 +183,12 @@ public enum PeerProxyAddress {
         guard let url = URL(string: address), url.scheme == "https", url.user == nil, url.password == nil, let port = url.port, port >= 1024,
               let host = url.host?.lowercased(), let node = node(ofPeer: peerAddress, in: nodes) else { return false }
         return host == node.dnsName
+    }
+
+    /// Whether an address a listing sent for sharing a pane is the host's own: as `accepts`, and the page of that very pane, with nothing added.
+    public static func acceptsShare(_ address: String, pane: String, forPeer peerAddress: String, in nodes: [Node]) -> Bool {
+        guard accepts(address, forPeer: peerAddress, in: nodes), let url = URL(string: address) else { return false }
+        return url.path == "/shared/" + pane.lowercased() && url.query == nil && url.fragment == nil
     }
 
     /// The one node a peer's address (as typed after `ssh`: `user@` and `:port` left off) names: by its full name, one of its addresses, or its
