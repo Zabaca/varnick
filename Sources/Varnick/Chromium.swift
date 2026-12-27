@@ -662,6 +662,11 @@ final class ChromiumPage: NSView {
     /// The size a page made or parked off screen gets when the pane has none of its own.
     private static let unshownSize = NSSize(width: 1200, height: 800)
 
+    /// The size the engine's view has, here or in the window it is parked in.
+    var viewSize: NSSize { (parked?.contentView ?? self).bounds.size }
+    /// How often this pane has changed size, one changed and changed back included.
+    private(set) var resizes = 0
+
     /// Whether the user can see this pane now: a window ordered out, covered or on a sleeping display shows nothing.
     var isSeen: Bool { window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false }
 
@@ -1417,6 +1422,7 @@ final class ChromiumPage: NSView {
     var unavailableHint: String?
 
     override func setFrameSize(_ newSize: NSSize) {
+        if newSize != frame.size { resizes += 1 }
         super.setFrameSize(newSize)
         note.frame = bounds.insetBy(dx: 20, dy: max(0, bounds.height / 2 - 60))
         layoutCard()

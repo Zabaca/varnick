@@ -283,6 +283,9 @@ final class SharedPage {
     private var applied: (width: Int, height: Int, scale: Double)?
     /// How often in a row the override was set again for a picture of another shape.
     private var relaid = 0
+    /// The changes of the picture's size, the owner's (`layouts`) and the pane's: as they stood at the last look, and when the page was last pictured.
+    private var layouts = 0
+    private var sizeSeen: [Double] = [], sizePictured: [Double] = []
     private var drivenAt = Date.distantPast
     private var takenBackAt = Date.distantPast
     private var state: [String: Any] = [:]
@@ -393,6 +396,8 @@ final class SharedPage {
         applied = nil
         frame = nil
         cast = ""
+        sizeSeen = []
+        sizePictured = []
         owedAck = nil
         select = nil
         chooser = nil
@@ -421,8 +426,25 @@ final class SharedPage {
             viewer.drawing = nil
             drew(viewer)
         }
+        followSize(page)
         sendDialog(page)
         sendState(page)
+    }
+
+    /// After a still the screencast can miss a change of size, a viewer's or the pane's, and leave viewers a picture of the old one, which their
+    /// taps then miss by. So a size that has changed and then held for a look is pictured afresh.
+    private func followSize(_ page: ChromiumPage) {
+        // The size too: a parked view is resized by the move to and from its window, which is no change of the pane's.
+        let size = [Double(layouts), Double(page.resizes), page.viewSize.width, page.viewSize.height]
+        defer { sizeSeen = size }
+        if sizePictured.isEmpty { sizePictured = size }
+        guard size == sizeSeen, size != sizePictured else { return }
+        sizePictured = size
+        cast = ""
+        frame = nil
+        if let applied { override(applied) }
+        command("Page.stopScreencast")
+        startCast()
     }
 
     private func report(unavailable reason: String) {
@@ -570,12 +592,16 @@ final class SharedPage {
     private func layOut() {
         guard devtools != nil else { return }
         guard let size = owner?.size else {
-            if applied != nil { command("Emulation.clearDeviceMetricsOverride") }
+            if applied != nil {
+                command("Emulation.clearDeviceMetricsOverride")
+                layouts += 1
+            }
             applied = nil
             return
         }
         guard applied.map({ $0 != size }) ?? true else { return }
         applied = size
+        layouts += 1
         relaid = 0
         override(size)
     }
