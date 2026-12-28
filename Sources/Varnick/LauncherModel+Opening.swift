@@ -53,14 +53,19 @@ extension LauncherModel {
         }
         if wakePeerTab(holding: conversation, on: host) { return }
         // No listing of that Mac yet (this Varnick just came up, or the last ask failed): only its listing tells of a tab there that hasn't
-        // started, so it is asked once first.
-        if !asked, let peer = PeerManager.shared.peers.first(where: { Zmx.sameID($0.id, host) }), peer.info?.headless != true, peerTabs[peer.id] == nil {
+        // started, so it is asked once first. Never for a session's `find_open`, whose tab would come up after its checks, over what the user is doing.
+        if !asked, !sessionIsChangingView, let peer = PeerManager.shared.peers.first(where: { Zmx.sameID($0.id, host) }), peer.info?.headless != true, peerTabs[peer.id] == nil {
+            let target = searchTarget
             Task { [weak self] in
                 let sentAt = Date()
-                let found = await PeerManager.shared.tabs(on: peer.id, timeout: 6)
+                let found = await PeerManager.shared.tabs(on: peer.id, timeout: 4)
                 guard let self else { return }
                 if let found { self.updatePeerTabs(found, for: peer.id, sentAt: sentAt) }
+                // The window the user picked from, unless the launcher has since come up over another.
+                let restored = self.searchTarget == nil
+                if restored { self.searchTarget = target }
                 self.resumeOnPeer(conversation: conversation, on: host, folder: folder, title: title, agent: agent, asked: true)
+                if restored { self.searchTarget = nil }
             }
             return
         }
