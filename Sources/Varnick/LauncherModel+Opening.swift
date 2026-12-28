@@ -40,7 +40,8 @@ extension LauncherModel {
     /// pane here that shows what it answers (the card of any session being started there), and the
     /// user is in control. Always the user's own action: `ClaudeSession.resumesOnPeer` is what tells
     /// the pane to ask for it, and nothing that runs by itself sets it.
-    func resumeOnPeer(conversation: String, on host: String, folder: String, title: String, agent: String?) {
+    /// `asked` is the second pass, once the Mac's tabs have been asked for.
+    func resumeOnPeer(conversation: String, on host: String, folder: String, title: String, agent: String?, asked: Bool = false) {
         for tab in tabs {
             if let pane = tab.sessions.first(where: { $0.isClaude && $0.record.conversationID == conversation }) {
                 activate(tab)
@@ -51,6 +52,18 @@ extension LauncherModel {
             return openPeerSession(row)
         }
         if wakePeerTab(holding: conversation, on: host) { return }
+        // No listing of that Mac yet (this Varnick just came up, or the last ask failed): only its listing tells of a tab there that hasn't
+        // started, so it is asked once first.
+        if !asked, let peer = PeerManager.shared.peers.first(where: { Zmx.sameID($0.id, host) }), peer.info?.headless != true, peerTabs[peer.id] == nil {
+            Task { [weak self] in
+                let sentAt = Date()
+                let found = await PeerManager.shared.tabs(on: peer.id, timeout: 6)
+                guard let self else { return }
+                if let found { self.updatePeerTabs(found, for: peer.id, sentAt: sentAt) }
+                self.resumeOnPeer(conversation: conversation, on: host, folder: folder, title: title, agent: agent, asked: true)
+            }
+            return
+        }
         // A fresh id for the pane and its zmx session there, which have nothing to do with the old one.
         var record = SessionRecord(id: UUID(), prompt: "", title: title, directory: folder, startedAt: Date(), lastUsed: Date())
         record.agent = agent
@@ -262,6 +275,8 @@ extension LauncherModel {
             return .broughtUp
         }
         if let host = ref.host, let open = peerListTabs.first(where: { $0.peer.id == host && $0.id == ref.id }) {
+            // Listed for another pane of it (a page, a running session) while the one picked hasn't started.
+            if let result, wakePeerTab(holding: result.sessionID, on: host) { return .resumedOnPeer }
             openPeerTab(open)
             return .openedOnCards
         }

@@ -247,7 +247,7 @@ The last **live screen** kept in the card while it isn't updating: the pane was 
 _Avoid_: Mirror
 
 **Take over**:
-Moving control of a **Tab** to the Mac or **Device** that asks: relabel every Claude and terminal pane of it, detach their clients, attach each pane. Offered on a card, and it takes all the tab's panes. Opening a paired Mac's open tab, from the session list or from ↩ on a Recent or search row, shows the cards first, so control moves only when the user presses Take over; reopening a closed tab there is the one case that starts it labelled for the asker.
+Moving control of a **Tab** to the Mac or **Device** that asks: relabel every Claude and terminal pane of it, detach their clients, attach each pane. Offered on a card, and it takes all the tab's panes. Opening a paired Mac's open tab, from the session list or from ↩ on a Recent or search row, shows the cards first, so control moves only when the user presses Take over; reopening a closed tab there, and picking in search a session whose restored tab hasn't started there, are the two cases that start it labelled for the asker.
 _Avoid_: Steal, attach
 
 **Release**:

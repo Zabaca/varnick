@@ -283,7 +283,7 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// The user opened this session from a peer's open sessions (the session list, or ↩ on a Recent
     /// or search row that is open there): the pane shows the card with Take over, whoever is in
     /// control and whether or not a client is attached there, and never takes control by itself. For
-    /// the pane's whole life: a session found gone closes the pane, and nothing starts it again.
+    /// the pane's whole life: a session found gone closes the pane, and only the user starts it again (Start, or `wakesOnHost`).
     var opensOnCard = false
     /// The host's tab lists this pane with no session running: it opens on a card that says so (`Away.unavailable`), with the host's reason.
     var opensUnavailable = false
