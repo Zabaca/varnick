@@ -35,7 +35,8 @@ extension LauncherModel {
 
     /// ↩ on an ended session of a paired Mac, from Recent or from search. If a pane here has the
     /// conversation, that pane is shown; if it is open on the Mac, it opens on the card
-    /// (`openPeerSession`); else the Mac's Varnick is asked to start `claude --resume` on it, in a
+    /// (`openPeerSession`); if its tab there hasn't started since that Mac's Varnick restarted, that tab opens
+    /// and starts (`wakePeerTab`); else the Mac's Varnick is asked to start `claude --resume` on it, in a
     /// pane here that shows what it answers (the card of any session being started there), and the
     /// user is in control. Always the user's own action: `ClaudeSession.resumesOnPeer` is what tells
     /// the pane to ask for it, and nothing that runs by itself sets it.
@@ -49,6 +50,7 @@ extension LauncherModel {
         if let row = peerOpenRows.first(where: { Zmx.sameID($0.peer.id, host) && Self.conversation(of: $0.info) == conversation }) {
             return openPeerSession(row)
         }
+        if wakePeerTab(holding: conversation, on: host) { return }
         // A fresh id for the pane and its zmx session there, which have nothing to do with the old one.
         var record = SessionRecord(id: UUID(), prompt: "", title: title, directory: folder, startedAt: Date(), lastUsed: Date())
         record.agent = agent

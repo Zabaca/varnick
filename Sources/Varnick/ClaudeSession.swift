@@ -288,6 +288,9 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// The host's tab lists this pane with no session running: it opens on a card that says so (`Away.unavailable`), with the host's reason.
     var opensUnavailable = false
     var unavailableNote: String?
+    /// The user picked this pane's conversation in Recent or search, and its host hasn't started it since a restart: it starts there as it
+    /// shows here, with no card to press Start on. Cleared as it asks, so nothing sends it again.
+    var wakesOnHost = false
 
     /// The host's listing now says the pane runs: a card that said it didn't asks the host again.
     func hostSaysRunning() {
@@ -1043,6 +1046,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
     /// from the host's open sessions shows the card, and asks the same way. Asks off the main
     /// actor, after the view update that started it.
     private func startOnHost(on host: String) {
+        if wakesOnHost {
+            (wakesOnHost, opensUnavailable) = (false, false)
+            return resumeOnHost(on: host)
+        }
         if opensUnavailable { return markAway(.unavailable) }
         if resumesOnPeer { return resumeOnHost(on: host) }
         guard resuming || opensOnCard else { return attachToHost(on: host, take: true) }
@@ -1153,6 +1160,8 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             resumesOnPeer = true
             return resumeOnHost(on: host)
         }
+        // A pane of a host's tab gets here only by Start or `wakesOnHost`: asked for its status, one still not running would close.
+        if case .resumeFailed = away, opensOnCard { return resumeOnHost(on: host) }
         switch away {
         case .lost, .offline, .resumeFailed: break
         default: return

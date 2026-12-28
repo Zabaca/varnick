@@ -123,6 +123,22 @@ extension LauncherModel {
         showTab(tab.id, focusing: pane)
     }
 
+    /// The user picked a conversation whose tab on a paired Mac was restored there and hasn't started ("Resumes when opened"): that tab opens
+    /// here and its pane starts there, as Start on its card does. The Mac refuses a `resume` of it, which would be a second claude on one
+    /// transcript. False when no listed tab holds it. Not for a headless host, which resumes a conversation whose session is gone.
+    func wakePeerTab(holding conversation: String, on host: String) -> Bool {
+        guard let peer = PeerManager.shared.peers.first(where: { Zmx.sameID($0.id, host) }), peer.info?.headless != true else { return false }
+        for listing in peerTabs[peer.id] ?? [] {
+            guard let asleep = listing.panes.first(where: {
+                $0.kind == .claude && $0.running != true && ($0.conversation ?? $0.id).lowercased() == conversation.lowercased()
+            }), let id = UUID(uuidString: asleep.id), let tab = openHostTab(listing, on: peer, in: searchTarget) else { continue }
+            tab.sessions.first { $0.id == id }?.wakesOnHost = true
+            showTab(tab.id, focusing: id)
+            return true
+        }
+        return false
+    }
+
     // MARK: Following the host
 
     /// A listing of `host`'s tabs came in, asked at `sentAt`: every tab here that shows one of them is brought up to date, and a tab here that
