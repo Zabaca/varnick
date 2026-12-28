@@ -8,8 +8,8 @@ const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const stage = $("stage"), canvas = $("screen"), context = canvas.getContext("2d"), keys = $("keys");
 const unreachable = "The host isn't answering: it may be asleep or offline. This comes back by itself.";
 const unlisted = "This machine isn't listed on the host, so it can't see the page.";
-/** Said when the host answers and no picture follows, which "Connecting…" would sit on for good. */
-const pictureless = "No picture from the page yet. If none comes, restart Varnick on the host.";
+/** Said when the host answers and no picture follows (`awaitPicture`). A slow link and a list left open on the host do that too, so the restart is for a wait that lasts. */
+const pictureless = "No picture from the page yet. A slow link or a list left open on the host can do this. If it lasts, restart Varnick on the host.";
 const gones = {
   unlisted,
   local: "The page is now at an address on the host, which is shown another way.",
@@ -19,6 +19,8 @@ const gones = {
 const filler = "\u200b";
 
 let socket = null, retry = null, retries = 0, heard = 0, hideTimer = null, pictureWait = null;
+/** Whether the host still owes a picture, and what it last said is why it shows no page. */
+let owed = false, why = "";
 /** The page's size in points as the last frame had it, and what one of those points is drawn as. */
 let shown = null, scale = 1, zoom = 1, asked = "";
 let state = { url: "", title: "", back: false, forward: false, fields: [] };
@@ -32,6 +34,13 @@ function status(text) {
   $("status").textContent = text;
   $("status").hidden = text === "";
   if (text !== "") for (const id of ["dialog", "select", "chooser"]) $(id).hidden = true;
+}
+
+/** Starts, or starts again, the wait after which the lack of a picture is said, after the host's own reason when it gave one. */
+function awaitPicture() {
+  owed = true;
+  clearTimeout(pictureWait);
+  pictureWait = setTimeout(() => status(why ? `${why} If this lasts, restart Varnick on the host.` : pictureless), 10_000);
 }
 
 function toast(text) {
@@ -55,8 +64,9 @@ function connect() {
   next.onopen = () => {
     heard = Date.now();
     asked = "";
+    why = "";
     size();
-    pictureWait = setTimeout(() => status(pictureless), 10_000);
+    awaitPicture();
   };
   next.onmessage = (event) => {
     if (socket !== next) return;
@@ -71,7 +81,7 @@ function connect() {
     drop();
     if (event.code === 4004) status(unlisted);
     // What the host said before closing stays up.
-    else if (gone === null && ($("status").hidden || ["Connecting…", pictureless].includes($("status").textContent))) status(unreachable);
+    else if (gone === null && why === "") status(unreachable);
     if (!document.hidden) retry = setTimeout(connect, Math.min(5000, 500 * 2 ** retries++));
   };
 }
@@ -101,29 +111,36 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function receive(message) {
-  // The host has said why there is no picture, or what the page waits on: those words and sheets stay.
-  if (["unavailable", "gone", "dialog", "chooser"].includes(message.t)) clearTimeout(pictureWait);
   switch (message.t) {
     case "state":
       state = message;
       gone = null;
+      why = "";
       paintBar();
       break;
     case "unavailable":
-      status(message.unavailable);
+      // The page may open later and still never send a picture.
+      why = message.unavailable;
+      status(why);
+      awaitPicture();
       break;
     case "gone":
+      clearTimeout(pictureWait);
       gone = message.reason;
       if (message.url) state = { ...state, url: message.url };
       status(gones[message.reason] ?? "The page isn't open on the host any more.");
       break;
     case "dialog":
+      // While its sheet is up the page waits on the viewer, and `status` would hide it: the wait starts again once it is answered.
+      if (message.id) clearTimeout(pictureWait);
+      else if (owed) awaitPicture();
       dialog(message);
       break;
     case "select":
       select(message);
       break;
     case "chooser":
+      clearTimeout(pictureWait);
       chooser(message.ask, message.multiple === true);
       break;
     case "clipboard":
@@ -140,6 +157,8 @@ function receive(message) {
 let drawing = Promise.resolve();
 function frame(bytes) {
   clearTimeout(pictureWait);
+  owed = false;
+  why = "";
   const view = new DataView(bytes);
   const width = view.getUint32(0), height = view.getUint32(4);
   drawing = drawing.then(async () => {

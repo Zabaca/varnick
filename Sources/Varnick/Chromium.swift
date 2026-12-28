@@ -473,7 +473,7 @@ struct Zebkit {
     typealias NavigationFunc = @convention(c) (View?, OpaquePointer?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
     /// A script's value as JSON, or its error: the view, the value, the error and the data.
     typealias ResultFunc = @convention(c) (View?, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
-    /// A download's progress and a context menu's request, each as JSON; a chosen menu item's id has this shape too.
+    /// A download's progress and a context menu's request, each as JSON.
     typealias JSONFunc = @convention(c) (View?, UnsafePointer<CChar>?, UnsafeMutableRawPointer?) -> Void
 
     static let loadCommitted: Int32 = 1
@@ -769,8 +769,6 @@ final class ChromiumPage: NSView {
     /// When each download's progress was last told, so a note changes at most twice a second (the engine reports every bytes received).
     private var progressTold: [String: Date] = [:]
     private var showingMenu = false
-    /// The items of the menu asked for last, as the engine gave them.
-    private var menuItems: [[String: Any]] = []
     /// What the pane shows in place of the page, when it has none it can make: for `pane_read` too.
     var problem: String? { note.isHidden ? nil : note.stringValue }
     /// The committed address and the title, as the page changes them.
@@ -1643,8 +1641,7 @@ final class ChromiumPage: NSView {
             nonisolated(unsafe) let taken = items
             let point = NSPoint(x: (menu["x"] as? NSNumber)?.doubleValue ?? 0, y: (menu["y"] as? NSNumber)?.doubleValue ?? 0)
             ChromiumPage.now(data) { page in
-                page.menuItems = taken
-                ChromiumPump.shared.afterPump { [weak page] in page?.showMenu(id, at: point) }
+                ChromiumPump.shared.afterPump { [weak page] in page?.showMenu(id, taken, at: point) }
             }
         }, me)
     }
@@ -1682,13 +1679,14 @@ final class ChromiumPage: NSView {
 
     /// The engine's menu for what was right-clicked, with its own items (Inspect Element isn't among them), as the system's menu, which runs its
     /// tracking loop until the menu closes: so never inside a pump, whose wait would hold the engine until then. Varnick shows it itself, since
-    /// zebkit's `context_menu_show` opens it from a task of the engine's, inside a pump. `point` is the click, from the page's top left.
-    private func showMenu(_ id: UInt64, at point: NSPoint) {
+    /// zebkit's `context_menu_show` opens it from a task of the engine's, inside a pump. `point` is the click, from the page's top left. The id,
+    /// the items and the point are one right click's: a second may be reported before the first's menu shows.
+    private func showMenu(_ id: UInt64, _ items: [[String: Any]], at point: NSPoint) {
         // A parked page is in a window nobody sees.
         guard !closed, !showingMenu, parked == nil, window != nil else { return }
         let menu = NSMenu()
         menu.autoenablesItems = false
-        for entry in menuItems {
+        for entry in items {
             guard let command = entry["id"] as? String else {
                 menu.addItem(.separator())
                 continue
