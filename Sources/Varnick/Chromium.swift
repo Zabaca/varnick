@@ -6,7 +6,7 @@ import VarnickPeer
 // Page panes: zebkit (Chromium 157 as a library, LGPL-2.1) drawn in the pane's own NSView, with CDP served on
 // 127.0.0.1 on demand so a session can drive the page the user sees (`pane_read` serves it and gives the address). The framework is loaded with dlopen the first time a
 // page pane on screen wants it, between runs of the main run loop (`RunLoopGate`): Varnick runs without it (its pages then say so, `unavailableNote`),
-// `--mcp` never maps it, and its 143 MB stays out of a Mac that never shows a page.
+// `--mcp` never maps it, and its 152 MB stays out of a Mac that never shows a page.
 
 /// The one engine of this process: zebkit starts once per process and never again after it stops, so every page pane shares it, its profile
 /// and its CDP endpoint, when it is served (each pane is a target of its own).
@@ -371,12 +371,12 @@ final class VarnickApplication: NSApplication {
         return pump()
     }
 
-    /// How zebkit 0.4.0 waits inside a pump: any event, the default mode, no end.
+    /// How zebkit waits inside a pump: any event, the default mode, no end.
     private static func isEngineWait(_ mask: NSEvent.EventTypeMask, _ expiration: Date?, _ mode: RunLoop.Mode) -> Bool {
         mask == .any && mode == .default && expiration == Date.distantFuture
     }
 
-    /// How zebkit 0.4.0 leaves that wait: an application-defined event with nothing in it.
+    /// How zebkit leaves that wait: an application-defined event with nothing in it.
     private static func isEngineLeave(_ event: NSEvent) -> Bool {
         event.type == .applicationDefined && event.subtype.rawValue == 0 && event.data1 == 0 && event.data2 == 0
     }
@@ -453,7 +453,7 @@ final class VarnickApplication: NSApplication {
     }
 }
 
-/// zebkit's C functions, looked up in the framework (include/zebkit/zebkit.h of the 0.4.0 package has what each does).
+/// zebkit's C functions, looked up in the framework (include/zebkit/zebkit.h and hooks.h of the pinned package have what each does).
 struct Zebkit {
     typealias View = OpaquePointer
     typealias ErrorOut = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
@@ -520,7 +520,7 @@ struct Zebkit {
     let onDownloadProgress: @convention(c) (View, JSONFunc?, UnsafeMutableRawPointer?) -> Void
     let cancelDownload: @convention(c) (View, UnsafePointer<CChar>) -> Bool
     let onContextMenu: @convention(c) (View, JSONFunc?, UnsafeMutableRawPointer?) -> Void
-    let showContextMenu: @convention(c) (View, UInt64, UnsafePointer<CChar>?, JSONFunc?, UnsafeMutableRawPointer?, ErrorOut) -> Bool
+    let runContextMenu: @convention(c) (View, UInt64, UnsafePointer<CChar>, ErrorOut) -> Bool
     /// `zebkit_automation_call`: a Playwright command run in-process; a nil view takes the engine's `BrowserContext.*` commands (`ChromiumLogins`).
     let onNavigation: @convention(c) (View, NavigationFunc?, UnsafeMutableRawPointer?) -> Void
     let navigationRespond: @convention(c) (OpaquePointer, Int32, UnsafePointer<CChar>?, ErrorOut) -> Bool
@@ -572,7 +572,7 @@ struct Zebkit {
         onDownloadProgress = try symbol("zebkit_view_on_download_progress")
         cancelDownload = try symbol("zebkit_view_cancel_download")
         onContextMenu = try symbol("zebkit_view_on_context_menu")
-        showContextMenu = try symbol("zebkit_view_context_menu_show")
+        runContextMenu = try symbol("zebkit_view_context_menu_run")
         onNavigation = try symbol("zebkit_view_on_navigation")
         navigationRespond = try symbol("zebkit_navigation_respond")
         automationCall = try symbol("zebkit_automation_call")
@@ -1641,9 +1641,10 @@ final class ChromiumPage: NSView {
             guard let json, let data, let menu = ChromiumPage.object(String(cString: json)), let id = (menu["menuId"] as? NSNumber)?.uint64Value else { return }
             let items = menu["items"] as? [[String: Any]] ?? []
             nonisolated(unsafe) let taken = items
+            let point = NSPoint(x: (menu["x"] as? NSNumber)?.doubleValue ?? 0, y: (menu["y"] as? NSNumber)?.doubleValue ?? 0)
             ChromiumPage.now(data) { page in
                 page.menuItems = taken
-                ChromiumPump.shared.afterPump { [weak page] in page?.showMenu(id) }
+                ChromiumPump.shared.afterPump { [weak page] in page?.showMenu(id, at: point) }
             }
         }, me)
     }
@@ -1679,47 +1680,50 @@ final class ChromiumPage: NSView {
         ChromiumPump.shared.wake(afterMilliseconds: 0)
     }
 
-    /// The engine's menu for what was right-clicked, with its own items (Inspect Element isn't among them). Shown by zebkit as the system's menu,
-    /// which runs its tracking loop until the menu closes: so never inside a pump, whose wait would hold the engine until then.
-    private func showMenu(_ id: UInt64) {
-        guard !closed, !showingMenu, let kit, let view else { return }
+    /// The engine's menu for what was right-clicked, with its own items (Inspect Element isn't among them), as the system's menu, which runs its
+    /// tracking loop until the menu closes: so never inside a pump, whose wait would hold the engine until then. Varnick shows it itself, since
+    /// zebkit's `context_menu_show` opens it from a task of the engine's, inside a pump. `point` is the click, from the page's top left.
+    private func showMenu(_ id: UInt64, at point: NSPoint) {
+        // A parked page is in a window nobody sees.
+        guard !closed, !showingMenu, parked == nil, window != nil else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for entry in menuItems {
+            guard let command = entry["id"] as? String else {
+                menu.addItem(.separator())
+                continue
+            }
+            let item = NSMenuItem(title: entry["title"] as? String ?? command, action: #selector(menuChose(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = command
+            item.tag = Int(id)
+            item.isEnabled = (entry["enabled"] as? NSNumber)?.boolValue ?? true
+            menu.addItem(item)
+        }
         showingMenu = true
         defer { showingMenu = false }
-        var error: UnsafeMutablePointer<CChar>?
-        // On a form's result the engine's Reload does nothing, saying nothing, so it is Varnick's there; Back and Forward too, to be known for what
-        // they are (`travelling`). An item under another name than the engine's is given to the function and does nothing else.
-        let ours = document?.sentForm == true ? Self.ownMenu(menuItems) : nil
-        let me = Unmanaged.passUnretained(self).toOpaque()
-        let chosen: Zebkit.JSONFunc = { _, picked, data in
-            guard let picked, let data else { return }
-            let item = String(cString: picked)
-            ChromiumPage.later(data) { $0.menuChose(item) }
-        }
-        let shown = ours.map { items in items.withCString { kit.showContextMenu(view, id, $0, chosen, me, &error) } } ?? kit.showContextMenu(view, id, nil, nil, nil, &error)
-        if !shown {
-            NSLog("Varnick: Chromium's context menu didn't show: " + kit.take(error, or: "no reason given"))
-        }
+        menu.popUp(positioning: nil, at: point, in: self)
     }
 
-    private static let ownItem = "varnick."
-
-    /// The engine's menu items as JSON with Reload, Back and Forward under Varnick's names; nil when they can't be written.
-    private static func ownMenu(_ items: [[String: Any]]) -> String? {
-        let renamed = items.map { item in
-            guard let id = item["id"] as? String, ["reload", "back", "forward"].contains(id) else { return item }
-            return item.merging(["id": ownItem + id]) { $1 }
-        }
-        guard !renamed.isEmpty, let data = try? JSONSerialization.data(withJSONObject: renamed) else { return nil }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    private func menuChose(_ item: String) {
-        guard let kit, let view, item.hasPrefix(Self.ownItem) else { return }
-        switch item.dropFirst(Self.ownItem.count) {
-        case "reload": reload()
-        case "back": ChromiumPump.shared.afterPump { [weak self] in self?.travelling = true; kit.goBack(view) }
-        case "forward": ChromiumPump.shared.afterPump { [weak self] in self?.travelling = true; kit.goForward(view) }
-        default: break
+    /// Every item is the engine's to run, except Reload, Back and Forward on a form's result: the engine's Reload does nothing there, saying
+    /// nothing, so it is Varnick's, and Back and Forward too, to be known for what they are (`travelling`).
+    @objc private func menuChose(_ item: NSMenuItem) {
+        guard let command = item.representedObject as? String else { return }
+        let menu = UInt64(item.tag)
+        ChromiumPump.shared.afterPump { [weak self] in
+            guard let self, !self.closed, let kit = self.kit, let view = self.view else { return }
+            let sentForm = self.document?.sentForm == true
+            switch command {
+            case "reload" where sentForm: self.reload()
+            case "back" where sentForm: self.travelling = true; kit.goBack(view)
+            case "forward" where sentForm: self.travelling = true; kit.goForward(view)
+            default:
+                var error: UnsafeMutablePointer<CChar>?
+                if !command.withCString({ kit.runContextMenu(view, menu, $0, &error) }) {
+                    NSLog("Varnick: Chromium's menu command \(command) didn't run: " + kit.take(error, or: "no reason given"))
+                }
+            }
+            ChromiumPump.shared.wake(afterMilliseconds: 0)
         }
     }
 
@@ -1801,8 +1805,7 @@ final class ChromiumPage: NSView {
         }
     }
 
-    /// An end is marked as downloaded at once, inside the pump, so a pane closed in the same turn can't lose it. Notes are queued. The engine's first
-    /// report is its answer (state "save"), with no progress in it.
+    /// An end is marked as downloaded at once, inside the pump, so a pane closed in the same turn can't lose it. Notes are queued.
     private func downloadProgressed(_ json: String) {
         guard let report = Self.object(json), let id = report["downloadId"] as? String, let file = saving[id] else { return }
         guard report["done"] as? Bool == true else {

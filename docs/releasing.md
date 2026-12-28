@@ -77,9 +77,9 @@ It ends by printing the version, build and commit. Both versions come from the c
 makes the same numbers: `CFBundleShortVersionString` is `2026.10.10` (no leading zeros), `CFBundleVersion` is `20261010.1558`.
 
 `Varnick.app` carries `Zebkit.framework` (Chromium) in `Contents/Frameworks`, signed as ADR [0048](adr/0048-a-chromium-pane-embeds-zebkit-and-serves-cdp-so-a-session-can-drive-the-page-the-user-sees.md)
-says. It is 143 MB unpacked; the app zips to 140.2 MB and the framework alone to 61.0 MB (as the reviewer measured on 2026-11-13); the disk image's size is unmeasured.
+says. It is 152 MB unpacked; the app zips to 150.5 MB and the framework alone to 68.5 MB (measured 2026-12-27 with `ditto -c -k` on a local build); the disk image's size is unmeasured.
 
-**Notarization with the framework in the app was tried on 2026-12-01 and passed.** `Varnick.app` built from bb41b80 with `make app CHECK_BUILD=1` (Apple's notary
+**Notarization with the framework in the app was tried on 2026-12-01 and passed** (zebkit 0.4.0; not repeated since the pin moved to 0.8.1). `Varnick.app` built from bb41b80 with `make app CHECK_BUILD=1` (Apple's notary
 service answered Accepted with no issues, submission a5ef25da-2e1c-4e36-95d8-07351152b9cb), was stapled, and a quarantined copy passed `spctl` as `source=Notarized Developer ID`.
 Not yet run: the Chromium check below, from a bundle. The trial sends the app (not the disk image) to Apple's notary service and publishes nothing; to repeat it, from a clean
 checkout of `main` with the notary credential in `Makefile.local`:

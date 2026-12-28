@@ -1,7 +1,7 @@
 import Foundation
 
 /// Logins that last until the browser closes (a cookie with no expiry) kept across a Varnick restart, for `lifetime` since Varnick last ran (ADR 0048, "Session
-/// logins are kept for 30 days"). zebkit 0.4.0 has no setting that persists session cookies, so Varnick gives each one an expiry of its own through the engine, which
+/// logins are kept for 30 days"). zebkit has no setting that persists session cookies, so Varnick gives each one an expiry of its own through the engine, which
 /// then keeps it in its own encrypted profile like any persistent cookie. This is the rule only: which cookies of the jar to give again and with what expiry, and
 /// which of them are Varnick's to keep refreshing. Kept free of the engine, so a check can use made-up cookies.
 public enum SessionLogins {

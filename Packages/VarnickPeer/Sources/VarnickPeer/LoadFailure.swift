@@ -56,7 +56,7 @@ public enum LoadFailure {
     /// Chromium's code for a navigation that was stopped (a newer one began, or it became a download): never a failure.
     public static let abortedCode = -3
 
-    /// A stage of a navigation of a main frame, as the engine's navigation hook reports it (`zebkit_view_on_navigation`; zebkit 0.4.0's `navigation_hooks.cc`).
+    /// A stage of a navigation of a main frame, as the engine's navigation hook reports it (`zebkit_view_on_navigation`; zebkit's `navigation_hooks.cc`).
     /// `frame` is the frame's id: a prerender's root is a main frame too.
     public enum Stage: Equatable, Sendable {
         case start(id: String, frame: String, address: String)

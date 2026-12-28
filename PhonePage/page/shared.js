@@ -8,6 +8,8 @@ const apple = /Mac|iPhone|iPad/.test(navigator.platform);
 const stage = $("stage"), canvas = $("screen"), context = canvas.getContext("2d"), keys = $("keys");
 const unreachable = "The host isn't answering: it may be asleep or offline. This comes back by itself.";
 const unlisted = "This machine isn't listed on the host, so it can't see the page.";
+/** Said when the host answers and no picture follows, which "Connecting…" would sit on for good. */
+const pictureless = "No picture from the page yet. If none comes, restart Varnick on the host.";
 const gones = {
   unlisted,
   local: "The page is now at an address on the host, which is shown another way.",
@@ -16,7 +18,7 @@ const gones = {
 /** A character nothing types: it keeps Backspace from being lost in an empty box. */
 const filler = "\u200b";
 
-let socket = null, retry = null, retries = 0, heard = 0, hideTimer = null;
+let socket = null, retry = null, retries = 0, heard = 0, hideTimer = null, pictureWait = null;
 /** The page's size in points as the last frame had it, and what one of those points is drawn as. */
 let shown = null, scale = 1, zoom = 1, asked = "";
 let state = { url: "", title: "", back: false, forward: false, fields: [] };
@@ -50,7 +52,12 @@ function connect() {
   next.binaryType = "arraybuffer";
   socket = next;
   heard = Date.now();
-  next.onopen = () => { heard = Date.now(); asked = ""; size(); };
+  next.onopen = () => {
+    heard = Date.now();
+    asked = "";
+    size();
+    pictureWait = setTimeout(() => status(pictureless), 10_000);
+  };
   next.onmessage = (event) => {
     if (socket !== next) return;
     heard = Date.now();
@@ -64,12 +71,13 @@ function connect() {
     drop();
     if (event.code === 4004) status(unlisted);
     // What the host said before closing stays up.
-    else if (gone === null && ($("status").hidden || $("status").textContent === "Connecting…")) status(unreachable);
+    else if (gone === null && ($("status").hidden || ["Connecting…", pictureless].includes($("status").textContent))) status(unreachable);
     if (!document.hidden) retry = setTimeout(connect, Math.min(5000, 500 * 2 ** retries++));
   };
 }
 
 function drop() {
+  clearTimeout(pictureWait);
   const old = socket;
   socket = null;
   buttons = 0;
@@ -93,6 +101,8 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function receive(message) {
+  // The host has said why there is no picture, or what the page waits on: those words and sheets stay.
+  if (["unavailable", "gone", "dialog", "chooser"].includes(message.t)) clearTimeout(pictureWait);
   switch (message.t) {
     case "state":
       state = message;
@@ -129,6 +139,7 @@ function receive(message) {
 
 let drawing = Promise.resolve();
 function frame(bytes) {
+  clearTimeout(pictureWait);
   const view = new DataView(bytes);
   const width = view.getUint32(0), height = view.getUint32(4);
   drawing = drawing.then(async () => {

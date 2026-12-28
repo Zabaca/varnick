@@ -23,11 +23,11 @@ ZMX_SHA256 := 1d86b1c9fba47fa707a6f0e976b20510b07c1c26d0ed010b9414b2a2c5e6beef
 ZMX_URL := https://github.com/neurosnap/zmx/releases/download/v$(ZMX_VERSION)/zmx-$(ZMX_VERSION)-macos-aarch64.tar.gz
 ZMX_STAMP := .build/release/zmx.$(ZMX_SHA256)
 # Page panes: zebkit's engine, Chromium as a library (LGPL-2.1), pinned like zmx and put beside the binary, and by `make app` in the bundle's
-# Contents/Frameworks (Sources/Varnick/Chromium.swift, ResourceFolder). 44 MB fetched, 143 MB unpacked, never committed. Varnick dlopens it the
+# Contents/Frameworks (Sources/Varnick/Chromium.swift, ResourceFolder). 51 MB fetched, 152 MB unpacked, never committed. Varnick dlopens it the
 # first time a page pane shows, so a build without it runs and its pages say Chromium isn't in it (`ChromiumEngine.unavailableNote`).
 # A new version also needs its licences and source pinned in scripts/engine-licences.pins (`make check-licences` refuses a release build until it does).
-ZEBKIT_VERSION := 0.4.0
-ZEBKIT_SHA256 := b94bf42c6485b6226b667fe5cdb80f341b24d1a4a1d41297039d79ccd02945c8
+ZEBKIT_VERSION := 0.8.1
+ZEBKIT_SHA256 := d5c0d0254b1ccb494cf370a54bf6b7a8664056b18ecb4575472e6b2da657af52
 ZEBKIT_PACKAGE := zebkit-$(ZEBKIT_VERSION)-aarch64-apple-darwin
 ZEBKIT_URL := https://github.com/ikey4u/zebkit/releases/download/v$(ZEBKIT_VERSION)/$(ZEBKIT_PACKAGE).tar.xz
 ZEBKIT_STAMP := .build/release/zebkit.$(ZEBKIT_SHA256)
@@ -382,14 +382,12 @@ $(BUN_SIGNER_STAMP):
 	@touch $@
 
 # Unpacked and checked in the fetch folder, then moved into place. A Chromium pane open in a running Varnick keeps the framework it mapped; a new pin
-# shows in the next start. The package's Libraries link points at nothing (0.4.0 has no Libraries folder), which codesign refuses, so it goes.
+# shows in the next start.
 $(ZEBKIT_STAMP):
 	rm -rf .build/zebkit-fetch && mkdir -p .build/zebkit-fetch
 	curl -sfL -o .build/zebkit-fetch/zebkit.tar.xz $(ZEBKIT_URL)
 	echo "$(ZEBKIT_SHA256)  .build/zebkit-fetch/zebkit.tar.xz" | shasum -a 256 -c -
 	tar -xJf .build/zebkit-fetch/zebkit.tar.xz -C .build/zebkit-fetch $(ZEBKIT_PACKAGE)/Zebkit.framework
-	@if [ -L .build/zebkit-fetch/$(ZEBKIT_PACKAGE)/Zebkit.framework/Libraries ] && [ ! -e .build/zebkit-fetch/$(ZEBKIT_PACKAGE)/Zebkit.framework/Libraries ]; then \
-	  rm .build/zebkit-fetch/$(ZEBKIT_PACKAGE)/Zebkit.framework/Libraries; fi
 	@if [ "$(SIGN_ID)" != - ]; then $(MAKE) --no-print-directory zebkit-codesign ZEBKIT_DIR=.build/zebkit-fetch/$(ZEBKIT_PACKAGE)/Zebkit.framework; fi
 	rm -rf $(ZEBKIT) && mv -f .build/zebkit-fetch/$(ZEBKIT_PACKAGE)/Zebkit.framework $(ZEBKIT)
 	rm -rf .build/zebkit-fetch .build/release/zebkit.*

@@ -3,9 +3,9 @@
 # are not the ZEBKIT_VERSION and ZEBKIT_SHA256 the build fetches with, so a new zebkit means going through every line here and LICENSES/Engine-source.txt.
 
 # The engine Varnick.app carries: zebkit's release tag, the commit it points to, and the archive the Makefile fetches.
-ENGINE_ZEBKIT_VERSION=0.4.0
-ENGINE_ZEBKIT_COMMIT=bb90a18f09e1c3c4c2ccb481a3d1b79e62f74c78
-ENGINE_ZEBKIT_ARCHIVE_SHA256=b94bf42c6485b6226b667fe5cdb80f341b24d1a4a1d41297039d79ccd02945c8
+ENGINE_ZEBKIT_VERSION=0.8.1
+ENGINE_ZEBKIT_COMMIT=e533acc287eca44b56dd99606bb235cee672b9a5
+ENGINE_ZEBKIT_ARCHIVE_SHA256=d5c0d0254b1ccb494cf370a54bf6b7a8664056b18ecb4575472e6b2da657af52
 
 # The Chromium release zebkit's upstream.lock names at that tag, and the commit its tag points to (git ls-remote on Chromium's repository).
 ENGINE_CHROMIUM_VERSION=157.0.8103.38
@@ -13,14 +13,11 @@ ENGINE_CHROMIUM_COMMIT=a733b5afbb3ba618844ff8876b89ad1a774b2f18
 # Chromium's FFmpeg, from `ffmpeg_revision` in Chromium's DEPS at that commit.
 ENGINE_FFMPEG_COMMIT=5c85ff666b3434d9323b83437f910ad8431ab7c9
 
-# The notices. zebkit 0.4.0's archive carries none; zebkit 0.5.0's macOS archive carries Chromium's own licence tool's list for the engine
-# (the same Chromium; what differs in the build files between the two tags is Chromium's find_in_page component, a BSD-style part of
-# Chromium itself, and two patches to Chromium's own content/ code). ENGINE_LGPL_SHA256 is its LICENSE, the LGPL 2.1 text, byte for byte FFmpeg's COPYING.LGPLv2.1;
-# ENGINE_NOTICES_SHA256 is the engine part of its THIRD_PARTY_NOTICES.txt (what comes before the Rust crates of zebkit-mcp, which Varnick does not ship).
-ENGINE_NOTICES_VERSION=0.5.0
-ENGINE_NOTICES_ARCHIVE_SHA256=7054d6f2079445c008ae78d99ce7ceec697cc927a8632b9e99f0c4d2a632dbd1
+# The notices, from that same archive, which carries Chromium's own licence tool's list for the engine. ENGINE_LGPL_SHA256 is its LICENSE, the
+# LGPL 2.1 text, byte for byte FFmpeg's COPYING.LGPLv2.1; ENGINE_NOTICES_SHA256 is the engine part of its THIRD_PARTY_NOTICES.txt (what comes
+# before the Rust crates of zebkit-mcp, which Varnick does not ship).
 ENGINE_LGPL_SHA256=246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30
-ENGINE_NOTICES_SHA256=bd11d38f424e53b24f22a859ddbe61fa41e09a6d53100aaa1d72698808757574
+ENGINE_NOTICES_SHA256=6c7af3f63559aef146ef07e16a3b2331d2f02656702a7d78a872375ddc06341f
 
 # What zebkit compiles in itself, outside Chromium's third_party graph, so that Chromium's licence tool never lists it (zebkit's upstream.lock at
 # the tag pins both): Playwright's scripts (src/engine/playwright, Apache-2.0, with code derived from Puppeteer named in its NOTICE) with the yaml

@@ -1,6 +1,6 @@
 The browser engine in Varnick: its licences and where its source is
 
-Varnick.app carries Zebkit.framework, in Contents/Frameworks. It is the engine of a Browser pane: zebkit 0.4.0,
+Varnick.app carries Zebkit.framework, in Contents/Frameworks. It is the engine of a Browser pane: zebkit 0.8.1,
 which is Chromium 157.0.8103.38 with zebkit's changes, built as a shared library. Varnick loads it when a page pane
 opens; it is not linked into Varnick's own binary.
 
@@ -11,16 +11,15 @@ The licences, in this folder
       version 2 is in the WebKit part of Chromium-third-party-notices.txt.
   Chromium-third-party-notices.txt
       Every third-party component of Chromium's own build linked into the engine, with its licence text, made by
-      Chromium's own licence tool (the list Chrome's about:credits shows). zebkit 0.4.0's archive carries no notices
-      file; this one is the list in zebkit 0.5.0's macOS archive, which is built from the same Chromium release.
-      scripts/engine-licences.sh in Varnick's repository fetches it again and checks it.
+      Chromium's own licence tool (the list Chrome's about:credits shows). It is the engine part of the notices in
+      zebkit 0.8.1's macOS archive; scripts/engine-licences.sh in Varnick's repository fetches it again and checks it.
   Zebkit-bundled-notices.txt
       What zebkit compiles into the engine itself, which that tool does not see: Playwright's scripts (Apache License
       2.0, with its NOTICE, which names Puppeteer), the yaml library bundled into one of them (ISC) and the pixelmatch
       algorithm zebkit ports (ISC).
 
 What is under the LGPL
-  zebkit 0.4.0, at commit bb90a18f09e1c3c4c2ccb481a3d1b79e62f74c78 (tag v0.4.0 of github.com/ikey4u/zebkit).
+  zebkit 0.8.1, at commit e533acc287eca44b56dd99606bb235cee672b9a5 (tag v0.8.1 of github.com/ikey4u/zebkit).
   FFmpeg, as Chromium builds it: Chromium's copy at commit 5c85ff666b3434d9323b83437f910ad8431ab7c9, configured by
   zebkit with its GPL and non-free parts off (CONFIG_GPL 0, CONFIG_NONFREE 0).
   libusb (Chromium's modified copy, version 1.0.17), in Chromium's third_party/libusb.
@@ -32,11 +31,11 @@ source is included below.
 Where the source is
   Every release of Varnick that carries this engine has one more attached file, next to the disk image and the zip:
 
-      Varnick-engine-source-zebkit-0.4.0.tar.xz     (with its SHA-256 in Varnick-engine-source-zebkit-0.4.0.tar.xz.sha256)
+      Varnick-engine-source-zebkit-0.8.1.tar.xz     (with its SHA-256 in Varnick-engine-source-zebkit-0.8.1.tar.xz.sha256)
 
   The release notes say so. It holds, at the exact revisions above:
     zebkit/
-        zebkit at v0.4.0: its sources, its patches to Chromium (patches/series gives the order they apply in), the
+        zebkit at v0.8.1: its sources, its patches to Chromium (patches/series gives the order they apply in), the
         profiles and scripts that build it.
     chromium/third_party/ffmpeg/
         Chromium's FFmpeg at 5c85ff666b3434d9323b83437f910ad8431ab7c9.

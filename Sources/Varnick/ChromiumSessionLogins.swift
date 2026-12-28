@@ -1,7 +1,7 @@
 import Foundation
 import VarnickPeer
 
-// Logins that last "until the browser closes" kept across a restart (ADR 0048, "Session logins are kept for 30 days"). zebkit 0.4.0 has no setting that
+// Logins that last "until the browser closes" kept across a restart (ADR 0048, "Session logins are kept for 30 days"). zebkit has no setting that
 // persists session cookies, so while the engine runs Varnick reads Chromium's cookie jar every `interval` seconds and gives each cookie with no expiry an expiry of
 // 30 days from now, in-process (`ChromiumAutomation`, no port); Chromium then keeps it in its own encrypted profile like any persistent cookie. A cookie given
 // this way is refreshed once a day while Varnick runs, so it lasts 30 days from the last time Varnick ran. Which cookies those are is kept between runs in a file

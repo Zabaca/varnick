@@ -4,7 +4,7 @@
 # ZEBKIT_SHA256 (the values the build fetches the engine with, command line overrides included).
 #
 #   scripts/engine-licences.sh check            offline: the licences folder and the pins are in step with those (`make check-licences`)
-#   scripts/engine-licences.sh notices [--write] fetches what the notices are made of (zebkit 0.5.0's archive; Playwright, yaml and
+#   scripts/engine-licences.sh notices [--write] fetches what the notices are made of (the engine's archive; Playwright, yaml and
 #                                               pixelmatch's texts) and compares them with LICENSES/, or with --write replaces them
 #                                               (only when the pins change and every pin check passes)
 #   scripts/engine-licences.sh source           builds the file a release attaches, .build/engine-source/Varnick-engine-source-zebkit-<version>.tar.xz
@@ -55,7 +55,7 @@ fetch() {
 
 check() {
   for name in ENGINE_ZEBKIT_VERSION ENGINE_ZEBKIT_ARCHIVE_SHA256 ENGINE_ZEBKIT_COMMIT ENGINE_CHROMIUM_VERSION ENGINE_CHROMIUM_COMMIT \
-    ENGINE_FFMPEG_COMMIT ENGINE_NOTICES_VERSION ENGINE_NOTICES_ARCHIVE_SHA256 ENGINE_LGPL_SHA256 ENGINE_NOTICES_SHA256 \
+    ENGINE_FFMPEG_COMMIT ENGINE_LGPL_SHA256 ENGINE_NOTICES_SHA256 \
     ENGINE_PLAYWRIGHT_COMMIT ENGINE_YAML_VERSION ENGINE_BUNDLED_NOTICES_SHA256 \
     ENGINE_DIGEST_FFMPEG ENGINE_DIGEST_LIBUSB ENGINE_DIGEST_BLINK_RENDERER ENGINE_DIGEST_BLINK_PUBLIC ENGINE_DIGEST_BLINK_COMMON ENGINE_DIGEST_SYMPHONIA; do
     eval "value=\${$name:-}"
@@ -91,7 +91,7 @@ check() {
 
   # The offer text names what the pins say, so a changed pin without the text, or the reverse, is caught here.
   for needle in "$ENGINE_ZEBKIT_VERSION" "$ENGINE_ZEBKIT_COMMIT" "$ENGINE_CHROMIUM_VERSION" "$ENGINE_CHROMIUM_COMMIT" "$ENGINE_FFMPEG_COMMIT" \
-    "$source_name.tar.xz" "$ENGINE_NOTICES_VERSION"; do
+    "$source_name.tar.xz"; do
     grep -qF -- "$needle" LICENSES/Engine-source.txt || fail "LICENSES/Engine-source.txt does not say $needle"
   done
   grep -qF -- "LICENSES/Engine-source.txt" THIRD_PARTY_NOTICES.md || fail "THIRD_PARTY_NOTICES.md does not point to LICENSES/Engine-source.txt"
@@ -129,10 +129,10 @@ bundled_notices() {
 
 notices() {
   mkdir -p "$work/notices"
-  archive="$work/notices/zebkit-$ENGINE_NOTICES_VERSION.tar.xz"
-  package="zebkit-$ENGINE_NOTICES_VERSION-aarch64-apple-darwin"
-  fetch "https://github.com/ikey4u/zebkit/releases/download/v$ENGINE_NOTICES_VERSION/$package.tar.xz" "$archive"
-  [ "$(sha256_of "$archive")" = "$ENGINE_NOTICES_ARCHIVE_SHA256" ] || { echo "error: engine-licences: the zebkit $ENGINE_NOTICES_VERSION archive is not the pinned one" >&2; exit 1; }
+  archive="$work/notices/zebkit-$ENGINE_ZEBKIT_VERSION.tar.xz"
+  package="zebkit-$ENGINE_ZEBKIT_VERSION-aarch64-apple-darwin"
+  fetch "https://github.com/ikey4u/zebkit/releases/download/v$ENGINE_ZEBKIT_VERSION/$package.tar.xz" "$archive"
+  [ "$(sha256_of "$archive")" = "$ENGINE_ZEBKIT_ARCHIVE_SHA256" ] || { echo "error: engine-licences: the zebkit $ENGINE_ZEBKIT_VERSION archive is not the pinned one" >&2; exit 1; }
   rm -rf "$work/notices/unpacked" && mkdir "$work/notices/unpacked"
   tar -xJf "$archive" -C "$work/notices/unpacked" "$package/LICENSE" "$package/THIRD_PARTY_NOTICES.txt"
   # The file is Chromium's tool's list for the engine, then the Rust crates of zebkit-mcp, which Varnick does not ship: only the first part is kept.
@@ -141,7 +141,7 @@ notices() {
   [ "$(sha256_of "$work/notices/LGPL-2.1.txt")" = "$ENGINE_LGPL_SHA256" ] || fail "the archive's LICENSE is not the pinned LGPL-2.1 text"
   [ "$(sha256_of "$work/notices/engine-notices.txt")" = "$ENGINE_NOTICES_SHA256" ] || fail "the engine part of the archive's notices is not the pinned file"
 
-  # What zebkit 0.4.0 itself bundles: its own lock and copies must say what the pins say, and the originals must be what the copies are.
+  # What zebkit itself bundles: its own lock and copies must say what the pins say, and the originals must be what the copies are.
   rm -rf "$work/notices/bundled" && mkdir "$work/notices/bundled"
   b="$work/notices/bundled"
   zraw=https://raw.githubusercontent.com/ikey4u/zebkit/$ENGINE_ZEBKIT_COMMIT
@@ -165,7 +165,7 @@ notices() {
     cp "$work/notices/LGPL-2.1.txt" LICENSES/LGPL-2.1.txt
     cp "$work/notices/engine-notices.txt" LICENSES/Chromium-third-party-notices.txt
     cp "$work/notices/bundled-notices.txt" LICENSES/Zebkit-bundled-notices.txt
-    echo "engine-licences: LICENSES/ written from zebkit $ENGINE_NOTICES_VERSION and the bundled code's sources"
+    echo "engine-licences: LICENSES/ written from zebkit $ENGINE_ZEBKIT_VERSION and the bundled code's sources"
   else
     cmp -s "$work/notices/LGPL-2.1.txt" LICENSES/LGPL-2.1.txt || fail "LICENSES/LGPL-2.1.txt differs from the archive's LICENSE"
     cmp -s "$work/notices/engine-notices.txt" LICENSES/Chromium-third-party-notices.txt || fail "LICENSES/Chromium-third-party-notices.txt differs from the archive's"
