@@ -44,12 +44,17 @@ public struct Project: Identifiable, Equatable, Sendable {
     }
 
     #if canImport(Darwin)
+    /// The links macOS keeps at the top of the disk: the only ones `FileManager`'s enumerator reads through when one is the project folder.
+    private static let systemLinks: Set<String> = ["/tmp", "/var", "/etc"]
+
     private static func repos(under root: URL) -> [String] {
         // The walk finds what's inside `root`, so a project folder that is a repo itself is checked first.
         var found = isRepo(root) ? [root.path] : []
-        // Nothing is read through a project folder that is a link, and what is inside one is named by its real path.
-        if (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true, let real = realpath(root.path, nil) {
-            addRepos(in: String(cString: real), level: 1, to: &found)
+        // Nothing is read through a project folder that is a link, bar the system's, and what is inside one is named by its real path.
+        let isLink = (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+        if !isLink || systemLinks.contains((root.path as NSString).standardizingPath.lowercased()), let real = realpath(root.path, nil) {
+            var info = stat()
+            if lstat(real, &info) == 0 { addRepos(in: String(cString: real), on: info.st_dev, level: 1, to: &found) }
             free(real)
         }
         return found
@@ -57,7 +62,9 @@ public struct Project: Identifiable, Equatable, Sendable {
 
     /// `readdir` says which entries are folders without a look at each file. `FileManager`'s enumerator looks, and takes several times as
     /// long over the same tree. Foundation is still asked whether a folder is hidden or a package, which are more than its name says.
-    private static func addRepos(in folder: String, level: Int, to found: inout [String]) {
+    /// A volume mounted inside (`device` is the project folder's) is listed if it is a repo and not walked into, as with the enumerator:
+    /// its folders are another disk's, a container's or a server's.
+    private static func addRepos(in folder: String, on device: dev_t, level: Int, to found: inout [String]) {
         guard let listing = opendir(folder) else { return }
         var names: [String] = []
         while let entry = readdir(listing) {
@@ -76,7 +83,9 @@ public struct Project: Identifiable, Equatable, Sendable {
             let values = try? url.resourceValues(forKeys: [.isHiddenKey, .isPackageKey])
             if values?.isHidden == true { continue }
             if isRepo(url) { found.append(path) }
-            if level < maxDepth, !skipped.contains(name), values?.isPackage != true { addRepos(in: path, level: level + 1, to: &found) }
+            if level < maxDepth, info.st_dev == device, !skipped.contains(name), values?.isPackage != true {
+                addRepos(in: path, on: device, level: level + 1, to: &found)
+            }
         }
     }
     #else

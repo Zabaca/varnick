@@ -70,7 +70,7 @@ vulnerability, see [the end of this page](#reporting-a-vulnerability).
   ([Reporting a problem or a crash](#reporting-a-problem-or-a-crash)). It remembers, in its settings, only the date of the newest report offered and the time of the last launch. It never copies,
   moves or deletes the report, and with the switch off it does not read the folder.
 - **Teammates, as far as a transcript has been read.** To say whether a session's teammates are still working, the relay that answers another
-  Mac or the Phone page keeps, for each transcript it read for that, the teammates' names and task descriptions, when each was last sent
+  Mac or the Phone page, and on a headless host also the minute timer that runs its automations, keeps, for each transcript it read for that, the teammates' names and task descriptions, when each was last sent
   work and last idle, and the transcript's path and last 64 bytes read, in `teams/` in Varnick's support folder (on a headless host, its
   state folder), readable by your account alone. Nothing of it is sent anywhere. Files not written for 30 days are removed as new ones are
   made.

@@ -2,8 +2,8 @@ import Foundation
 
 // Relay mode: a peer runs `varnick-peer --peer <base64 request>` over SSH (`PeerLink` keeps the
 // link), and the relay, started before the app, answers it (ADR 0007). It writes no saved state the app owns,
-// since the app may be running: only the teammate ledgers in `teams/`, which the app doesn't read
-// (`TranscriptReader.keepTeamLedgers`). What a host answers for itself is the `PeerHost` seam.
+// since the app may be running. What it writes there are files of its own, such as its screen readers' in `readers/` and the teammate
+// ledgers in `teams/` (`TranscriptReader.keepTeamLedgers`, which the app doesn't read). What a host answers for itself is the `PeerHost` seam.
 
 /// What a host answers for itself, which the shared relay can't: who it is, whom it lists as peers, and
 /// what comes from its own saved state or its running app. Each kind of host implements it once. The
