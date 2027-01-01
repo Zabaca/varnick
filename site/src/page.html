@@ -273,6 +273,7 @@ html[data-variant="d"] .cards .feature .mock { margin-top: 1.25rem; }
 .pill { font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 99px; background: color-mix(in srgb, var(--c-claude) 15%, transparent); color: var(--c-claude); white-space: nowrap; flex: none; }
 .kh { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--m-sec); flex: none; }
 .kh kbd { font: 500 10.5px/18px -apple-system, system-ui, sans-serif; min-width: 18px; text-align: center; padding: 0 4px; border-radius: 4px; background: var(--m-tile); color: var(--m-sec); }
+.foot { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 9px 16px; border-top: 1px solid var(--m-hair); }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
 .spk { font-size: 10px; color: var(--m-ter); flex: none; }
 .dim { opacity: .55; }
@@ -573,6 +574,7 @@ document.addEventListener("click", (e) => {
   <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></symbol>
   <symbol id="i-align" viewBox="0 0 24 24"><path d="M4 6h16M4 10.7h10M4 15.3h16M4 20h10"/></symbol>
   <symbol id="i-split3" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="i-spaces" viewBox="0 0 24 24"><rect x="3" y="5" width="10" height="14" rx="2"/><rect x="16" y="5" width="5" height="5.5" rx="1.5"/><rect x="16" y="13.5" width="5" height="5.5" rx="1.5"/></symbol>
   <symbol id="i-tray" viewBox="0 0 24 24"><path d="M3 13l2.6-7h12.8L21 13v5a1.6 1.6 0 0 1-1.6 1.6H4.6A1.6 1.6 0 0 1 3 18z"/><path d="M3 13h5l1 2.2h6L16 13h5M9 9.5h6"/></symbol>
   <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a2 2 0 0 1 2-2H10l2 2.5h6.5a2 2 0 0 1 2 2V17.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
@@ -1044,6 +1046,26 @@ document.addEventListener("click", (e) => {
             <div class="row tall"><span class="tile chrome"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></span><div class="stack"><div class="t1">Storing homemade loaves: bags, boxes and bins</div><div class="t2">kitchenwise.example</div></div><svg class="ic spk" aria-hidden="true"><use href="#i-sparkle"/></svg></div>
             <div class="row tall dim"><span class="tile chrome"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg></span><div class="stack"><div class="t1">Quick weeknight focaccia</div><div class="t2">recipes.example</div></div><svg class="ic spk" aria-hidden="true"><use href="#i-sparkle"/></svg></div>
           </div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="feature card" id="spaces" aria-labelledby="h-spaces">
+      <div class="feature-text">
+        <p class="kicker">Spaces</p>
+        <h3 id="h-spaces">Keep a set of windows for each task</h3>
+        <p>Group Varnick's windows into named Spaces and switch between them from the menu bar, with ⌃⌥1 to 9, or by typing a colon in the search box. Sessions in the other Spaces keep running and still tell you when they need you.</p>
+      </div>
+      <figure class="mock" role="img" aria-label="The search box with a colon typed, listing three Spaces: Shop rewrite, the current one, then Code review, which is selected, and Writing, each with how many windows and tabs it holds. Below are the keys to switch, to rename and to move a window there.">
+        <div class="app">
+          <div class="bar"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="q">:<span class="caret"></span></span></div>
+          <hr class="hr">
+          <div style="padding:4px 0">
+            <div class="row tall"><span class="tile transcript"><svg class="ic" aria-hidden="true"><use href="#i-spaces"/></svg></span><div class="stack"><div class="t1">Shop rewrite <span class="pill">current</span></div><div class="t2">2 windows · 4 tabs · Studio Display</div></div></div>
+            <div class="row tall sel"><span class="tile transcript"><svg class="ic" aria-hidden="true"><use href="#i-spaces"/></svg></span><div class="stack"><div class="t1">Code review</div><div class="t2">1 window · 2 tabs · Studio Display</div></div></div>
+            <div class="row tall"><span class="tile transcript"><svg class="ic" aria-hidden="true"><use href="#i-spaces"/></svg></span><div class="stack"><div class="t1">Writing</div><div class="t2">1 window · 1 tab · Built-in Retina Display</div></div></div>
+          </div>
+          <div class="foot"><span class="kh">Switch <kbd>↩</kbd></span><span class="kh">Rename <kbd>⌃</kbd><kbd>R</kbd></span><span class="kh">Move window here <kbd>⇧</kbd><kbd>↩</kbd></span></div>
         </div>
       </figure>
     </section>
