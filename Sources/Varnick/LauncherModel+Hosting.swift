@@ -495,11 +495,17 @@ extension LauncherModel {
         return true
     }
 
-    /// A peer's `projects`: scanned fresh, off the main actor, since a repo cloned since the prompt
-    /// last opened here should show.
+    /// A peer's and the Phone page's `projects`. The walk takes seconds, so the list of the last scan answers, its last use read again, and
+    /// the folders are walked again behind it: a repo cloned since shows at the next ask. With no scan of these folders yet, the ask waits for one.
     func hostProjects() async -> PeerReply {
-        let roots = Settings.shared.projectFolders
-        let listed = await Task.detached(priority: .userInitiated) { PeerProject.listing(of: Project.scan(roots: roots)) }.value
+        scanProjects(Settings.shared.projectFolders)
+        // Asked again after each wait, since the folders may have changed under it; the old folders' list never answers.
+        while projectsRoots != Settings.shared.projectFolders {
+            scanProjects(Settings.shared.projectFolders)
+            await projectScan?.value
+        }
+        let kept = projects
+        let listed = await Task.detached(priority: .userInitiated) { PeerProject.listing(of: Project.stillThere(kept)) }.value
         var reply = PeerReply.success()
         reply.projects = listed
         return reply

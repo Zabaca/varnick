@@ -287,8 +287,7 @@ extension LauncherModel {
     func freshProjects() async -> [Project] {
         let roots = Settings.shared.projectFolders
         let found = await Task.detached(priority: .userInitiated) { Project.scan(roots: roots) }.value
-        if found != projects { projects = found }
-        rebuildProjectIndex()
+        keepProjects(found, of: roots)
         return found
     }
 }

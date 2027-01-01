@@ -485,6 +485,9 @@ final class LauncherModel: ObservableObject {
     var agentsFolder: String?
 
     var projectScan: Task<Void, Never>?
+    /// The project folders `projects` is a scan of (nil before the first), and those the scan under way walks (nil with none out).
+    var projectsRoots: [String]?
+    var scanningRoots: [String]?
 
     private var projectFoldersSub: AnyCancellable?
 

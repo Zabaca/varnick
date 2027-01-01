@@ -22,10 +22,19 @@ public struct Project: Identifiable, Equatable, Sendable {
     private static let maxDepth = 5
 
     /// Folders under `roots` with a `.git` directory (worktrees, whose `.git` is a file, are
-    /// left out), most recently used by Claude first, then by name. Takes a few hundred ms.
+    /// left out), most recently used by Claude first, then by name. A walk of every folder: seconds over tens
+    /// of thousands of them, so not for the main thread.
     public static func scan(roots: [String]) -> [Project] {
+        listed(Set(roots.flatMap { repos(under: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) }))
+    }
+
+    /// An earlier scan's projects that are still repos, their last use read again, in a scan's order. No walk, so one made since isn't in it.
+    public static func stillThere(_ projects: [Project]) -> [Project] {
+        listed(projects.map(\.path).filter { isRepo(URL(fileURLWithPath: $0)) })
+    }
+
+    private static func listed(_ paths: some Sequence<String>) -> [Project] {
         let used = lastUsedByFolder()
-        let paths = Set(roots.flatMap { repos(under: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) })
         return paths
             .map { Project(path: $0, lastUsed: used[claudeFolder($0)]) }
             .sorted {
@@ -34,6 +43,43 @@ public struct Project: Identifiable, Equatable, Sendable {
             }
     }
 
+    #if canImport(Darwin)
+    private static func repos(under root: URL) -> [String] {
+        // The walk finds what's inside `root`, so a project folder that is a repo itself is checked first.
+        var found = isRepo(root) ? [root.path] : []
+        // Nothing is read through a project folder that is a link, and what is inside one is named by its real path.
+        if (try? root.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true, let real = realpath(root.path, nil) {
+            addRepos(in: String(cString: real), level: 1, to: &found)
+            free(real)
+        }
+        return found
+    }
+
+    /// `readdir` says which entries are folders without a look at each file. `FileManager`'s enumerator looks, and takes several times as
+    /// long over the same tree. Foundation is still asked whether a folder is hidden or a package, which are more than its name says.
+    private static func addRepos(in folder: String, level: Int, to found: inout [String]) {
+        guard let listing = opendir(folder) else { return }
+        var names: [String] = []
+        while let entry = readdir(listing) {
+            // A file system may not say what an entry is; `lstat` does below.
+            guard entry.pointee.d_type == DT_DIR || entry.pointee.d_type == DT_UNKNOWN else { continue }
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            if !name.hasPrefix(".") { names.append(name) }
+        }
+        // Closed before going down, so the walk holds one folder open however deep it is.
+        closedir(listing)
+        for name in names {
+            let path = folder + "/" + name
+            var info = stat()
+            guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { continue }
+            let url = URL(fileURLWithPath: path, isDirectory: true)
+            let values = try? url.resourceValues(forKeys: [.isHiddenKey, .isPackageKey])
+            if values?.isHidden == true { continue }
+            if isRepo(url) { found.append(path) }
+            if level < maxDepth, !skipped.contains(name), values?.isPackage != true { addRepos(in: path, level: level + 1, to: &found) }
+        }
+    }
+    #else
     private static func repos(under root: URL) -> [String] {
         let fm = FileManager.default
         guard let walk = fm.enumerator(at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
@@ -48,6 +94,7 @@ public struct Project: Identifiable, Equatable, Sendable {
         }
         return found
     }
+    #endif
 
     private static func isRepo(_ url: URL) -> Bool {
         var isDirectory: ObjCBool = false
