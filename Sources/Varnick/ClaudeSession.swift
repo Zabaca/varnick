@@ -695,7 +695,10 @@ final class ClaudeSession: NSObject, ObservableObject, Identifiable, LocalProces
             let terminal = view.getTerminal()
             Self.logResize("\(id) start \(terminal.cols)x\(terminal.rows) cells, view \(view.frame.size)")
         }
-        view.startProcess(executable: executable, args: args, environment: environment, currentDirectory: currentDirectory)
+        // The client gets its pty and no other descriptor of Varnick's.
+        Descriptors.forkingPane {
+            view.startProcess(executable: executable, args: args, environment: environment, currentDirectory: currentDirectory)
+        }
     }
 
     /// SwiftTerm's exit notification doesn't always arrive (the child was left as a

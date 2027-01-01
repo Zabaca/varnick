@@ -657,7 +657,7 @@ public enum AppSecret {
         process.arguments = arguments
         if let directory { process.currentDirectoryURL = URL(fileURLWithPath: directory, isDirectory: true) }
         if let environment { process.environment = environment }
-        let stdin = Pipe(), stdout = Pipe(), stderr = Pipe()
+        let stdin = Descriptors.pipe(), stdout = Descriptors.pipe(), stderr = Descriptors.pipe()
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = stderr

@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import VarnickPeer
 
 /// Move to Applications: what Varnick.app does when it runs from a temporary copy macOS made of a download, or off a disk image.
 /// Foundation and Security only, every place a parameter, so a harness compiles it alone (where-it-breaks, The installed app).
@@ -89,7 +90,7 @@ enum MoveToApplications {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/hdiutil")
         process.arguments = ["info", "-plist"]
-        let output = Pipe()
+        let output = Descriptors.pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
@@ -233,7 +234,7 @@ enum MoveToApplications {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         process.arguments = [source.path, destination.path]
-        let errors = Pipe()
+        let errors = Descriptors.pipe()
         process.standardError = errors
         process.standardOutput = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
