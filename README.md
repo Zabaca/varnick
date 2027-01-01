@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/varnick-demo.gif" width="960" alt="Varnick's panel. Describing an old Claude session finds it and return resumes it; # picks the project and return starts Claude there. A session opens a web page beside itself, reads it, picks a date range and clicks Export, and the file lands in Downloads. With messages switched on in Settings, one session messages another and gets an answer. The session board lists sessions by what Claude is doing, one marked Needs permission. The Runs tab shows an automation that ran on its schedule and is waiting on you, with the mark in the menu bar.">
+  <img src="docs/assets/varnick-demo.gif" width="960" alt="Varnick. Describing an old Claude session finds it and return resumes it; # picks the project and return starts Claude there. A session opens a web page beside itself, reads it, picks a date range and clicks Export, and the file lands in Downloads. With messages switched on in Settings, one session messages another and gets an answer. The session board lists sessions by what Claude is doing, one marked Needs permission. The Runs tab shows an automation that ran on its schedule and is waiting on you, with the mark in the menu bar.">
 </p>
 
 <p align="center">
@@ -56,8 +56,8 @@ has to be found by your login shell.
 
 1. Download `Varnick.dmg` from [the latest release](https://github.com/Zabaca/varnick/releases/latest) and open it.
 2. Drag Varnick onto Applications in the window, then open it. Opened from the disk image instead, it offers to
-   move itself there. macOS asks once whether to open an app downloaded from the Internet; choose Open. Varnick's
-   panel opens and names its hotkey and the menu bar icon.
+   move itself there. macOS asks once whether to open an app downloaded from the Internet; choose Open. Varnick
+   opens with a welcome card, and names its hotkey and the menu bar icon.
 3. macOS asks for each permission the first time a feature needs it. Nothing else asks at the first launch.
    (Pairing a Mac, or opening a page on your local network, brings macOS's local-network question.)
 

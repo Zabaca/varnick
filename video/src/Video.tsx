@@ -60,7 +60,7 @@ const TitleCard: React.FC<{ lay: Layout }> = ({ lay }) => {
         Your Claude sessions, one keystroke away
       </h1>
       <p style={{ fontSize: t.lead, lineHeight: 1.45, color: "var(--muted)", maxWidth: "22em", ...rise(frame, 26, fps) }}>
-        A floating panel for Claude Code, terminals and web pages, with every session and page you’ve visited one search away.
+        Claude Code, terminals and web pages<br />side by side on your Mac
       </p>
     </div>
   );
