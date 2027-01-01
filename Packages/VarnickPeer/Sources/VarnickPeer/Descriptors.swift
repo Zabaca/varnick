@@ -3,8 +3,8 @@ import Foundation
 /// What a child is handed of this process's descriptors, and what is read back from one.
 ///
 /// SwiftTerm starts a pane with `forkpty` and `execve`, which pass on every descriptor not marked close-on-exec: a pane
-/// that got a pipe's write end kept the pipe's reader waiting for as long as the pane lived. `Process` and `PtyClient` pass
-/// a child only what they name.
+/// that got a pipe's write end kept the pipe's reader waiting for as long as the pane lived. On a Mac `Process` and
+/// `PtyClient` pass a child only what they name; on Linux `PtyClient` passes on what isn't marked.
 public enum Descriptors {
     /// macOS has no `pipe2`, so a pipe is made and marked under the lock a pane's fork takes.
     private static let lock = NSLock()
