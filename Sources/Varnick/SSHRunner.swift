@@ -19,16 +19,6 @@ struct ProcessResult {
 /// mid-update) and never a read that waits for end of file, since a background `ssh` master
 /// started by the call could keep a pipe open.
 enum Subprocess {
-    /// The parent's ends of a pipe must not reach a pane started meanwhile (SwiftTerm's `forkpty` and `execve`):
-    /// a child holding the input's write end would keep it open after cancel. The child's own ends are passed
-    /// to `Process` explicitly, so they are unaffected.
-    private static func closeOnExec(_ pipe: Pipe) -> Pipe {
-        for descriptor in [pipe.fileHandleForReading.fileDescriptor, pipe.fileHandleForWriting.fileDescriptor] {
-            _ = fcntl(descriptor, F_SETFD, fcntl(descriptor, F_GETFD) | FD_CLOEXEC)
-        }
-        return pipe
-    }
-
     @concurrent static func run(_ executable: String, _ arguments: [String], environment: [String: String],
                                 timeout: TimeInterval) async -> ProcessResult {
         let job = Job(executable, arguments, environment)
@@ -55,9 +45,8 @@ enum Subprocess {
         }
     }
 
-    /// Reads one pipe end on a dispatch source over the descriptor itself. `FileHandle.readabilityHandler` reads
-    /// through a duplicate that isn't close-on-exec, which a pane started meanwhile would inherit. An empty
-    /// `Data` means the end of the pipe, once.
+    /// Reads one pipe end on a dispatch source over the descriptor itself, not `FileHandle.readabilityHandler`, which reads
+    /// through a duplicate that isn't close-on-exec. An empty `Data` means the end of the pipe, once.
     private final class PipeReader: @unchecked Sendable {
         private let handle: FileHandle
         private let source: DispatchSourceRead
@@ -112,9 +101,9 @@ enum Subprocess {
         /// The error output kept, from its end: enough for ssh's last complaint.
         private static let errorLimit = 4096
         private let process = Process()
-        private let stdin = closeOnExec(Pipe())
-        private let stdout = closeOnExec(Pipe())
-        private let stderr = closeOnExec(Pipe())
+        private let stdin = Descriptors.pipe()
+        private let stdout = Descriptors.pipe()
+        private let stderr = Descriptors.pipe()
         private let onOutput: @Sendable (Data) -> Void
         private let queue = DispatchQueue(label: "varnick.subprocess.stream")
         private let lock = NSLock()
@@ -264,8 +253,8 @@ enum Subprocess {
 
     private final class Job: @unchecked Sendable {
         private let process = Process()
-        private let stdout = closeOnExec(Pipe())
-        private let stderr = closeOnExec(Pipe())
+        private let stdout = Descriptors.pipe()
+        private let stderr = Descriptors.pipe()
         private let queue = DispatchQueue(label: "varnick.subprocess")
         private let lock = NSLock()
         private var continuation: CheckedContinuation<ProcessResult, Never>?

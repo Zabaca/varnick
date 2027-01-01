@@ -543,7 +543,7 @@ public enum Zmx {
         process.executableURL = binary
         process.arguments = arguments
         process.environment = toolEnvironment.merging(extra) { _, new in new }
-        let output = Pipe()
+        let output = Descriptors.pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         // Not waitUntilExit: it spins the calling thread's run loop, and on the main thread that
@@ -554,8 +554,7 @@ public enum Zmx {
         if let timeout {
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { if process.isRunning { process.terminate() } }
         }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        ended.wait()
+        let data = Descriptors.output(of: output, ended: ended)
         return process.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
     }
 }
