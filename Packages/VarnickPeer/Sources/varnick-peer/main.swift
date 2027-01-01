@@ -33,6 +33,8 @@ guard let root = Zmx.installFolder else {
 let state = StateFolder(url: root.appendingPathComponent("state", isDirectory: true))
 // `panes/` and `readers/` live in the state folder, so the relay's own files stay in one place.
 SupportFolder.url = state.url
+// A relay and a tick are gone after one answer: how far they read each transcript's teammates is saved, in `teams/` there.
+TranscriptReader.keepTeamLedgers()
 
 // `--mcp ...` is the MCP server a Claude pane on this host starts (`HeadlessPeerHost.launch` passes it as `--mcp-config`): `notify`, and `send` while messages are on
 // (`--send`, `HostSendServer`). JSON-RPC on standard input and output; it reads and writes the pane's folder and the host's outbox and nothing else, and exits when its

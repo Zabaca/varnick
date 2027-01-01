@@ -8,8 +8,9 @@ import SwiftUI
 // `Varnick --peer <base64 request>` is what a peer Mac runs over SSH (`PeerRelay` in VarnickPeer, with
 // this Mac's side in `MacPeerHost`): it prints one reply and exits, except `attach`, which becomes zmx's
 // client, and `watch`, which writes frames until its channel or the session ends. It runs before anything
-// of the app starts (the relay writes no saved state, see `PeerRelay`).
+// of the app starts (the relay writes no saved state the app owns, see `PeerRelay`).
 if let i = CommandLine.arguments.firstIndex(of: "--peer"), i + 1 < CommandLine.arguments.count {
+    TranscriptReader.keepTeamLedgers()
     exit(PeerRelay.run(CommandLine.arguments[i + 1], host: MacPeerHost()))
 }
 

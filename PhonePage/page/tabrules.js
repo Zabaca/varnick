@@ -252,6 +252,15 @@ export const homePollMs = 10_000;
 /** Whether the timer asks for the home now: the page is in view, the home is the view, and an ask isn't already out. */
 export const pollsHome = ({ visible, homeShown, loading }) => visible && homeShown && !loading;
 
+/** How long the open tab's ask may be out before it is taken for lost: well past the 15 s the host gives its relay (`relay.ts`). */
+export const tabAskLostMs = 30_000;
+
+/**
+ * Whether the timer asks for the open tab now (`askedAt` is when the ask that is out was sent, or null): the page is in view and no ask is out.
+ * Each ask drops the answer to the one before it, so a host slower than the timer's period would never be heard.
+ */
+export const pollsTab = ({ visible, askedAt, now }) => visible && (askedAt === null || now - askedAt >= tabAskLostMs);
+
 /**
  * The open tabs in the groups the home draws: Needs you, Working, Stopped, each with its tabs latest state change first (a tab with no age
  * after those that have one, the host's order otherwise). A group with no tabs is left out.

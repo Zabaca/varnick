@@ -7,8 +7,9 @@ import VarnickPeer
 // reads: this Mac's answer ends with a line for Home (option 08), by `HomeFolder.path`, which never makes the folder. The rules are in docs/agents/where-it-breaks.md, Panel access.
 
 extension PanelAccess {
-    /// In order: the arguments, the machine (as `tab_open` names it), then the list read fresh: this Mac scans its folders again, another machine answers its `projects` request,
-    /// which scans fresh there. A machine that does not answer, or whose Varnick is not running, is refused in words.
+    /// In order: the arguments, the machine (as `tab_open` names it), then the list: this Mac scans its folders again, another machine answers its `projects` request,
+    /// where the headless host scans then and a paired Mac answers from its last scan (`hostProjects`), so a repo cloned there since can show only at the next ask. A machine
+    /// that does not answer, or whose Varnick is not running, is refused in words.
     func projectSearch(_ args: PanelArguments, _ model: LauncherModel) async throws -> Answered {
         try args.allowOnly(["machine", "search"])
         var peer: Peer?

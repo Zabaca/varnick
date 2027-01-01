@@ -92,16 +92,25 @@ extension LauncherModel {
         }
     }
 
-    /// Off the main thread: walking the project folders takes a few hundred ms. The last
-    /// scan's list is used meanwhile.
+    /// Off the main thread: walking the project folders can take seconds. The last scan's list is used meanwhile.
+    /// One walk at a time: asked again for the folders being walked, it is that walk.
     func scanProjects(_ roots: [String]) {
+        guard scanningRoots != roots else { return }
         projectScan?.cancel()
+        scanningRoots = roots
         projectScan = Task { [weak self] in
             let found = await Task.detached(priority: .userInitiated) { Project.scan(roots: roots) }.value
             guard !Task.isCancelled, let self else { return }
-            if found != self.projects { self.projects = found }
-            self.rebuildProjectIndex()
+            self.scanningRoots = nil
+            self.keepProjects(found, of: roots)
         }
+    }
+
+    /// The one writer of `projects`: a scan's list, with the folders it is of.
+    func keepProjects(_ found: [Project], of roots: [String]) {
+        if found != projects { projects = found }
+        projectsRoots = roots
+        rebuildProjectIndex()
     }
 
     /// Returns once the project scan under way and the index built from it are done: `--ask` waits for them, a spoken request in the

@@ -3,14 +3,14 @@
 // file's text from the host, or where a page, an app or the Transcript runs; a page or an app the host proxies (ADR 0035) is framed instead,
 // with a link to open it alone. Take over takes the whole tab; End ends it or hands it back. While the phone is in control of the tab the switcher
 // ends in + (Add pane, add.js): a Claude session, a terminal, an app, a page or a file beside the pane shown. The
-// host's listing is asked again every few seconds while the page is visible, so a pane added or closed elsewhere shows. Everything the host
-// sent goes in with textContent, never as markup.
+// host's listing is asked again every few seconds while the page is visible and the last ask has been answered, so a pane added or closed
+// elsewhere shows. Everything the host sent goes in with textContent, never as markup.
 
 import { element, notListed, postJSON } from "/dom.js";
 import { closeAdd, openAdd } from "/add.js";
 import { confirmClose, confirmDone, confirmEnd, holdsForRestart, markVoice, offerRestart, openSession, releaseSession, tell } from "/session.js";
 import {
-  choosePane, closeQuestion, doneQuestion, framedAddress, framing, hasSession, isLocalAddress, isOpenable, isShared, isVoiceSession, kindWord, offersAdd, offersClose, offersDone, offersRestart, offersTake, paneLabel, paneNote, readyToShow, samePanes, showsSwitcher, tabHash, tabTitle,
+  choosePane, closeQuestion, doneQuestion, framedAddress, framing, hasSession, isLocalAddress, isOpenable, isShared, isVoiceSession, kindWord, offersAdd, offersClose, offersDone, offersRestart, offersTake, paneLabel, paneNote, pollsTab, readyToShow, samePanes, showsSwitcher, tabHash, tabTitle,
 } from "/tabrules.js";
 
 const $ = (id) => document.getElementById(id);
@@ -263,8 +263,10 @@ async function readFile(t, pane) {
 async function load(t) {
   const generation = ++t.generation;
   const asked = Date.now();
+  t.askedAt = asked;
   const result = await fetchTab(t.id);
   if (t.closed || generation !== t.generation) return;
+  t.askedAt = null;
   if (!result.ok) {
     if (t.data === null) return failed(t, result.error);
     // A tab the host no longer lists is over; any other failure keeps what is shown, and the next try asks again.
@@ -333,7 +335,7 @@ function failed(t, error) {
  */
 export function openTab({ tab, pane, host, done, take = null }) {
   closeTab();
-  const t = { id: tab, pane, host: host || "", done, take, data: null, session: false, closed: false, generation: 0, timer: null, add: false, open: null, openUntil: 0, closing: false, finishing: false };
+  const t = { id: tab, pane, host: host || "", done, take, data: null, session: false, closed: false, generation: 0, askedAt: null, timer: null, add: false, open: null, openUntil: 0, closing: false, finishing: false };
   current = t;
   $("session").hidden = false;
   $("panes").hidden = true;
@@ -343,7 +345,7 @@ export function openTab({ tab, pane, host, done, take = null }) {
   setEnd(true);
   header(t, "Opening…");
   load(t);
-  t.timer = setInterval(() => { if (visible()) load(t); }, refreshMs);
+  t.timer = setInterval(() => { if (pollsTab({ visible: visible(), askedAt: t.askedAt, now: Date.now() })) load(t); }, refreshMs);
 }
 
 /** Leaves the tab: closes the open terminal only, so everything keeps running with its label. */

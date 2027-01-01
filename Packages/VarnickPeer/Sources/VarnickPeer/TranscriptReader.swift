@@ -678,7 +678,7 @@ extension TranscriptReader {
 
 /// What the transcript says of one named teammate. `busyAt` is when the lead spawned it or last sent it a message,
 /// `idleAt` when it last told the lead it was idle (the notification's own stamp, since the lead reads it much later).
-private struct Teammate {
+private struct Teammate: Codable {
     var description: String?
     var busyAt = Date.distantPast
     var idleAt = Date.distantPast
@@ -686,20 +686,48 @@ private struct Teammate {
     var isBusy: Bool { busyAt >= idleAt }
 }
 
-/// The teammates of each transcript read so far and how far into it, so a long-lived process reads a transcript
-/// once and then only what was added to it. A relay is a new process for each ask and reads it whole.
+/// The teammates of each transcript read so far and how far into it, so a transcript is read once and then only what
+/// was added to it: in memory by the app, and by a relay, which is a new process for each ask, from the file the last one
+/// left in `teams/` (`keepSaved`). Relays write over each other's files freely: a lost write costs a longer read.
 private final class TeamLedgers: @unchecked Sendable {
     static let shared = TeamLedgers()
     private static let limit = 64
+    /// Raise it when what `absorb` takes from a transcript changes, or a saved ledger keeps the old reading.
+    private static let version = 1
+    /// How many of the bytes before `offset` a ledger keeps, to see that the file still holds what was read.
+    private static let markSize = 64
+    /// A saved ledger not written for this long is removed; its transcript is read whole if asked about again.
+    private static let keptFor: TimeInterval = 30 * 24 * 60 * 60
 
-    private struct Ledger {
+    private struct Ledger: Codable {
+        var version = TeamLedgers.version
+        var path = ""
+        var inode: UInt64 = 0
         var offset = 0
+        var mark = Data()
         var team = [String: Teammate]()
         var used = Date()
+
+        private enum CodingKeys: String, CodingKey { case version, path, inode, offset, mark, team }
+
+        /// Whether the file now holding `data` is the one this read: the same file, no shorter, what was read last still in place.
+        func fits(_ data: Data, inode: UInt64) -> Bool {
+            self.inode == inode && offset >= 0 && offset <= data.count && mark == Self.mark(of: data, before: offset)
+        }
+
+        static func mark(of data: Data, before offset: Int) -> Data { Data(data.prefix(offset).suffix(TeamLedgers.markSize)) }
     }
 
     private let lock = NSLock()
     private var ledgers = [String: Ledger]()
+    private var saves = false
+
+    /// For a process that is gone after one ask. The app doesn't: it keeps its ledgers itself, and `teams` can be on its main thread.
+    func keepSaved() {
+        lock.lock()
+        defer { lock.unlock() }
+        saves = true
+    }
 
     /// The teammates of the transcript at `path`, then of each of the `earlier` ones (oldest first, as given) from the
     /// newest, whichever can be read; nil if `path` can't be read.
@@ -712,25 +740,69 @@ private final class TeamLedgers: @unchecked Sendable {
 
     /// The teammates up to the last complete line now in the file; nil if it can't be read. The caller holds the lock.
     private func read(_ path: String) -> [String: Teammate]? {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else { return nil }
-        var ledger = ledgers[path] ?? Ledger()
-        // A transcript only grows; a shorter one is another file.
-        if data.count < ledger.offset { ledger = Ledger() }
+        // Before the read: a file replaced in between is kept under the old one's number, and read whole next time.
+        var info = stat()
+        guard stat(path, &info) == 0,
+              let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else { return nil }
+        let inode = UInt64(info.st_ino)
+        var ledger = ledgers[path] ?? saved(path) ?? Ledger()
+        // A transcript only grows; one that no longer fits is another file.
+        if !ledger.fits(data, inode: inode) { ledger = Ledger() }
+        let read = ledger.offset
         let added = data.dropFirst(ledger.offset)
         if let last = added.lastIndex(of: 0x0A) {
             TranscriptReader.absorb(added[added.startIndex ... last], into: &ledger.team)
             ledger.offset += added.distance(from: added.startIndex, to: last) + 1
         }
+        ledger.path = path
+        ledger.inode = inode
+        ledger.mark = Ledger.mark(of: data, before: ledger.offset)
         ledger.used = Date()
         ledgers[path] = ledger
         if ledgers.count > Self.limit, let oldest = ledgers.min(by: { $0.value.used < $1.value.used })?.key { ledgers[oldest] = nil }
+        if ledger.offset != read { save(ledger) }
         return ledger.team
+    }
+
+    private static var folder: URL { SupportFolder.url.appendingPathComponent("teams", isDirectory: true) }
+
+    /// Named by an FNV-1a hash of the transcript's path, since Swift's own hash differs in every process.
+    private static func file(for path: String) -> URL {
+        let hash = path.utf8.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
+        return folder.appendingPathComponent(String(hash, radix: 16) + ".json")
+    }
+
+    /// Nil for none, and for one that can't be read or decoded, is another version's or another transcript's.
+    private func saved(_ path: String) -> Ledger? {
+        guard saves, let data = try? Data(contentsOf: Self.file(for: path)),
+              let ledger = try? JSONDecoder().decode(Ledger.self, from: data),
+              ledger.version == Self.version, ledger.path == path, ledger.offset > 0 else { return nil }
+        return ledger
+    }
+
+    private func save(_ ledger: Ledger) {
+        guard saves, let data = try? JSONEncoder().encode(ledger) else { return }
+        let file = Self.file(for: ledger.path)
+        if !FileManager.default.fileExists(atPath: file.path) { Self.removeOld() }
+        try? OwnerOnlyFile.replace(file, with: data)
+    }
+
+    /// Run when a transcript is saved for the first time: ledgers, and what an interrupted write left, older than `keptFor`.
+    private static func removeOld() {
+        let before = Date() - keptFor
+        for file in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        where PaneFolder.modificationDate(file.path).map({ $0 < before }) == true {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 }
 
 /// Which teammates are busy. The Stop input lists a teammate as running until its team shuts down, idle or not, with a
 /// task id and a description but no name; the lead's transcript has the rest (Claude Code 2.1.295).
 extension TranscriptReader {
+    /// A relay calls this as it starts: the teammates it reads of a transcript are saved, and the next relay reads only what was added.
+    public static func keepTeamLedgers() { TeamLedgers.shared.keepSaved() }
+
     /// How many of the running `teammates` are busy: a teammate is matched to its name by its description, which is the
     /// `description` of the `Agent` call that spawned it. The spawn may be in a conversation the pane left, which
     /// `earlier` names (`PaneFolder.earlierTranscripts`; docs/agents/where-it-breaks.md says why). A description is

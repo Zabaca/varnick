@@ -107,7 +107,7 @@ enum PaneMCP {
         summary: "Lists the Projects (repositories under a machine's project folders) of this Mac, a paired Mac or the headless host, so tab_open can be given one: one line each, those Claude used "
             + "most recently first, at most 50 with a note of how many more match. A line holds: first the word tab_open's `project` takes there (the folder's name, or group/name when two projects share a name), "
             + "then its group, its path on that machine (its files are there, not on this Mac), when Claude last used it, and whether that machine's Claude Code trusts the folder (\"trusted\", \"not trusted\", "
-            + "which tab_open on that machine refuses until the user opens a session there once, or \"not known\" for a machine on an older Varnick). Read fresh each time. `machine` is a paired Mac or the headless host, named as "
+            + "which tab_open on that machine refuses until the user opens a session there once, or \"not known\" for a machine on an older Varnick). Read at each call, but a paired Mac answers from its last scan, so a repo cloned there just now can be missing until the next call. `machine` is a paired Mac or the headless host, named as "
             + "board_read names it after \"on\" or by one word of its name; left out, this Mac. `search` is matched, ignoring case, against each project's folder name and group. "
             + "On this Mac the list ends with a line for Home, Varnick's Home folder, whose first word `Home` is what tab_open takes; no other machine's answer has one. "
             + "A machine that is asleep, off the network or not running Varnick is refused in words.",
