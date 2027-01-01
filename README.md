@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>Your Claude sessions, one keystroke away.</b><br>
-  A floating panel for Claude Code on your Mac: sessions, terminals and web pages side by side, and every session you've had one search away.
+  Claude Code on your Mac: sessions, terminals and web pages side by side, and every session you've had one search away.
 </p>
 
 <p align="center">
